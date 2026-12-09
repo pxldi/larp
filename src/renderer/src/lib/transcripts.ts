@@ -5,6 +5,8 @@ import type { TranscriptItem } from '../../../../shared/protocol'
 const items = new Map<string, TranscriptItem[]>()
 const subs = new Map<string, Set<() => void>>()
 const refs = new Map<string, number>()
+/** Sessions whose history has come in since they were followed. */
+const loaded = new Set<string>()
 const EMPTY: TranscriptItem[] = []
 let listening = false
 
@@ -12,6 +14,10 @@ function listen(): void {
   if (listening) return
   listening = true
   window.wusel.onTranscript((id, batch) => {
+    // A batch still on its way when the last pane let go would start the next load with half a transcript.
+    if (!refs.get(id)) return
+    // The first batch without subagents is the whole history: the daemon reads the file to its end in one go.
+    if (batch.some((b) => b.k !== 'agent')) loaded.add(id)
     // A subagent's item comes again on every change: replace it instead of piling up.
     const prev = items.get(id) ?? []
     const fresh = batch.filter((b) => b.k !== 'agent')
@@ -32,7 +38,11 @@ function subscribe(id: string, f: () => void): () => void {
   subs.get(id)!.add(f)
   const n = (refs.get(id) ?? 0) + 1
   refs.set(id, n)
-  if (n === 1) void window.wusel.follow(id)
+  if (n === 1) {
+    items.delete(id)
+    loaded.delete(id)
+    void window.wusel.follow(id)
+  }
   return () => {
     subs.get(id)?.delete(f)
     const left = (refs.get(id) ?? 1) - 1
@@ -40,6 +50,7 @@ function subscribe(id: string, f: () => void): () => void {
     if (left === 0) {
       void window.wusel.unfollow(id)
       items.delete(id)
+      loaded.delete(id)
     }
   }
 }
@@ -47,6 +58,13 @@ function subscribe(id: string, f: () => void): () => void {
 export function useTranscript(id: string): TranscriptItem[] {
   const sub = useCallback((f: () => void) => subscribe(id, f), [id])
   const get = useCallback(() => items.get(id) ?? EMPTY, [id])
+  return useSyncExternalStore(sub, get)
+}
+
+/** Whether the session's history has come in. Until then its chat shows only what comes from elsewhere (the task list). */
+export function useTranscriptLoaded(id: string): boolean {
+  const sub = useCallback((f: () => void) => subscribe(id, f), [id])
+  const get = useCallback(() => loaded.has(id), [id])
   return useSyncExternalStore(sub, get)
 }
 
