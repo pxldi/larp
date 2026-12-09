@@ -136,7 +136,8 @@ function Link({ href, title, children }: { href?: string; title?: string; childr
       </a>
     )
   return (
-    <Hint label={title}>
+    // A ticket link has its own hover card; a second tooltip with its title would cover it.
+    <Hint label={ticket ? undefined : title}>
       <a
         href={href}
         target="_blank"
