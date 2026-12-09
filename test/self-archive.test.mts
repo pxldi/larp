@@ -3,8 +3,8 @@
 // a helper that archives itself while its lead may not archive it this way.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { appendFileSync, chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import { crewState } from '../shared/orchestrator.mts'
@@ -14,6 +14,7 @@ import { archiveDue, type PendingArchive, sends, stepArchive } from '../shared/s
 process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
+const { transcriptPath } = await import('../daemon/transcript.mts')
 assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
 const fake = join(tmp, 'claude')
 writeFileSync(fake, `#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat >> "$FAKE_DIR/$WUSEL_SESSION.in"\n`)
@@ -46,8 +47,8 @@ async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> 
   throw new Error(`timed out: ${what}`)
 }
 const status = (id: string, st: string) => writeFileSync(join(STATE, `${id}.status`), st)
-async function daemon(): Promise<InstanceType<typeof Sessions>> {
-  const a = new Sessions(opts(), () => {})
+async function daemon(grace = GRACE): Promise<InstanceType<typeof Sessions>> {
+  const a = new Sessions({ ...opts(), selfArchiveMs: grace }, () => {})
   running.push(a)
   await a.load()
   return a
@@ -151,6 +152,29 @@ test('daemon: a message from the user before the turn ends calls the archive off
   assert.ok(!s.archived && s.archiveAfterTurn, 'marked, not archived')
   status(s.id, 'waiting')
   await until('archived at the second end', () => !!s.archived)
+})
+
+test('daemon: the archive waits for the reply to reach the transcript, so the stop does not cut it off', async () => {
+  const grace = 500
+  const a = await daemon(grace)
+  const s = await a.start({ dir: repo, prompt: 'three' })
+  const file = transcriptPath(s.dir, s.id, s.configDir)
+  mkdirSync(dirname(file), { recursive: true })
+  const reply = (text: string): void =>
+    appendFileSync(file, `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`)
+  status(s.id, 'working')
+  await until('working', () => s.status === 'working')
+  reply('Yes, we are done.')
+  await sleep(20)
+  a.archiveSelf(s)
+  status(s.id, 'waiting')
+  await until('waiting', () => s.status === 'waiting')
+  const ended = Date.now()
+  await sleep(grace + 400)
+  assert.ok(!s.archived, 'the last answer in the transcript is from before the call: its reply is still to come')
+  reply('Archiving this session once this reply ends.')
+  await until('archived once the reply is written', () => !!s.archived, 1000)
+  assert.ok(Date.now() - ended < grace * 4, 'before the cap for a turn that ends without text')
 })
 
 test('daemon: a restart while an archive is pending drops it; the session comes back and stays', async () => {

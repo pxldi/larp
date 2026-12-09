@@ -3,9 +3,9 @@
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Session } from '../shared/protocol.ts'
 
@@ -13,12 +13,13 @@ const fake = join(tmp, 'claude')
 writeFileSync(fake, '#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat > /dev/null\n')
 chmodSync(fake, 0o755)
 mkdirSync(join(tmp, 'config', 'wusel'), { recursive: true })
-writeFileSync(join(tmp, 'config', 'wusel', 'config.json'), JSON.stringify({ claude: fake, remoteControl: false, taskList: false }))
+writeFileSync(join(tmp, 'config', 'wusel', 'config.json'), JSON.stringify({ claude: fake, remoteControl: false, taskList: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir: join(tmp, 'claude-config') }] }))
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const SOCKET = process.env.WUSEL_SOCKET!
 const { runDaemon } = await import('../daemon/daemon.mts')
 const { STATE } = await import('../daemon/sessions.mts')
+const { transcriptPath } = await import('../daemon/transcript.mts')
 assert.ok(STATE.startsWith(tmp) && SOCKET.startsWith(tmp), 'state and socket inside the test folder')
 
 const children: ReturnType<typeof spawn>[] = []
@@ -41,6 +42,13 @@ function api<T>(method: string, path: string, body?: unknown, caller?: string): 
   })
 }
 const get = async (id: string): Promise<Session> => (await api<Session>('GET', `/sessions/${id}`)).data
+/** The reply after the call, as the CLI writes it to the transcript: the daemon archives once it is there. */
+async function reply(id: string, text: string): Promise<void> {
+  const s = await get(id)
+  const file = transcriptPath(s.dir, s.id, s.configDir)
+  mkdirSync(dirname(file), { recursive: true })
+  appendFileSync(file, `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`)
+}
 async function until(what: string, ok: () => Promise<boolean>, ms = 8000): Promise<void> {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (await ok()) return
   throw new Error(`timed out: ${what}`)
@@ -90,6 +98,7 @@ test('mcp: archive_self marks the calling session, which is archived once its tu
   assert.match(r.content[0].text, /call no more tools/)
   assert.ok((await get(s.id)).archiveAfterTurn, 'marked, not archived mid-turn')
   assert.ok(!(await get(s.id)).archived)
+  await reply(s.id, 'Archiving this session once this reply ends.')
   writeFileSync(join(STATE, `${s.id}.status`), 'waiting')
   await until('archived', async () => !!(await get(s.id)).archived)
   const done = await get(s.id)
@@ -125,6 +134,7 @@ test('mcp: a helper gets archive_self; its lead and the app cannot archive it th
   assert.ok(!ok.isError, ok.content[0].text)
   writeFileSync(join(STATE, `${h.id}.status`), 'working')
   await sleep(200)
+  await reply(h.id, 'Done; archiving myself.')
   writeFileSync(join(STATE, `${h.id}.status`), 'waiting')
   await until('helper archived', async () => !!(await get(h.id)).archived)
   assert.ok(!(await get(lead.id)).archived, 'the lead stays')

@@ -1127,14 +1127,34 @@ export class Sessions {
   private archiveTurn(s: Session, st: Status): void {
     const at = new Date().toISOString()
     s.archiveAfterTurn = stepArchive(s.archiveAfterTurn ?? null, { k: 'status', status: st, at })
-    if (st !== 'waiting') return
+    if (st === 'waiting') void this.archiveOnceWritten(s, at)
+  }
+
+  /**
+   * The grace after the turn's end, then the archive, once the transcript has an answer written after the call.
+   * Claude Code writes the transcript in batches, and stopping it before the last one would lose the reply. A turn
+   * that ends with no text after the call is archived after three graces more.
+   */
+  private async archiveOnceWritten(s: Session, endedAt: string): Promise<void> {
     const ms = this.opts.selfArchiveMs ?? SELF_ARCHIVE_MS
-    const t = setTimeout(() => {
-      this.timers.delete(t)
-      if (this.stopping || !this.all.includes(s) || s.archived) return
-      if (archiveDue(s.archiveAfterTurn, s.status, at)) this.archivedBySelf(s)
-    }, ms)
-    this.timers.add(t)
+    const wait = (n: number): Promise<void> =>
+      new Promise((ok) => {
+        const t = setTimeout(() => {
+          this.timers.delete(t)
+          ok()
+        }, n)
+        this.timers.add(t)
+      })
+    const due = (): boolean => !this.stopping && this.all.includes(s) && !s.archived && archiveDue(s.archiveAfterTurn, s.status, endedAt)
+    await wait(ms)
+    for (const until = Date.now() + 3 * ms; due(); await wait(Math.max(50, ms / 4))) {
+      const reply = await this.cli(s).lastReply(s).catch(() => null)
+      const asked = Date.parse(s.archiveAfterTurn!.at)
+      if ((reply?.at && Date.parse(reply.at) >= asked) || Date.now() >= until) {
+        if (due()) this.archivedBySelf(s)
+        return
+      }
+    }
   }
 
   /** The archive the session asked for: the app's Archive (stop the process, set archived), noted as its own. */

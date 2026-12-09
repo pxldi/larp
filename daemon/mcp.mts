@@ -77,7 +77,7 @@ const TOOLS: Tool[] = [
   {
     name: 'sessions',
     description:
-      'List the sessions wusel keeps (Claude Code or Antigravity CLI): status (working, waiting = done with its turn, attention = needs the user, stopped), what it waits for, the start of its last answer, and which ones are helpers of this session.',
+      'List the sessions wusel keeps (Claude Code or Antigravity CLI): status (working, waiting = done with its turn, attention = needs the user, stopped, archived), what it waits for, the start of its last answer, and which ones are helpers of this session.',
     inputSchema: { type: 'object', properties: { helpers_only: { type: 'boolean', description: 'Only the helpers this session started.' } } }
   },
   {
