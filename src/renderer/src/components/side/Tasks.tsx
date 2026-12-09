@@ -76,7 +76,9 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
   const helpers = Object.values(ctx.sessions).filter((x) => x.parent === s.id && !x.archived)
   const want = state?.task?.id ?? null
   const box = useRef<HTMLDivElement>(null)
-  useEffect(() => box.current?.querySelector('[data-task-hit]')?.scrollIntoView({ block: 'nearest' }), [state?.task?.at])
+  useEffect(() => {
+    box.current?.querySelector('[data-task-hit]')?.scrollIntoView({ block: 'nearest' })
+  }, [state?.task?.at])
   const found = !want || agents.some((a) => a.agentId === want || a.toolUseId === want) || shells.some((b) => b.task === want || b.tool.id === want) || helpers.some((h) => h.id === want)
   const gone = !found && (
     <div data-task-gone className="mb-3 rounded-md bg-surface-2/60 px-2 py-1.5 text-[12px] text-fg-3">

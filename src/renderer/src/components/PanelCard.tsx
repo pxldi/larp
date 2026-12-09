@@ -18,6 +18,10 @@ export interface PanelCardProps {
   title: string
   /** Where it is: path and lines, the range, the host, the task's name. */
   subtitle?: string | null
+  /** For the tooltip: the subtitle whole, or the id behind a name. */
+  detail?: string | null
+  /** The subtitle is a path, range or address (monospace); false for a name. */
+  mono?: boolean
   note?: string | null
   open: () => void
   icon?: LucideIcon
@@ -25,14 +29,14 @@ export interface PanelCardProps {
   tab?: string
 }
 
-export function PanelCard({ kind, title, subtitle, note, open, icon, tab }: PanelCardProps) {
+export function PanelCard({ kind, title, subtitle, detail, mono = true, note, open, icon, tab }: PanelCardProps) {
   const Icon = icon ?? ICONS[kind] ?? PanelRightOpen
   const where = tab ?? TABS[kind]
   return (
     <Hint
       label={
         <span className="block max-w-80">
-          {subtitle && <span className="block font-mono break-all opacity-80">{subtitle}</span>}
+          {(detail ?? subtitle) && <span className="block font-mono break-all opacity-80">{detail ?? subtitle}</span>}
           {where ? `Open in ${where}` : 'Open in the side panel'}
         </span>
       }
@@ -49,7 +53,7 @@ export function PanelCard({ kind, title, subtitle, note, open, icon, tab }: Pane
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-baseline gap-2">
             <span className="max-w-[60%] shrink-0 truncate text-[12.5px] font-medium text-fg">{title}</span>
-            {subtitle && <span className="min-w-0 truncate font-mono text-[11px] text-fg-3">{subtitle}</span>}
+            {subtitle && <span className={['min-w-0 truncate text-fg-3', mono ? 'font-mono text-[11px]' : 'text-[11.5px]'].join(' ')}>{subtitle}</span>}
           </span>
           {note && <span className="mt-px block truncate text-[12px] text-fg-2">{note}</span>}
         </span>
@@ -63,5 +67,15 @@ export function PanelCard({ kind, title, subtitle, note, open, icon, tab }: Pane
 export function PanelCallCard({ session, call, fallback }: { session: string; call: CallData; fallback: React.ReactNode }) {
   const c = panelCard(call)
   if (!c) return <>{fallback}</>
-  return <PanelCard kind={c.kind} title={c.title} subtitle={c.subtitle} note={c.note} open={() => openPanel(session, c.target, c.own)} />
+  return (
+    <PanelCard
+      kind={c.kind}
+      title={c.title}
+      subtitle={c.subtitle}
+      detail={c.detail}
+      mono={c.kind !== 'task'}
+      note={c.note}
+      open={() => openPanel(session, c.target, c.own)}
+    />
+  )
 }

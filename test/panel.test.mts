@@ -80,6 +80,7 @@ test('a call maps to its card: icon kind, title, subtitle, note, and what a clic
     kind: 'file',
     title: 'a.ts',
     subtitle: 'src/a.ts:12-30',
+    detail: '/w/src/a.ts:12-30',
     note: 'Why it fails',
     target: { kind: 'file', path: '/w/src/a.ts', line: 12, end: 30 },
     own: true
@@ -100,6 +101,10 @@ test('a call maps to its card: icon kind, title, subtitle, note, and what a clic
   assert.equal(task?.title, 'Dev server')
   assert.equal(task?.subtitle, 'npm run dev')
   assert.equal(panelCard(claude({ kind: 'task', task: 'b1' }))?.subtitle, 'b1')
+  // A long absolute path keeps its end on the card and comes whole in the tooltip.
+  const far = panelCard(claude({ kind: 'file', path: '/home/robin/notes/2026/plan.md', line: 3 }))
+  assert.deepEqual([far?.subtitle, far?.detail], ['…/notes/2026/plan.md:3', '/home/robin/notes/2026/plan.md:3'])
+  assert.equal(changes?.detail, 'abc..def · /w/lib')
   // agy: the same card from its call.
   assert.equal(panelCard({ ...agy({ kind: 'url', url: 'https://example.com' }, true), result: { ok: true, text: '{"card":"url"}' } })?.subtitle, 'example.com')
 })

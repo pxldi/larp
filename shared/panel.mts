@@ -169,6 +169,8 @@ export interface PanelCardData {
   kind: PanelKind
   title: string
   subtitle: string
+  /** The subtitle whole, for the tooltip, when the card shortens it. */
+  detail: string
   note: string | null
   /** What a click opens: the target with what the tool resolved. */
   target: PanelTarget
@@ -177,6 +179,12 @@ export interface PanelCardData {
 }
 
 const base = (p: string): string => p.replace(/\/+$/, '').split('/').pop() || p
+
+/** A long absolute path as its last three parts: the card has one line for it, the tooltip shows it whole. */
+export const shortPath = (p: string): string => {
+  const parts = p.split('/')
+  return p.startsWith('/') && parts.length > 4 ? `…/${parts.slice(-3).join('/')}` : p
+}
 
 export const linesLabel = (l: number | null, end: number | null): string => (l == null ? '' : end != null ? `:${l}-${end}` : `:${l}`)
 
@@ -212,26 +220,29 @@ export function panelCard(c: { tool: string; args: Args; result?: { ok: boolean;
       return {
         kind: 'file',
         title: show.title ?? base(t.path),
-        subtitle: `${t.path}${linesLabel(t.line, t.end)}`,
+        subtitle: `${shortPath(t.path)}${linesLabel(t.line, t.end)}`,
+        detail: `${r?.path ?? t.path}${linesLabel(t.line, t.end)}`,
         note,
         target: { ...t, path: r?.path ?? t.path },
         own: true
       }
     case 'changes': {
       const repo = r?.repo ?? t.repo
+      const subtitle = [t.range ?? 'Working copy', t.repo ? base(repo!) : null].filter(Boolean).join(' · ')
       return {
         kind: 'changes',
         title: show.title ?? 'Changes',
-        subtitle: [t.range ?? 'Working copy', t.repo ? base(repo!) : null].filter(Boolean).join(' · '),
+        subtitle,
+        detail: repo ? `${subtitle.split(' · ')[0]} · ${repo}` : subtitle,
         note,
         target: { ...t, repo },
         own: r?.own ?? !t.repo
       }
     }
     case 'url':
-      return { kind: 'url', title: show.title ?? new URL(t.url).host, subtitle: shortUrl(t.url), note, target: t, own: true }
+      return { kind: 'url', title: show.title ?? new URL(t.url).host, subtitle: shortUrl(t.url), detail: t.url, note, target: t, own: true }
     case 'task':
-      return { kind: 'task', title: show.title ?? 'Background task', subtitle: r?.name ?? t.task, note, target: t, own: true }
+      return { kind: 'task', title: show.title ?? 'Background task', subtitle: r?.name ?? t.task, detail: t.task, note, target: t, own: true }
   }
 }
 

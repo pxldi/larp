@@ -17,7 +17,7 @@ const show = (session: string): void => {
  */
 async function openChanges(session: string, range: string | null, repo: string | null, own: boolean): Promise<void> {
   if (!own) {
-    setSide(session, () => ({ open: true, tab: 'changes' }))
+    setSide(session, () => ({ open: true, tab: 'changes', range: null, step: null }))
     show(session)
     toast(`Changes shows this session's repository only`, { description: `${repo ?? 'That repository'} cannot be shown here yet.` })
     return
