@@ -12,7 +12,7 @@ import { SessionMirror, unknownSession } from '../shared/session-mirror.mts'
 
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
-// Like Claude Code, the fake takes a while to exit after the hangup: long enough for the removal to finish first.
+// Like the real CLI, the fake takes a while to exit after the hangup: long enough for the removal to finish first.
 const fake = join(tmp, 'claude')
 writeFileSync(fake, `#!/bin/sh\ntrap 'sleep 0.3; exit 0' HUP TERM\nwhile :; do sleep 0.05; done\n`)
 chmodSync(fake, 0o755)

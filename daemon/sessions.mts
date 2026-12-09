@@ -1404,9 +1404,13 @@ export class Sessions {
     this.shown.delete(s.id)
     this.askPolls.delete(s.id)
     if (s.parent) for (const k of ['', ':attention', ':ask', ':gate', ':exit']) this.notes.get(s.parent)?.delete(`${s.id}${k}`)
-    for (const f of [...this.cli(s).files(s), join(STATE, `${s.id}.prompt.md`)]) await rm(f, { recursive: true, force: true })
-    await writeFile(REGISTRY, JSON.stringify(this.all, null, 2))
-    this.emit({ type: 'removed', id: s.id })
+    // Out of the list means out of every app, also when a file cannot be deleted.
+    try {
+      for (const f of [...this.cli(s).files(s), join(STATE, `${s.id}.prompt.md`)]) await rm(f, { recursive: true, force: true })
+    } finally {
+      await writeFile(REGISTRY, JSON.stringify(this.all, null, 2))
+      this.emit({ type: 'removed', id: s.id })
+    }
   }
 
   stopAll(): void {
