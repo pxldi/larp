@@ -49,6 +49,16 @@ type Rec = {
   isCompactSummary?: boolean
   /** Claude Code's structured tool result, next to the text the model saw. */
   toolUseResult?: unknown
+  /** What an `attachment` record carries; a `queued_command` is a message handed over in the middle of a turn. */
+  attachment?: {
+    type?: string
+    prompt?: string | Block[]
+    commandMode?: string
+    origin?: { kind?: string } | null
+    isMeta?: boolean
+  }
+  /** A `queue-operation` record's step: enqueue, dequeue, remove, popAll. Its `content` is the message. */
+  operation?: string
   message?: { content?: string | Block[]; model?: string; usage?: Usage; id?: string }
 }
 
@@ -111,6 +121,10 @@ function resultText(c: unknown): string {
   return ''
 }
 
+/** Claude Code wraps a pasted block of lines in these tags; the text inside is what was pasted. */
+const unpaste = (s: string): string =>
+  s.replace(/<pasted_content id="[^"]*">\n?([\s\S]*?)\n?<\/pasted_content id="[^"]*">/g, '$1')
+
 /** What a typed prompt looked like: slash commands come wrapped in tags. */
 function userText(s: string): string | null {
   const cmd = s.match(/<command-name>([^<]*)<\/command-name>/)
@@ -119,7 +133,7 @@ function userText(s: string): string | null {
     return `${cmd[1]}${args ? ` ${args}` : ''}`
   }
   if (/^<(local-command-stdout|local-command-caveat|system-reminder|bash-input|bash-stdout)/.test(s.trim())) return null
-  return s.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim() || null
+  return unpaste(s.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')).trim() || null
 }
 
 /** "… (turn off recaps in /config)" is Claude Code talking to the terminal user, not part of the recap. */
@@ -155,8 +169,43 @@ function system(r: Rec): TranscriptItem[] {
   return []
 }
 
+const QUEUE_OPS = new Set(['enqueue', 'dequeue', 'remove', 'popAll'])
+
+/** A step of Claude Code's queue of messages typed while it works. */
+function queueOp(r: Rec): TranscriptItem[] {
+  const op = r.operation
+  if (!op || !QUEUE_OPS.has(op)) return []
+  const at = r.timestamp ?? ''
+  const text = typeof r.content === 'string' ? unpaste(r.content) : undefined
+  return [{ k: 'queue', id: `q:${at}:${op}`, at, op: op as 'enqueue' | 'dequeue' | 'remove' | 'popAll', ...(text != null ? { text } : {}) }]
+}
+
+/**
+ * A message Claude Code handed over in the middle of a turn (a `queued_command` attachment): one I typed while it
+ * worked, or a `<task-notification>` of a background task. Other kinds (reminders, peers, monitors) are not mine.
+ * The record's time is when the message was typed; it comes after the tool result it was handed over with.
+ */
+function queuedCommand(r: Rec, opts: { sidechain?: boolean }): TranscriptItem[] {
+  const a = r.attachment
+  if (!a || a.type !== 'queued_command' || a.isMeta || (r.isSidechain && !opts.sidechain)) return []
+  const p = a.prompt
+  const blocks = Array.isArray(p) ? p : []
+  const raw = typeof p === 'string' ? p : blocks.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('\n')
+  const id = r.uuid ?? ''
+  const at = r.timestamp ?? ''
+  if (a.commandMode === 'task-notification' || raw.trimStart().startsWith('<task-notification>'))
+    return raw.trim() ? [{ k: 'user', id, at, text: raw.trim(), queued: true }] : []
+  if (a.origin?.kind !== 'human') return []
+  const text = userText(raw) ?? ''
+  const images = blocks.map(image).filter((x): x is string => !!x)
+  if (!text && !images.length) return []
+  return [{ k: 'user', id, at, text, queued: true, ...(images.length ? { images } : {}) }]
+}
+
 export function parse(r: Rec, opts: { sidechain?: boolean } = {}): TranscriptItem[] {
   if (r.type === 'system' || r.type === 'cost-state') return system(r)
+  if (r.type === 'queue-operation') return opts.sidechain ? [] : queueOp(r)
+  if (r.type === 'attachment') return queuedCommand(r, opts)
   // A subagent's own file is all sidechain; in the main transcript sidechain lines are someone else's.
   if ((r.type !== 'user' && r.type !== 'assistant') || (r.isSidechain && !opts.sidechain) || r.isMeta || !r.message) return []
   const at = r.timestamp ?? ''

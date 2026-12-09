@@ -102,6 +102,7 @@ import { clearQuotes, onQuoteAdded, useQuotes } from "@/lib/quotes";
 import { withQuotes } from "../../../../shared/quotes.mts";
 import { QuoteChips } from "./Quotes";
 import { useTranscript } from "@/lib/transcripts";
+import { sentAlive, shownWaiting, unsent, waiting, type Sent } from "../../../../shared/queue.mts";
 import {
   fileUrl,
   PictureStrip,
@@ -733,19 +734,49 @@ function ChatPane({
   }, [focused, running]);
 
   const busy = running && (s.status === "working" || !!live.working);
-  // What I just sent, shown greyed until the transcript has it (or after a while, whatever happens).
-  const [pending, setPending] = useState<{
-    text: string;
-    images: string[];
-  } | null>(null);
+  // What I sent, greyed until the transcript has it. Sent while Claude works, it waits in Claude Code's queue and
+  // shows as queued until Claude Code hands it over mid-turn or makes it the next prompt. The transcript logs that
+  // queue, so it also holds messages typed in the terminal view; a message of mine shows from the transcript once
+  // its enqueue is there.
+  const [sent, setSent] = useState<Sent[]>([]);
+  useEffect(() => setSent([]), [s.id]);
+  // A turn held at a permission prompt or question still holds the queue.
+  const midTurn =
+    busy || (running && (s.status === "attention" || !!live.prompt));
+  const idleSince = useRef<number | null>(midTurn ? null : Date.now());
   useEffect(() => {
-    if (!pending) return;
-    const t = setTimeout(() => setPending(null), 20_000);
-    return () => clearTimeout(t);
-  }, [pending]);
+    idleSince.current = midTurn ? null : Date.now();
+  }, [midTurn]);
+  const inQueue = useMemo(() => waiting(items).length > 0, [items]);
+  const [now, setNow] = useState(() => Date.now());
+  const ticking = sent.length > 0 || inQueue;
   useEffect(() => {
-    if (pending && s.status === "working") setPending(null);
-  }, [s.status, pending]);
+    if (!ticking) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [ticking]);
+  const left = useMemo(
+    () => unsent(sent, items).filter((x) => sentAlive(x, now, idleSince.current)),
+    [sent, items, now],
+  );
+  // Forget what the transcript has taken or what timed out.
+  useEffect(() => {
+    if (left.length !== sent.length) setSent(left);
+  }, [left, sent]);
+  const pending = useMemo(
+    () => left.filter((x) => !x.queued).map((x) => ({ id: x.id, text: x.shown ?? x.text, images: x.images })),
+    [left],
+  );
+  const queued = useMemo(
+    () =>
+      running
+        ? [
+            ...shownWaiting(items, midTurn, now).map((w) => ({ id: w.id, text: w.text, images: [] as string[] })),
+            ...left.filter((x) => x.queued).map((x) => ({ id: x.id, text: x.shown ?? x.text, images: x.images })),
+          ]
+        : [],
+    [running, items, midTurn, now, left],
+  );
   const ask = running ? live.prompt : null;
   const other = ask?.choices.find((c) => c.other) ?? null;
   // Picking a permission mode: Claude Code only cycles them (Shift+Tab), so press it until the footer shows
@@ -850,11 +881,21 @@ function ChatPane({
       return;
     }
     void submit(s.id, t, atts);
-    if (!t.startsWith("/"))
-      setPending({
-        text: ctx.length ? `${ctx.join(", ")} · ${said}` : t,
-        images: atts.map(fileUrl),
-      });
+    if (!t.startsWith("/")) {
+      const at = Date.now();
+      setSent((l) => [
+        ...l,
+        {
+          id: `sent-${at}-${l.length}`,
+          text: t,
+          shown: ctx.length ? `${ctx.join(", ")} · ${said}` : t,
+          images: atts.map(fileUrl),
+          from: items.length,
+          queued: busy,
+          at,
+        },
+      ]);
+    }
     setText("");
     pictures.clear();
     setCtx([]);
@@ -903,6 +944,7 @@ function ChatPane({
           working={busy}
           tasks={s.tasks}
           pending={pending}
+          queued={queued}
           starting={
             running &&
             s.status === "new" &&
