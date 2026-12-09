@@ -29,6 +29,7 @@ import { openImage, Thumb } from './ImageViewer'
 import { ActivityLoader, MiniLoader, type ActivityKind } from './Activity'
 import { currentKind } from './WorkingLine'
 import { MessageActions, QuotedText } from './Quotes'
+import { RunInBackground } from './RunInBackground'
 
 const md = { remarkPlugins: [remarkGfm, linkFiles], rehypePlugins: [[rehypeHighlight, { detect: true, ignoreMissing: true }]] as never, urlTransform }
 /** Text of a rendered node tree (for copying a code block). */
@@ -236,10 +237,15 @@ function answers(text: string): string | null {
   return all.length ? all.join(' · ') : null
 }
 
+/** The session a running command or subagent can be moved to the background in (Ctrl+B); null where it cannot. */
+const BgSession = createContext<string | null>(null)
+
 function Call({ c, live }: { c: CallData; live: boolean }) {
   const [open, setOpen] = useState(false)
   // No result yet: running while Claude works, otherwise waiting (for a permission, or it was cut off).
   const state = c.result ? (c.result.ok ? 'ok' : 'err') : live ? 'run' : 'wait'
+  const bgSession = useContext(BgSession)
+  const bg = state === 'run' && bgSession ? <RunInBackground key={c.id} session={bgSession} tool={c.tool} at={c.at} /> : null
   const answer = c.tool === 'AskUserQuestion' && c.result?.ok ? answers(c.result.text) : null
   const st = useMemo(() => lineStats(c), [c])
   return (
@@ -268,7 +274,8 @@ function Call({ c, live }: { c: CallData; live: boolean }) {
         )}
         {st && <Stats s={st} />}
         <OpenInPanel c={c} />
-        <ChevronRight size={12} className={['ml-auto shrink-0 opacity-0 transition group-hover:opacity-60', open ? 'rotate-90' : ''].join(' ')} />
+        {bg && <span className="ml-auto flex shrink-0">{bg}</span>}
+        <ChevronRight size={12} className={['shrink-0 opacity-0 transition group-hover:opacity-60', bg ? '' : 'ml-auto', open ? 'rotate-90' : ''].join(' ')} />
       </button>
       {c.result?.images && (
         <div className="mt-1 mb-2 ml-5 flex flex-wrap gap-2">
@@ -614,7 +621,8 @@ export function ChatView({
   tasks,
   tail,
   foldLastTurn = false,
-  exit
+  exit,
+  background = null
 }: {
   id: string
   /** A helper's brief from its lead, shown at the top (its own first prompt row then goes). */
@@ -636,6 +644,8 @@ export function ChatView({
   foldLastTurn?: boolean
   /** The CLI exited on its own with a failure: its code and last terminal lines end the chat. */
   exit?: ExitInfo | null
+  /** The session to send Ctrl+B to, for "Run in background" on a running command or subagent; null hides it. */
+  background?: string | null
 }) {
   const all = useTranscript(id)
   const loaded = useTranscriptLoaded(id)
@@ -726,6 +736,7 @@ export function ChatView({
   return (
     <FileSession.Provider value={id.split('/')[0]}>
     <Hold.Provider value={hold}>
+    <BgSession.Provider value={nested ? null : background}>
     <MessageActions box={box} rows={list} session={id.split('/')[0]} />
       <div
         className={nested ? 'relative' : 'relative h-full min-h-0'}
@@ -814,6 +825,7 @@ export function ChatView({
                       result={c.result}
                       launched={c.launched}
                       live={live}
+                      background={background && !nested ? <RunInBackground key={c.id} session={background} tool={c.tool} at={c.at} /> : null}
                       renderTranscript={(k) => <ChatView id={k} working={false} nested />}
                     />
                   ))}
@@ -842,6 +854,7 @@ export function ChatView({
         </div>
         <JumpToEnd show={below} working={working} kind={currentKind(items)} onJump={jump} />
       </div>
+    </BgSession.Provider>
     </Hold.Provider>
     </FileSession.Provider>
   )
