@@ -1,4 +1,4 @@
-// What the blobs do on this start, and where they fly to. Kept free of React and the DOM so the
+// What the hat does on this start, and where it flies to. Kept free of React and the DOM so the
 // tests can run it under node.
 
 export type Arrival = 'intro' | 'loader' | 'none'
@@ -53,20 +53,20 @@ export function gaze(eye: { x: number; y: number }, at: { x: number; y: number }
 }
 
 /** Start timings measured on 2026-12-08 under xvfb with demo data and an empty daemon: first paint
- * 70-620 ms after navigation, App booted and the board shown 250-850 ms. So the blobs usually land
- * just as the app is ready and fly on at once; the idle loop only shows on slow starts. */
+ * 70-620 ms after navigation, App booted and the board shown 250-850 ms. So the hat usually lands
+ * just as the app is ready and flies on at once; the idle loop only shows on slow starts. */
 export const TIMING = {
-  /** Fall time of one blob on the loading screen. */
-  drop: 360,
-  /** Delay between the blobs' drops. */
-  stagger: 60,
+  /** Fall time of the hat on the loading screen. */
+  drop: 380,
   /** Flight from the stage to the title bar icon. */
   fly: 540,
-  /** Glow behind the intro coming up, from the window's first frame until the last blob has landed. */
-  glow: 2800,
-  /** Idling blobs easing back to rest before they take off. */
+  /** The hat sitting down in the title bar before the real icon takes over. */
+  plop: 160,
+  /** Glow behind the intro coming up, from the window's first frame until the hat has greeted you. */
+  glow: 2200,
+  /** An idling hat easing back to rest before it takes off. */
   settle: 120,
-  /** Backdrop fade, over the take-off and the whole flight: the app is fully in as the blobs land. */
+  /** Backdrop fade, over the take-off and the whole flight: the app is fully in as the hat lands. */
   revealEase: 'cubic-bezier(0.45, 0, 0.25, 1)',
   /** No #root changes for this long means the app has settled. */
   quiet: 100,

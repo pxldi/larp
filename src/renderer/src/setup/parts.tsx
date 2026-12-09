@@ -1,13 +1,13 @@
-// The small pieces every setup step is built from: fields the blobs look at, a command to copy, a status
+// The small pieces every setup step is built from: fields the hat looks at, a command to copy, a status
 // badge, a list to pick one from, buttons. Everything renders inline: the intro's overlay sits above any portal.
 import { Hint } from '@/components/ui/tooltip'
 import { ArrowRight, Check, CircleAlert, CircleDashed, Copy } from 'lucide-react'
 import { createContext, type ReactNode, useContext, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { Dots } from '@/components/dots/Dots'
-import type { LookTarget, Reaction } from '../intro/blobs'
+import type { LookTarget, Reaction } from '../intro/hat'
 
-/** The blobs as the steps use them: where to look, how to react. Quiet under reduced motion. */
+/** The hat as the steps use it: where to look, how to react. Quiet under reduced motion. */
 export interface Look {
   lookAt(t: LookTarget): void
   react(r: Reaction): Promise<void>
@@ -268,7 +268,7 @@ export function Foot({ nav, primary, skip = true }: { nav: Nav; primary?: ReactN
 const quiet: Look = { lookAt: () => {}, react: async () => {} }
 const looks = new WeakMap<object, Look>()
 
-/** The blobs for the steps; one object per stage, and nothing moves under reduced motion. */
+/** The hat for the steps; one object per stage, and nothing moves under reduced motion. */
 export function lookOf(b: { lookAt(t: LookTarget): void; react(r: Reaction): Promise<void> }): Look {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return quiet
   let l = looks.get(b)

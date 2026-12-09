@@ -1,9 +1,9 @@
 // One desk drawn in SVG, in a 200 × 170 box: the chair behind, the blob, the desk in front, the hands on the
 // keyboard. Every pose's parts are drawn once and shown by CSS (office.css) from the desk's data-pose, so a
-// pose change never touches this markup. The blobs are the icon's (intro/geometry.ts), sitting upright.
+// pose change never touches this markup. The blobs are the crew's (crew.ts), sitting upright.
 import { useId } from 'react'
 import type { Session } from '../../../../shared/protocol'
-import { BLOBS, INK, type BlobKind } from '../intro/geometry'
+import { BLOBS, INK, type BlobKind } from './crew'
 import { DeskDeco } from './deco'
 import type { Walker } from './walker'
 

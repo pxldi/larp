@@ -81,11 +81,6 @@ export const clock = (ms: number): string => {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 }
 
-/**
- * Above the chat box while Claude works: the blobs, what is happening right now ("Running a command",
- * "Editing server.ts", else Claude's own word for it), how long this turn has taken, and behind the
- * chevron the command or file itself.
- */
 /** What the newest unfinished call of the current turn is doing, as the working line's spinner shows it. */
 export function currentKind(items: TranscriptItem[]): ActivityKind {
   const done = new Set<string>()
@@ -103,6 +98,11 @@ export function currentKind(items: TranscriptItem[]): ActivityKind {
   return kindOf(id && !done.has(id) ? tool : null)
 }
 
+/**
+ * Above the chat box while Claude works: the dot-matrix pattern for the kind of work, what is happening right now ("Running a command",
+ * "Editing server.ts", else Claude's own word for it), how long this turn has taken, and behind the
+ * chevron the command or file itself.
+ */
 export function WorkingLine({
   items,
   word,

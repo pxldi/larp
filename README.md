@@ -276,8 +276,8 @@ switch) and `nav: false` (off until the person switches it on).
 `LARP_JIRA_READONLY=1` refuses every write to a tracker (status, comments, sub-tasks, assignee): use
 it for trying things against a real board.
 
-On the first start the three blobs of the icon drop in, greet you and become the icon; every later start
-shows them as a short loading screen that flies into the title bar once the app is ready.
+On the first start the hat of the icon drops in, looks around, greets you and becomes the icon; every later start
+shows it as a short loading screen that flies into the title bar once the app is ready.
 `LARP_INTRO=1` plays the first-start intro again. The demo gets the loading screen, never the intro.
 
 ## CLI

@@ -46,7 +46,7 @@ createRoot(document.getElementById('root')!).render(
     <Motion>
       <TooltipProvider delayDuration={350} skipDelayDuration={150}>
         <App />
-        <Arrival setup={({ blobs, done }) => <Steps look={lookOf(blobs)} finish={done} />} />
+        <Arrival setup={({ hat, done }) => <Steps look={lookOf(hat)} finish={done} />} />
         <SetupHost intro={firstStart} />
       </TooltipProvider>
     </Motion>

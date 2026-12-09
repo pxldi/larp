@@ -1,7 +1,7 @@
 // What stands on a desk besides the laptop: something on the left, a drink and a plant on the right. Each
 // desk picks its own from its session id, so the office looks lived in and a desk keeps its look.
 // Drawn in the desk's 200 × 170 units; the desk top is at y 101.
-import { BLOBS } from '../intro/geometry'
+import { BLOBS } from './crew'
 
 /** A small stable number from a session id. */
 function seed(id: string): number {
@@ -80,14 +80,15 @@ function Left({ n }: { n: number }) {
           <path d="M32 94 q5 -4 9 1" stroke="#d29c1f" strokeWidth="1.5" fill="none" />
         </g>
       )
-    case 4: // A framed picture of the three blobs.
+    case 4: // A framed picture of the hat (LARP's icon).
       return (
         <g transform="rotate(-6 40 86)">
           <rect x="27" y="72" width="26" height="29" rx="2.5" fill="var(--o-laptop-edge)" />
-          <rect x="30" y="75" width="20" height="23" rx="1.5" fill="var(--o-sky-flat)" />
-          <circle cx="37" cy="90" r="5" fill={BLOBS.clay.color} />
-          <circle cx="43.5" cy="85" r="3.2" fill={BLOBS.amber.color} />
-          <circle cx="44.5" cy="92" r="2.4" fill={BLOBS.blue.color} />
+          <rect x="30" y="75" width="20" height="23" rx="1.5" fill="#1d1e23" />
+          <ellipse cx="40" cy="94.2" rx="8" ry="1.7" fill="#a95a3b" />
+          <path d="M34.6 94 C36 88 37.6 82.4 40 79.2 C41.8 76.8 44.6 76.6 46.2 78.6 C44.2 77.9 42.8 78.7 42.3 80.2 C41.5 84 42.6 89 45.2 94 Z" fill="#e08a65" />
+          <circle cx="38.7" cy="88.6" r="0.75" fill="#1b1c20" />
+          <circle cx="41.5" cy="88.6" r="0.75" fill="#1b1c20" />
         </g>
       )
     case 5: // A little globe.

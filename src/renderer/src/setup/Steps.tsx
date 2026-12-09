@@ -1,5 +1,5 @@
 // The setup's frame: which step shows, the step rail to jump between them, and the slide from one to the next.
-// Used under the intro's blobs on the first start and in the setup overlay later.
+// Used under the intro's hat on the first start and in the setup overlay later.
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -45,7 +45,7 @@ export function Steps({ look, start = 'agents', finish }: { look: Look; start?: 
   ]
   return (
     <LookContext.Provider value={look}>
-      {/* A fixed height, so the blobs above stay put while the card grows and shrinks from step to step. */}
+      {/* A fixed height, so the hat above stays put while the card grows and shrinks from step to step. */}
       <div ref={frame} data-setup className="no-drag h-[580px] w-[580px] max-w-[calc(100vw-40px)]">
         <div className="mb-3.5 flex items-center justify-center">
           {STEPS.map((s, i) => {
