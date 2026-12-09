@@ -12,6 +12,7 @@ import {
   linkReviews,
   newReviewId,
   parseReviewHref,
+  placeComment,
   rangeKey,
   type Review,
   type ReviewComment,
@@ -243,5 +244,46 @@ describe('review bits', () => {
       ['rv-1a2b']
     )
     assert.deepEqual(await store.list('other'), [])
+  })
+})
+
+describe('where a comment sits', () => {
+  const at = { from: 'a'.repeat(40), to: 'b'.repeat(40) }
+  const file = (pre: string[]) =>
+    parseDiff(
+      [
+        'diff --git a/src/a.ts b/src/a.ts',
+        '--- a/src/a.ts',
+        '+++ b/src/a.ts',
+        `@@ -1,3 +1,${pre.length + 4} @@`,
+        ...pre.map((l) => `+${l}`),
+        ' one',
+        '-two',
+        '+TWO',
+        '+2.5',
+        ' three'
+      ].join('\n')
+    )[0]
+  const c = comment({
+    n: 1,
+    start: 2,
+    end: 3,
+    at,
+    lines: [
+      { kind: 'del', text: 'two', old: 2, new: null },
+      { kind: 'add', text: 'TWO', old: null, new: 2 },
+      { kind: 'add', text: '2.5', old: null, new: 3 }
+    ]
+  })
+
+  test('on the diff it was made on, by its line numbers', () => {
+    assert.deepEqual(placeComment(c, file([]), at), { first: 2, last: 3 })
+  })
+
+  test('on another diff, by its text, the run nearest its old place', () => {
+    // x, y, one, -two, TWO, 2.5, three: the commented lines moved down by two.
+    assert.deepEqual(placeComment(c, file(['x', 'y']), { from: 'c'.repeat(40), to: null }), { first: 4, last: 5 })
+    assert.equal(placeComment({ ...c, path: 'src/b.ts' }, file([]), at), null)
+    assert.equal(placeComment(c, { ...file([]), hunks: [] }, { from: 'c'.repeat(40), to: null }), null)
   })
 })

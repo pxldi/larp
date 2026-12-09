@@ -5,6 +5,10 @@ import { useCallback, useSyncExternalStore } from 'react'
 export interface Quote {
   id: string
   text: string
+  /** Sent as it is, not as a blockquote: a review message from the Changes tab. */
+  raw?: boolean
+  /** What its chip says instead of the text's first line. */
+  label?: string
 }
 
 const NONE: Quote[] = []
@@ -45,11 +49,13 @@ const listeners = (m: Map<string, Set<() => void>>, session: string, f: () => vo
   return () => m.get(session)?.delete(f)
 }
 
-export function addQuote(session: string, text: string): void {
+export function addQuote(session: string, text: string, opts: { raw?: boolean; label?: string; replace?: (q: Quote) => boolean } = {}): void {
   const t = text.trim()
   if (!t) return
-  const list = quotesOf(session)
-  if (!list.some((q) => q.text === t)) put(session, [...list, { id: crypto.randomUUID(), text: t }])
+  // `replace`: a newer review message takes the place of the one still waiting for the same review.
+  const list = opts.replace ? quotesOf(session).filter((q) => !opts.replace!(q)) : quotesOf(session)
+  if (!list.some((q) => q.text === t)) put(session, [...list, { id: crypto.randomUUID(), text: t, ...(opts.raw ? { raw: true } : {}), ...(opts.label ? { label: opts.label } : {}) }])
+  else if (list !== quotesOf(session)) put(session, list)
   // Focus goes to the composer even for a quote that is there already.
   for (const f of added.get(session) ?? []) f()
 }

@@ -31,6 +31,15 @@ export interface ReviewRange {
   label: string
 }
 
+/**
+ * What the range picker asks for: the worktree view, one commit, the commits from `a` to `b` (both included),
+ * `a` and everything after it, or a range as typed.
+ */
+export type RangePick = { kind: 'worktree' } | { kind: 'commit'; a: string } | { kind: 'range'; a: string; b: string } | { kind: 'since'; a: string } | { kind: 'text'; text: string }
+
+/** What a root commit's diff starts from: git's empty tree (sha1 repositories), hg's null revision. */
+export const rootParent = (vcs: Vcs): string => (vcs === 'hg' ? '0'.repeat(40) : '4b825dc642cb6eb9a060e54bf8d69288fbee4904')
+
 /** The key a review is found by: the worktree view keeps its review while the base moves. */
 export const rangeKey = (r: Pick<ReviewRange, 'kind' | 'from' | 'to'>): string => (r.kind === 'worktree' ? 'worktree' : `${r.from}..${r.to ?? 'wc'}`)
 
@@ -244,4 +253,40 @@ export interface ReviewsApi {
   remove(session: string, id: string): Promise<void>
   /** Called when a session's reviews changed. */
   onChange(f: (session: string) => void): () => void
+}
+
+// ---- Where a comment sits in the diff shown
+
+/** The rows of a file's diff in one list, as Changes draws them without the hunk headers. */
+export const rowsOf = (f: DiffFile): AnchorLine[] => f.hunks.flatMap((h) => h.lines)
+
+/** The rows a comment covers in this file's diff (indexes into rowsOf), or null when it is not in it. */
+export function placeComment(
+  c: Pick<ReviewComment, 'path' | 'side' | 'start' | 'end' | 'lines' | 'at'>,
+  f: DiffFile,
+  at: { from: string; to: string | null }
+): { first: number; last: number } | null {
+  if (c.path !== f.path) return null
+  const rows = rowsOf(f)
+  const side = c.side
+  const no = (l: AnchorLine): number | null => (side === 'new' ? l.new : l.old)
+  // Made on this very diff: the line numbers hold.
+  if (c.at.from === at.from && c.at.to === at.to) {
+    const first = rows.findIndex((l) => no(l) === c.start)
+    const last = rows.findIndex((l) => no(l) === c.end)
+    return first >= 0 && last >= first ? { first, last } : null
+  }
+  // Another step or range: the same lines by their text, the run nearest the old line number.
+  const want = c.lines.filter((l) => (side === 'new' ? l.kind !== 'del' : l.kind !== 'add')).map((l) => l.text)
+  if (!want.length) return null
+  const on = rows.map((l, i) => ({ l, i })).filter(({ l }) => no(l) != null)
+  let best: { first: number; last: number; d: number } | null = null
+  for (let k = 0; k + want.length <= on.length; k++) {
+    if (!want.every((t, j) => on[k + j].l.text === t)) continue
+    // A run must be consecutive lines of the file.
+    if (no(on[k + want.length - 1].l)! - no(on[k].l)! !== want.length - 1) continue
+    const d = Math.abs(no(on[k].l)! - c.start)
+    if (!best || d < best.d) best = { first: on[k].i, last: on[k + want.length - 1].i, d }
+  }
+  return best && { first: best.first, last: best.last }
 }

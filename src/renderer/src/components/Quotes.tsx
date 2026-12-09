@@ -3,7 +3,7 @@
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Hint } from '@/components/ui/tooltip'
 import { addQuote, removeQuote, type Quote } from '@/lib/quotes'
-import { Copy, FileCode, Reply, TextQuote, X } from 'lucide-react'
+import { Copy, FileCode, MessageSquareCode, Reply, TextQuote, X } from 'lucide-react'
 import { micromark } from 'micromark'
 import { gfm, gfmHtml } from 'micromark-extension-gfm'
 import { useEffect, useRef, useState } from 'react'
@@ -237,10 +237,10 @@ export function QuoteChips({ session, quotes }: { session: string; quotes: Quote
   return (
     <>
       {quotes.map((q) => (
-        <span key={q.id} data-quote-chip className="flex h-7 max-w-[360px] min-w-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[12px]">
-          <Reply size={12} className="shrink-0 text-fg-3" />
-          <Hint label={q.text.length > 400 ? `${q.text.slice(0, 400)} …` : q.text} className="line-clamp-6">
-            <span className="min-w-0 truncate text-fg-2">{quoteLine(q.text)}</span>
+        <span key={q.id} data-quote-chip={q.raw ? 'raw' : ''} className="flex h-7 max-w-[360px] min-w-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[12px]">
+          {q.raw ? <MessageSquareCode size={12} className="shrink-0 text-brand" /> : <Reply size={12} className="shrink-0 text-fg-3" />}
+          <Hint label={q.text.length > 400 ? `${q.text.slice(0, 400)} …` : q.text} className={q.raw ? 'line-clamp-[14] max-w-[460px] font-mono text-[11px]' : 'line-clamp-6'}>
+            <span className={['min-w-0 truncate', q.raw ? 'font-medium text-fg' : 'text-fg-2'].join(' ')}>{q.label ?? quoteLine(q.text)}</span>
           </Hint>
           <button
             aria-label="Remove quote"

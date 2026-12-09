@@ -5,8 +5,8 @@
 import { execFile } from 'node:child_process'
 import { readFile, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { type DiffFile, parseDiff } from '../../shared/files.mts'
-import type { ReviewRange, Rev, Vcs } from '../../shared/review.mts'
+import { type Changes, type DiffFile, parseDiff, type Revisions } from '../../shared/files.mts'
+import { type RangePick, type ReviewRange, type Rev, rootParent, type Vcs } from '../../shared/review.mts'
 
 export interface Repo {
   vcs: Vcs
@@ -54,9 +54,8 @@ const hg = (cwd: string, args: string[]): Promise<string | null> =>
   run('hg', cwd, ['--noninteractive', '--config', 'ui.paginate=false', ...args], { HGPLAIN: '1', HGENCODING: 'utf-8' })
 
 const GIT_DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-M']
-/** git's empty tree, the "parent" of a root commit (sha1 repositories). */
-const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
-const HG_NULL = '0'.repeat(40)
+const EMPTY_TREE = rootParent('git')
+const HG_NULL = rootParent('hg')
 
 /** A file that is not under version control, as an added file of a diff. */
 async function untrackedFile(dir: string, path: string): Promise<DiffFile> {
@@ -266,9 +265,6 @@ export const adapterOf = (r: Repo): Adapter => (r.vcs === 'hg' ? hgAdapter : git
 
 // ---- What a typed or clicked range means
 
-/** What the picker asks for: one commit, the commits from `a` to `b` (both included), or `a` and everything after. */
-export type Pick = { kind: 'worktree' } | { kind: 'commit'; a: string } | { kind: 'range'; a: string; b: string } | { kind: 'since'; a: string } | { kind: 'text'; text: string }
-
 function label(vcs: Vcs, kind: ReviewRange['kind'], from: string, to: string | null, commits: Rev[], base?: string): string {
   const s = (n: string): string => shortOf(vcs, n)
   if (kind === 'worktree') return `the working copy against ${base ?? 'its base'} (${s(from)})`
@@ -285,7 +281,7 @@ function label(vcs: Vcs, kind: ReviewRange['kind'], from: string, to: string | n
  * after A up to B, from the point both share. `A..` is everything after A, uncommitted changes included.
  * Throws a message for the picker when the text names nothing.
  */
-export async function resolveRange(r: Repo, p: Pick): Promise<{ range: ReviewRange; commits: Rev[] }> {
+export async function resolveRange(r: Repo, p: RangePick): Promise<{ range: ReviewRange; commits: Rev[] }> {
   const a = adapterOf(r)
   const make = async (kind: ReviewRange['kind'], from: string, to: string | null, base?: string): Promise<{ range: ReviewRange; commits: Rev[] }> => {
     const commits = await a.commits(r, from, to)
@@ -329,4 +325,31 @@ export async function resolveRange(r: Repo, p: Pick): Promise<{ range: ReviewRan
   const set = await a.revset(r, text)
   if (set?.length) return make('range', await a.parent(r, set[0]), set[set.length - 1])
   throw new Error(`No revision ${text}.`)
+}
+
+// ---- What Changes shows
+
+/** The diff of a range as Changes. `to` null: the working copy. */
+export async function rangeChanges(r: Repo, from: string, to: string | null): Promise<Changes> {
+  const a = adapterOf(r)
+  const branch = await a.branch(r)
+  const base = { ref: to ? shortOf(r.vcs, to) : 'working copy', commit: shortOf(r.vcs, from) }
+  const d = await a.diff(r, from, to)
+  if (!d) return { root: r.dir, base, branch, files: [], more: 0, error: `${r.vcs} diff failed.` }
+  return { root: r.dir, base, branch, files: d.files, more: d.more, error: null }
+}
+
+/** The worktree view of a Mercurial repository: the working copy against `ancestor(., default)`. */
+export async function hgWorktree(r: Repo): Promise<Changes> {
+  const b = await hgAdapter.base(r)
+  const from = b?.node ?? (await hgAdapter.head(r)) ?? HG_NULL
+  const c = await rangeChanges(r, from, null)
+  return { ...c, base: { ref: b?.ref ?? '.', commit: shortOf('hg', from) } }
+}
+
+export async function revisions(r: Repo | null, limit = 30): Promise<Revisions> {
+  if (!r) return { vcs: null, branch: null, base: null, revs: [], error: 'Not a git or Mercurial repository.' }
+  const a = adapterOf(r)
+  const [branch, base, revs] = await Promise.all([a.branch(r), a.base(r), a.log(r, limit)])
+  return { vcs: r.vcs, branch, base, revs, error: null }
 }

@@ -60,3 +60,8 @@ test('> in a code fence is not a quote', () => {
   const text = 'look:\n```\n> not a quote\n```'
   assert.deepEqual(splitQuotes(text), [{ quote: false, text }])
 })
+
+test('a raw quote (a review) goes out as it is, fences and all, before the quotes after it', () => {
+  const review = 'Code review rv-1a2b of commit 1234567, 1 comment:\n\n**R1** a.ts:3 (nit)\n```typescript\nx()\n```\nName it.'
+  assert.equal(withQuotes([{ text: `\n${review}\n`, raw: true }, { text: 'one' }], 'Thanks'), `${review}\n\n> one\n\nThanks`)
+})

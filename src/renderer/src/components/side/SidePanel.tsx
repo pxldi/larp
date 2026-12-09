@@ -50,7 +50,7 @@ export interface SideEntry {
  * a new one plugs in here.
  */
 export const SIDE_TABS: SideEntry[] = [
-  { id: 'changes', label: 'Changes', Icon: FileDiff, keys: KEYS.sideChanges, Body: ({ s, state }) => <Changes s={s} focus={state.diff} /> },
+  { id: 'changes', label: 'Changes', Icon: FileDiff, keys: KEYS.sideChanges, Body: ({ s, state }) => <Changes s={s} state={state} /> },
   { id: 'browser', label: 'Browser', Icon: Globe, keys: KEYS.sideBrowser, Body: BrowserTab },
   {
     id: 'files',
