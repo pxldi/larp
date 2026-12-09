@@ -58,15 +58,52 @@ export type CommentKind = 'issue' | 'question' | 'nit'
 export const KINDS: CommentKind[] = ['issue', 'question', 'nit']
 
 /**
- * `open` waits for an answer; after one, the reviewer marks it `done` (fixed) or `discuss` (send it again in the
- * follow-up), or `resolved` (settled without a fix). Phase 1 stored only open and resolved, so a stored review
- * needs no conversion; `migrateReview` maps anything else to open.
+ * `open` waits for an answer. The session's agent answers with review_reply: `addressed` (fixed, often with a
+ * commit) or `wontfix` (left as it is, with a reason). The reviewer then marks it `done` (fixed) or `discuss`
+ * (send it again in the follow-up), or `resolved` (settled without a fix). Phase 1 stored only open and
+ * resolved, so a stored review needs no conversion; `migrateReview` maps anything else to open.
  */
-export type CommentStatus = 'open' | 'resolved' | 'done' | 'discuss'
-export const STATUSES: CommentStatus[] = ['open', 'discuss', 'done', 'resolved']
-/** Still waiting for something: the toggle's count and the Open filter. */
+export type CommentStatus = 'open' | 'resolved' | 'done' | 'discuss' | 'addressed' | 'wontfix'
+export const STATUSES: CommentStatus[] = ['open', 'discuss', 'addressed', 'wontfix', 'done', 'resolved']
+/** Still waiting for the session: the toggle's count, the Open filter, the board badge and the archive warning. */
 export const isOpen = (s: CommentStatus): boolean => s === 'open' || s === 'discuss'
-export const STATUS_LABEL: Record<CommentStatus, string> = { open: 'open', discuss: 'discuss further', done: 'done', resolved: 'resolved' }
+export const STATUS_LABEL: Record<CommentStatus, string> = {
+  open: 'open',
+  discuss: 'discuss further',
+  addressed: 'addressed',
+  wontfix: "won't fix",
+  done: 'done',
+  resolved: 'resolved'
+}
+/** The statuses the session's agent may set with review_reply; the reviewer's own stay with the reviewer. */
+export const AGENT_STATUSES = ['addressed', 'wontfix'] as const
+export type AgentStatus = (typeof AGENT_STATUSES)[number]
+
+/** One answer under a comment: the session's agent (review_reply) or the reviewer in the panel. */
+export interface ReviewReply {
+  by: 'agent' | 'user'
+  /** ms */
+  at: number
+  /** Markdown. */
+  text: string
+  /** The commit that addresses the comment, a full hash. */
+  commit?: string | null
+}
+/** A reply's text, at most. */
+export const REPLY_MAX = 4000
+/** Replies under one comment, at most. */
+export const REPLIES_MAX = 100
+
+/** Open comments over all of a session's reviews: the Changes toggle, the board badge, the archive warnings. */
+export const openCount = (reviews: Pick<Review, 'comments'>[]): number => reviews.reduce((n, r) => n + r.comments.filter((c) => isOpen(c.status)).length, 0)
+
+/** The warning when a session with open review comments is archived; null when it has none. */
+export function openWarning(reviews: Pick<Review, 'id' | 'comments'>[]): string | null {
+  const open = reviews.map((r) => ({ id: r.id, ns: r.comments.filter((c) => isOpen(c.status)).map((c) => `R${c.n}`) })).filter((r) => r.ns.length)
+  const n = open.reduce((a, r) => a + r.ns.length, 0)
+  if (!n) return null
+  return `This session has ${n === 1 ? '1 open review comment' : `${n} open review comments`} (${open.map((r) => `${r.id}: ${r.ns.join(', ')}`).join('; ')}).`
+}
 
 /** One diff row a comment covers, as it was shown. */
 export interface AnchorLine {
@@ -101,6 +138,10 @@ export interface ReviewComment {
   updated: number
   /** When it last went out in a "Send review" message; null before. */
   sent: number | null
+  /** Who wrote it: the session's agent (review_show), or the reviewer in the panel when left out. */
+  by?: 'agent'
+  /** Answers under it, oldest first. Always an array once read through migrateReview. */
+  replies?: ReviewReply[]
 }
 
 export interface Review {
@@ -121,6 +162,10 @@ export interface Review {
   comments: ReviewComment[]
   /** Files ticked as viewed: path -> diffHash of the file then. A file whose diff changed shows unticked. */
   viewed: Record<string, string>
+  /** A title the session's agent gave it (review_show). */
+  title?: string
+  /** The session's agent made it with review_show. */
+  by?: 'agent'
 }
 
 /**
@@ -136,8 +181,46 @@ export function migrateReview(raw: unknown): Review | null {
     comments: x.comments.map((c) => ({
       ...c,
       status: STATUSES.includes(c?.status) ? c.status : 'open',
-      sent: typeof c?.sent === 'number' ? c.sent : null
+      sent: typeof c?.sent === 'number' ? c.sent : null,
+      replies: Array.isArray(c?.replies) ? c.replies.filter(validReply) : []
     }))
+  }
+}
+
+const validReply = (x: unknown): x is ReviewReply => {
+  const r = x as ReviewReply
+  return !!r && (r.by === 'agent' || r.by === 'user') && typeof r.at === 'number' && typeof r.text === 'string'
+}
+
+const replyKey = (r: ReviewReply): string => `${r.by}|${r.at}|${r.text}`
+
+/**
+ * A review the panel puts, laid over the one stored. The panel writes its whole copy, which can be older than
+ * a write from the session's agent (review_reply, review_show) in between: per comment the newer one wins,
+ * replies from both are kept, and comments added after the copy was taken (an R number from its `next` up)
+ * stay. A comment the panel deleted (below its `next`) stays deleted.
+ */
+export function mergeReview(stored: Review | undefined, incoming: Review): Review {
+  if (!stored) return incoming
+  const mine = new Map(stored.comments.map((c) => [c.n, c]))
+  const comments = incoming.comments.map((c) => {
+    const s = mine.get(c.n)
+    if (!s) return c
+    const win = s.updated > c.updated ? s : c
+    const seen = new Set<string>()
+    const replies = [...(s.replies ?? []), ...(c.replies ?? [])]
+      .filter((r) => !seen.has(replyKey(r)) && !!seen.add(replyKey(r)))
+      .sort((a, b) => a.at - b.at)
+    return { ...win, replies }
+  })
+  const added = stored.comments.filter((c) => c.n >= incoming.next)
+  return {
+    ...incoming,
+    title: incoming.title ?? stored.title,
+    by: incoming.by ?? stored.by,
+    next: Math.max(incoming.next, stored.next),
+    updated: Math.max(incoming.updated, stored.updated),
+    comments: [...comments, ...added]
   }
 }
 
@@ -506,6 +589,23 @@ export function relocate(
   return gone
 }
 
+/**
+ * Where a comment sits in its file's current text (null: not readable as text), with the file at the
+ * review's head (`head`) as the starting point: a comment made on one step of a range counts its lines in that
+ * commit, and at the head they may sit elsewhere already. Not found there (made on uncommitted lines), its own
+ * numbers stand. Undefined when the current text is unknown (too large, binary): the comment stays unplaced.
+ */
+export function locate(
+  c: Pick<ReviewComment, 'side' | 'start' | 'end' | 'lines' | 'before' | 'after'>,
+  text: string | null | undefined,
+  head: string | null | undefined
+): Anchored | undefined {
+  if (text === undefined) return undefined
+  const was = head != null ? relocate(c, head) : null
+  const base = was && (was.state === 'here' || was.state === 'moved') ? was.start : c.start
+  return relocate(c, text, base)
+}
+
 export type Anchor = Pick<ReviewComment, 'path' | 'oldPath' | 'side' | 'start' | 'end' | 'lines' | 'before' | 'after'>
 
 /** The comment's anchor for rows `a`..`b` of a file's diff: the side its numbers count in, the rows, the context. */
@@ -573,4 +673,58 @@ export function placeComment(
     if (!best || d < best.d) best = { first: on[k].i, last: on[k + want.length - 1].i, d, at: no(on[k].l)! }
   }
   return best && { first: best.first, last: best.last, state: best.at === c.start ? 'here' : 'moved' }
+}
+
+// ---- review_show in the chat
+
+export const REVIEW_SHOW = 'review_show'
+/** The MCP server's name in the config wusel hands the CLIs. */
+const SERVER = 'wusel'
+
+/** A value agy may log JSON-encoded a second time ("\"wusel\""). */
+function unquote(v: unknown): unknown {
+  if (typeof v !== 'string' || !/^\s*["{[]/.test(v)) return v
+  try {
+    return JSON.parse(v)
+  } catch {
+    return v
+  }
+}
+
+/**
+ * The arguments of a review_show call, or null for any other call. Claude Code names the tool
+ * `mcp__wusel__review_show`; agy logs every MCP call as `call_mcp_tool` with the server, tool and arguments.
+ */
+export function reviewShowArgs(c: { tool: string; args: Record<string, unknown> }): Record<string, unknown> | null {
+  if (c.tool === `mcp__${SERVER}__${REVIEW_SHOW}`) return c.args
+  if (c.tool !== 'call_mcp_tool' || unquote(c.args.ServerName) !== SERVER || unquote(c.args.ToolName) !== REVIEW_SHOW) return null
+  const a = unquote(c.args.Arguments)
+  return a && typeof a === 'object' && !Array.isArray(a) ? (a as Record<string, unknown>) : {}
+}
+
+export const isReviewShowCall = (c: { tool: string; args: Record<string, unknown> }): boolean => reviewShowArgs(c) != null
+
+/** What review_show answers: enough for its chat card to open the review without the store. */
+export interface ReviewShown {
+  review: string
+  /** The folder the review's paths count from (Changes' root for it). */
+  root: string
+  range: ReviewRange
+  title: string | null
+  comments: number
+}
+
+/** The answer of a finished review_show call; null while it runs or when it failed. */
+export function reviewShown(c: { result?: { ok: boolean; text: string } }): ReviewShown | null {
+  const text = c.result?.ok ? c.result.text : null
+  if (!text) return null
+  for (const t of [text, text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)]) {
+    try {
+      const r = JSON.parse(t) as ReviewShown
+      if (r && typeof r.review === 'string' && /^rv-[0-9a-f]{4}$/.test(r.review) && typeof r.root === 'string' && r.range && typeof r.range.from === 'string') return r
+    } catch {
+      /* next */
+    }
+  }
+  return null
 }

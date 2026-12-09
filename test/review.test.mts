@@ -19,7 +19,7 @@ import {
   reviewHref,
   reviewMessage
 } from '../shared/review.mts'
-import { ReviewStore } from '../src/main/reviews.mts'
+import { ReviewStore } from '../shared/review-store.mts'
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'wusel-review-')))
 after(() => rmSync(tmp, { recursive: true, force: true }))

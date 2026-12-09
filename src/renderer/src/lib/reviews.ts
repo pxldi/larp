@@ -1,7 +1,7 @@
 // A session's reviews in the renderer: loaded from main once, changed here and written back through main,
 // which keeps them in wusel's state folder. Changes and the chat's R chips read the same list.
 import { useCallback, useSyncExternalStore } from 'react'
-import { newReviewId, type RangePick, type Review, type ReviewComment, type ReviewRange } from '../../../../shared/review.mts'
+import { newReviewId, openCount, type RangePick, type Review, type ReviewComment, type ReviewRange } from '../../../../shared/review.mts'
 import { setSide } from './sidepanel'
 
 const NONE: Review[] = []
@@ -89,8 +89,15 @@ export function withComment(r: Review, c: Omit<ReviewComment, 'n' | 'created' | 
 /** Open Changes on a review and scroll to one of its comments (an R chip in the chat). */
 export function openReview(session: string, id: string, n: number): void {
   const r = reviewsOf(session).find((x) => x.id === id)
-  if (!r) return
-  // On the review's own repository, whichever one Changes shows now.
+  if (r) showReview(session, r, n)
+}
+
+/**
+ * Open Changes in review mode on a review: its repository, whichever one Changes shows now, and its range;
+ * with `n`, scrolled to that comment. Needs only what the review names, so a card works before this window
+ * loaded the session's reviews.
+ */
+export function showReview(session: string, r: Pick<Review, 'id' | 'root' | 'range'>, n?: number): void {
   setSide(session, () => ({
     open: true,
     tab: 'changes',
@@ -98,9 +105,28 @@ export function openReview(session: string, id: string, n: number): void {
     range: r.range.kind === 'worktree' ? null : r.range,
     step: null,
     reviewing: true,
-    jump: { review: id, n, at: Date.now() }
+    ...(n != null ? { jump: { review: r.id, n, at: Date.now() } } : {})
   }))
   dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))
+}
+
+/** Open comments over the reviews of several sessions (a ticket's sessions on the board), live. */
+export function useOpenCount(sessions: string[]): number {
+  const key = sessions.join('\n')
+  const subscribe = useCallback(
+    (f: () => void) => {
+      const ids = key ? key.split('\n') : []
+      for (const s of ids) {
+        if (!subs.has(s)) subs.set(s, new Set())
+        subs.get(s)!.add(f)
+      }
+      return () => {
+        for (const s of ids) subs.get(s)?.delete(f)
+      }
+    },
+    [key]
+  )
+  return useSyncExternalStore(subscribe, () => (key ? openCount(key.split('\n').flatMap((s) => reviewsOf(s))) : 0))
 }
 
 /**

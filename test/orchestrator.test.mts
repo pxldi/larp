@@ -27,6 +27,7 @@ import { isHelperNote, withoutBrief } from '../shared/subsessions.mts'
 import { summarizeChecks } from '../daemon/git.mts'
 import { roleArgs } from '../daemon/claude-cli.mts'
 import { capItems, toolsFor } from '../daemon/mcp.mts'
+import { REVIEW_TOOL_NAMES } from '../daemon/review-mcp.mts'
 
 const at = '2026-01-01T10:00:00Z'
 const mk = (id: string, p: Partial<Session> = {}): Session => ({
@@ -138,7 +139,8 @@ test('prompts and launch flags: placeholders filled; the role prompt and notes f
 })
 
 test('mcp: each kind gets its tools; read_session stops at its cap and says what it left out', () => {
-  const names = (k: Parameters<typeof toolsFor>[0]) => toolsFor(k).map((t) => t.name)
+  // Every kind gets the code review tools (test/review-mcp-server.test.mts); here the rest.
+  const names = (k: Parameters<typeof toolsFor>[0]) => toolsFor(k).map((t) => t.name).filter((n) => !REVIEW_TOOL_NAMES.includes(n))
   assert.deepEqual(names('plain'), ['sessions', 'start_helper', 'message_helper', 'read_session', 'read_report', 'wait_for_helpers', 'stop_helper', 'archive_self'])
   assert.ok(names('orchestrator').includes('open_gate') && names('orchestrator').includes('mark_verified'))
   assert.ok(!names('orchestrator').includes('ask_lead'))

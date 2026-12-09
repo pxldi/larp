@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test } from 'node:test'
-import { adapterOf, findRepo, isNode, type Repo, resolveRange } from '../src/main/vcs.mts'
+import { adapterOf, findRepo, isNode, type Repo, resolveRange } from '../shared/vcs.mts'
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'wusel-vcs-')))
 after(() => rmSync(tmp, { recursive: true, force: true }))

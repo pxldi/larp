@@ -12,7 +12,7 @@ import { linkTickets, TicketContext } from '@/lib/tickets'
 import { FileSession, linkFiles, urlTransform } from '@/lib/filelinks'
 import { useReviews } from '@/lib/reviews'
 import { linkReviews, parseReviewHref } from '../../../../shared/review.mts'
-import { ReviewCardText, useReviewCard } from './ReviewCard'
+import { ReviewCardText, ReviewShowCard, useReviewCard } from './ReviewCard'
 import { ReviewChip } from './ReviewChip'
 import { openFile } from '@/lib/sidepanel'
 import { openLink } from '@/lib/browser'
@@ -846,6 +846,10 @@ export function ChatView({
               ) : r.k === 'ask' ? (
                 <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
                   <Call c={r.call} live={live} />
+                </div>
+              ) : r.k === 'review' ? (
+                <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+                  <ReviewShowCard session={id.split('/')[0]} call={r.call} fallback={<ToolRun calls={[r.call]} live={live} />} />
                 </div>
               ) : r.k === 'agents' ? (
                 <div key={r.id} className={['grid gap-2', r.calls.length > 1 ? '@[640px]/pane:grid-cols-2' : '', fresh(r.id) ? 'chat-in' : ''].join(' ')}>

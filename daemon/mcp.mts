@@ -13,6 +13,7 @@ import { ASK_TIMEOUT_MS, crewState, type Delegation, type Kind, kindOf } from '.
 import type { Session, TranscriptItem } from '../shared/protocol.ts'
 import { errorLine, failedExit } from '../shared/exit.mts'
 import { noWorktreeLine } from '../shared/branch.mts'
+import { archiveNote, defaultStore, PLAIN as PLAIN_TEXT, type Plain, type ReviewCtx, reviewCall, REVIEW_TOOL_NAMES, REVIEW_TOOLS } from './review-mcp.mts'
 
 const SOCKET = process.env.WUSEL_SOCKET!
 const ME = process.env.WUSEL_SESSION ?? null
@@ -240,8 +241,11 @@ const TOOLS_FOR: Record<Kind, string[]> = {
 }
 
 /** The tool names a session gets: an orchestrator with subagents only has no start_helper. */
-const namesFor = (kind: Kind, delegation?: Delegation): string[] =>
-  TOOLS_FOR[kind].filter((n) => !(n === 'start_helper' && kind === 'orchestrator' && delegation === 'subagents-only'))
+const namesFor = (kind: Kind, delegation?: Delegation): string[] => [
+  ...TOOLS_FOR[kind].filter((n) => !(n === 'start_helper' && kind === 'orchestrator' && delegation === 'subagents-only')),
+  // Every session may read and answer its own code reviews.
+  ...REVIEW_TOOL_NAMES
+]
 
 async function mine(): Promise<{ kind: Kind; delegation?: Delegation }> {
   if (!ME) return { kind: 'plain' }
@@ -250,7 +254,7 @@ async function mine(): Promise<{ kind: Kind; delegation?: Delegation }> {
 }
 
 export function toolsFor(kind: Kind, delegation?: Delegation): Tool[] {
-  return namesFor(kind, delegation).map((n) => (n === 'start_helper' && kind === 'orchestrator' ? START_ORCHESTRATED : TOOLS.find((t) => t.name === n)!))
+  return namesFor(kind, delegation).map((n) => (n === 'start_helper' && kind === 'orchestrator' ? START_ORCHESTRATED : [...TOOLS, ...REVIEW_TOOLS].find((t) => t.name === n)!))
 }
 
 /** The start of a transcript's last items, capped in total so one read cannot flood the lead. */
@@ -277,6 +281,7 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
       "start_helper is off: this lead runs with subagents only (the user's delegation setting). Use the Agent tool for this piece, or do it yourself; ask the user if it really needs a helper session."
     )
   if (!namesFor(kind, delegation).includes(name)) throw new Error(`${name} is not available to a ${kind} session`)
+  if (REVIEW_TOOL_NAMES.includes(name)) return reviewCall(await reviewCtx(), name, a)
   switch (name) {
     case 'sessions': {
       const all = await api<Session[]>('GET', '/sessions', undefined, true)
@@ -413,10 +418,13 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
       // Only the caller: the daemon refuses any other session (x-wusel-caller must be the session archived).
       if (!ME) throw new Error('only sessions started by wusel can archive themselves')
       const s = await api<Session>('POST', `/sessions/${encodeURIComponent(ME)}/archive-self`)
+      // Open review comments do not stop the archive: the agent hears of them once, here, and can tell the user.
+      const reviews = await archiveNote({ session: ME, store: defaultStore() }).catch(() => null)
       return {
         archive: s.key ?? s.name,
         when: 'when this turn ends',
-        note: 'Finish your reply now and call no more tools. wusel archives this session once the turn ends; a new message from the user calls it off.'
+        note: 'Finish your reply now and call no more tools. wusel archives this session once the turn ends; a new message from the user calls it off.',
+        ...(reviews ? { reviews } : {})
       }
     }
     case 'stop_helper': {
@@ -426,6 +434,13 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
     }
   }
   throw new Error(`unknown tool ${name}`)
+}
+
+/** The review tools' caller: this session, and the folder its Changes tab shows. */
+async function reviewCtx(): Promise<ReviewCtx> {
+  if (!ME) throw new Error('only sessions started by wusel have code reviews')
+  const me = await api<Session>('GET', `/sessions/${encodeURIComponent(ME)}`)
+  return { session: ME, dir: me.worktree?.path ?? me.dir, store: defaultStore() }
 }
 
 /** One tools/call in flight: whether Claude Code cancelled it, and a way to tell it the call is still alive. */
@@ -497,7 +512,8 @@ export function runMcp(): void {
         }
         try {
           const r = await call(name, (m.params?.arguments ?? {}) as Args, ctx)
-          return reply({ content: [{ type: 'text', text: JSON.stringify(r, null, 1) }] })
+          const text = r && typeof r === 'object' && PLAIN_TEXT in r ? (r as Plain)[PLAIN_TEXT] : JSON.stringify(r, null, 1)
+          return reply({ content: [{ type: 'text', text }] })
         } catch (e) {
           return reply({ content: [{ type: 'text', text: (e as Error).message }], isError: true })
         } finally {

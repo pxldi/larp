@@ -10,10 +10,10 @@ import {
   type AnchorState,
   type CommentKind,
   diffHash,
-  isOpen,
+  locate,
+  openCount as countOpen,
   placeComment,
   rangeKey,
-  relocate,
   type Review,
   type ReviewComment,
   type ReviewRange,
@@ -131,7 +131,7 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
     review ??
     (cur && !fixes && revs?.vcs && shown ? makeReview(s.id, { vcs: revs.vcs, root: shown.root ?? here, range: cur, head: cur.to ?? revs.revs[0]?.node ?? cur.from }) : null)
   // The toggle counts this view's review, or every review of the session when this view has none.
-  const openCount = (review ? [review] : reviews).reduce((n, r) => n + r.comments.filter((c) => isOpen(c.status)).length, 0)
+  const openCount = countOpen(review ? [review] : reviews)
   /** The commit the working copy is on now: a review made against an older one has fixes to look at. */
   const headNow = revs?.revs[0]?.node ?? null
   const showFixes = (r: Review): void =>
@@ -178,15 +178,9 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
       const heads = new Map(then)
       const out = new Map<number, Anchored & { path: string }>()
       for (const c of review.comments) {
-        const t = texts.get(pathOf(c))
         // A file it cannot read as text (too large, binary) leaves the comment unplaced, not gone.
-        if (t === undefined) continue
-        // A comment made on one step of the range counts its lines in that commit; at the head they may sit
-        // elsewhere already. Not found there (made on uncommitted lines), its own numbers stand.
-        const h = heads.get(c.path)
-        const was = h != null ? relocate(c, h) : null
-        const base = was && (was.state === 'here' || was.state === 'moved') ? was.start : c.start
-        out.set(c.n, { ...relocate(c, t, base), path: pathOf(c) })
+        const a = locate(c, texts.get(pathOf(c)), heads.get(c.path))
+        if (a) out.set(c.n, { ...a, path: pathOf(c) })
       }
       setNow(out)
     })

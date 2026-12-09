@@ -23,8 +23,8 @@ import {
   rowsOf,
   shortScope
 } from '../shared/review.mts'
-import { ReviewStore } from '../src/main/reviews.mts'
-import { adapterOf, findRepo, rangeChanges, resolveRange } from '../src/main/vcs.mts'
+import { ReviewStore } from '../shared/review-store.mts'
+import { adapterOf, findRepo, rangeChanges, resolveRange } from '../shared/vcs.mts'
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'wusel-fixes-')))
 after(() => rmSync(tmp, { recursive: true, force: true }))
@@ -312,10 +312,10 @@ describe('outcomes and stored reviews', () => {
     )
   })
 
-  test('a phase 1 review reads as it is; an unknown status reads as open', () => {
+  test('a phase 1 review reads as it is, with no replies; an unknown status reads as open', () => {
     const old = { ...review([comment({ n: 1, status: 'resolved' }), comment({ n: 2 })]) }
-    assert.deepEqual(migrateReview(old), old)
-    const odd = migrateReview({ ...old, comments: [{ ...old.comments[0], status: 'wontfix', sent: undefined }] })!
+    assert.deepEqual(migrateReview(old), { ...old, comments: old.comments.map((c) => ({ ...c, replies: [] })) })
+    const odd = migrateReview({ ...old, comments: [{ ...old.comments[0], status: 'later' as never, sent: undefined }] })!
     assert.equal(odd.comments[0].status, 'open')
     assert.equal(odd.comments[0].sent, null)
     assert.equal(migrateReview({ ...old, v: 2 }), null)

@@ -1,7 +1,7 @@
 // The review parts of the Changes tab: the comment editor under the lines it is about, a comment as it shows in
 // the diff, and the list of all comments with "Send review". After the session answered, each comment gets an
 // outcome (done, discuss further, resolved), and Review fixes shows where it sits on the code now.
-import { ArrowLeft, Check, CheckCheck, ChevronRight, FileSymlink, ListChecks, MessageSquareCode, MessagesSquare, Pencil, RotateCcw, Send, Trash2 } from 'lucide-react'
+import { ArrowLeft, Ban, Bot, Check, CheckCheck, ChevronRight, Copy, CornerDownRight, Ellipsis, FileSymlink, ListChecks, MessageSquareCode, MessagesSquare, Pencil, Reply, RotateCcw, Send, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -12,16 +12,20 @@ import {
   type CommentStatus,
   isOpen,
   KINDS,
+  REPLY_MAX,
   type Review,
   type ReviewComment,
+  type ReviewReply,
   reviewHeader,
   reviewMessage,
   STATUS_LABEL,
   where
 } from '../../../../../shared/review.mts'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Hint } from '@/components/ui/tooltip'
+import { ago } from '@/lib/session'
 import { addQuote } from '@/lib/quotes'
-import { saveReview } from '@/lib/reviews'
+import { openChanges, saveReview } from '@/lib/reviews'
 import { openFile } from '@/lib/sidepanel'
 import { ReaderButton } from './Reader'
 
@@ -41,7 +45,8 @@ export function CommentEditor({
   kind: initialKind,
   label,
   onSave,
-  onCancel
+  onCancel,
+  reply
 }: {
   initial?: string
   kind?: CommentKind
@@ -49,6 +54,8 @@ export function CommentEditor({
   label: string
   onSave: (body: string, kind: CommentKind) => void
   onCancel: () => void
+  /** A reply under a comment: no kind to pick. */
+  reply?: boolean
 }) {
   const [body, setBody] = useState(initial ?? '')
   const [kind, setKind] = useState<CommentKind>(initialKind ?? 'issue')
@@ -64,6 +71,7 @@ export function CommentEditor({
     <div data-comment-editor className="review-card my-1.5 rounded-lg border border-[var(--ring)] bg-surface p-2 font-sans shadow-[var(--shadow-card)]">
       <div className="mb-1.5 flex items-center gap-1.5 text-[11px] text-fg-3">
         <span className="min-w-0 flex-1 truncate font-mono">{label}</span>
+        {!reply && (
         <span className="flex rounded-md bg-[var(--border)] p-px">
           {KINDS.map((k) => (
             <button
@@ -79,6 +87,7 @@ export function CommentEditor({
             </button>
           ))}
         </span>
+        )}
       </div>
       <textarea
         ref={box}
@@ -94,8 +103,9 @@ export function CommentEditor({
             onCancel()
           }
         }}
-        rows={3}
-        placeholder="What should change here? Markdown works."
+        rows={reply ? 2 : 3}
+        maxLength={reply ? REPLY_MAX : undefined}
+        placeholder={reply ? 'Your reply. Markdown works.' : 'What should change here? Markdown works.'}
         className="block max-h-[240px] min-h-[64px] w-full resize-y rounded-md border border-line bg-surface-2/50 px-2 py-1.5 text-[12.5px] leading-[1.5] whitespace-pre-wrap text-fg outline-none placeholder:text-fg-3 focus:border-[var(--ring)]"
       />
       <div className="mt-1.5 flex items-center justify-end gap-1.5">
@@ -109,7 +119,7 @@ export function CommentEditor({
           onClick={save}
           className="h-7 rounded-md bg-brand px-2.5 text-[12px] font-medium text-white transition-opacity disabled:opacity-40"
         >
-          {initial ? 'Save' : 'Comment'}
+          {reply ? 'Reply' : initial ? 'Save' : 'Comment'}
         </button>
       </div>
     </div>
@@ -120,6 +130,8 @@ export function CommentEditor({
 export const STATUS_STYLE: Record<CommentStatus, string> = {
   open: 'text-fg-3',
   discuss: 'text-[var(--warn-text)]',
+  addressed: 'text-[var(--blue)]',
+  wontfix: 'text-[var(--amber)]',
   done: 'text-[var(--ok-text)]',
   resolved: 'text-fg-3'
 }
@@ -189,6 +201,40 @@ function Outcomes({ c, put }: { c: ReviewComment; put: (status: CommentStatus) =
   )
 }
 
+/** The replies under a comment: who, when, the commit that addresses it (opens Changes on it), the text. */
+function Replies({ review, replies }: { review: Review; replies: ReviewReply[] }) {
+  if (!replies.length) return null
+  return (
+    <div data-replies className="mt-1.5 space-y-1.5 border-l-2 border-line pl-2">
+      {replies.map((r, i) => (
+        <div key={`${r.at}-${i}`} data-reply={r.by}>
+          <div className="flex h-4 items-center gap-1.5 text-[11px] text-fg-3">
+            {r.by === 'agent' ? <Bot size={11} className="text-brand" /> : <CornerDownRight size={11} />}
+            <span className="font-medium text-fg-2">{r.by === 'agent' ? 'Agent' : 'You'}</span>
+            <Hint label={new Date(r.at).toLocaleString()}>
+              <span>{ago(new Date(r.at).toISOString())}</span>
+            </Hint>
+            {r.commit && (
+              <Hint label={`Open commit ${r.commit.slice(0, 12)} in Changes`}>
+                <button
+                  data-reply-commit={r.commit}
+                  onClick={() => void openChanges(review.session, { root: review.root || null, range: { kind: 'commit', a: r.commit! } })}
+                  className="rounded bg-surface-2 px-1 font-mono text-[10.5px] text-brand transition-colors hover:bg-brand-soft"
+                >
+                  {r.commit.slice(0, review.vcs === 'hg' ? 12 : 7)}
+                </button>
+              </Hint>
+            )}
+          </div>
+          <div className="chat-md review-md mt-0.5">
+            <Markdown remarkPlugins={[remarkGfm]}>{r.text}</Markdown>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /**
  * A comment in the diff, under its last line, or opened in the list. `state` says how it sits on the code now
  * (Review fixes); a changed or outdated one shows the lines it was made on.
@@ -208,6 +254,7 @@ export function CommentCard({
   quote?: boolean
 }) {
   const [editing, setEditing] = useState(false)
+  const [replying, setReplying] = useState(false)
   const el = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!flash || Date.now() - flash > 10_000) return
@@ -229,9 +276,11 @@ export function CommentCard({
         }}
       />
     )
-  const settled = !isOpen(c.status)
+  // Done and resolved are settled; addressed and won't fix wait for the reviewer's outcome.
+  const settled = c.status === 'done' || c.status === 'resolved'
   // Once it went out, the answer decides its outcome: the buttons stay in view.
-  const answered = c.sent != null || c.status === 'done' || c.status === 'discuss'
+  const answered = c.sent != null || (c.status !== 'open' && c.status !== 'resolved')
+  const replies = c.replies ?? []
   return (
     <div
       ref={el}
@@ -243,10 +292,18 @@ export function CommentCard({
       <div className="flex h-5 items-center gap-1.5 text-[11px]">
         <RBadge n={c.n} />
         <span className={['font-medium', KIND_STYLE[c.kind].cls].join(' ')}>{KIND_STYLE[c.kind].label}</span>
+        {c.by === 'agent' && (
+          <span data-comment-by="agent" className="flex items-center gap-0.5 text-fg-3">
+            · <Bot size={11} className="text-brand" /> Agent
+          </span>
+        )}
         {c.status !== 'open' && <span className={STATUS_STYLE[c.status]}>· {STATUS_LABEL[c.status]}</span>}
         {c.status === 'open' && c.sent && <span className="text-fg-3">· sent</span>}
         {state && state.state !== 'here' && <span className={['min-w-0 truncate', STATE_CLS[state.state]].join(' ')}>· {stateLabel(state, c)}</span>}
         <span className="ml-auto flex items-center opacity-0 transition-opacity group-hover/cm:opacity-100 focus-within:opacity-100">
+          <ReaderButton label="Reply" onClick={() => setReplying(true)}>
+            <Reply size={11} />
+          </ReaderButton>
           <ReaderButton label="Edit" onClick={() => setEditing(true)}>
             <Pencil size={11} />
           </ReaderButton>
@@ -269,15 +326,29 @@ export function CommentCard({
       <div className="chat-md review-md mt-1">
         <Markdown remarkPlugins={[remarkGfm]}>{c.body}</Markdown>
       </div>
+      <Replies review={review} replies={replies} />
+      {replying && (
+        <CommentEditor
+          reply
+          label={`Reply to R${c.n}`}
+          onCancel={() => setReplying(false)}
+          onSave={(text) => {
+            put((x) => ({ replies: [...(x.replies ?? []), { by: 'user', at: Date.now(), text }] }))
+            setReplying(false)
+          }}
+        />
+      )}
       {answered && <Outcomes c={c} put={(status) => put(() => ({ status }))} />}
     </div>
   )
 }
 
-type Filter = 'open' | 'discuss' | 'done' | 'resolved' | 'all'
+type Filter = 'open' | 'discuss' | 'answered' | 'done' | 'resolved' | 'all'
 const FILTERS: { f: Filter; label: string; has: (s: CommentStatus) => boolean }[] = [
   { f: 'open', label: 'Open', has: isOpen },
   { f: 'discuss', label: 'Discuss', has: (s) => s === 'discuss' },
+  // The session's answers: addressed or won't fix, waiting for Done or Discuss further.
+  { f: 'answered', label: 'Answered', has: (s) => s === 'addressed' || s === 'wontfix' },
   { f: 'done', label: 'Done', has: (s) => s === 'done' },
   { f: 'resolved', label: 'Resolved', has: (s) => s === 'resolved' },
   { f: 'all', label: 'All', has: () => true }
@@ -361,7 +432,10 @@ export function CommentList({
           <span data-comment-counts className="truncate font-normal text-fg-3">
             {[
               `${openOnes.length} open`,
-              ...(['discuss', 'done', 'resolved'] as const).map((s) => [s, review.comments.filter((c) => c.status === s).length] as const).filter(([, n]) => n).map(([s, n]) => `${n} ${s === 'discuss' ? 'to discuss' : s}`)
+              ...(['discuss', 'addressed', 'wontfix', 'done', 'resolved'] as const)
+                .map((s) => [s, review.comments.filter((c) => c.status === s).length] as const)
+                .filter(([, n]) => n)
+                .map(([s, n]) => `${n} ${s === 'discuss' ? 'to discuss' : STATUS_LABEL[s]}`)
             ].join(' · ')}
           </span>
         </button>
@@ -388,6 +462,24 @@ export function CommentList({
               </button>
             </Hint>
           )}
+          <DropdownMenu>
+            <Hint label="More">
+              <DropdownMenuTrigger asChild>
+                <button data-comment-menu aria-label="More" className="grid size-7 shrink-0 place-items-center rounded-md text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg">
+                  <Ellipsis size={13} />
+                </button>
+              </DropdownMenuTrigger>
+            </Hint>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                data-copy-markdown
+                onSelect={() => window.wusel.copy(reviewMessage(review, shown.length ? shown : review.comments))}
+              >
+                <Copy /> Copy as Markdown
+                <span className="ml-auto pl-3 text-[11px] text-fg-3 tabular-nums">{(shown.length ? shown : review.comments).length}</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Hint
             label={
               ticked.length
@@ -469,6 +561,10 @@ export function CommentList({
                     </Hint>
                   ) : c.status === 'done' ? (
                     <CheckCheck size={13} className="shrink-0 text-[var(--ok-text)]" />
+                  ) : c.status === 'addressed' ? (
+                    <CheckCheck size={13} className="shrink-0 text-[var(--blue)]" />
+                  ) : c.status === 'wontfix' ? (
+                    <Ban size={12} className="shrink-0 text-[var(--amber)]" />
                   ) : (
                     <MessageSquareCode size={13} className="shrink-0 text-fg-3" />
                   )}
