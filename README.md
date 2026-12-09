@@ -109,47 +109,11 @@ Linux with systemd, Node ≥ 23.6 and Claude Code installed.
 ```
 
 That gives you `larp` (CLI), `larp-app` (the app), `larp.desktop` and `larp.service` (the daemon).
-An install that still has agentdash's state and config moves them over on the first start
-(`~/.local/state/agentdash` → `larp`, `~/.config/agentdash` → `larp`).
 
 The icon has one source, `build/larp.svg`, and the wordmark one, `build/wordmark.svg` (in `currentColor`; the
 app draws it inline). `scripts/icons.sh` renders the icon into `build/larp.png` (the window's icon) and
 `build/icons/<size>.png` (what install.sh puts into the icon theme), and writes the wordmark in the two theme
 colours for this README.
-
-### Renamed from wusel
-
-LARP was called wusel until 9 December 2026. Run `./install.sh` once after pulling: it refuses to run
-while the wusel app is open, stops and disables `wusel.service`, removes the `wusel` CLI link,
-`wusel.desktop` and the old icon, and enables `larp.service`. On its first start the daemon (and the app,
-whichever starts first) renames the old folders; sessions that were running when the wusel daemon stopped
-resume. Nothing is copied: on one file system each folder moves whole. If a `larp` folder exists already,
-LARP uses it and leaves the `wusel` one alone, with a warning in the log.
-
-| Before | Now |
-| --- | --- |
-| `wusel` (CLI) | `larp` |
-| `wusel-app` | `larp-app` (`wusel-app` stays as a link to it for one release) |
-| `wusel.service` | `larp.service` |
-| `wusel.desktop`, icon `wusel` | `larp.desktop`, icon `larp` |
-| `~/.config/wusel/` (config, trackers, secrets, the app's own data) | `~/.config/larp/` |
-| `~/.local/state/wusel/` | `~/.local/state/larp/` |
-| `~/.local/share/wusel/` | `~/.local/share/larp/` |
-| `~/.cache/wusel/` | `~/.cache/larp/` |
-| `$XDG_RUNTIME_DIR/wusel.sock` | `$XDG_RUNTIME_DIR/larp.sock` |
-| `WUSEL_*` env vars | `LARP_*` (the old names still work for one release, with a warning) |
-| MCP server `wusel`, tools `mcp__wusel__*` | MCP server `larp`, tools `mcp__larp__*` |
-| `.wusel/gates.json` in a repository | `.larp/gates.json` (the old place is still read for one release) |
-| localStorage `wusel.*`, partitions `persist:wusel-*` | `larp.*`, `persist:larp-*` |
-
-Logins in the browser panel and the web apps move with the config folder. Secrets that the system keyring
-protects stay readable: the keyring entry was made under the app name "wusel", and the file `keyring-name`
-in the config folder keeps LARP reading it. Old transcripts still show their `show_in_panel` and
-`review_show` cards and their helper notes.
-
-Rules in your Claude Code settings that name the old tools, such as `"mcp__wusel__start_helper"` or
-`"mcp__wusel__*"` in `permissions.allow`, no longer match: rename them to `mcp__larp__…`. The same goes for
-shell aliases or scripts that call `wusel`, `wusel-app` or set `WUSEL_*`.
 
 ### Try it without Jira
 

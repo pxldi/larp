@@ -29,14 +29,14 @@ const MODE: Mode = (() => {
     introState = localStorage.getItem(INTRO_KEY)
     usedBefore = localStorage.getItem('board-added') != null
   } catch {
-    /* storage off: the loader */
-    return 'loader'
+    /* storage off: no intro */
+    return 'none'
   }
   const mode = arrival({ replay: q.get('intro') === '1', demo: q.get('demo') === '1', reload: nav?.type === 'reload', introState, usedBefore })
   try {
     // Pending until the intro is finished, so quitting halfway brings it back next time.
     if (mode === 'intro' && introState == null) localStorage.setItem(INTRO_KEY, 'pending')
-    if (mode === 'loader' && introState == null && usedBefore) localStorage.setItem(INTRO_KEY, 'done')
+    if (mode === 'none' && introState == null && usedBefore) localStorage.setItem(INTRO_KEY, 'done')
   } catch {
     /* ignore */
   }
@@ -94,7 +94,7 @@ export function Arrival({ setup }: { setup?: Setup }) {
   const [mode, setMode] = useState(MODE)
   if (mode === 'none') return null
   const done = (): void => setMode('none')
-  return mode === 'intro' ? <Intro setup={setup} onDone={done} /> : <Loader onDone={done} />
+  return <Intro setup={setup} onDone={done} />
 }
 
 /** Hide the real icon while the hat flies onto it, then hand over. The tile grows in behind the hat on the way if
@@ -129,70 +129,6 @@ function fadeOut(el: HTMLElement, ms: number): Promise<void> {
   return ended(anim(el, [{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: 'ease-out' }))
 }
 
-function Loader({ onDone }: { onDone: () => void }) {
-  const rig = useHat()
-  const [reduced] = useState(reducedMotion)
-  const root = useRef<HTMLDivElement>(null)
-  const backdrop = useRef<HTMLDivElement>(null)
-  const x = useRef<HTMLDivElement>(null)
-  const y = useRef<HTMLDivElement>(null)
-
-  useLayoutEffect(() => {
-    let alive = true
-    const live = (): boolean => alive
-    let ready = false
-    let settled = false
-    if (reduced) {
-      anim(y.current!, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' })
-      void appReady.then(async () => {
-        if (!alive) return
-        await fadeOut(root.current!, 220)
-        if (alive) onDone()
-      })
-      return () => void (alive = false)
-    }
-    hide(rig)
-    const landed = drop(rig, { delay: 0, dur: TIMING.drop, rebound: 40, alive: live, linger: () => !ready }).then(() => {
-      performance.mark('larp:landed')
-      settled = !ready
-      if (alive && !ready) rig.idle(true)
-    })
-    void appReady.then(async () => {
-      if (!alive) return
-      ready = true
-      root.current!.style.pointerEvents = 'none'
-      // Landed before the app was ready: it idled, so ease it back first. Otherwise it takes off from the
-      // landing.
-      const idled = settled
-      await landed
-      if (!alive) return
-      performance.mark('larp:reveal')
-      const shown = reveal(backdrop.current!, (idled ? TIMING.settle : 0) + TIMING.fly)
-      if (idled) {
-        rig.idle(false)
-        await settle(rig, TIMING.settle)
-        if (!alive) return
-      }
-      await Promise.all([land(rig, x.current!, y.current!, !idled), shown])
-      if (alive) onDone()
-    })
-    return () => {
-      alive = false
-      rig.stop()
-    }
-  }, [rig, reduced, onDone])
-
-  return (
-    <div ref={root} data-arrival="loader" className="fixed inset-0 z-[60] grid place-items-center">
-      <div ref={backdrop} className="absolute inset-0 bg-bg" />
-      <div ref={y} className="relative">
-        <div ref={x}>
-          <HatStage rig={rig} size={120} tile={reduced} />
-        </div>
-      </div>
-    </div>
-  )
-}
 
 type Phase = 'show' | 'welcome' | 'setup' | 'leaving'
 

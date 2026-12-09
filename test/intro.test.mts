@@ -1,4 +1,4 @@
-// Which start gets the intro, the loader or nothing, and the geometry of the flight and the gaze.
+// Which start gets the intro or nothing, and the geometry of the flight and the gaze.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { arrival, flight, gaze, type StartFacts } from '../src/renderer/src/intro/plan.mts'
@@ -13,13 +13,13 @@ test('an intro quit halfway plays again', () => {
   assert.equal(arrival({ ...fresh, introState: 'pending', usedBefore: true }), 'intro')
 })
 
-test('after the intro, and on installs from before it, every start gets the loader', () => {
-  assert.equal(arrival({ ...fresh, introState: 'done' }), 'loader')
-  assert.equal(arrival({ ...fresh, usedBefore: true }), 'loader')
+test('after the intro, and on installs from before it, starts open straight into the app', () => {
+  assert.equal(arrival({ ...fresh, introState: 'done' }), 'none')
+  assert.equal(arrival({ ...fresh, usedBefore: true }), 'none')
 })
 
-test('demo mode gets the loader even on a fresh profile', () => {
-  assert.equal(arrival({ ...fresh, demo: true }), 'loader')
+test('demo mode skips the intro even on a fresh profile', () => {
+  assert.equal(arrival({ ...fresh, demo: true }), 'none')
 })
 
 test('a reload (the daemon came back) shows the app at once', () => {
