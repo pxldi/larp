@@ -84,6 +84,7 @@ import {
 } from "../../../../shared/screen.mts";
 import { agyKeysFor, readAgyScreen } from "../../../../shared/agy-screen.mts";
 import { agentOf, AGENT_SHORT, FEATURES } from "../../../../shared/agent-kind.mts";
+import { failedExit } from "../../../../shared/exit.mts";
 import { AgentTag, AgyModelSwitch, useAgents } from "./AgentBits";
 import {
   focus as focusTerm,
@@ -839,6 +840,7 @@ function ChatPane({
             Date.now() - Date.parse(s.createdAt) < 120_000
           }
           agent={agent}
+          exit={!running && failedExit(s.exit) ? s.exit : null}
           foldLastTurn={running && !ask}
           tail={
             running &&

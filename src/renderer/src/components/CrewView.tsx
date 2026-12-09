@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { HelperFacts, Session } from '../../../../shared/protocol'
 import { claimsMerge, clampMax, crewState, holdsSlot, openerText } from '../../../../shared/orchestrator.mts'
 import { agentOf } from '../../../../shared/agent-kind.mts'
+import { errorLine, failedExit } from '../../../../shared/exit.mts'
 import { ago, groupOf } from '@/lib/session'
 import { AgentMark } from './AgentBits'
 import { PrIcon } from './PrIcon'
@@ -13,7 +14,7 @@ import type { PaneActions } from './Panes'
 /** The design's groups. A helper asking its lead without a gate is the lead's business, so it counts as working. */
 type Section = 'needs' | 'queued' | 'working' | 'reported' | 'verified' | 'archived'
 const SECTIONS: { id: Section; label: string; hint?: string }[] = [
-  { id: 'needs', label: 'Needs you', hint: 'Permission prompts and gates wait for you, not for the orchestrator.' },
+  { id: 'needs', label: 'Needs you', hint: 'Permission prompts, gates and helpers that exited wait for you, not for the orchestrator.' },
   { id: 'queued', label: 'Queued' },
   { id: 'working', label: 'Working' },
   { id: 'reported', label: 'Reported', hint: 'Turn ended. The orchestrator has not checked the report yet.' },
@@ -23,7 +24,7 @@ const SECTIONS: { id: Section; label: string; hint?: string }[] = [
 
 function sectionOf(h: Session): Section {
   const st = crewState(h)
-  if (st === 'attention' || (st === 'asking' && h.asking?.gate)) return 'needs'
+  if (st === 'attention' || st === 'failed' || (st === 'asking' && h.asking?.gate)) return 'needs'
   if (st === 'asking') return 'working'
   if (st === 'stopped') return 'reported'
   return st
@@ -180,6 +181,18 @@ function HelperRow({ h, section, a }: { h: Session; section: Section; a: PaneAct
           {h.queued.after.length ? `Waits for ${h.queued.after.map((id) => a.sessions[id]?.key ?? a.sessions[id]?.name ?? id.slice(0, 8)).join(', ')}` : 'Waits for a free slot'}
         </p>
       )}
+      {section === 'queued' && h.startError && (
+        <p className="mt-1 flex items-center gap-1.5 text-[12px] text-[var(--bad-text)]">
+          <CircleAlert size={12} className="shrink-0" />
+          Could not start: {firstLine(h.startError.message)}
+        </p>
+      )}
+      {section === 'needs' && failedExit(h.exit) && !h.running && (
+        <p className="mt-1 flex items-center gap-1.5 text-[12px] text-fg-2">
+          <CircleAlert size={12} className="shrink-0 text-[var(--bad)]" />
+          <span className="min-w-0 truncate font-mono text-[11.5px]">{errorLine(h.exit.lines) ?? 'Its terminal showed nothing.'}</span>
+        </p>
+      )}
       {h.asking && !h.asking.gate && !h.asking.answer && (
         <p className="mt-1 text-[12px] text-fg-3">
           Asks the orchestrator: <span className="text-fg-2">{firstLine(h.asking.question)}</span>
@@ -269,6 +282,7 @@ function stateLabel(h: Session): string {
   if (st === 'asking') return h.asking?.gate ? `gate ${h.asking.gate}` : 'asks the orchestrator'
   if (st === 'attention') return 'needs you'
   if (st === 'stopped') return 'stopped, no report'
+  if (st === 'failed') return h.exit?.code == null ? 'ended by a signal' : `exited with code ${h.exit.code}`
   if (st === 'reported' && h.last?.at) return `reported ${ago(h.last.at)}`
   return st
 }

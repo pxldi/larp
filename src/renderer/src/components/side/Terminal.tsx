@@ -3,7 +3,10 @@
 import { Maximize2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Session } from '../../../../../shared/protocol'
+import { agentOf } from '../../../../../shared/agent-kind.mts'
+import { failedExit } from '../../../../../shared/exit.mts'
 import { holds, mount } from '@/lib/terms'
+import { ExitReport } from '../ExitReport'
 import type { SideCtx } from './SidePanel'
 
 function Note({ children }: { children: React.ReactNode }) {
@@ -27,6 +30,12 @@ export function TerminalTab({ s, ctx }: { s: Session; ctx: SideCtx }) {
       off()
     }
   }, [s.id, show])
+  if (!s.running && failedExit(s.exit))
+    return (
+      <div className="h-full overflow-y-auto p-4">
+        <ExitReport exit={s.exit} agent={agentOf(s)} onResume={() => void window.wusel.resume(s.id, 120, 34).catch(() => {})} />
+      </div>
+    )
   if (!s.running) return <Note>The session has ended. Resume it to see its terminal.</Note>
   if (ctx.paneTerminal) return <Note>The terminal is open in the pane.</Note>
   return (

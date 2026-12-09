@@ -180,7 +180,10 @@ const fake = join(tmp, 'claude')
 // Records its arguments (one launch per line) and everything typed into it.
 writeFileSync(
   fake,
-  `#!/bin/sh\nprintf '%s\\n' "$*" >> "$FAKE_DIR/$WUSEL_SESSION.args"\nstty raw -echo 2>/dev/null\nexec cat >> "$FAKE_DIR/$WUSEL_SESSION.in"\n`
+  `#!/bin/sh\nprintf '%s\\n' "$*" >> "$FAKE_DIR/$WUSEL_SESSION.args"\n` +
+    // A brief with FAIL_AT_START in it: the process prints an error and exits, as a CLI that refuses its flags does.
+    `case "$*" in *FAIL_AT_START*) printf 'Starting\\n\\nError: Settings file not found: /nope.json\\n'; exit 1;; esac\n` +
+    `stty raw -echo 2>/dev/null\nexec cat >> "$FAKE_DIR/$WUSEL_SESSION.in"\n`
 )
 chmodSync(fake, 0o755)
 const repo = join(tmp, 'repo')
@@ -374,4 +377,37 @@ test('daemon: gates block until opened, let one command through, and the user\'s
   a.openGate(h, 'push-main', 'Go', 'lead')
   a.verify(h, 'checked')
   assert.equal(h.gates!.find((g) => g.name === 'push-main')!.open, null, 'verify shuts a gate it never used')
+})
+
+test('daemon: a helper whose CLI exits at start keeps the code and its last lines, and its lead hears why', async () => {
+  const a = await daemon()
+  const lead = await a.start({ dir: repo, kind: 'orchestrator' })
+  status(lead.id, 'waiting')
+  await until('lead waiting', () => lead.status === 'waiting')
+  const h = await a.start({ dir: repo, parent: lead.id, key: 'DEMO-2', prompt: 'FAIL_AT_START: build the thing' })
+  await until('exit recorded', () => !!h.exit)
+  assert.equal(h.running, false)
+  assert.equal(h.exit!.code, 1)
+  assert.ok(h.exit!.lines.includes('Error: Settings file not found: /nope.json'), h.exit!.lines.join('|'))
+  assert.equal(crewState(h), 'failed')
+  assert.match(crewText(lead, [h]), /DEMO-2 .* failed .*exited with code 1.*Error: Settings file not found/)
+  await until('exit note typed into the lead', () => typed(lead.id).includes('exited at start'))
+  const note = typed(lead.id)
+  assert.ok(note.includes('"DEMO-2"'))
+  assert.ok(note.includes('The likely reason: "Error: Settings file not found: /nope.json"'))
+  assert.ok(note.includes('> Error: Settings file not found'), 'its terminal is quoted')
+
+  // It never had a conversation, so a resume starts it anew with its brief; that clears the exit. A process
+  // wusel stops itself leaves no exit and sends no note.
+  h.prompt = 'work'
+  await a.resume(h)
+  await until('started anew', () => launches(h.id).length === 2)
+  assert.match(launches(h.id)[1], /--session-id .* -- work$/)
+  assert.equal(h.exit, null)
+  await until('resumed', () => h.running)
+  a.kill(h)
+  await until('stopped', () => !h.running)
+  await sleep(100)
+  assert.equal(h.exit, null)
+  assert.equal(crewState(h), 'stopped')
 })

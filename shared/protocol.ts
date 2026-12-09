@@ -104,6 +104,22 @@ export interface Session {
   repoRules?: RepoRules | null
   /** A helper's question to its lead (ask_lead), until it is answered. */
   asking?: { id: string; question: string; gate: string | null; at: string; answer?: string | null } | null
+  /** How its CLI process last ended when it ended on its own (wusel did not stop it); cleared on the next start. */
+  exit?: ExitInfo | null
+  /** A queued helper wusel could not start (its worktree, say); cleared once it starts. */
+  startError?: { at: string; message: string } | null
+}
+
+/** A CLI process that ended on its own (see shared/exit.mts). */
+export interface ExitInfo {
+  /** Null when a signal ended it. */
+  code: number | null
+  signal: number | null
+  at: string
+  /** How long it ran. */
+  afterMs: number
+  /** The last lines of its terminal (at most 40). */
+  lines: string[]
 }
 
 export interface Queued {

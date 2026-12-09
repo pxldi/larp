@@ -12,6 +12,7 @@ import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } f
 import { type AgentKind, agentOf, isAgentKind } from '../shared/agent-kind.mts'
 import type { DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem } from '../shared/protocol.ts'
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
+import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
 import {
   type Approval,
   askNote,
@@ -142,6 +143,8 @@ interface Live {
   sig: Signals
   /** Subagent conversations at work, from the hooks (agy). */
   children: Set<string>
+  /** wusel ends this process itself (stop, archive, restart, remove): its exit is no failure. */
+  stopping?: boolean
 }
 
 const SETTLE_MS = 4000
@@ -337,7 +340,7 @@ export class Sessions {
    * Queue a note for the helper's lead. `kind`: a finished turn (`text` is the report), or a note already
    * written (a question, a wait for the user, a gate the user opened). One note per helper and kind.
    */
-  private queueNote(s: Session, text: string | null, kind: 'report' | 'attention' | 'ask' | 'gate' = 'report'): void {
+  private queueNote(s: Session, text: string | null, kind: 'report' | 'attention' | 'ask' | 'gate' | 'exit' = 'report'): void {
     const lead = s.parent && this.find(s.parent)
     if (!lead || lead.archived) return
     const queue = this.notes.get(lead.id) ?? new Map<string, string>()
@@ -352,6 +355,7 @@ export class Sessions {
     if (!q) return
     q.delete(helperId)
     q.delete(`${helperId}:attention`)
+    q.delete(`${helperId}:exit`)
     if (!q.size) this.notes.delete(leadId)
   }
 
@@ -538,6 +542,7 @@ export class Sessions {
   async restart(s: Session, cols?: number, rows?: number): Promise<Session> {
     const live = this.live.get(s.id)
     if (live) {
+      live.stopping = true
       await new Promise<void>((ok) => {
         live.pty.onExit(() => ok())
         live.pty.kill()
@@ -549,7 +554,8 @@ export class Sessions {
 
   private spawn(s: Session, l: Launch, cols = 120, rows = 34): void {
     const p = pty.spawn(l.command, l.args, { name: 'xterm-256color', cols, rows, cwd: s.dir, env: sessionEnv(process.env, l.env, s) })
-    const term = new headless.Terminal({ cols, rows, scrollback: 0, allowProposedApi: true })
+    // A little scrollback, so an exit keeps the lines above the last screen (see exitLines).
+    const term = new headless.Terminal({ cols, rows, scrollback: 100, allowProposedApi: true })
     const sig: Signals = { state: null, pending: false, osc: null, prompt: false, children: 0, started: !!s.agentId }
     const live: Live = { pty: p, buffer: '', listeners: new Set(), term, since: Date.now(), sig, children: new Set(), ...this.followTasks(s) }
     this.live.set(s.id, live)
@@ -562,22 +568,44 @@ export class Sessions {
         return true
       })
     s.running = true
+    s.exit = null
     p.onData((d) => {
       live.buffer = (live.buffer + d).slice(-SCROLLBACK)
       for (const l of live.listeners) l(d)
       term.write(d)
       this.checkScreen(s, live)
     })
-    p.onExit(() => {
+    p.onExit(({ exitCode, signal }) => {
       clearTimeout(live.check)
       live.unfollow()
-      term.dispose()
-      this.live.delete(s.id)
+      if (this.live.get(s.id) === live) this.live.delete(s.id)
       s.ask = null
-      if (this.stopping) return
-      s.running = false
-      this.changed(s)
-      if (s.parent) void this.pump(s.parent)
+      const ours = live.stopping || this.stopping
+      const done = (lines: string[]): void => {
+        term.dispose()
+        if (this.stopping) return
+        // Resumed in the meantime: that process is the session now.
+        if (this.live.has(s.id)) return
+        s.running = false
+        if (!ours) s.exit = { code: signal ? null : exitCode, signal: signal || null, at: new Date().toISOString(), afterMs: Date.now() - live.since, lines }
+        this.changed(s)
+        // A helper that failed: its lead hears it now instead of waiting for a report that never comes.
+        if (!ours && s.parent && failedExit(s.exit)) this.queueNote(s, exitNote(s, s.exit), 'exit')
+        if (s.parent) void this.pump(s.parent)
+      }
+      if (ours) return done([])
+      // The last output may still be in the terminal's write queue: read the screen once it is drawn.
+      term.write('', () => {
+        const b = term.buffer.active
+        const lines: string[] = []
+        for (let y = 0; y < b.length; y++) {
+          const l = b.getLine(y)
+          // A long line the terminal wrapped is one line again.
+          if (l?.isWrapped && lines.length) lines[lines.length - 1] += l.translateToString(true)
+          else lines.push(l?.translateToString(true) ?? '')
+        }
+        done(exitLines(lines))
+      })
     })
     this.changed(s)
     // A lead that comes back takes the notes that waited for it (once it is up, see flushNotes).
@@ -820,7 +848,16 @@ export class Sessions {
   async pump(leadId: string): Promise<void> {
     const lead = this.find(leadId)
     if (!lead || lead.archived || kindOf(lead) !== 'orchestrator' || this.stopping) return
-    for (const h of toStart(this.helpers(lead), clampMax(lead.maxHelpers))) await this.startQueued(h).catch(() => {})
+    for (const h of toStart(this.helpers(lead), clampMax(lead.maxHelpers))) await this.startQueued(h).catch((e: Error) => this.startFailed(h, e))
+  }
+
+  /** A queued helper could not start: the crew view and its lead say why (once per reason; it stays queued). */
+  private startFailed(s: Session, e: Error): void {
+    const message = e.message.trim() || 'unknown error'
+    if (s.startError?.message === message) return
+    s.startError = { at: new Date().toISOString(), message }
+    this.changed(s)
+    this.queueNote(s, startErrorNote(s, message), 'exit')
   }
 
   /** A queued helper's process, now (the queue's turn, or "start now" in the crew view). */
@@ -835,6 +872,7 @@ export class Sessions {
       }
       s.createdAt = new Date().toISOString()
       await this.launch(s, q.model, q.effort)
+      s.startError = null
     } catch (e) {
       s.queued = q
       this.changed(s)
@@ -1112,7 +1150,11 @@ export class Sessions {
     s.status = 'waiting'
     const cli = this.cli(s)
     const role = await this.role(s)
-    const back = await cli.resume(s, role)
+    // Its process failed before it had a conversation (a helper that exited at start): `claude --resume` would
+    // only say "No conversation found", so it starts anew and gets its prompt.
+    const path = cli.transcriptPath(s)
+    const never = failedExit(s.exit) && !(path && existsSync(path))
+    const back = never ? null : await cli.resume(s, role)
     if (back) {
       this.spawn(s, back, cols, rows)
       return s
@@ -1164,7 +1206,10 @@ export class Sessions {
   }
 
   kill(s: Session): void {
-    this.live.get(s.id)?.pty.kill()
+    const live = this.live.get(s.id)
+    if (!live) return
+    live.stopping = true
+    live.pty.kill()
   }
 
   async remove(s: Session, withWorktree = false): Promise<void> {
@@ -1178,7 +1223,7 @@ export class Sessions {
     this.notes.delete(s.id)
     this.shown.delete(s.id)
     this.askPolls.delete(s.id)
-    if (s.parent) for (const k of ['', ':attention', ':ask', ':gate']) this.notes.get(s.parent)?.delete(`${s.id}${k}`)
+    if (s.parent) for (const k of ['', ':attention', ':ask', ':gate', ':exit']) this.notes.get(s.parent)?.delete(`${s.id}${k}`)
     for (const f of [...this.cli(s).files(s), join(STATE, `${s.id}.prompt.md`)]) await rm(f, { recursive: true, force: true })
     await writeFile(REGISTRY, JSON.stringify(this.all, null, 2))
     this.emit({ type: 'removed', id: s.id })
