@@ -90,15 +90,20 @@ export function MessageActions({ box, rows, session }: { box: React.RefObject<HT
   const pillEl = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let down = false
-    // Escape hides the pill until the selection changes.
-    let dismissed: string | null = null
+    // Escape, or a click that leaves the selection as it was (on a part of the window that cannot be
+    // selected), hides the pill until the selection changes.
+    type Mark = [Node | null, number, Node | null, number]
+    const mark = (s: Selection | null): Mark | null => (s && !s.isCollapsed ? [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset] : null)
+    const same = (a: Mark | null, b: Mark | null): boolean => !!a && !!b && a.every((v, i) => v === b[i])
+    let dismissed: Mark | null = null
+    let held: Mark | null = null
     const place = (): void => {
       const s = window.getSelection()
       if (!s || s.isCollapsed || !s.rangeCount) return setPill(null)
       const text = s.toString().trim()
       const row = rowEl(s.anchorNode)
       if (!text || !row || row !== rowEl(s.focusNode) || !messageAt(row)) return setPill(null)
-      if (dismissed === text) return setPill(null)
+      if (same(dismissed, mark(s))) return setPill(null)
       dismissed = null
       const r = s.getRangeAt(0).getBoundingClientRect()
       const view = box.current!.getBoundingClientRect()
@@ -111,12 +116,17 @@ export function MessageActions({ box, rows, session }: { box: React.RefObject<HT
     const onDown = (e: PointerEvent): void => {
       if (inPill(e)) return
       down = true
+      held = mark(window.getSelection())
       setPill(null)
     }
     const onUp = (e: PointerEvent): void => {
       if (!down || inPill(e)) return
       down = false
-      setTimeout(place, 0)
+      setTimeout(() => {
+        const now = mark(window.getSelection())
+        if (same(held, now)) dismissed = now
+        place()
+      }, 0)
     }
     const onChange = (): void => {
       if (!down) place()
@@ -125,7 +135,7 @@ export function MessageActions({ box, rows, session }: { box: React.RefObject<HT
       if (e.key !== 'Escape') return
       const s = window.getSelection()
       if (!s || s.isCollapsed || !messageAt(rowEl(s.anchorNode))) return
-      dismissed = s.toString().trim()
+      dismissed = mark(s)
       setPill(null)
     }
     const onScroll = (): void => {
@@ -177,7 +187,9 @@ export function MessageActions({ box, rows, session }: { box: React.RefObject<HT
           </ContextMenuContent>
         )}
       </ContextMenu>
+      {/* The open menu has its own Quote. */}
       {pill &&
+        !menu &&
         createPortal(
           <div
             ref={pillEl}
