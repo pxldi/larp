@@ -2,6 +2,7 @@
 // desk, and when a lead walks over to a helper. No React and no DOM here, so the tests can run it.
 import type { Session, TranscriptItem } from '../../../../shared/protocol.ts'
 import type { Group } from '../lib/status.mts'
+import { currentTurn } from '../../../../shared/chat.mts'
 
 /**
  * What a blob does at its desk.
@@ -16,14 +17,7 @@ type Tool = Extract<TranscriptItem, { k: 'tool' }>
 
 /** The tool call running right now in the current turn, or null between tools. */
 export function currentTool(items: TranscriptItem[]): Tool | null {
-  let from = 0
-  for (let i = items.length - 1; i >= 0; i--) {
-    const it = items[i]
-    if (it.k === 'user' && !it.text.trimStart().startsWith('<')) {
-      from = i
-      break
-    }
-  }
+  const { from } = currentTurn(items)
   const done = new Set<string>()
   let tool: Tool | null = null
   for (let i = from; i < items.length; i++) {

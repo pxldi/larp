@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { TranscriptItem } from '../../../../shared/protocol'
 import { AnimatePresence, motion } from 'motion/react'
 import { ActivityLoader, kindOf, type ActivityKind } from './Activity'
-import { endedTurn } from '../../../../shared/chat.mts'
+import { currentTurn, endedTurn, turnStartTime } from '../../../../shared/chat.mts'
 import { toolWords } from '../../../../shared/tool-phrases.mts'
 
 type Tool = Extract<TranscriptItem, { k: 'tool' }>
@@ -110,9 +110,9 @@ export function currentKind(items: TranscriptItem[]): ActivityKind {
   const done = new Set<string>()
   let tool: string | null = null
   let id: string | null = null
-  for (let i = items.length - 1; i >= 0; i--) {
+  const { from } = currentTurn(items)
+  for (let i = items.length - 1; i >= from; i--) {
     const it = items[i]
-    if (it.k === 'user' && !it.text.trimStart().startsWith('<')) break
     if (it.k === 'result') done.add(it.id)
     else if (it.k === 'tool' && it.tool !== 'AskUserQuestion' && id == null) {
       id = it.id
@@ -141,17 +141,8 @@ export function WorkingLine({
     return () => clearInterval(t)
   }, [])
 
-  const { start, tool } = useMemo<{ start: number | null; tool: Tool | null }>(() => {
-    let start: number | null = null
-    let from = 0
-    for (let i = items.length - 1; i >= 0; i--) {
-      const it = items[i]
-      if (it.k === 'user' && !it.text.trimStart().startsWith('<')) {
-        start = Date.parse(it.at)
-        from = i
-        break
-      }
-    }
+  const tool = useMemo<Tool | null>(() => {
+    const { from } = currentTurn(items)
     const done = new Set<string>()
     let tool: Tool | null = null
     for (let i = from; i < items.length; i++) {
@@ -159,8 +150,7 @@ export function WorkingLine({
       if (it.k === 'result') done.add(it.id)
       else if (it.k === 'tool' && it.tool !== 'AskUserQuestion') tool = it
     }
-    if (tool && done.has(tool.id)) tool = null
-    return { start, tool }
+    return tool && done.has(tool.id) ? null : tool
   }, [items])
   const bg = useMemo(() => background(items), [items])
   useEffect(() => {
@@ -188,13 +178,10 @@ export function WorkingLine({
   const ended = useMemo(() => (working ? null : endedTurn(items)), [working, items])
   const show = working || settling || ended != null
 
-  // The turn started with my last message; if the transcript has not got it yet, when the work began here.
+  // The turn started with my message or with the notification that woke Claude; if the transcript has not got it
+  // yet, when the work began here.
   const fg = busy
-  const t0 = !fg
-    ? Math.min(...bg.map((b) => b.at))
-    : start && start <= now && now - start < 6 * 3_600_000
-      ? Math.min(start, since.current)
-      : since.current
+  const t0 = !fg ? Math.min(...bg.map((b) => b.at)) : turnStartTime(items, since.current, now)
   const claudeWord = word?.match(/^([^(…]+…)/)?.[1] ?? null
   const label = !working
     ? ended
