@@ -2,7 +2,7 @@ import { ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { TranscriptItem } from '../../../../shared/protocol'
 import { AnimatePresence, motion } from 'motion/react'
-import { ActivityLoader, kindOf } from './Activity'
+import { ActivityLoader, kindOf, type ActivityKind } from './Activity'
 import { endedTurn } from '../../../../shared/chat.mts'
 import { toolWords } from '../../../../shared/tool-phrases.mts'
 
@@ -101,6 +101,23 @@ export function background(items: TranscriptItem[]): { tool: Tool; at: number }[
   }
   // Nothing runs for days in the background; older ones died with an earlier run of the session.
   return [...open.values()].filter((b) => Date.now() - b.at < 12 * 3_600_000)
+}
+
+/** What the newest unfinished call of the current turn is doing, as the working line's spinner shows it. */
+export function currentKind(items: TranscriptItem[]): ActivityKind {
+  const done = new Set<string>()
+  let tool: string | null = null
+  let id: string | null = null
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]
+    if (it.k === 'user' && !it.text.trimStart().startsWith('<')) break
+    if (it.k === 'result') done.add(it.id)
+    else if (it.k === 'tool' && it.tool !== 'AskUserQuestion' && id == null) {
+      id = it.id
+      tool = it.tool
+    }
+  }
+  return kindOf(id && !done.has(id) ? tool : null)
 }
 
 export function WorkingLine({
