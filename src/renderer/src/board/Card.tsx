@@ -34,7 +34,7 @@ interface ViewProps {
   progress?: { done: number; total: number }
   /** Someone else changed or commented on it since I last looked. */
   unread?: boolean
-  /** Claude Code sessions (wusel) for this ticket, most urgent first. */
+  /** Claude Code sessions (LARP) for this ticket, most urgent first. */
   agents?: AgentSession[]
 }
 
@@ -198,7 +198,7 @@ export const CardView = memo(function CardView({
             </Hint>
           )}
           {reviewOpen > 0 && agents && (
-            <Hint label="Open code review comments in this ticket's sessions · open in wusel">
+            <Hint label="Open code review comments in this ticket's sessions · open in LARP">
               <span
                 role="button"
                 data-review-badge={reviewOpen}

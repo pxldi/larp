@@ -100,7 +100,7 @@ export interface Last {
   agyBase?: string | null
 }
 
-export const LAST_KEY = 'wusel.new-session'
+export const LAST_KEY = 'larp.new-session'
 
 export function parseLast(raw: string | null): Last {
   try {

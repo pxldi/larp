@@ -1,7 +1,7 @@
 // Antigravity CLI (agy) behind AgentCli. agy picks the conversation id itself with the first prompt, so a
 // session learns it from the status line or the SessionStart hook. Per process it takes settings only through
 // --settings (status line, OSC 9 notifications, trusted folders); hooks and MCP servers it reads from a
-// workspace's .agents/ folder, so each session gets its own folder under wusel's state dir, added with
+// workspace's .agents/ folder, so each session gets its own folder under LARP's state dir, added with
 // --add-dir. The status comes from the status line (agent_state, tool_confirmation_pending), OSC 9 ("needs tool
 // confirmation", "ready for input"), a prompt on the screen, and the subagents the hooks report.
 import { existsSync } from 'node:fs'
@@ -16,6 +16,7 @@ import type { AgyLine } from './agy-line.mts'
 import { followAgyAgents } from './agy-agents.mts'
 import { agyLastReply, agyParser, agyTranscriptPath, isConversationId } from './agy-transcript.mts'
 import { STATE } from './state.mts'
+import { APP_ID } from '../shared/brand.mts'
 
 export interface AgyOptions {
   /** The agy executable (default ~/.local/bin/agy). */
@@ -24,7 +25,7 @@ export interface AgyOptions {
   agyData?: string
   /** Extra arguments for every agy process. */
   agyArgs?: string[]
-  /** The wusel MCP server, as a stdio server entry; null or missing: none. */
+  /** The LARP MCP server, as a stdio server entry; null or missing: none. */
   mcp?: { command: string; args: string[]; env: Record<string, string> } | null
 }
 
@@ -92,10 +93,10 @@ async function prepare(s: Session, o: AgyOptions, model?: string | null): Promis
   const hookFile = join(STATE, `${s.id}.hooks.jsonl`)
   const hook = { type: 'command', command: `{ tr -d '\\n'; echo; } >> '${hookFile}'`, timeout: 5 }
   // Keyed by a name of its own, as agy's hooks.json has it.
-  const hooks = { wusel: { SessionStart: [hook], Stop: [hook], PreToolUse: [{ matcher: 'update_steps', hooks: [hook] }] } }
+  const hooks = { [APP_ID]: { SessionStart: [hook], Stop: [hook], PreToolUse: [{ matcher: 'update_steps', hooks: [hook] }] } }
   await writeFile(join(addDir, '.agents', 'hooks.json'), JSON.stringify(hooks, null, 1))
   // The session id goes in too: the server names its caller with it (archive_self, ask_lead), whatever agy passes on.
-  const mcp = o.mcp ? { wusel: { ...o.mcp, env: { ...o.mcp.env, WUSEL_SESSION: s.id } } } : {}
+  const mcp = o.mcp ? { [APP_ID]: { ...o.mcp, env: { ...o.mcp.env, LARP_SESSION: s.id } } } : {}
   await writeFile(join(addDir, '.agents', 'mcp_config.json'), JSON.stringify({ mcpServers: mcp }, null, 1))
   const line = join(STATE, `${s.id}.line.json`)
   const settings = {

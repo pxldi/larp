@@ -26,7 +26,7 @@ export function BoardsStep({ nav }: { nav: Nav }) {
   return (
     <>
       <Head title="Your boards">
-        wusel shows your tickets next to the sessions. Pick where they are: QUEST, Jira or both.
+        LARP shows your tickets next to the sessions. Pick where they are: QUEST, Jira or both.
       </Head>
       {have.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-1.5">
@@ -235,7 +235,7 @@ function QuestForm() {
                   mono
                   autoFocus
                   placeholder="sn_…"
-                  hint="QUEST → Settings → Tokens. wusel keeps it in the system keyring."
+                  hint="QUEST → Settings → Tokens. LARP keeps it in the system keyring."
                   onEnter={() => okUrl && token.trim() && void connect('token')}
                 />
               </div>
@@ -300,7 +300,7 @@ function JiraForm() {
             <Btn kind="primary" disabled={busy || !can} onClick={() => void test()}>
               {busy ? 'Testing…' : 'Test the connection'}
             </Btn>
-            <Btn kind="ghost" className="text-[11.5px]" onClick={() => window.wusel.openExternal('https://id.atlassian.com/manage-profile/security/api-tokens')}>
+            <Btn kind="ghost" className="text-[11.5px]" onClick={() => window.larp.openExternal('https://id.atlassian.com/manage-profile/security/api-tokens')}>
               Create an API token
             </Btn>
           </div>

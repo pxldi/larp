@@ -82,7 +82,7 @@ test('a choice is stored, announced, and wins over the default; reset clears eve
   const s = globalThis.localStorage as unknown as ReturnType<typeof fakeStore>
   let heard = 0
   const h = () => heard++
-  addEventListener('wusel:nav', h)
+  addEventListener('larp:nav', h)
   setNav('board', false)
   setNav('office', false)
   setNav('funk', false)
@@ -97,7 +97,7 @@ test('a choice is stored, announced, and wins over the default; reset clears eve
   assert.deepEqual(shown(s, 1, [funk]), ['board', 'office', 'funk'])
   // Only the sidebar's entries are reset.
   assert.equal(s.getItem('pref:card.cover'), 'false')
-  removeEventListener('wusel:nav', h)
+  removeEventListener('larp:nav', h)
 })
 
 test('an entry brings its tabs: one per board when there are several', () => {

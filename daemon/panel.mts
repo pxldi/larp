@@ -1,4 +1,4 @@
-// show_in_panel's checks against the disk, for the wusel MCP server: the file exists, the lines are in it, the
+// show_in_panel's checks against the disk, for the LARP MCP server: the file exists, the lines are in it, the
 // repository is one. The card itself is built by the app from the call (shared/panel.mts).
 import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'

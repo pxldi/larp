@@ -1,6 +1,6 @@
 // What the daemon needs from a coding-agent CLI to run a session with it: how to start and resume it, where
 // its transcript is and how to read it, what its status line and hooks say, and how its screen shows a prompt.
-// Claude Code (claude-cli.mts) and Antigravity CLI (agy-cli.mts) fill it in. Named AgentCli because in wusel
+// Claude Code (claude-cli.mts) and Antigravity CLI (agy-cli.mts) fill it in. Named AgentCli because in LARP
 // "provider" is a tracker and "agents" are subagents.
 import type { AgentKind } from '../shared/agent-kind.mts'
 import type { HelperMode } from '../shared/orchestrator.mts'
@@ -17,7 +17,7 @@ export interface Launch {
   env: Record<string, string>
 }
 
-/** What a status line update says, in wusel's terms. */
+/** What a status line update says, in LARP's terms. */
 export interface LineInfo {
   live: NonNullable<Session['live']> | null
   /** The folder it works in now, when the status line says. */
@@ -89,7 +89,7 @@ export interface AgentCli {
   runningAgents(s: Session): Promise<number | null>
   /** Subagents as `agent` items, followed live. */
   followAgents(s: Session, onItems: (items: TranscriptItem[]) => void): () => void
-  /** One subagent's own transcript, when the CLI keeps one wusel can show. */
+  /** One subagent's own transcript, when the CLI keeps one LARP can show. */
   agentFile(s: Session, agentId: string): string | null
   /** The end of each subagent's transcript at work, to find the call one of them asks permission for. */
   agentTails?(s: Session): Promise<AgentCalls[]>

@@ -1,7 +1,7 @@
-// The wusel MCP server's code review tools: a session reads the reviews the user made of its work (review_get),
+// The LARP MCP server's code review tools: a session reads the reviews the user made of its work (review_get),
 // answers a comment (review_reply), and puts a review of its own into its chat (review_show). Each works on the
 // calling session's reviews only: the store keeps one file per session and the tools never take a session.
-// The reviews are the ones the side panel's Changes tab shows (shared/review-store.mts in wusel's state folder).
+// The reviews are the ones the side panel's Changes tab shows (shared/review-store.mts in LARP's state folder).
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, normalize, resolve } from 'node:path'
@@ -42,7 +42,7 @@ export interface ReviewCtx {
   now?: () => number
 }
 
-/** The store main reads too: wusel's state folder, `reviews/`. */
+/** The store main reads too: LARP's state folder, `reviews/`. */
 export const defaultStore = (): ReviewStore => new ReviewStore(join(STATE, 'reviews'))
 
 /** A tool answer that goes out as it is, not as JSON. */
@@ -64,13 +64,13 @@ export const REVIEW_TOOLS: Tool[] = [
   {
     name: 'review_get',
     description:
-      "The code reviews the user made of this session's work in wusel's side panel (Changes): per comment its R number, status, where it sits in the file now (path:lines, found again by its text after edits), kind, text, the lines it is about, and the replies. Without `review`, every review of this session, newest first. Only this session's reviews.",
+      "The code reviews the user made of this session's work in LARP's side panel (Changes): per comment its R number, status, where it sits in the file now (path:lines, found again by its text after edits), kind, text, the lines it is about, and the replies. Without `review`, every review of this session, newest first. Only this session's reviews.",
     inputSchema: { type: 'object', properties: { review: { type: 'string', description: 'A review id like rv-1a2b (optional).' } } }
   },
   {
     name: 'review_reply',
     description:
-      "Answer one review comment of this session: the reply shows under the comment in wusel. Set status addressed when you fixed it (name the commit), or wontfix with the reason in text. The user then marks it done or asks to discuss further. Only this session's reviews.",
+      "Answer one review comment of this session: the reply shows under the comment in LARP. Set status addressed when you fixed it (name the commit), or wontfix with the reason in text. The user then marks it done or asks to discuss further. Only this session's reviews.",
     inputSchema: {
       type: 'object',
       required: ['review', 'n', 'text'],
@@ -86,7 +86,7 @@ export const REVIEW_TOOLS: Tool[] = [
   {
     name: REVIEW_SHOW,
     description:
-      "Put a code review into this session's chat in wusel as a card: a click opens the side panel on Changes, in review mode, on that range. Makes the review of that range, or reuses this session's review of it. With comments you are the reviewer: each lands on its lines as a comment by you, for the user to read in the diff. Lines must be in the range's diff (changed lines or the context shown around them).",
+      "Put a code review into this session's chat in LARP as a card: a click opens the side panel on Changes, in review mode, on that range. Makes the review of that range, or reuses this session's review of it. With comments you are the reviewer: each lands on its lines as a comment by you, for the user to read in the diff. Lines must be in the range's diff (changed lines or the context shown around them).",
     inputSchema: {
       type: 'object',
       properties: {
@@ -426,7 +426,7 @@ export async function reviewShow(ctx: ReviewCtx, a: Args): Promise<ReviewShown &
     comments: r.comments.length,
     reused,
     ...(added.length ? { added: added.join(', ') } : {}),
-    shown: 'A card in your chat in wusel opens this review in the side panel when the user clicks it. Comments the user adds come back to you with review_get.'
+    shown: 'A card in your chat in LARP opens this review in the side panel when the user clicks it. Comments the user adds come back to you with review_get.'
   }
 }
 
@@ -441,5 +441,5 @@ export function reviewCall(ctx: ReviewCtx, name: string, a: Args): Promise<unkno
 /** archive_self's line about open review comments; null when there are none. */
 export async function archiveNote(ctx: Pick<ReviewCtx, 'session' | 'store'>): Promise<string | null> {
   const w = openWarning(await ctx.store.list(ctx.session))
-  return w && `${w} Say so in your reply: the user can answer them in wusel, or undo the archive.`
+  return w && `${w} Say so in your reply: the user can answer them in LARP, or undo the archive.`
 }

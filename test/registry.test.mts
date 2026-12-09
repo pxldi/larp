@@ -7,7 +7,7 @@ import { after, test } from 'node:test'
 import type { Activity, BoardData, Issue, Snapshot, Tracker } from '../shared/board.ts'
 import { TrackerRegistry } from '../src/main/board/registry.mts'
 
-const root = mkdtempSync(join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), 'wusel-reg-'))
+const root = mkdtempSync(join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), 'larp-reg-'))
 after(() => rmSync(root, { recursive: true, force: true }))
 
 const issue = (key: string, extra: Partial<Issue> = {}): Issue => ({

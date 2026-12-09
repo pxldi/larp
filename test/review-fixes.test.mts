@@ -26,7 +26,7 @@ import {
 import { ReviewStore } from '../shared/review-store.mts'
 import { adapterOf, findRepo, rangeChanges, resolveRange } from '../shared/vcs.mts'
 
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'wusel-fixes-')))
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'larp-fixes-')))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
 const hasHg = spawnSync('hg', ['--version'], { stdio: 'ignore' }).status === 0

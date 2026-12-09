@@ -7,7 +7,7 @@ import { renamedId } from '../../../../shared/quest-rename.mts'
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
 
 /** localStorage: set once the move ran, so a later tracker someone names `schnipsel` by hand keeps its entries. */
-export const QUEST_MARK = 'wusel.quest'
+export const QUEST_MARK = 'larp.quest'
 
 /** The board store's entries per tracker (board/store.tsx). */
 const ENTRY = /^(order|unread|backlog|done|doneOpen):(.+)$/

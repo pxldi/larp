@@ -1,4 +1,4 @@
-// wusel daemon: HTTP + WebSocket on a unix socket (owner-only), see protocol.ts.
+// LARP daemon: HTTP + WebSocket on a unix socket (owner-only), see protocol.ts.
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
@@ -9,11 +9,13 @@ import { Sessions, STATE } from './sessions.mts'
 import { SOCKET } from './state.mts'
 import { DELEGATIONS, HELPER_MODES, isApproval, isDelegation, isHelperMode, isSharedGates, kindOf, parseApprovals, parseOrchestratorConfig, SHARED_GATES } from '../shared/orchestrator.mts'
 import { parseAccounts, pickAccount } from '../shared/accounts.mts'
-import { migrateFromAgentdash } from '../shared/migrate.mts'
+import { listening, migrateFromAgentdash, migrateFromWusel, oldAppRunning, oldSocket, renamePairs } from '../shared/migrate.mts'
+import { baseDirs, configDir } from '../shared/paths.mts'
 import { agentInfo, agyUsage } from './agent-info.mts'
 import { search } from './search.mts'
 import { follow } from './transcript.mts'
 import { QuestMcp } from './quest-mcp.mts'
+import { APP_ID } from '../shared/brand.mts'
 
 export { SOCKET }
 
@@ -25,7 +27,7 @@ const VERSION: string = await readFile(new URL('../package.json', import.meta.ur
 const STARTED = new Date().toISOString()
 
 interface Config {
-  /** Give every session the wusel MCP server (lead and helpers). Default true. */
+  /** Give every session the LARP MCP server (lead and helpers). Default true. */
   mcp?: boolean
   claude?: string
   /** The Antigravity CLI executable (default ~/.local/bin/agy). */
@@ -57,7 +59,7 @@ interface Config {
   approve?: Record<string, string>
 }
 
-const CONFIG = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'wusel/config.json')
+const CONFIG = join(configDir(), 'config.json')
 const DEFAULT_COMPACT = 250_000
 
 async function config(): Promise<Config> {
@@ -82,7 +84,7 @@ async function accounts(): Promise<ReturnType<typeof parseAccounts>> {
   try {
     return parseAccounts(c.accounts)
   } catch (e) {
-    console.error(`wusel: config.json accounts: ${(e as Error).message}`)
+    console.error(`larp: config.json accounts: ${(e as Error).message}`)
     return parseAccounts(undefined)
   }
 }
@@ -101,30 +103,45 @@ const configView = async (c: Config): Promise<DaemonConfig> => ({
 
 const taskListOn = (c: Config): boolean => c.taskList !== false
 
-/** --append-system-prompt for the claude processes: the task list wusel shows. Claude Code records the system prompt once
+/** --append-system-prompt for the claude processes: the task list LARP shows. Claude Code records the system prompt once
  * per conversation, so a change reaches new sessions only. */
 function taskListArgs(c: Config): string[] {
   if (!taskListOn(c) || (Array.isArray(c.args) && c.args.includes('--append-system-prompt'))) return []
   return ['--append-system-prompt', typeof c.taskList === 'string' && c.taskList.trim() ? c.taskList.trim() : TASK_LIST]
 }
 
-/** The wusel MCP server as a stdio server entry, the same for every CLI. */
+/** The LARP MCP server as a stdio server entry, the same for every CLI. */
 const mcpServer = (): { command: string; args: string[]; env: Record<string, string> } => ({
   command: process.execPath,
   args: ['--no-warnings', join(import.meta.dirname, 'cli.mts'), 'mcp'],
-  env: { WUSEL_SOCKET: SOCKET }
+  env: { LARP_SOCKET: SOCKET }
 })
 
-/** --mcp-config for the claude processes: the wusel MCP server, only for them (nothing global). */
+/** --mcp-config for the claude processes: the LARP MCP server, only for them (nothing global). */
 async function mcpArgs(): Promise<string[]> {
   const file = join(STATE, 'mcp.json')
   await mkdir(STATE, { recursive: true })
-  await writeFile(file, JSON.stringify({ mcpServers: { wusel: mcpServer() } }, null, 2))
+  await writeFile(file, JSON.stringify({ mcpServers: { [APP_ID]: mcpServer() } }, null, 2))
   return ['--mcp-config', file]
 }
 
+/**
+ * The move from LARP's folders (shared/migrate.mts). The old daemon must be gone first: it would go on writing
+ * its session list while this one resumes the same sessions. A config folder the old app still has open stays
+ * until the app has quit; the new app moves it then.
+ */
+export function renameOnStart(env: NodeJS.ProcessEnv = process.env, home = homedir()): void {
+  const old = oldSocket(env, home)
+  if (old !== SOCKET && listening(old))
+    throw new Error(`the wusel daemon still runs on ${old}; stop it first: systemctl --user disable --now wusel.service`)
+  const holdConfig = oldAppRunning(renamePairs(baseDirs(env, home)).config[0])
+  if (holdConfig) console.warn('larp: the wusel app still runs, so its config folder stays until the new app starts')
+  migrateFromWusel({ env, home, holdConfig })
+  migrateFromAgentdash(env, home)
+}
+
 export async function runDaemon(): Promise<void> {
-  migrateFromAgentdash()
+  renameOnStart()
   const cfg = await config()
   const events = new Set<WebSocket>()
   const emit = (e: DaemonEvent): void => {
@@ -170,7 +187,7 @@ export async function runDaemon(): Promise<void> {
 
   const server = createServer(async (req, res) => {
     try {
-      const url = new URL(req.url ?? '/', 'http://wusel')
+      const url = new URL(req.url ?? '/', 'http://larp')
       const parts = url.pathname.split('/').filter(Boolean)
       if (parts[0] === 'version' && req.method === 'GET') return send(res, 200, { version: VERSION, startedAt: STARTED })
       if (parts[0] === 'config') {
@@ -268,8 +285,8 @@ export async function runDaemon(): Promise<void> {
         }
       }
       if (parts[0] !== 'sessions') return send(res, 404, { error: 'not found' })
-      // The wusel MCP server says which session asks: a lead that reads its helpers has seen their news.
-      const viewer = req.headers['x-wusel-session']
+      // The LARP MCP server says which session asks: a lead that reads its helpers has seen their news.
+      const viewer = req.headers['x-larp-session']
       const lead = typeof viewer === 'string' && viewer ? viewer : null
       if (parts.length === 1 && req.method === 'GET') {
         // ?only=a,b: the lead looks at these helpers only (wait_for_helpers).
@@ -320,9 +337,9 @@ export async function runDaemon(): Promise<void> {
         return send(res, 200, {})
       }
       if (parts[2] === 'archive-helpers' && req.method === 'POST') return send(res, 200, sessions.archiveFinished(s))
-      // Orchestrator tools. The MCP server names its session in x-wusel-caller; a call without it comes from
+      // Orchestrator tools. The MCP server names its session in x-larp-caller; a call without it comes from
       // the app, which acts for the user.
-      const callerHeader = req.headers['x-wusel-caller']
+      const callerHeader = req.headers['x-larp-caller']
       const caller = typeof callerHeader === 'string' && callerHeader ? sessions.find(callerHeader) : undefined
       const fromApp = typeof callerHeader !== 'string'
       /** The caller is this helper's lead (an orchestrator, when `orchestrator`); the app may act for the user. */
@@ -356,7 +373,7 @@ export async function runDaemon(): Promise<void> {
         if (parts[2] === 'open-gate' && req.method === 'POST') {
           if (!leadOk(true)) return refuse()
           const b = await body(req)
-          // A standing approval opens the gate without the user's words; wusel checks its condition itself.
+          // A standing approval opens the gate without the user's words; LARP checks its condition itself.
           if (b.rule === true) return send(res, 200, { ...(await sessions.openGateByRule(s, String(b.gate ?? ''))), session: s })
           sessions.openGate(s, String(b.gate ?? ''), String(b.words ?? ''), fromApp ? 'user' : 'lead')
           return send(res, 200, s)
@@ -426,7 +443,7 @@ export async function runDaemon(): Promise<void> {
 
   const wss = new WebSocketServer({ noServer: true })
   server.on('upgrade', (req, socket, head) => {
-    const url = new URL(req.url ?? '/', 'http://wusel')
+    const url = new URL(req.url ?? '/', 'http://larp')
     const parts = url.pathname.split('/').filter(Boolean)
     wss.handleUpgrade(req, socket, head, (ws) => {
       if (parts[0] === 'events') {
@@ -487,7 +504,7 @@ export async function runDaemon(): Promise<void> {
   await mkdir(dirname(SOCKET), { recursive: true })
   await rm(SOCKET, { force: true })
   server.listen(SOCKET, () => void chmod(SOCKET, 0o600))
-  console.log(`wusel: listening on ${SOCKET}`)
+  console.log(`larp: listening on ${SOCKET}`)
   const stop = (): void => {
     sessions.stopAll()
     server.close()

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { checkAgents, claudeDirs, type Env, roots, setRoots } from '../src/main/setup.mts'
 
-const root = mkdtempSync(join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), 'wusel-setup-'))
+const root = mkdtempSync(join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), 'larp-setup-'))
 after(() => rmSync(root, { recursive: true, force: true }))
 
 function home(name: string, run?: Env['run']): Env {
@@ -30,7 +30,7 @@ test('agents: the binaries the daemon runs, and their logins', async () => {
   assert.equal(asked, 0)
   put(join(e.home, '.local/bin/claude'), '#!/bin/sh\n', 0o755)
   put(join(e.home, 'bin/agy'), '#!/bin/sh\n', 0o755)
-  put(join(e.config, 'wusel/config.json'), JSON.stringify({ agy: '~/bin/agy' }))
+  put(join(e.config, 'larp/config.json'), JSON.stringify({ agy: '~/bin/agy' }))
   ;[claude, agy] = await checkAgents(e, true)
   assert.deepEqual([claude.found, claude.loggedIn, claude.path], [true, false, '~/.local/bin/claude'])
   assert.deepEqual([agy.found, agy.loggedIn, agy.path], [true, true, '~/bin/agy'])
@@ -102,16 +102,16 @@ test('roots: the usual places until config.json lists its own; the rest of confi
   const e = home('roots')
   mkdirSync(join(e.home, 'projects/alpha/.git'), { recursive: true })
   mkdirSync(join(e.home, 'mine/beta/.git'), { recursive: true })
-  put(join(e.config, 'wusel/config.json'), JSON.stringify({ model: 'opus', accounts: [] }))
+  put(join(e.config, 'larp/config.json'), JSON.stringify({ model: 'opus', accounts: [] }))
   let r = await roots(e)
   assert.equal(r.custom, false)
   assert.deepEqual(r.repos, ['~/projects/alpha'])
   r = await setRoots(e, ['~/mine/', join(e.home, 'projects'), '~/mine'])
   assert.equal(r.custom, true)
   assert.deepEqual(r.roots.map((x) => [x.path, x.repos]), [['~/mine', 1], ['~/projects', 1]])
-  const cfg = JSON.parse(readFileSync(join(e.config, 'wusel/config.json'), 'utf8'))
+  const cfg = JSON.parse(readFileSync(join(e.config, 'larp/config.json'), 'utf8'))
   assert.deepEqual(cfg, { model: 'opus', accounts: [], projectRoots: ['~/mine', '~/projects'] })
   r = await setRoots(e, [])
   assert.equal(r.custom, false)
-  assert.equal('projectRoots' in JSON.parse(readFileSync(join(e.config, 'wusel/config.json'), 'utf8')), false)
+  assert.equal('projectRoots' in JSON.parse(readFileSync(join(e.config, 'larp/config.json'), 'utf8')), false)
 })

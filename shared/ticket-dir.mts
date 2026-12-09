@@ -1,4 +1,4 @@
-// Which repo a ticket's session starts in. wusel remembers the folder per ticket, per epic and per project
+// Which repo a ticket's session starts in. LARP remembers the folder per ticket, per epic and per project
 // (the key's prefix), so tickets of one board keep landing in the same repo. Pure, so node --test runs it.
 
 /** The project part of a ticket key: PROJ for PROJ-123. */

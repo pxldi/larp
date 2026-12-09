@@ -1,4 +1,4 @@
-// Claude Code behind AgentCli: wusel picks the session id (--session-id), hooks given with --settings write the
+// Claude Code behind AgentCli: LARP picks the session id (--session-id), hooks given with --settings write the
 // status file, the status line keeps a copy of Claude Code's JSON, and the transcript is
 // <config dir>/projects/<dir>/<id>.jsonl.
 import { readFile, writeFile } from 'node:fs/promises'
@@ -26,7 +26,7 @@ export interface ClaudeOptions {
 
 const HOME_CLAUDE = join(homedir(), '.claude')
 
-/** The status line command from the user's own Claude settings of that config dir (wusel chains it). */
+/** The status line command from the user's own Claude settings of that config dir (LARP chains it). */
 async function userStatusLine(configDir: string | null | undefined): Promise<string | null> {
   try {
     const j = JSON.parse(await readFile(join(configDir ?? HOME_CLAUDE, 'settings.json'), 'utf8')) as { statusLine?: { type?: string; command?: string } }
@@ -64,7 +64,7 @@ async function settings(s: Session, o: ClaudeOptions, role?: Role | null): Promi
     }
   ]
   // The status line: Claude Code hands it model, effort and context as JSON on every update. Keep a copy
-  // for wusel, then run the user's own status line on it, so the terminal looks as always.
+  // for LARP, then run the user's own status line on it, so the terminal looks as always.
   const line = join(STATE, `${id}.line.json`)
   const own = await userStatusLine(s.configDir)
   const statusLine = {

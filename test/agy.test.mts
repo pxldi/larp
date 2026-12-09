@@ -78,7 +78,7 @@ test('agy transcript: an interrupted turn leaves its calls without results', () 
 })
 
 test('agy transcript: the last answer from the end of the file', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'wusel-agy-last-'))
+  const dir = mkdtempSync(join(tmpdir(), 'larp-agy-last-'))
   const path = join(dir, 't.jsonl')
   writeFileSync(path, `${fixture.join('\n')}\n`)
   const last = await agyLastReply(path)
@@ -204,17 +204,17 @@ assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`
 const fake = join(tmp, 'agy')
 writeFileSync(
   fake,
-  `#!/bin/sh\nprintf '%s\\n' "$@" > "$FAKE_LOG/$WUSEL_SESSION.args"\nstty -echo 2>/dev/null\nwhile read -r l; do printf '\\033]9;%s\\007' "$l"; done\n`
+  `#!/bin/sh\nprintf '%s\\n' "$@" > "$FAKE_LOG/$LARP_SESSION.args"\nstty -echo 2>/dev/null\nwhile read -r l; do printf '\\033]9;%s\\007' "$l"; done\n`
 )
 chmodSync(fake, 0o755)
 const claude = join(tmp, 'claude')
-writeFileSync(claude, `#!/bin/sh\nprintf '%s\\n' "$@" > "$FAKE_LOG/$WUSEL_SESSION.args"\nexec cat > /dev/null\n`)
+writeFileSync(claude, `#!/bin/sh\nprintf '%s\\n' "$@" > "$FAKE_LOG/$LARP_SESSION.args"\nexec cat > /dev/null\n`)
 chmodSync(claude, 0o755)
 const data = join(tmp, 'agy-data')
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
-const MCP = { command: '/bin/true', args: ['mcp'], env: { WUSEL_SOCKET: '/x.sock' } }
+const MCP = { command: '/bin/true', args: ['mcp'], env: { LARP_SOCKET: '/x.sock' } }
 const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
   claude,
   agy: fake,
@@ -274,9 +274,9 @@ test('daemon: an agy session gets its settings, its own --add-dir folder with ho
   assert.match(settings.statusLine.command, /agy-line\.mts' '.*\.line\.json'$/)
   const agents = join(at('--add-dir'), '.agents')
   assert.deepEqual(JSON.parse(readFileSync(join(agents, 'mcp_config.json'), 'utf8')), {
-    mcpServers: { wusel: { ...MCP, env: { ...MCP.env, WUSEL_SESSION: s.id } } }
+    mcpServers: { larp: { ...MCP, env: { ...MCP.env, LARP_SESSION: s.id } } }
   })
-  const hooks = JSON.parse(readFileSync(join(agents, 'hooks.json'), 'utf8')).wusel
+  const hooks = JSON.parse(readFileSync(join(agents, 'hooks.json'), 'utf8')).larp
   assert.deepEqual(Object.keys(hooks), ['SessionStart', 'Stop', 'PreToolUse'])
   assert.match(hooks.Stop[0].command, /\.hooks\.jsonl'$/)
 })

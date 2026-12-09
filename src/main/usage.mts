@@ -1,11 +1,12 @@
 // Plan usage per account for the meters in the sidebar, fetched from Anthropic's OAuth usage endpoint with
 // each account's own login. Claude Code keeps that login in <config dir>/.credentials.json and renews it
-// itself while a session runs; wusel only reads the file (renewing would rotate the refresh token under
+// itself while a session runs; LARP only reads the file (renewing would rotate the refresh token under
 // Claude Code's feet), so an account whose token ran out shows "Sign-in expired" until a session renews it.
 // The token goes to api.anthropic.com and nowhere else: not into logs, errors or the cache file.
 // Antigravity's quota comes from the daemon (it runs `agy usage`) and is shown as one more meter, last.
 import { join } from 'node:path'
 import { type Account, type AccountUsage, expandHome, mapUsage } from '../../shared/accounts.mts'
+import { APP_ID } from '../../shared/brand.mts'
 
 export const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage'
 /** How often each account is asked; the endpoint answers 429 when asked too often. */
@@ -121,7 +122,7 @@ export class UsagePoller {
     let status = 0
     try {
       const res = await this.deps.fetch(USAGE_URL, {
-        headers: { Authorization: `Bearer ${oauth.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20', Accept: 'application/json', 'User-Agent': 'wusel' },
+        headers: { Authorization: `Bearer ${oauth.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20', Accept: 'application/json', 'User-Agent': APP_ID },
         redirect: 'error',
         signal: AbortSignal.timeout(10_000)
       })
@@ -148,7 +149,7 @@ export class UsagePoller {
 
 const pick = (a: Account): AccountUsage['account'] => ({ id: a.id, name: a.name, provider: a.provider })
 
-/** Meters for WUSEL_DEMO screenshots: two made-up accounts, no network. */
+/** Meters for LARP_DEMO screenshots: two made-up accounts, no network. */
 export function demoUsage(now = Date.now()): AccountUsage[] {
   const at = new Date(now).toISOString()
   return [

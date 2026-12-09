@@ -1,4 +1,4 @@
-// Between the wusel app's main process and its window.
+// Between the LARP app's main process and its window.
 import type { AccountUsage } from './accounts.mts'
 import type { Folder, NoFolder } from './setup.ts'
 import type { AccountChoice, AgentInfo, DaemonConfig, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem } from './protocol.ts'
@@ -72,7 +72,7 @@ export interface AgentApi {
   holdGate(id: string, gate: string, words: string): Promise<Session>
   /** Start a queued helper now, past its queue. */
   startNow(id: string): Promise<Session>
-  /** What wusel sees in a helper's worktree and on GitHub (branch, PR, CI). Slow: it runs git and gh. */
+  /** What LARP sees in a helper's worktree and on GitHub (branch, PR, CI). Slow: it runs git and gh. */
   facts(id: string): Promise<HelperFacts>
   /** Write to a helper: typed in, or the result of its waiting ask_lead call. */
   messageHelper(id: string, text: string): Promise<{ delivered: 'tool' | 'typed' }>
@@ -121,7 +121,7 @@ export interface AgentApi {
   appInfo(): Promise<AppInfo>
   windowPrefs(): Promise<WindowPrefs>
   setWindowPrefs(p: { zoom?: number; notify?: Partial<NotifyPrefs> }): Promise<WindowPrefs>
-  /** Open wusel's config folder in the file manager. */
+  /** Open LARP's config folder in the file manager. */
   openConfigDir(): void
   onData(cb: (id: string, data: string) => void): () => void
   onDetached(cb: (id: string, reason: string) => void): () => void

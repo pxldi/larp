@@ -7,7 +7,7 @@ import { after, test } from 'node:test'
 import { fromJiradash, parseTrackersFile, withoutTracker } from '../shared/trackers-config.mts'
 import { boardDataDir, migrateJiradash, type Paths, readSecrets, trackersPath } from '../src/main/board/migrate.mts'
 
-const root = mkdtempSync(join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), 'wusel-cfg-'))
+const root = mkdtempSync(join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), 'larp-cfg-'))
 after(() => rmSync(root, { recursive: true, force: true }))
 
 function home(name: string): Paths {
@@ -114,7 +114,7 @@ test('migration with a keyring: token encrypted into secrets.json, cache and sta
   assert.deepEqual(file.extensions, {})
   assert.equal(file.projectsDir, '~/code')
   assert.deepEqual(await readSecrets(p), { jira: { token: 'enc(tok-123)' } })
-  assert.equal(statSync(join(p.config, 'wusel/secrets.json')).mode & 0o777, 0o600)
+  assert.equal(statSync(join(p.config, 'larp/secrets.json')).mode & 0o777, 0o600)
   assert.ok(existsSync(join(boardDataDir(p), 'jira.json')))
   assert.deepEqual(JSON.parse(readFileSync(join(boardDataDir(p), 'state.json'), 'utf8')), { claudeDirs: { 'PROJ-1': '/r' } })
   // The old files stay.
@@ -133,7 +133,7 @@ test('migration without a keyring: trackers.json points at the token file, nothi
   assert.deepEqual(await migrateJiradash(p, null), { token: 'file' })
   const j = JSON.parse(readFileSync(trackersPath(p), 'utf8')).trackers[0]
   assert.equal(j.tokenFile, '~/secret/jira')
-  assert.equal(existsSync(join(p.config, 'wusel/secrets.json')), false)
+  assert.equal(existsSync(join(p.config, 'larp/secrets.json')), false)
 })
 
 test('no old config: nothing happens', async () => {

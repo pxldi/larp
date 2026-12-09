@@ -12,7 +12,7 @@ import { freeId, parseTrackersFile, withTracker } from '../shared/trackers-confi
 const person = (id: number, name: string): S.Person => ({ id, username: name.toLowerCase(), name, email: null, avatarUrl: null })
 const ME = person(1, 'Alex')
 const SAM = person(2, 'Sam')
-const me: S.Me = { ...ME, via: 'wusel' }
+const me: S.Me = { ...ME, via: 'larp' }
 
 const columns: S.Column[] = [
   { id: 12, boardId: 3, name: 'Done', category: 'done', position: 2 },
@@ -147,9 +147,9 @@ test('attachments: the cover is marked, pictures and files apart', () => {
   assert.equal(toAttachment(pdf, null).image, false)
 })
 
-test('comments: mine through wusel or the browser, an agent of mine shows its token', () => {
+test('comments: mine through LARP or the browser, an agent of mine shows its token', () => {
   assert.equal(toComment(comment('hi', ME, null), me).mine, true)
-  assert.equal(toComment(comment('hi', ME, 'wusel'), me).mine, true)
+  assert.equal(toComment(comment('hi', ME, 'larp'), me).mine, true)
   const agent = toComment(comment('done', ME, 'claude'), me)
   assert.equal(agent.mine, false)
   assert.equal(agent.author, 'Alex · claude')
@@ -160,7 +160,7 @@ test('only others are news: other people, and my own agents', () => {
   const c = { type: 'comment.created', comment: comment('x') } as const
   assert.equal(byOthers(event(c), me), true)
   assert.equal(byOthers(event(c, { actor: ME }), me), false)
-  assert.equal(byOthers(event(c, { actor: ME, via: 'wusel' }), me), false)
+  assert.equal(byOthers(event(c, { actor: ME, via: 'larp' }), me), false)
   assert.equal(byOthers(event(c, { actor: ME, via: 'claude' }), me), true)
 })
 

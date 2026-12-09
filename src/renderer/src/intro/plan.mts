@@ -4,12 +4,12 @@
 export type Arrival = 'intro' | 'loader' | 'none'
 
 /** localStorage key: 'pending' while the first-start intro has not been finished, 'done' after. */
-export const INTRO_KEY = 'wusel.intro'
+export const INTRO_KEY = 'larp.intro'
 
 export interface StartFacts {
-  /** WUSEL_INTRO=1: play the intro whatever happened before. */
+  /** LARP_INTRO=1: play the intro whatever happened before. */
   replay: boolean
-  /** WUSEL_DEMO: screenshots and trials start fresh every time, so they get the loader, not the intro. */
+  /** LARP_DEMO: screenshots and trials start fresh every time, so they get the loader, not the intro. */
   demo: boolean
   /** The page reloaded itself (the daemon came back): nothing to greet, show the app at once. */
   reload: boolean

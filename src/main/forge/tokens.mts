@@ -1,6 +1,6 @@
 // The GitLab connection: its address in forge.json, its token in forge-secrets.json as safeStorage ciphertext.
 // Without a keyring behind safeStorage (Linux "basic_text") nothing would be encrypted for real, so the token
-// then stays in memory until wusel quits and nothing is written. No electron import: the crypto is passed in,
+// then stays in memory until LARP quits and nothing is written. No electron import: the crypto is passed in,
 // so node --test checks what reaches the disk.
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'

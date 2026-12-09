@@ -25,7 +25,7 @@ function useFirstOpen(intro: boolean): void {
       for (let i = 0; i < 40 && document.querySelector('[data-arrival]'); i++) await new Promise((r) => setTimeout(r, 150))
       if (alive && !setupDone()) openSetup()
     }
-    addEventListener('wusel:booted', () => void check(), { once: true })
+    addEventListener('larp:booted', () => void check(), { once: true })
     return () => {
       alive = false
     }

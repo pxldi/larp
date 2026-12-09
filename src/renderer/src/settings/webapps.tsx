@@ -93,7 +93,7 @@ export function WebApps() {
         <PrefSwitch
           k="sidebar.appBadges"
           label="Unread badges"
-          text="The count an app puts in its page title, like Outlook's (3), on its sidebar entry and tab. Apps in the sidebar then load when wusel starts."
+          text="The count an app puts in its page title, like Outlook's (3), on its sidebar entry and tab. Apps in the sidebar then load when LARP starts."
         />
       </Group>
     </>

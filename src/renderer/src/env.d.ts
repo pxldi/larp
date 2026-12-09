@@ -11,7 +11,7 @@ import type { WebAppsApi } from '../../../shared/webapps.mts'
 
 declare global {
   interface Window {
-    wusel: AgentApi
+    larp: AgentApi
     forge: ForgeApi
     board: BoardApi
     setup: SetupApi

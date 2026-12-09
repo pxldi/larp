@@ -1,4 +1,4 @@
-// show_in_panel end to end: the daemon on its socket and the wusel MCP server as a session's CLI starts it. The
+// show_in_panel end to end: the daemon on its socket and the LARP MCP server as a session's CLI starts it. The
 // tool checks the target for the calling session and answers what the card opens; nothing else changes.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
@@ -12,13 +12,13 @@ import type { Session } from '../shared/protocol.ts'
 const fake = join(tmp, 'claude')
 writeFileSync(fake, '#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat > /dev/null\n')
 chmodSync(fake, 0o755)
-mkdirSync(join(tmp, 'config', 'wusel'), { recursive: true })
-writeFileSync(join(tmp, 'config', 'wusel', 'config.json'), JSON.stringify({ claude: fake, remoteControl: false, taskList: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir: join(tmp, 'claude-config') }] }))
+mkdirSync(join(tmp, 'config', 'larp'), { recursive: true })
+writeFileSync(join(tmp, 'config', 'larp', 'config.json'), JSON.stringify({ claude: fake, remoteControl: false, taskList: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir: join(tmp, 'claude-config') }] }))
 const repo = join(tmp, 'repo')
 mkdirSync(join(repo, '.git'), { recursive: true })
 mkdirSync(join(repo, 'src'), { recursive: true })
 writeFileSync(join(repo, 'src', 'a.ts'), 'one\ntwo\nthree\n')
-const SOCKET = process.env.WUSEL_SOCKET!
+const SOCKET = process.env.LARP_SOCKET!
 const { runDaemon } = await import('../daemon/daemon.mts')
 const { STATE } = await import('../daemon/sessions.mts')
 const { transcriptPath } = await import('../daemon/transcript.mts')
@@ -48,10 +48,10 @@ async function until(what: string, ok: () => Promise<boolean>, ms = 8000): Promi
 }
 
 type Reply = { result?: { content: { text: string }[]; isError?: boolean; tools?: { name: string; description: string; inputSchema: { properties: Record<string, unknown> } }[] } }
-/** The wusel MCP server of one session, spoken to over stdio as Claude Code does. */
+/** The LARP MCP server of one session, spoken to over stdio as Claude Code does. */
 function mcp(session: string): (method: string, params?: unknown) => Promise<Reply> {
   const p = spawn(process.execPath, ['--no-warnings', join(import.meta.dirname, '..', 'daemon', 'cli.mts'), 'mcp'], {
-    env: { ...process.env, WUSEL_SOCKET: SOCKET, WUSEL_SESSION: session },
+    env: { ...process.env, LARP_SOCKET: SOCKET, LARP_SESSION: session },
     stdio: ['pipe', 'pipe', 'inherit']
   })
   children.push(p)

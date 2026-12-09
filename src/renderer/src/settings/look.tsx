@@ -1,5 +1,5 @@
-// The settings for how wusel looks and behaves: appearance, sidebar, sessions, board, notifications. Every
-// default is how wusel worked before these settings existed.
+// The settings for how LARP looks and behaves: appearance, sidebar, sessions, board, notifications. Every
+// default is how LARP worked before these settings existed.
 import { useEffect, useState } from 'react'
 import type { NotifyPrefs, ThemeMode, WindowPrefs } from '../../../../shared/app'
 import type { Issue } from '../../../../shared/board'
@@ -26,9 +26,9 @@ export interface SettingsProps {
 function useWindowPrefs(): [WindowPrefs | null, (p: { zoom?: number; notify?: Partial<NotifyPrefs> }) => void] {
   const [w, setW] = useState<WindowPrefs | null>(null)
   useEffect(() => {
-    void window.wusel.windowPrefs().then(setW, () => setW(null))
+    void window.larp.windowPrefs().then(setW, () => setW(null))
   }, [])
-  return [w, (p) => void window.wusel.setWindowPrefs(p).then(setW)]
+  return [w, (p) => void window.larp.setWindowPrefs(p).then(setW)]
 }
 
 // ---- General
@@ -73,7 +73,7 @@ export function General({ theme, onTheme }: SettingsProps) {
         />
       </Group>
       <Group title="Start over">
-        <Item label="Reset the look" text="Every setting on Sidebar, Sessions and Board goes back to how wusel came. Theme, zoom, notifications and your boards stay.">
+        <Item label="Reset the look" text="Every setting on Sidebar, Sessions and Board goes back to how LARP came. Theme, zoom, notifications and your boards stay.">
           {reset ? (
             <div className="flex items-center gap-1.5">
               <Btn kind="ghost" className="h-7 px-2 text-[11.5px]" onClick={() => setReset(false)}>

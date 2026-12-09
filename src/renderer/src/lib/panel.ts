@@ -8,7 +8,7 @@ import { openChanges } from './reviews'
 import { openFile, setSide } from './sidepanel'
 
 const show = (session: string): void => {
-  dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))
+  dispatchEvent(new CustomEvent('larp:side-show', { detail: session }))
 }
 
 /**

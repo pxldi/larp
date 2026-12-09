@@ -1,8 +1,9 @@
-// The icon's three blobs as animatable parts, and the small API the onboarding steps use to make them
+// The three blobs as animatable parts, and the small API the onboarding steps use to make them
 // look at things and react. Every blob is a stack of nested layers so each movement has its own
 // transform (fall, tilt, breathe, squash), all animated with the Web Animations API: transforms run on
 // the compositor and stay smooth while the app loads underneath.
 import { useMemo } from 'react'
+import icon from '../../../../build/larp.svg'
 import { BLOBS, boxOf, ICON, INK, KINDS, place, SMILE, STAGE, TILE, type BlobKind } from './geometry'
 import { gaze } from './plan.mts'
 import { anim, ended } from './waapi'
@@ -28,6 +29,8 @@ export class Blobs {
   private slots: Partial<Record<BlobKind, Partial<Parts> & { eyes: HTMLDivElement[] }>> = {}
   stage: HTMLDivElement | null = null
   tile: HTMLDivElement | null = null
+  /** The app icon over the blobs, hidden until the blobs become it (`crown` in choreo.ts). */
+  hat: HTMLImageElement | null = null
   private timers = new Set<ReturnType<typeof setTimeout>>()
   private idling = false
 
@@ -189,7 +192,7 @@ export class Blobs {
   idle(on: boolean): void {
     if (on === this.idling) return
     this.idling = on
-    this.each(undefined, (p) => p.breathe.classList.toggle('wusel-breathe', on))
+    this.each(undefined, (p) => p.breathe.classList.toggle('larp-breathe', on))
     if (!on) {
       for (const t of this.timers) clearTimeout(t)
       this.timers.clear()
@@ -271,7 +274,7 @@ function Blob({ kind, rig }: { kind: BlobKind; rig: Blobs }) {
   )
 }
 
-/** The squircle the blobs sit on in the icon. */
+/** The squircle the blobs sit on: the app icon's tile (build/larp.svg). */
 function Tile({ rig, shown }: { rig: Blobs; shown: boolean }) {
   const r = `${(TILE.radius / TILE.size) * 100}%`
   return (
@@ -290,14 +293,23 @@ function Tile({ rig, shown }: { rig: Blobs; shown: boolean }) {
   )
 }
 
-/** The icon's tile and blobs at `size` px; with `tile` false the tile starts hidden. */
-export function BlobStage({ rig, size, tile = true, className }: { rig: Blobs; size: number; tile?: boolean; className?: string }) {
+/** The tile and blobs at `size` px; with `tile` false the tile starts hidden, with `hat` the app icon
+ * starts shown over them. */
+export function BlobStage({ rig, size, tile = true, hat = false, className }: { rig: Blobs; size: number; tile?: boolean; hat?: boolean; className?: string }) {
   return (
     <div ref={(el) => void (rig.stage = el)} className={`relative ${className ?? ''}`} style={{ width: size, height: size }}>
       <Tile rig={rig} shown={tile} />
       {KINDS.map((k) => (
         <Blob key={k} kind={k} rig={rig} />
       ))}
+      <img
+        ref={(el) => void (rig.hat = el)}
+        src={icon}
+        alt=""
+        draggable={false}
+        className="pointer-events-none absolute inset-0 size-full"
+        style={{ opacity: hat ? 1 : 0 }}
+      />
     </div>
   )
 }

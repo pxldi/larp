@@ -83,7 +83,7 @@ const api: AgentApi = {
   onWindowState: on<[WindowState]>('win:state')
 }
 
-contextBridge.exposeInMainWorld('wusel', api)
+contextBridge.exposeInMainWorld('larp', api)
 
 // The board, for every tracker (channels `board:*` in main), and the Jira-only parts (`jira:*`).
 const board: BoardApi = {

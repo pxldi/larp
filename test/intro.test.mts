@@ -27,7 +27,7 @@ test('a reload (the daemon came back) shows the app at once', () => {
   assert.equal(arrival({ ...fresh, reload: true }), 'none')
 })
 
-test('WUSEL_INTRO=1 replays the intro over everything', () => {
+test('LARP_INTRO=1 replays the intro over everything', () => {
   assert.equal(arrival({ ...fresh, replay: true, demo: true, reload: true, introState: 'done' }), 'intro')
 })
 

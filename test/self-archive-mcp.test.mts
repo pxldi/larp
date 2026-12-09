@@ -1,4 +1,4 @@
-// archive_self end to end: the daemon on its socket, the wusel MCP server as a session's CLI starts it, and a
+// archive_self end to end: the daemon on its socket, the LARP MCP server as a session's CLI starts it, and a
 // fake claude. The tool marks only the calling session; the daemon refuses any other caller.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
@@ -12,11 +12,11 @@ import type { Session } from '../shared/protocol.ts'
 const fake = join(tmp, 'claude')
 writeFileSync(fake, '#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat > /dev/null\n')
 chmodSync(fake, 0o755)
-mkdirSync(join(tmp, 'config', 'wusel'), { recursive: true })
-writeFileSync(join(tmp, 'config', 'wusel', 'config.json'), JSON.stringify({ claude: fake, remoteControl: false, taskList: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir: join(tmp, 'claude-config') }] }))
+mkdirSync(join(tmp, 'config', 'larp'), { recursive: true })
+writeFileSync(join(tmp, 'config', 'larp', 'config.json'), JSON.stringify({ claude: fake, remoteControl: false, taskList: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir: join(tmp, 'claude-config') }] }))
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
-const SOCKET = process.env.WUSEL_SOCKET!
+const SOCKET = process.env.LARP_SOCKET!
 const { runDaemon } = await import('../daemon/daemon.mts')
 const { STATE } = await import('../daemon/sessions.mts')
 const { transcriptPath } = await import('../daemon/transcript.mts')
@@ -31,7 +31,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 function api<T>(method: string, path: string, body?: unknown, caller?: string): Promise<{ code: number; data: T }> {
   return new Promise((ok, fail) => {
-    const headers: Record<string, string> = { 'content-type': 'application/json', ...(caller ? { 'x-wusel-caller': caller } : {}) }
+    const headers: Record<string, string> = { 'content-type': 'application/json', ...(caller ? { 'x-larp-caller': caller } : {}) }
     const req = request({ socketPath: SOCKET, method, path, headers }, (res) => {
       let raw = ''
       res.on('data', (c) => (raw += c))
@@ -54,10 +54,10 @@ async function until(what: string, ok: () => Promise<boolean>, ms = 8000): Promi
   throw new Error(`timed out: ${what}`)
 }
 
-/** The wusel MCP server of one session, spoken to over stdio as Claude Code does. */
+/** The LARP MCP server of one session, spoken to over stdio as Claude Code does. */
 function mcp(session: string): (method: string, params?: unknown) => Promise<{ result?: { content: { text: string }[]; isError?: boolean; tools?: { name: string; description: string }[] } }> {
   const p = spawn(process.execPath, ['--no-warnings', join(import.meta.dirname, '..', 'daemon', 'cli.mts'), 'mcp'], {
-    env: { ...process.env, WUSEL_SOCKET: SOCKET, WUSEL_SESSION: session },
+    env: { ...process.env, LARP_SOCKET: SOCKET, LARP_SESSION: session },
     stdio: ['pipe', 'pipe', 'inherit']
   })
   children.push(p)

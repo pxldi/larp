@@ -1,13 +1,18 @@
-<p align="center"><img src="build/icon.png" width="96" alt=""></p>
+<p align="center"><img src="build/larp.png" width="96" alt=""></p>
 
-<h1 align="center">wusel</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="build/wordmark-dark.svg">
+    <img src="build/wordmark-light.svg" height="40" alt="LARP">
+  </picture>
+</h1>
 
-<p align="center">Claude Code sessions that keep running, next to the sprint board they belong to.</p>
+<p align="center"><b>Live Agent Runtime Panel</b>: agent sessions that keep running, side by side, next to your boards and pipelines.</p>
 
-![wusel: board, ticket, and a session with its review subagent](docs/screenshots/overview.png)
+![LARP: board, ticket, and a session with its review subagent](docs/screenshots/overview.png)
 
 A small daemon owns the `claude` processes (one pty each), knows what each of them is doing and lets any
-client attach: the wusel app and the `wusel` CLI. The app puts the Jira sprint board, a ticket and the
+client attach: the LARP app and the `larp` CLI. The app puts the Jira sprint board, a ticket and the
 sessions working on it side by side, as panes and tabs you arrange yourself.
 
 ## What it does
@@ -82,15 +87,15 @@ board is set up) and Office; an install from before keeps every entry it showed.
 
 **Antigravity CLI as a second agent.** When `agy` is installed, New Session asks which agent to run.
 An agy session gets the same chat, prompt cards, live task list, status dot, ticket worktrees, helpers
-under a lead, and resume after a daemon restart. wusel gives each agy process its status line and
-notifications through `--settings`, and its hooks and the wusel MCP server through a folder of its own
-(`~/.local/state/wusel/agy/<id>/`) passed with `--add-dir`. The status line carries the account's email;
-wusel keeps only the fields it needs and never writes the email to disk. Model and effort switch in the
+under a lead, and resume after a daemon restart. LARP gives each agy process its status line and
+notifications through `--settings`, and its hooks and the LARP MCP server through a folder of its own
+(`~/.local/state/larp/agy/<id>/`) passed with `--add-dir`. The status line carries the account's email;
+larp keeps only the fields it needs and never writes the email to disk. Model and effort switch in the
 running session through agy's own `/model` and `/effort`; agy saves the pick as its default for new
-sessions, and wusel resumes a session on the model it last ran. Subagents are cards with their own
+sessions, and LARP resumes a session on the model it last ran. Subagents are cards with their own
 conversation, `/compact` and slash completion work, and the sidebar shows Antigravity's quota from
 `agy usage`. What does not map is listed in the session: no Remote Control, no auto-compact window, cost
-or turn time, and the wusel MCP tools work from the second message on because agy loads workspace MCP
+or turn time, and the LARP MCP tools work from the second message on because agy loads workspace MCP
 servers after the first turn.
 
 ## Install
@@ -101,23 +106,62 @@ Linux with systemd, Node ≥ 23.6 and Claude Code installed.
 ./install.sh        # CLI, app launcher, desktop entry, systemd user service
 ```
 
-That gives you `wusel` (CLI), `wusel-app` (the app), `wusel.desktop` and `wusel.service` (the daemon).
+That gives you `larp` (CLI), `larp-app` (the app), `larp.desktop` and `larp.service` (the daemon).
 An install that still has agentdash's state and config moves them over on the first start
-(`~/.local/state/agentdash` → `wusel`, `~/.config/agentdash` → `wusel`).
+(`~/.local/state/agentdash` → `larp`, `~/.config/agentdash` → `larp`).
+
+The icon has one source, `build/larp.svg`, and the wordmark one, `build/wordmark.svg` (in `currentColor`; the
+app draws it inline). `scripts/icons.sh` renders the icon into `build/larp.png` (the window's icon) and
+`build/icons/<size>.png` (what install.sh puts into the icon theme), and writes the wordmark in the two theme
+colours for this README.
+
+### Renamed from wusel
+
+LARP was called wusel until 9 December 2026. Run `./install.sh` once after pulling: it refuses to run
+while the wusel app is open, stops and disables `wusel.service`, removes the `wusel` CLI link,
+`wusel.desktop` and the old icon, and enables `larp.service`. On its first start the daemon (and the app,
+whichever starts first) renames the old folders; sessions that were running when the wusel daemon stopped
+resume. Nothing is copied: on one file system each folder moves whole. If a `larp` folder exists already,
+LARP uses it and leaves the `wusel` one alone, with a warning in the log.
+
+| Before | Now |
+| --- | --- |
+| `wusel` (CLI) | `larp` |
+| `wusel-app` | `larp-app` (`wusel-app` stays as a link to it for one release) |
+| `wusel.service` | `larp.service` |
+| `wusel.desktop`, icon `wusel` | `larp.desktop`, icon `larp` |
+| `~/.config/wusel/` (config, trackers, secrets, the app's own data) | `~/.config/larp/` |
+| `~/.local/state/wusel/` | `~/.local/state/larp/` |
+| `~/.local/share/wusel/` | `~/.local/share/larp/` |
+| `~/.cache/wusel/` | `~/.cache/larp/` |
+| `$XDG_RUNTIME_DIR/wusel.sock` | `$XDG_RUNTIME_DIR/larp.sock` |
+| `WUSEL_*` env vars | `LARP_*` (the old names still work for one release, with a warning) |
+| MCP server `wusel`, tools `mcp__wusel__*` | MCP server `larp`, tools `mcp__larp__*` |
+| `.wusel/gates.json` in a repository | `.larp/gates.json` (the old place is still read for one release) |
+| localStorage `wusel.*`, partitions `persist:wusel-*` | `larp.*`, `persist:larp-*` |
+
+Logins in the browser panel and the web apps move with the config folder. Secrets that the system keyring
+protects stay readable: the keyring entry was made under the app name "wusel", and the file `keyring-name`
+in the config folder keeps LARP reading it. Old transcripts still show their `show_in_panel` and
+`review_show` cards and their helper notes.
+
+Rules in your Claude Code settings that name the old tools, such as `"mcp__wusel__start_helper"` or
+`"mcp__wusel__*"` in `permissions.allow`, no longer match: rename them to `mcp__larp__…`. The same goes for
+shell aliases or scripts that call `wusel`, `wusel-app` or set `WUSEL_*`.
 
 ### Try it without Jira
 
 ```
-WUSEL_DEMO=1 wusel-app
+LARP_DEMO=1 larp-app
 ```
 
 A made-up team board (ACME) and a Confluence page, all in memory: nothing is read from or written to a
-real Jira. The screenshots above are from it. `WUSEL_DEMO=2` adds a second,
+real Jira. The screenshots above are from it. `LARP_DEMO=2` adds a second,
 smaller board (SIDE) to try two trackers side by side.
 
 ### Config
 
-`~/.config/wusel/config.json`, all optional:
+`~/.config/larp/config.json`, all optional:
 
 ```json
 {
@@ -140,11 +184,11 @@ smaller board (SIDE) to try two trackers side by side.
 }
 ```
 
-`projectRoots` are the folders whose git repos the start screens offer, newest first. Without it wusel
+`projectRoots` are the folders whose git repos the start screens offer, newest first. Without it LARP
 looks in `~/projects`, `~/work/projects`, `~/code`, `~/src`, `~/dev`, `~/git`, `~/repos` and `~/Projects`.
 
 New sessions start with "No folder". Such a session runs in `noFolderDir` (Settings → Projects). Without
-it wusel uses the folder the repos found share below your home, else `~/projects`, else your home.
+it LARP uses the folder the repos found share below your home, else `~/projects`, else your home.
 
 `accounts` are the Claude logins sessions can run on; without it there is one, "Default", on
 `~/.claude`. Each one is a Claude Code config dir: a session on it runs with `CLAUDE_CONFIG_DIR` set to
@@ -155,12 +199,12 @@ run on their lead's account. A session keeps its account when it is resumed or t
 more than one account, a session's tab and list row show its account's name.
 
 The usage meters come from Anthropic's usage endpoint, asked every 5 minutes with each account's own
-login from `<configDir>/.credentials.json`. wusel never renews a login: when one has run out, the meter
+login from `<configDir>/.credentials.json`. LARP never renews a login: when one has run out, the meter
 says "Sign-in expired" until a session on that account lets Claude Code renew it. `provider` is `claude`
 for now.
 
 `agy` is the Antigravity CLI (default `~/.local/bin/agy`); `agyArgs` go
-before wusel's own arguments to every agy process. agy runs on its own login, so `accounts` does not
+before LARP's own arguments to every agy process. agy runs on its own login, so `accounts` does not
 apply to it.
 
 `taskList` asks every session, through `--append-system-prompt`, to keep a task list with
@@ -169,9 +213,9 @@ apply to it.
 few models. The chat pins that list, and the tab
 and the session list show the step being worked on. `false` turns the request off; a string replaces
 its text. Claude Code records the system prompt once per conversation, so a change applies to new
-sessions. An `--append-system-prompt` in `args` takes the place of wusel's.
+sessions. An `--append-system-prompt` in `args` takes the place of LARP's.
 
-The board lists its trackers in `~/.config/wusel/trackers.json`. Each tracker gets its own board,
+The board lists its trackers in `~/.config/larp/trackers.json`. Each tracker gets its own board,
 which opens as a pane or tab. Ticket keys are routed by prefix, so two trackers must not share one.
 
 ```json
@@ -183,7 +227,7 @@ which opens as a pane or tab. Ticket keys are routed by prefix, so two trackers 
       "name": "Jira",
       "site": "https://example.atlassian.net",
       "email": "me@example.com",
-      "tokenFile": "~/.config/wusel/jira-token",
+      "tokenFile": "~/.config/larp/jira-token",
       "board": 42,
       "jql": "project = PROJ AND sprint in openSprints() ORDER BY Rank ASC",
       "prefixes": ["PROJ"]
@@ -197,10 +241,10 @@ which opens as a pane or tab. Ticket keys are routed by prefix, so two trackers 
 `board` is the id of the Jira board (the number in its URL) and `jql` the query for the sprint board;
 both are required. `backlogJql` defaults to my open tickets of the same project outside the sprint, and
 `null` turns the backlog off. `tokenFile` names a file that holds the API token. If trackers.json does not exist and
-`~/.config/jiradash/config.toml` does, wusel converts it once on start, moves the token into
-`~/.config/wusel/secrets.json` encrypted with the system keyring, and leaves the old files in place.
-Without a keyring the token stays in its file. Deleting trackers.json makes wusel convert again. Boards
-cache in `~/.local/share/wusel/board/`. With no trackers the board shows an empty state.
+`~/.config/jiradash/config.toml` does, LARP converts it once on start, moves the token into
+`~/.config/larp/secrets.json` encrypted with the system keyring, and leaves the old files in place.
+Without a keyring the token stays in its file. Deleting trackers.json makes LARP convert again. Boards
+cache in `~/.local/share/larp/board/`. With no trackers the board shows an empty state.
 
 A QUEST board is a tracker of kind `quest`:
 
@@ -208,47 +252,47 @@ A QUEST board is a tracker of kind `quest`:
 { "id": "quest", "kind": "quest", "name": "Side project", "url": "https://kanban.example.com", "board": 3, "prefixes": ["SN"] }
 ```
 
-`board` is the board id (`/p/SN/b/3` in QUEST's URL); without it wusel shows the first board the
+`board` is the board id (`/p/SN/b/3` in QUEST's URL); without it LARP shows the first board the
 token sees. The token is a personal token from QUEST's Settings → Tokens. "Add a board…" in
 the command palette (or the button on the empty board) tests URL and token, lets you pick the board,
 and writes the entry plus the token (keyring, or a `tokenFile` without one). The board stays current
-over QUEST's WebSocket, catches up on what changed while wusel was closed (`GET /events?since=`,
-cursor in `~/.local/share/wusel/board/<id>.cursor`), and notifies about changes by other people and by
+over QUEST's WebSocket, catches up on what changed while LARP was closed (`GET /events?since=`,
+cursor in `~/.local/share/larp/board/<id>.cursor`), and notifies about changes by other people and by
 your own agents' tokens. Cards show their cover and checklist progress, the ticket pane ticks
 checklist items, and a session started from a card adds the session and its branch to the card's links.
 
-QUEST was called schnipsel before. On the first start of this version wusel turns trackers of kind
+QUEST was called schnipsel before. On the first start of this version LARP turns trackers of kind
 `schnipsel` into `quest` and renames the ids its setup gave them (`schnipsel` → `quest`, `schnipsel-2` →
 `quest-2`). Their secrets, token files, caches, cursors, browser logins and the sessions' connection
 (`schnipsel-mcp.json` → `quest-mcp.json`) move along, and so do unread marks, card order and board tabs.
 The server URL stays as it was.
 
 `extensions` turns on optional panels, one section each; without a section an extension does not run
-(every extension is on in the demo). wusel ships with none. Extensions live in `src/extensions/<id>/` and are listed once in
+(every extension is on in the demo). LARP ships with none. Extensions live in `src/extensions/<id>/` and are listed once in
 `src/main/extensions.ts` and once in `src/renderer/src/extensions.tsx`. A panel's sidebar entry gets a
 switch in Settings → Sidebar and in the setup; its `PANELS` line can add `text` (the line under the
 switch) and `nav: false` (off until the person switches it on).
 
-`WUSEL_JIRA_READONLY=1` refuses every write to a tracker (status, comments, sub-tasks, assignee): use
+`LARP_JIRA_READONLY=1` refuses every write to a tracker (status, comments, sub-tasks, assignee): use
 it for trying things against a real board.
 
 On the first start the three blobs of the icon drop in, greet you and become the icon; every later start
 shows them as a short loading screen that flies into the title bar once the app is ready.
-`WUSEL_INTRO=1` plays the first-start intro again. The demo gets the loading screen, never the intro.
+`LARP_INTRO=1` plays the first-start intro again. The demo gets the loading screen, never the intro.
 
 ## CLI
 
 ```
-wusel                               list sessions
-wusel new [dir] --key PROJ-123 --prompt "/ticket PROJ-123"
-wusel attach PROJ-123               attach (resumes a stopped one); Ctrl+] detaches
-wusel kill PROJ-123 | rm PROJ-123
-wusel watch                         follow status changes
+larp                                list sessions
+larp new [dir] --key PROJ-123 --prompt "/ticket PROJ-123"
+larp attach PROJ-123                attach (resumes a stopped one); Ctrl+] detaches
+larp kill PROJ-123 | rm PROJ-123
+larp watch                          follow status changes
 ```
 
 ## Orchestration
 
-With `"mcp": true` every session gets the `wusel` MCP server, so a lead session can hand work to helper
+With `"mcp": true` every session gets the `larp` MCP server, so a lead session can hand work to helper
 sessions that run like any other (visible in the app, with their own worktree if needed): `sessions`,
 `start_helper`, `message_helper`, `read_session`, `wait_for_helpers`, `stop_helper`. Every session, helpers
 included, also gets `archive_self`: asked by the user, it archives that session alone once its turn ends
@@ -260,7 +304,7 @@ Helpers sit under their lead in the sidebar, in a group that folds, each with it
 request (looked up with `gh` when a turn ends; nothing shows without it). A folded group shows the state of
 its most urgent helper. A helper's chat starts with the brief its lead gave it.
 
-When a helper ends a turn, wusel types a note into its lead: the helper's name and the start of its last
+When a helper ends a turn, LARP types a note into its lead: the helper's name and the start of its last
 answer, quoted and marked as a report. The note waits until the lead sits idle at its prompt with no
 question on screen, and it is dropped if the lead has read that helper through the MCP server in the
 meantime. A lead's menu archives its finished helpers, or the lead with all of them. A note quotes up to
@@ -300,12 +344,12 @@ keys to `config.json`:
 - `sharedGates` is how the merge gate applies: `when-shared` (only while another helper of the same lead
   works in the same repository), `always`, or `off`. A brief can set it per helper.
 - `approve` holds standing approvals by gate name: `ci-green` lets the lead open that gate once the
-  helper's PR has checks and all of them passed (wusel checks them itself), `always` without a condition.
+  helper's PR has checks and all of them passed (LARP checks them itself), `always` without a condition.
   The crew view shows which rule opened which gate and the command that ran.
 
 Helpers ask before merges, pushes to main or master (also `git -C dir push origin HEAD:main`), `kubectl
 apply|delete`, `helm upgrade|install|uninstall|rollback`, `flux reconcile`, `docker push` and `gh release
-create`. A repository adds its own in `.wusel/gates.json`, read once when a lead starts in it:
+create`. A repository adds its own in `.larp/gates.json`, read once when a lead starts in it:
 
 ```json
 {
@@ -321,13 +365,13 @@ Bash command; agy helpers have no such hook and are only told their gates in the
 
 ## Protocol
 
-HTTP and WebSocket on `$XDG_RUNTIME_DIR/wusel.sock` (mode 600, or `$WUSEL_SOCKET`); see
-`shared/protocol.ts`. State lives in `~/.local/state/wusel/` (session list, status files, per-session
+HTTP and WebSocket on `$XDG_RUNTIME_DIR/larp.sock` (mode 600, or `$LARP_SOCKET`); see
+`shared/protocol.ts`. State lives in `~/.local/state/larp/` (session list, status files, per-session
 settings, pasted images).
 
 Clients only talk to the socket, so a daemon on another machine should be reachable through a forwarded
-socket, e.g. `ssh -N -L $XDG_RUNTIME_DIR/wusel-bob.sock:/run/user/<uid>/wusel.sock bob` and then
-`WUSEL_SOCKET=$XDG_RUNTIME_DIR/wusel-bob.sock wusel-app`. Not tried yet; pasted images, the repo list and
+socket, e.g. `ssh -N -L $XDG_RUNTIME_DIR/larp-bob.sock:/run/user/<uid>/larp.sock bob` and then
+`LARP_SOCKET=$XDG_RUNTIME_DIR/larp-bob.sock larp-app`. Not tried yet; pasted images, the repo list and
 slash-command completion would still come from the local machine.
 
 ## Development

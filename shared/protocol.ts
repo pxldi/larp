@@ -71,7 +71,7 @@ export interface Session {
   } | null
   /** Put away: not in the main list (stopped when archived). */
   archived?: boolean
-  /** The session asked to be archived (archive_self): wusel archives it once this turn ends (shared/self-archive.mts). */
+  /** The session asked to be archived (archive_self): LARP archives it once this turn ends (shared/self-archive.mts). */
   archiveAfterTurn?: PendingArchive | null
   /** When the session was archived at its own request; cleared when it is unarchived. */
   archivedBySelf?: string | null
@@ -79,7 +79,7 @@ export interface Session {
   live?: { model: string; modelName: string; effort: string | null; context: number; window: number } | null
   /** Subagents of this session still at work. */
   agents?: number
-  /** The session that started this one through the wusel MCP server (a lead and its helpers). */
+  /** The session that started this one through the LARP MCP server (a lead and its helpers). */
   parent?: string | null
   /** Auto-compact window this claude process was started with (tokens), null = Claude Code's default. */
   compactAt?: number | null
@@ -121,13 +121,13 @@ export interface Session {
   gateLog?: GateEvent[]
   /** An orchestrator: whether it hands work to helpers, to subagents or to both. */
   delegation?: Delegation
-  /** An orchestrator: .wusel/gates.json of the repository it works in, as read when it started. */
+  /** An orchestrator: .larp/gates.json of the repository it works in, as read when it started. */
   repoRules?: RepoRules | null
   /** A helper's question to its lead (ask_lead), until it is answered. */
   asking?: { id: string; question: string; gate: string | null; at: string; answer?: string | null } | null
-  /** How its CLI process last ended when it ended on its own (wusel did not stop it); cleared on the next start. */
+  /** How its CLI process last ended when it ended on its own (LARP did not stop it); cleared on the next start. */
   exit?: ExitInfo | null
-  /** A queued helper wusel could not start (its worktree, say); cleared once it starts. */
+  /** A queued helper LARP could not start (its worktree, say); cleared once it starts. */
   startError?: { at: string; message: string } | null
 }
 
@@ -171,7 +171,7 @@ export interface StartRequest {
   dir: string
   /** Account id; default: the parent's, else the one last used in this repo (see pickAccount). */
   account?: string
-  /** Started by another session (wusel MCP server). */
+  /** Started by another session (LARP MCP server). */
   parent?: string
   /** The CLI to run (default claude; a helper gets its lead's). */
   agent?: AgentKind
@@ -183,7 +183,7 @@ export interface StartRequest {
   after?: string[]
   /** A helper: gated command patterns on top of the defaults. */
   gates?: unknown
-  /** A helper: how its merge gate applies (see SharedGates); default from .wusel/gates.json, then config.json. */
+  /** A helper: how its merge gate applies (see SharedGates); default from .larp/gates.json, then config.json. */
   sharedGates?: SharedGates
   /** An orchestrator: helpers, subagents or both (default from config.json). */
   delegation?: Delegation
@@ -268,7 +268,7 @@ export interface SearchHit {
   snippet: string
 }
 
-/** What the daemon starts claude with (~/.config/wusel/config.json). */
+/** What the daemon starts claude with (~/.config/larp/config.json). */
 export interface DaemonConfig {
   /** Auto-compact window in tokens for new and resumed sessions; null = Claude Code's default. */
   autoCompactWindow: number | null
@@ -307,7 +307,7 @@ export type DaemonEvent =
   | { type: 'session'; session: Session }
   | { type: 'removed'; id: string }
 
-/** What wusel sees itself in a helper's worktree and on GitHub (the crew view's "observed" column). */
+/** What LARP sees itself in a helper's worktree and on GitHub (the crew view's "observed" column). */
 export interface HelperFacts {
   branch: string | null
   lastCommit: string | null

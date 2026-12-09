@@ -142,7 +142,7 @@ function Section({
                 <Hint label="Open in your browser">
                   <button
                     aria-label="Open in your browser"
-                    onClick={() => window.wusel.openExternal(it.url)}
+                    onClick={() => window.larp.openExternal(it.url)}
                     className="grid size-7 shrink-0 place-items-center rounded-lg text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
                   >
                     <ArrowUpRight size={13} />

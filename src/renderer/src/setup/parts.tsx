@@ -85,7 +85,7 @@ export function Command({ text }: { text: string }) {
       </Hint>
       <button
         onClick={() => {
-          window.wusel.copy(text)
+          window.larp.copy(text)
           setCopied(true)
           setTimeout(() => setCopied(false), 1400)
         }}

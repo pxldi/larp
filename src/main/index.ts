@@ -29,7 +29,10 @@ import { noFolder, pickerStart, recentFolders, recentRepos } from './repos.mts'
 import { demoUsage, UsagePoller } from './usage.mts'
 import { DEMO } from './jira/demo'
 import { boardTickets, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
-import { migrateFromAgentdash } from '../../shared/migrate.mts'
+import { keyringName, listening, migrateFromAgentdash, migrateFromWusel, oldAppRunning, oldSocket, renamePairs } from '../../shared/migrate.mts'
+import { baseDirs, cacheDir, configDir, stateDir } from '../../shared/paths.mts'
+import { APP_NAME } from '../../shared/brand.mts'
+import { appEnv } from '../../shared/env.mts'
 import { loopbackLogin, revoke } from '../../shared/quest-oauth.mts'
 import type { McpConnection } from '../../shared/setup'
 import { openBrowser } from './browser'
@@ -43,7 +46,7 @@ import { checkRoot, repoChoices } from './repo-choices.mts'
 import { setupForge } from './forge'
 import type { RangePick, Review } from '../../shared/review.mts'
 
-const DATA = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local/state'), 'wusel')
+const DATA = stateDir()
 const STATE = join(DATA, 'app.json')
 const BG = { light: '#f6f6f7', dark: '#0c0d0f' }
 
@@ -60,10 +63,30 @@ const focusArg = (argv: string[]): string | null =>
   argv.find((a) => a.startsWith('--session='))?.slice('--session='.length) || null
 let pendingFocus = focusArg(process.argv)
 
-// Data of the app's old name (agentdash) moves over before Electron opens its own (Local Storage …).
-migrateFromAgentdash()
+// The folders of the app's old names move over before Electron opens its own (Local Storage, cookies …), unless
+// the old app still has them open. The state folder waits while the old daemon still writes to it.
+const oldAppUp = oldAppRunning(renamePairs(baseDirs()).config[0])
+if (!oldAppUp) {
+  try {
+    migrateFromWusel({ holdState: listening(oldSocket()) })
+    migrateFromAgentdash()
+  } catch (e) {
+    console.error(`larp: moving the old folders failed: ${(e as Error).message}`)
+  }
+}
+// Electron's own data lives in the config folder, whatever the app's name.
+app.setPath('userData', configDir())
+// safeStorage finds its key in the keyring under the app's name at startup. An install that came from LARP
+// made that key as "wusel", so the name stays that until Electron has read it; the window, notifications and
+// WM_CLASS get the real name once the app is ready.
+app.setName(keyringName(configDir(), APP_NAME))
 
-if (!app.requestSingleInstanceLock()) app.quit()
+if (oldAppUp) {
+  void app.whenReady().then(() => {
+    dialog.showErrorBox(APP_NAME, `wusel is still running. Quit it, then start ${APP_NAME} again: it moves wusel's data over on its first start.`)
+    app.quit()
+  })
+} else if (!app.requestSingleInstanceLock()) app.quit()
 app.on('second-instance', (_e, argv) => {
   if (!win) return
   if (win.isMinimized()) win.restore()
@@ -101,7 +124,7 @@ function notify(prev: Session | undefined, s: Session): void {
       (s.status === 'attention' && s.ask
         ? [s.ask.title, s.ask.question, s.ask.detail].filter(Boolean).join('\n')
         : s.last?.text) || s.dir.replace(homedir(), '~'),
-    icon: join(__dirname, '../../build/icon.png')
+    icon: join(__dirname, '../../build/larp.png')
   })
   n.on('click', () => {
     win?.show()
@@ -137,8 +160,8 @@ function createWindow(): void {
     show: false,
     frame: false,
     backgroundColor: dark ? BG.dark : BG.light,
-    title: 'wusel',
-    icon: join(__dirname, '../../build/icon.png'),
+    title: APP_NAME,
+    icon: join(__dirname, '../../build/larp.png'),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -171,9 +194,9 @@ function createWindow(): void {
   win.webContents.on('before-input-event', (e, input) => {
     if (appKey(input)) e.preventDefault()
   })
-  // The renderer cannot read env vars: WUSEL_INTRO=1 replays the first-start intro, demo gets the loader.
+  // The renderer cannot read env vars: LARP_INTRO=1 replays the first-start intro, demo gets the loader.
   const query: Record<string, string> = {}
-  if (process.env.WUSEL_INTRO === '1') query.intro = '1'
+  if (appEnv('INTRO') === '1') query.intro = '1'
   if (DEMO) query.demo = '1'
   if (process.env.ELECTRON_RENDERER_URL)
     void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}?${new URLSearchParams(query)}`)
@@ -209,7 +232,7 @@ ipcMain.handle('archive', (_e, id: string, on: boolean, helpers: boolean) =>
   api('PATCH', `/sessions/${encodeURIComponent(id)}`, { archived: !!on, helpers: !!helpers })
 )
 ipcMain.handle('archive-helpers', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/archive-helpers`))
-// Orchestrator crews: the app acts for the user (no x-wusel-caller), so the daemon notes a gate opened here as the user's.
+// Orchestrator crews: the app acts for the user (no x-larp-caller), so the daemon notes a gate opened here as the user's.
 const sid = (id: string): string => `/sessions/${encodeURIComponent(id)}`
 ipcMain.handle('open-gate', (_e, id: string, gate: string, words: string) => api('POST', `${sid(id)}/open-gate`, { gate, words }))
 ipcMain.handle('hold-gate', (_e, id: string, gate: string, words: string) => api('POST', `${sid(id)}/hold-gate`, { gate, words }))
@@ -349,7 +372,7 @@ ipcMain.handle('files:pick-repo', async () => {
   return r.canceled ? null : (r.filePaths[0] ?? null)
 })
 const reviews = new ReviewStore(join(DATA, 'reviews'))
-// A session's wusel MCP server writes reviews too (review_reply, review_show): the panel hears of those here.
+// A session's LARP MCP server writes reviews too (review_reply, review_show): the panel hears of those here.
 reviews.watch((session) => send('reviews', session))
 ipcMain.handle('reviews:list', (_e, session: string) => reviews.list(String(session)))
 ipcMain.handle('reviews:put', async (_e, review: Review) => {
@@ -396,7 +419,7 @@ ipcMain.handle('repos', () => recentRepos())
 ipcMain.handle('folders', () => recentFolders())
 ipcMain.handle('no-folder', () => noFolder())
 // Usage per account: the last numbers right away, fresh ones through 'usage' when they arrive.
-const USAGE_CACHE = join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'wusel/usage.json')
+const USAGE_CACHE = join(cacheDir(), 'usage.json')
 const usage = new UsagePoller(
   {
     // A daemon from before accounts has none in its config: then there is the one on ~/.claude.
@@ -430,7 +453,7 @@ ipcMain.handle('agents', () =>
 ipcMain.handle('tickets', () => boardTickets())
 
 // ---- The setup steps.
-const OLD_DAEMON = 'The running wusel daemon is older than this app. Restart it (systemctl --user restart wusel) when no session is busy, then try again.'
+const OLD_DAEMON = 'The running LARP daemon is older than this app. Restart it (systemctl --user restart larp) when no session is busy, then try again.'
 const mcpApi = <T,>(method: string, body?: unknown): Promise<T> =>
   api<T>(method, '/quest-mcp', body).catch((e: Error) => {
     throw new Error(e.message === 'not found' ? OLD_DAEMON : e.message)
@@ -450,7 +473,7 @@ ipcMain.handle('setup:mcp', () => mcpApi<{ connection: McpConnection | null }>('
 ipcMain.handle('setup:mcp-login', async (_e, url: string) => {
   if (DEMO) throw new Error('Not in demo mode')
   await mcpApi('GET')
-  const { grant, tokens } = await loopbackLogin({ url: String(url), name: 'wusel sessions', open: openBrowser })
+  const { grant, tokens } = await loopbackLogin({ url: String(url), name: `${APP_NAME} sessions`, open: openBrowser })
   try {
     return (await mcpApi<{ connection: McpConnection }>('PUT', { url: grant.url, grant, tokens })).connection
   } catch (e) {
@@ -514,7 +537,6 @@ ipcMain.handle('pick-dir', async () => {
   return r.canceled ? null : (r.filePaths[0] ?? null)
 })
 // ---- The settings' About.
-const configDir = (): string => join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'wusel')
 ipcMain.handle('app-info', async (): Promise<AppInfo> => {
   const daemon: AppInfo['daemon'] = { up: false, version: null, startedAt: null, socket: SOCKET }
   try {
@@ -558,6 +580,9 @@ ipcMain.handle('set-theme', async (_e, mode: ThemeMode) => {
 })
 
 app.whenReady().then(async () => {
+  // safeStorage has its key by now (see the setName above).
+  app.setName(APP_NAME)
+  if (oldAppUp) return
   try {
     state = { ...state, ...(JSON.parse(await readFile(STATE, 'utf8')) as typeof state) }
   } catch {
@@ -576,7 +601,7 @@ app.whenReady().then(async () => {
   } catch (e) {
     daemonError = (e as Error).message
   }
-  await setupBoard(() => win, join(__dirname, '../../build/icon.png'), () => send('tickets'))
+  await setupBoard(() => win, join(__dirname, '../../build/larp.png'), () => send('tickets'))
   createWindow()
   if (!DEMO) {
     usage.seed(await readFile(USAGE_CACHE, 'utf8').then((t) => JSON.parse(t) as AccountUsage[]).catch(() => []))

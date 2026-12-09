@@ -34,7 +34,7 @@ const firstLine = (t: string | null | undefined): string | null => t?.trim().spl
 const kTokens = (n: number): string => `${Math.round(n / 1000)}k`
 
 /**
- * An orchestrator's helpers, next to its chat. What wusel observes (branch, PR, CI) stands beside what the
+ * An orchestrator's helpers, next to its chat. What LARP observes (branch, PR, CI) stands beside what the
  * orchestrator asserts (mark_verified), and gate cards let the user release or hold a step directly.
  */
 export function CrewView({ lead, a }: { lead: Session; a: PaneActions }) {
@@ -78,7 +78,7 @@ export function CrewView({ lead, a }: { lead: Session; a: PaneActions }) {
         {compactNow && (
           <Hint label="Nothing runs and the batch is checked: compacting now is cheap, and no note arrives during it.">
             <button
-              onClick={() => void window.wusel.say(lead.id, '/compact')}
+              onClick={() => void window.larp.say(lead.id, '/compact')}
               className="flex h-7 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[12px] text-fg-2 transition-colors hover:bg-surface-2"
             >
               <Layers size={12} /> Compact now
@@ -112,13 +112,13 @@ export function CrewView({ lead, a }: { lead: Session; a: PaneActions }) {
   )
 }
 
-/** wusel's own look at a helper's worktree and GitHub: fetched when its state changes, since it runs git and gh. */
+/** LARP's own look at a helper's worktree and GitHub: fetched when its state changes, since it runs git and gh. */
 function useFacts(h: Session, on: boolean): HelperFacts | null {
   const [facts, setFacts] = useState<HelperFacts | null>(null)
   useEffect(() => {
     if (!on) return
     let alive = true
-    window.wusel
+    window.larp
       .facts(h.id)
       .then((f) => alive && setFacts(f))
       .catch(() => {})
@@ -208,7 +208,7 @@ function HelperRow({ h, section, a }: { h: Session; section: Section; a: PaneAct
       {(section === 'verified' || mismatch) && (
         <div className="mt-2 grid grid-cols-2 gap-3 border-t border-line pt-2 text-[11.5px]">
           <div>
-            <div className="mb-0.5 text-fg-3">Observed by wusel</div>
+            <div className="mb-0.5 text-fg-3">Observed by LARP</div>
             <div className={mismatch ? 'text-[var(--bad-text)]' : 'text-fg-2'}>
               {pr ? `PR #${pr.number} ${pr.state}` : 'No pull request'}
               {facts?.checks ? ` · CI ${checksText(facts.checks)}` : ''}
@@ -228,7 +228,7 @@ function HelperRow({ h, section, a }: { h: Session; section: Section; a: PaneAct
           Open
         </Act>
         {section === 'queued' && (
-          <Act onClick={() => run(window.wusel.startNow(h.id))} icon={<Play size={11} />}>
+          <Act onClick={() => run(window.larp.startNow(h.id))} icon={<Play size={11} />}>
             Start now
           </Act>
         )}
@@ -239,7 +239,7 @@ function HelperRow({ h, section, a }: { h: Session; section: Section; a: PaneAct
         )}
         {section !== 'archived' && (
           <Act
-            onClick={() => (h.verified ? run(window.wusel.archiveHelper(h.id)) : setArchiving((x) => !x))}
+            onClick={() => (h.verified ? run(window.larp.archiveHelper(h.id)) : setArchiving((x) => !x))}
             icon={<Archive size={11} />}
           >
             Archive
@@ -254,7 +254,7 @@ function HelperRow({ h, section, a }: { h: Session; section: Section; a: PaneAct
           onChange={setText}
           onSubmit={() => {
             if (!text.trim()) return
-            run(window.wusel.messageHelper(h.id, text).then(() => setText('')))
+            run(window.larp.messageHelper(h.id, text).then(() => setText('')))
             setWriting(false)
           }}
           action="Send"
@@ -267,7 +267,7 @@ function HelperRow({ h, section, a }: { h: Session; section: Section; a: PaneAct
           onChange={setText}
           onSubmit={() => {
             if (!text.trim()) return
-            run(window.wusel.archiveHelper(h.id, true, text).then(() => setText('')))
+            run(window.larp.archiveHelper(h.id, true, text).then(() => setText('')))
             setArchiving(false)
           }}
           action="Archive anyway"
@@ -363,18 +363,18 @@ function GateCard({ h, gate, question, run }: { h: Session; gate: string; questi
         <input
           value={words}
           onChange={(e) => setWords(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && run(window.wusel.openGate(h.id, gate, words.trim() || 'Go'))}
+          onKeyDown={(e) => e.key === 'Enter' && run(window.larp.openGate(h.id, gate, words.trim() || 'Go'))}
           placeholder="Your words for the orchestrator (optional)"
           className="h-7 min-w-0 flex-1 rounded-md border border-line bg-surface-2/60 px-2 text-[12px] outline-none placeholder:text-fg-3 focus:border-[var(--ring)]"
         />
         <button
-          onClick={() => run(window.wusel.openGate(h.id, gate, words.trim() || 'Go'))}
+          onClick={() => run(window.larp.openGate(h.id, gate, words.trim() || 'Go'))}
           className="flex h-7 items-center gap-1 rounded-md bg-fg px-2.5 text-[12px] font-medium text-[var(--bg)] hover:opacity-90"
         >
           <Play size={11} /> Go
         </button>
         <button
-          onClick={() => run(window.wusel.holdGate(h.id, gate, words.trim() || 'Hold'))}
+          onClick={() => run(window.larp.holdGate(h.id, gate, words.trim() || 'Hold'))}
           className="flex h-7 items-center gap-1 rounded-md border border-line px-2.5 text-[12px] text-fg-2 hover:bg-surface-2"
         >
           <Hand size={11} /> Hold

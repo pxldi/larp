@@ -1,5 +1,5 @@
-// A session that archives itself (the wusel MCP tool archive_self). The call comes in the middle of a turn, so
-// wusel only marks the session then. Once the turn has ended (status `waiting`) and a short grace has passed, the
+// A session that archives itself (the LARP MCP tool archive_self). The call comes in the middle of a turn, so
+// LARP only marks the session then. Once the turn has ended (status `waiting`) and a short grace has passed, the
 // daemon archives it the way the app's Archive does. Whatever the user sends before then calls it off.
 //
 // A daemon restart calls it off too: the restart cut the turn short, and a resumed session is marked waiting

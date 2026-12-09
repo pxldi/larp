@@ -21,7 +21,7 @@ export async function currentBranch(dir: string): Promise<string | null> {
 /** Branches that are the trunk, not work: no pull request lookup for them. */
 export const TRUNK = new Set(['main', 'master', 'develop', 'trunk'])
 
-/** gh's answer as wusel keeps it. */
+/** gh's answer as LARP keeps it. */
 export function toPullRequest(j: { number?: number; url?: string; state?: string; isDraft?: boolean }): PullRequest | null {
   if (typeof j.number !== 'number' || typeof j.url !== 'string') return null
   const st = (j.state ?? '').toUpperCase()
@@ -46,7 +46,7 @@ export async function commonDir(dir: string): Promise<string | null> {
   return out || null
 }
 
-/** What wusel observes of a helper's work, as facts an orchestrator checks a report against. */
+/** What LARP observes of a helper's work, as facts an orchestrator checks a report against. */
 
 type Check = { name?: string; state?: string; bucket?: string }
 

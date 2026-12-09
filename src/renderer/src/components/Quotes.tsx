@@ -168,7 +168,7 @@ export function MessageActions({ box, rows, session }: { box: React.RefObject<HT
           <ContextMenuContent className="w-56" onCloseAutoFocus={(e) => e.preventDefault()}>
             {menu.sel && (
               <>
-                <ContextMenuItem onSelect={() => window.wusel.copy(menu.sel)}>
+                <ContextMenuItem onSelect={() => window.larp.copy(menu.sel)}>
                   <Copy /> Copy
                   <ContextMenuShortcut>Ctrl+C</ContextMenuShortcut>
                 </ContextMenuItem>
@@ -178,10 +178,10 @@ export function MessageActions({ box, rows, session }: { box: React.RefObject<HT
                 <ContextMenuSeparator />
               </>
             )}
-            <ContextMenuItem onSelect={() => window.wusel.copy(plainOf(menu.m))}>
+            <ContextMenuItem onSelect={() => window.larp.copy(plainOf(menu.m))}>
               <TextQuote /> Copy message
             </ContextMenuItem>
-            <ContextMenuItem onSelect={() => window.wusel.copy(markdownOf(menu.m))}>
+            <ContextMenuItem onSelect={() => window.larp.copy(markdownOf(menu.m))}>
               <FileCode /> Copy message as Markdown
             </ContextMenuItem>
           </ContextMenuContent>

@@ -35,7 +35,7 @@ test('each kind of tool has its pose', () => {
   assert.equal(poseOfTool('mcp__playwright__browser_navigate'), 'web')
   assert.equal(poseOfTool('Bash'), 'command')
   assert.equal(poseOfTool(null), 'think')
-  assert.equal(poseOfTool('mcp__wusel__message_helper'), 'think')
+  assert.equal(poseOfTool('mcp__larp__message_helper'), 'think')
   assert.equal(poseOfTool('mcp__quest__card'), 'type')
 })
 
@@ -62,7 +62,7 @@ test('the current tool is the last call of this turn without a result', () => {
 test('the tooltip says what a call does', () => {
   assert.equal(doing({ tool: 'Edit', name: 'Edit', args: { file_path: '/a/b/server.ts' } }), 'Editing server.ts')
   assert.equal(doing({ tool: 'WebFetch', name: 'WebFetch', args: { url: 'https://example.com/x' } }), 'Fetching from example.com')
-  assert.equal(doing({ tool: 'mcp__wusel__message_helper', name: 'message_helper', args: {} }), 'Walking over to a helper')
+  assert.equal(doing({ tool: 'mcp__larp__message_helper', name: 'message_helper', args: {} }), 'Walking over to a helper')
 })
 
 test('a lead walks to the helper its new calls name, once each', () => {
@@ -74,11 +74,11 @@ test('a lead walks to the helper its new calls name, once each', () => {
   const now = Date.parse(at(1))
   const seen = new Set<string>()
   const items = [
-    tool('t1', 'mcp__wusel__message_helper', { session: h1.id, text: 'hi' }, at(1)),
+    tool('t1', 'mcp__larp__message_helper', { session: h1.id, text: 'hi' }, at(1)),
     tool('t2', 'Read', {}, at(1)),
-    tool('t3', 'mcp__wusel__helper_status', { session: 'KITE-7' }, at(1)),
-    tool('t4', 'mcp__wusel__answer_helper', { session: h2.id.slice(0, 8) }, at(1)),
-    tool('t5', 'mcp__wusel__message_helper', { session: other.id }, at(1))
+    tool('t3', 'mcp__larp__helper_status', { session: 'KITE-7' }, at(1)),
+    tool('t4', 'mcp__larp__answer_helper', { session: h2.id.slice(0, 8) }, at(1)),
+    tool('t5', 'mcp__larp__message_helper', { session: other.id }, at(1))
   ]
   // Two calls in a row to the same helper are one visit; someone else's session is no visit.
   assert.deepEqual(visitsIn(items, lead.id, all, seen, now), [h1.id, h2.id])
@@ -89,7 +89,7 @@ test('history replayed on subscribe makes nobody walk', () => {
   const lead = s({ kind: 'orchestrator' })
   const h = s({ parent: lead.id })
   const seen = new Set<string>()
-  const old = [tool('t1', 'mcp__wusel__message_helper', { session: h.id }, at(0))]
+  const old = [tool('t1', 'mcp__larp__message_helper', { session: h.id }, at(0))]
   assert.deepEqual(visitsIn(old, lead.id, [lead, h], seen, Date.parse(at(5))), [])
   assert.ok(seen.has('t1'))
 })
@@ -98,7 +98,7 @@ test('a lead walks to a new helper once its id is in the result', () => {
   const lead = s({ kind: 'orchestrator' })
   const h = s({ parent: lead.id })
   const seen = new Set<string>()
-  const call = tool('t1', 'mcp__wusel__start_helper', { dir: '/x', prompt: 'p' }, at(1))
+  const call = tool('t1', 'mcp__larp__start_helper', { dir: '/x', prompt: 'p' }, at(1))
   const now = Date.parse(at(1))
   assert.deepEqual(visitsIn([call], lead.id, [lead, h], seen, now), [])
   assert.deepEqual(visitsIn([call, result('t1', JSON.stringify({ id: h.id, name: 'x' }))], lead.id, [lead, h], seen, now), [h.id])

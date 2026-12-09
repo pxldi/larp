@@ -6,6 +6,7 @@ import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { type Changes, type DiffFile, type FileView, IMAGE_MIME, kindOf, mentionedPaths, parseDiff } from '../../shared/files.mts'
 import { buildIndex, childrenOf, type DirIndex, entriesOf, filterPaths, type FindResult, type Mark, parseStatus, type TreeData, type TreeEntry } from '../../shared/tree.mts'
+import { appEnv } from '../../shared/env.mts'
 
 /** Text above this shows as "too large"; the reader is for reading, not for logs of gigabytes. */
 export const TEXT_MAX = 2_000_000
@@ -169,13 +170,13 @@ export async function changes(dir: string): Promise<Changes> {
 // ---- The editor
 
 /**
- * How to open a file at a line. `WUSEL_EDITOR` is a command with `{file}` and `{line}` (`code -g {file}:{line}`);
- * otherwise the desktop's default text editor when wusel knows its line flag; otherwise null (open the file
+ * How to open a file at a line. `LARP_EDITOR` is a command with `{file}` and `{line}` (`code -g {file}:{line}`);
+ * otherwise the desktop's default text editor when LARP knows its line flag; otherwise null (open the file
  * with the desktop's default app, without a line).
  */
 export function editorCommand(file: string, line: number | null, env: NodeJS.ProcessEnv, desktop: string | null): { cmd: string; args: string[] } | null {
   const n = String(line ?? 1)
-  const tpl = env.WUSEL_EDITOR?.trim()
+  const tpl = appEnv('EDITOR', env)?.trim()
   if (tpl) {
     const parts = tpl.split(/\s+/)
     const args = parts.slice(1).map((a) => a.replaceAll('{file}', file).replaceAll('{line}', n))

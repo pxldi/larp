@@ -136,7 +136,7 @@ export function ConfluencePage({ url, site, tracker }: { url: string; site: stri
                 </span>
               )}
               <button
-                onClick={() => window.wusel.openExternal(page.url ?? url)}
+                onClick={() => window.larp.openExternal(page.url ?? url)}
                 className="ml-auto flex h-7 items-center gap-1 rounded-lg border border-line px-2.5 text-[12px] font-medium text-fg-2 transition-colors hover:border-line-strong hover:bg-surface-2 hover:text-fg"
               >
                 Open in Confluence <ArrowUpRight size={13} />

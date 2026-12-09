@@ -1,6 +1,7 @@
 // Sessions started by another session (a lead and its helpers): the note a lead gets when a helper ends a
 // turn, when that note may be typed into the lead, and the lead/helper tree the sidebar draws.
 import type { Session, TranscriptItem } from './protocol.ts'
+import { APP_ID, OLD_ID } from './brand.mts'
 
 /** How much of a helper's last answer the note quotes. A longer report is cut, and the note names read_report. */
 export const NOTE_MAX = 2000
@@ -20,10 +21,10 @@ export function cleanReport(text: string, max = NOTE_MAX): string {
  * The note typed into a lead. It starts with a fixed prefix, so the quoted text can never become a slash
  * command, and every quoted line is marked as a quote.
  */
-export const NOTE_PREFIX = '[wusel] Your helper session '
+export const NOTE_PREFIX = `[${APP_ID}] Your helper session `
 
-/** A prompt that is one or more of these notes (the lead's chat shows them as notes). */
-export const isHelperNote = (text: string): boolean => text.startsWith(NOTE_PREFIX)
+/** A prompt that is one or more of these notes (the lead's chat shows them as notes), also from before the rename. */
+export const isHelperNote = (text: string): boolean => text.startsWith(NOTE_PREFIX) || text.startsWith(`[${OLD_ID}] Your helper session `)
 
 export function helperNote(child: Pick<Session, 'id' | 'name' | 'key'>, report: string | null): string {
   const raw = child.key && child.key !== child.name ? `${child.key} · ${child.name}` : child.name

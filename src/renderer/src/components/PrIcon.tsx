@@ -20,7 +20,7 @@ export function PrIcon({ pr }: { pr: PullRequest }) {
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => {
         e.stopPropagation()
-        window.wusel.openExternal(pr.url)
+        window.larp.openExternal(pr.url)
       }}
       className="grid shrink-0 place-items-center rounded-sm transition-opacity hover:opacity-70"
       style={{ color: look.color }}

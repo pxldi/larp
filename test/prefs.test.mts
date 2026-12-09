@@ -18,7 +18,7 @@ Object.assign(globalThis, {
 store.set('pref:card.labels', '"lots"')
 const { DEFAULTS, getPref, onPrefs, resetPrefs, sendKey, setPref } = await import('../src/renderer/src/lib/prefs.ts')
 
-test('defaults are what wusel did before; a stored value of the wrong type falls back', () => {
+test('defaults are what LARP did before; a stored value of the wrong type falls back', () => {
   assert.equal(getPref('ticket.open'), 'popup')
   assert.equal(getPref('card.labels'), DEFAULTS['card.labels'])
   assert.equal(getPref('composer.send'), 'enter')

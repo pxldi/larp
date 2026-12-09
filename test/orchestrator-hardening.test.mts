@@ -113,7 +113,7 @@ test('gates: the merge rule is a setting; repository and brief gates only add', 
       approve: { merge: 'ci-green', 'push-main': 'always', release: 'sometimes' },
       sharedGates: 'off'
     },
-    '~/repo/.wusel/gates.json'
+    '~/repo/.larp/gates.json'
   )!
   assert.deepEqual(repo.approve, { merge: 'ci-green', 'push-main': 'always' }, 'unknown rules are dropped')
   assert.equal(repo.sharedGates, 'off')
@@ -183,11 +183,11 @@ assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`
 const fake = join(tmp, 'claude')
 writeFileSync(
   fake,
-  `#!/bin/sh\nprintf '%s\\n' "$*" >> "$FAKE_DIR/$WUSEL_SESSION.args"\nstty raw -echo 2>/dev/null\nexec cat >> "$FAKE_DIR/$WUSEL_SESSION.in"\n`
+  `#!/bin/sh\nprintf '%s\\n' "$*" >> "$FAKE_DIR/$LARP_SESSION.args"\nstty raw -echo 2>/dev/null\nexec cat >> "$FAKE_DIR/$LARP_SESSION.in"\n`
 )
 chmodSync(fake, 0o755)
 const repo = join(tmp, 'repo')
-mkdirSync(join(repo, '.wusel'), { recursive: true })
+mkdirSync(join(repo, '.larp'), { recursive: true })
 const configDir = join(tmp, 'claude-config')
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir }
 let orch: Partial<OrchestratorConfig> = {}
@@ -267,14 +267,14 @@ test('daemon: subagents only refuses helpers; helpers only says so in the prompt
 
 test('daemon: gates.json adds gates and approvals, read once when the lead starts; standing approvals open gates and are logged', async () => {
   writeFileSync(
-    join(repo, '.wusel', 'gates.json'),
+    join(repo, '.larp', 'gates.json'),
     JSON.stringify({ gates: [{ name: 'ship', pattern: '\\bship\\.py\\b' }], approve: { ship: 'always' } })
   )
   const a = await daemon()
   const lead = await a.start({ dir: repo, kind: 'orchestrator' })
   assert.equal(lead.repoRules?.gates[0].name, 'ship')
   // A helper that rewrites the file later does not change its lead's rules.
-  writeFileSync(join(repo, '.wusel', 'gates.json'), JSON.stringify({ approve: { 'push-main': 'always' } }))
+  writeFileSync(join(repo, '.larp', 'gates.json'), JSON.stringify({ approve: { 'push-main': 'always' } }))
   const h = await a.start({ dir: repo, parent: lead.id, prompt: 'api' })
   const twin = await a.start({ dir: repo, parent: lead.id, prompt: 'tests' })
   status(lead.id, 'waiting')
@@ -301,7 +301,7 @@ test('daemon: gates.json adds gates and approvals, read once when the lead start
   assert.match(entry.rule!, /^always \(.*gates\.json\)$/)
   assert.equal(entry.ran?.command, 'python3 ship.py --prod')
 
-  // config.json's merge approval: only on green CI, which wusel checks itself.
+  // config.json's merge approval: only on green CI, which LARP checks itself.
   orch = { approve: { merge: 'ci-green' } }
   assert.equal((await a.gate(h, 'gh pr merge 3 --squash')).blocked, true, 'the twin works in the same repo')
   facts = null

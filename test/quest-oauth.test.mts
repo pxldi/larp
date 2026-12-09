@@ -13,7 +13,7 @@ const browser = async (url: string): Promise<void> => {
 }
 
 test('the loopback login returns a grant and an access token that work', async () => {
-  const { grant, tokens } = await loopbackLogin({ url: `${server.url}/`, name: 'wusel', open: browser })
+  const { grant, tokens } = await loopbackLogin({ url: `${server.url}/`, name: 'LARP', open: browser })
   assert.equal(grant.url, server.url)
   assert.match(grant.clientId, /^snc_/)
   assert.match(tokens.accessToken, /^sna_/)
@@ -25,7 +25,7 @@ test('a declined login says so', async () => {
   await assert.rejects(
     loopbackLogin({
       url: server.url,
-      name: 'wusel',
+      name: 'LARP',
       open: async (u) => {
         const redirect = new URL(u).searchParams.get('redirect_uri')!
         await fetch(`${redirect}?error=access_denied&state=${new URL(u).searchParams.get('state')}`)
@@ -36,11 +36,11 @@ test('a declined login says so', async () => {
 })
 
 test('a login nobody finishes times out and frees its port', async () => {
-  await assert.rejects(loopbackLogin({ url: server.url, name: 'wusel', open: () => {}, timeoutMs: 50 }), /timed out/)
+  await assert.rejects(loopbackLogin({ url: server.url, name: 'LARP', open: () => {}, timeoutMs: 50 }), /timed out/)
 })
 
 test('the token source refreshes once for many callers and saves the new refresh token first', async () => {
-  const { grant, tokens } = await loopbackLogin({ url: server.url, name: 'wusel', open: browser })
+  const { grant, tokens } = await loopbackLogin({ url: server.url, name: 'LARP', open: browser })
   const saved: Grant[] = []
   let now = Date.now()
   const src = new TokenSource({ grant, tokens, save: async (g) => void saved.push(g), now: () => now })
@@ -56,7 +56,7 @@ test('the token source refreshes once for many callers and saves the new refresh
 })
 
 test('a refused access token is refreshed on the next call', async () => {
-  const { grant, tokens } = await loopbackLogin({ url: server.url, name: 'wusel', open: browser })
+  const { grant, tokens } = await loopbackLogin({ url: server.url, name: 'LARP', open: browser })
   const src = new TokenSource({ grant, tokens, save: async () => {} })
   const t = await src.token()
   server.expireAll()
@@ -76,13 +76,13 @@ test("the daemon's QUEST connection lists QUEST's tools with a prefix and calls 
   const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
   const { QuestMcp } = await import('../daemon/quest-mcp.mts')
-  const dir = mkdtempSync(join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), 'wusel-mcp-'))
+  const dir = mkdtempSync(join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), 'larp-mcp-'))
   try {
     const file = join(dir, 'quest-mcp.json')
     const mcp = new QuestMcp({ file })
     assert.equal(await mcp.status(), null)
     assert.deepEqual(await mcp.tools(), [])
-    const { grant, tokens } = await loopbackLogin({ url: server.url, name: 'wusel sessions', open: browser })
+    const { grant, tokens } = await loopbackLogin({ url: server.url, name: 'LARP sessions', open: browser })
     assert.deepEqual(await mcp.set({ url: server.url, grant, tokens }), { url: server.url, via: 'oauth' })
     assert.equal(statSync(file).mode & 0o777, 0o600)
     const tools = (await mcp.tools()) as { name: string }[]

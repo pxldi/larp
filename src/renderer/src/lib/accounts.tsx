@@ -10,7 +10,7 @@ const subs = new Set<(a: Account[]) => void>()
 let loading: Promise<void> | null = null
 
 function load(): Promise<void> {
-  loading ??= window.wusel
+  loading ??= window.larp
     .accounts()
     .then((c) => {
       cache = c.accounts

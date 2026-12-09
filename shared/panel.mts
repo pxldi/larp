@@ -1,13 +1,15 @@
-// Cards a session's agent puts into its chat with the wusel MCP tool show_in_panel: a file, a commit range, a web
+// Cards a session's agent puts into its chat with the LARP MCP tool show_in_panel: a file, a commit range, a web
 // page or a background task, opened in the side panel by a click. The MCP server checks a call's arguments here,
 // and the chat builds its card from the call as the transcript keeps it, so a card from before a restart still
 // opens. Pure, no node: imports: the renderer loads it too.
 import { backgroundId } from './background.mts'
 import type { Session, TranscriptItem } from './protocol.ts'
+import { APP_ID, OLD_ID } from './brand.mts'
 
 export const PANEL_TOOL = 'show_in_panel'
-/** The MCP server's name in the config wusel hands the CLIs (daemon/daemon.mts, daemon/agy-cli.mts). */
-const SERVER = 'wusel'
+/** The MCP server's name in the config the daemon hands the CLIs (daemon/daemon.mts, daemon/agy-cli.mts), and its
+ * name before the rename, which transcripts from then still carry. */
+const SERVERS: unknown[] = [APP_ID, OLD_ID]
 
 export type PanelKind = 'file' | 'changes' | 'url' | 'task'
 export const PANEL_KINDS: PanelKind[] = ['file', 'changes', 'url', 'task']
@@ -116,7 +118,7 @@ export function panelArgs(a: Args): PanelShow {
 
 // ---- The call in a transcript
 
-/** A value agy may log JSON-encoded a second time ("\"wusel\""). */
+/** A value agy may log JSON-encoded a second time ("\"larp\""). */
 function unquote(v: unknown): unknown {
   if (typeof v !== 'string' || !/^\s*["{[]/.test(v)) return v
   try {
@@ -128,12 +130,12 @@ function unquote(v: unknown): unknown {
 
 /**
  * The arguments of a show_in_panel call, or null for any other call. Claude Code names the tool
- * `mcp__wusel__show_in_panel`; agy logs every MCP call as `call_mcp_tool` with the server, the tool and the
+ * `mcp__larp__show_in_panel`; agy logs every MCP call as `call_mcp_tool` with the server, the tool and the
  * arguments inside.
  */
 export function panelCallArgs(c: { tool: string; args: Args }): Args | null {
-  if (c.tool === `mcp__${SERVER}__${PANEL_TOOL}`) return c.args
-  if (c.tool !== 'call_mcp_tool' || unquote(c.args.ServerName) !== SERVER || unquote(c.args.ToolName) !== PANEL_TOOL) return null
+  if (SERVERS.some((s) => c.tool === `mcp__${s}__${PANEL_TOOL}`)) return c.args
+  if (c.tool !== 'call_mcp_tool' || !SERVERS.includes(unquote(c.args.ServerName)) || unquote(c.args.ToolName) !== PANEL_TOOL) return null
   const a = unquote(c.args.Arguments)
   return a && typeof a === 'object' && !Array.isArray(a) ? (a as Args) : {}
 }

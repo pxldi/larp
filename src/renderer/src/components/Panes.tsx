@@ -501,7 +501,7 @@ function toolsWidth(pane: Pane, a: PaneActions, view: View): number {
   return n * 24 + (n - 1) * 2 + 4;
 }
 
-const draftKey = (id: string): string => `wusel.draft.${id}`;
+const draftKey = (id: string): string => `larp.draft.${id}`;
 function loadDraft(id: string): string {
   try {
     return localStorage.getItem(draftKey(id)) ?? "";
@@ -781,7 +781,7 @@ function ChatPane({
       : null;
   useEffect(() => {
     if (slash != null && !cmds)
-      void window.wusel.commands(s.dir, agent).then(setCmds);
+      void window.larp.commands(s.dir, agent).then(setCmds);
   }, [slash, cmds, s.dir, agent]);
   const agyModels =
     useAgents(agent === "agy").find((a) => a.kind === "agy")?.models ?? [];
@@ -1267,7 +1267,7 @@ function ChatPane({
                     autoCompact={can.autoCompact}
                     onCompact={() => void submit(s.id, "/compact", [])}
                     onRestart={() =>
-                      void window.wusel
+                      void window.larp
                         .restart(s.id)
                         .then(() =>
                           toast("Session restarted", {
@@ -1566,7 +1566,7 @@ function QuickStart({
               ))}
               <button
                 onClick={() =>
-                  void window.wusel.pickDir().then((d) => d && setDir(d))
+                  void window.larp.pickDir().then((d) => d && setDir(d))
                 }
                 className="flex items-center gap-1 rounded-full border border-dashed border-line px-2 py-0.5 text-[11.5px] text-fg-3 transition-colors hover:border-line-strong hover:text-fg-2"
               >

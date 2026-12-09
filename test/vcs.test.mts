@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { after, describe, test } from 'node:test'
 import { adapterOf, findRepo, isNode, type Repo, resolveRange } from '../shared/vcs.mts'
 
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'wusel-vcs-')))
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'larp-vcs-')))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
 const hasHg = spawnSync('hg', ['--version'], { stdio: 'ignore' }).status === 0

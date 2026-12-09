@@ -13,7 +13,7 @@ let listening = false
 function listen(): void {
   if (listening) return
   listening = true
-  window.wusel.onTranscript((id, batch) => {
+  window.larp.onTranscript((id, batch) => {
     // A batch still on its way when the last pane let go would start the next load with half a transcript.
     if (!refs.get(id)) return
     // The first batch without subagents is the whole history: the daemon reads the file to its end in one go.
@@ -41,14 +41,14 @@ function subscribe(id: string, f: () => void): () => void {
   if (n === 1) {
     items.delete(id)
     loaded.delete(id)
-    void window.wusel.follow(id)
+    void window.larp.follow(id)
   }
   return () => {
     subs.get(id)?.delete(f)
     const left = (refs.get(id) ?? 1) - 1
     refs.set(id, left)
     if (left === 0) {
-      void window.wusel.unfollow(id)
+      void window.larp.unfollow(id)
       items.delete(id)
       loaded.delete(id)
     }

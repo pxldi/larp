@@ -142,7 +142,7 @@ export async function fakeQuest(o: { accessSeconds?: number; port?: number } = {
     }
     if (p.startsWith('/api/v1/') || p === '/mcp') {
       if (!authed(req)) return json(res, 401, { error: { code: 'unauthorized', message: 'Token missing or expired' } })
-      if (p === '/api/v1/me') return json(res, 200, { ...ME, via: 'wusel' })
+      if (p === '/api/v1/me') return json(res, 200, { ...ME, via: 'larp' })
       if (p === '/api/v1/projects') return json(res, 200, PROJECTS)
       const m = p.match(/^\/api\/v1\/boards\/(\d+)$/)
       if (m) return json(res, 200, snapshot(Number(m[1])))

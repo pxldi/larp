@@ -448,7 +448,7 @@ export class JiraTracker implements Tracker {
     return html
   }
 
-  /** Newest first, as HTML from the ADF body (Jira's rendered HTML where wusel cannot render it). */
+  /** Newest first, as HTML from the ADF body (Jira's rendered HTML where LARP cannot render it). */
   async comments(key: string): Promise<Comment[]> {
     type R = {
       comments: {
@@ -586,7 +586,7 @@ function toIssue(r: RawIssue, inSprint: boolean, me: string, site: string): Issu
     labels: f.labels ?? [],
     updated: f.updated,
     // From the ADF: Jira's renderedFields read `*` in inline code as bold. Its HTML still supplies the attachment
-    // ids of pictures, and stands in for ADF that wusel cannot render.
+    // ids of pictures, and stands in for ADF that LARP cannot render.
     descriptionHtml: bodyHtml(f.description, r.renderedFields?.description, site),
     inSprint,
     subtask: f.issuetype.subtask ?? false,

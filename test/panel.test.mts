@@ -55,13 +55,13 @@ test('arguments: what is refused, in words the agent can act on', () => {
   assert.match(err({ kind: 'file', path: 7 }), /path must be a string/)
 })
 
-const claude = (args: Record<string, unknown>, result?: { ok: boolean; text: string }) => ({ tool: 'mcp__wusel__show_in_panel', args, result })
+const claude = (args: Record<string, unknown>, result?: { ok: boolean; text: string }) => ({ tool: 'mcp__larp__show_in_panel', args, result })
 /** agy logs every MCP call as call_mcp_tool; seen with the fields JSON-encoded once more and without. */
 const agy = (args: Record<string, unknown>, encoded: boolean) => ({
   tool: 'call_mcp_tool',
   args: encoded
-    ? { Arguments: JSON.stringify(args), ServerName: '"wusel"', ToolName: '"show_in_panel"' }
-    : { Arguments: args, ServerName: 'wusel', ToolName: 'show_in_panel' }
+    ? { Arguments: JSON.stringify(args), ServerName: '"larp"', ToolName: '"show_in_panel"' }
+    : { Arguments: args, ServerName: 'larp', ToolName: 'show_in_panel' }
 })
 
 test('the call is found in both CLIs and nowhere else', () => {
@@ -119,7 +119,7 @@ test('chat rows: the card is a row of its own, not folded into a run of calls', 
   const items: TranscriptItem[] = [
     { k: 'user', id: 'u1', at, text: 'look' },
     { k: 'tool', id: 't1', at, name: 'Bash', tool: 'Bash', summary: 'ls', args: { command: 'ls' } },
-    { k: 'tool', id: 't2', at, name: 'wusel · show_in_panel', tool: 'mcp__wusel__show_in_panel', summary: '', args: { kind: 'url', url: 'https://example.com' } },
+    { k: 'tool', id: 't2', at, name: 'larp · show_in_panel', tool: 'mcp__larp__show_in_panel', summary: '', args: { kind: 'url', url: 'https://example.com' } },
     { k: 'tool', id: 't3', at, name: 'Read', tool: 'Read', summary: '', args: { file_path: '/a' } },
     { k: 'tool', id: 't4', at, name: 'call_mcp_tool', tool: 'call_mcp_tool', summary: '', args: agy({ kind: 'task', task: 'b1' }, true).args }
   ]
@@ -131,7 +131,7 @@ test('chat rows: the card is a row of its own, not folded into a run of calls', 
 })
 
 test("the reader may open a card's file outside the session's folder: the chat mentions it, agy's call too", () => {
-  assert.deepEqual(mentionedPaths({ k: 'tool', tool: 'mcp__wusel__show_in_panel', args: { kind: 'file', path: '/elsewhere/a.ts' } }), ['/elsewhere/a.ts'])
+  assert.deepEqual(mentionedPaths({ k: 'tool', tool: 'mcp__larp__show_in_panel', args: { kind: 'file', path: '/elsewhere/a.ts' } }), ['/elsewhere/a.ts'])
   assert.deepEqual(mentionedPaths({ k: 'tool', ...agy({ kind: 'file', path: '/elsewhere/b.ts' }, true) }), ['/elsewhere/b.ts'])
   assert.deepEqual(mentionedPaths({ k: 'tool', tool: 'Read', args: { file_path: '/x' } }), ['/x'])
 })
@@ -160,12 +160,12 @@ test('agy: its logged MCP call and result, in the shapes seen in a real agy tran
       type: 'PLANNER_RESPONSE',
       status: 'DONE',
       created_at: at,
-      tool_calls: [{ name: 'call_mcp_tool', args: { Arguments: JSON.stringify(args), ServerName: '"wusel"', ToolName: '"show_in_panel"' } }]
+      tool_calls: [{ name: 'call_mcp_tool', args: { Arguments: JSON.stringify(args), ServerName: '"larp"', ToolName: '"show_in_panel"' } }]
     })
   const done = (step: number, text: string) =>
     JSON.stringify({ step_index: step, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: at, content: `Created At: x\nCompleted At: x\n${text}` })
   const denied = (step: number) =>
-    JSON.stringify({ step_index: step, source: 'MODEL', type: 'GENERIC', status: 'ERROR', error: 'permission check failed for mcp "wusel/show_in_panel"', created_at: at, content: 'Encountered error' })
+    JSON.stringify({ step_index: step, source: 'MODEL', type: 'GENERIC', status: 'ERROR', error: 'permission check failed for mcp "larp/show_in_panel"', created_at: at, content: 'Encountered error' })
   const answer = JSON.stringify({ card: 'file', path: '/w/notes/plan.md', lines: '3', shown: 'A card …' }, null, 1)
   const items = [
     ...parse(JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: at, content: '<USER_REQUEST>\nlook\n</USER_REQUEST>' })),

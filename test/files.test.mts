@@ -8,7 +8,7 @@ import { asRef, findRefs, hrefRef, kindOf, langOf, mentionedPaths, parseDiff } f
 import { absolutePath, changes, editorCommand, inside, Mentions, readRef, type Where } from '../src/main/files.mts'
 import { highlightLines } from '../src/renderer/src/lib/highlight.mts'
 
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'wusel-files-')))
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'larp-files-')))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
 describe('file references in the chat', () => {
@@ -283,9 +283,9 @@ describe('changes in a repository', () => {
 })
 
 describe('the editor', () => {
-  test('WUSEL_EDITOR template, known desktop editors, else none', () => {
-    assert.deepEqual(editorCommand('/a b.ts', 7, { WUSEL_EDITOR: 'code -g {file}:{line}' }, null), { cmd: 'code', args: ['-g', '/a b.ts:7'] })
-    assert.deepEqual(editorCommand('/a.ts', null, { WUSEL_EDITOR: 'myed' }, null), { cmd: 'myed', args: ['/a.ts'] })
+  test('LARP_EDITOR template, known desktop editors, else none', () => {
+    assert.deepEqual(editorCommand('/a b.ts', 7, { LARP_EDITOR: 'code -g {file}:{line}' }, null), { cmd: 'code', args: ['-g', '/a b.ts:7'] })
+    assert.deepEqual(editorCommand('/a.ts', null, { LARP_EDITOR: 'myed' }, null), { cmd: 'myed', args: ['/a.ts'] })
     assert.deepEqual(editorCommand('/a.ts', 3, {}, 'org.kde.kate.desktop'), { cmd: 'kate', args: ['--line', '3', '/a.ts'] })
     assert.deepEqual(editorCommand('/a.ts', 3, {}, 'code.desktop'), { cmd: 'code', args: ['-g', '/a.ts:3'] })
     assert.equal(editorCommand('/a.ts', 3, {}, 'org.gnome.Nautilus.desktop'), null)

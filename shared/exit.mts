@@ -55,7 +55,7 @@ export function exitNote(s: Pick<Session, 'id' | 'name' | 'key' | 'agent'>, e: E
   const when = e.afterMs < EARLY_MS ? 'at start' : 'on its own'
   const why = errorLine(e.lines)
   const head = `${NOTE_PREFIX}"${label(s)}" (${s.id}) exited ${when}: ${exitHeadline(e, s.agent ?? 'claude')}`
-  const tail = 'It is stopped. Tell the user; they can resume it in wusel once the cause is fixed. Do not wait for its report.'
+  const tail = 'It is stopped. Tell the user; they can resume it in LARP once the cause is fixed. Do not wait for its report.'
   if (!why) return `${head} Its terminal showed nothing. ${tail}`
   const quoted = cleanReport(e.lines.slice(-8).join('\n'), 800)
     .split('\n')
@@ -64,7 +64,7 @@ export function exitNote(s: Pick<Session, 'id' | 'name' | 'key' | 'agent'>, e: E
   return `${head} The likely reason: "${cleanReport(why, 200)}". The last lines of its terminal, quoted:\n${quoted}\n${tail}`
 }
 
-/** The note a lead gets when wusel could not start its queued helper (its worktree, say). */
+/** The note a lead gets when LARP could not start its queued helper (its worktree, say). */
 export function startErrorNote(s: Pick<Session, 'id' | 'name' | 'key'>, message: string): string {
-  return `${NOTE_PREFIX}"${label(s)}" (${s.id}) could not be started: ${cleanReport(message, 400)}. It stays queued and wusel tries again when a slot frees; stop it or start a corrected helper instead.`
+  return `${NOTE_PREFIX}"${label(s)}" (${s.id}) could not be started: ${cleanReport(message, 400)}. It stays queued and LARP tries again when a slot frees; stop it or start a corrected helper instead.`
 }

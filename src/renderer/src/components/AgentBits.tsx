@@ -1,6 +1,6 @@
 // What the app shows about a session's CLI: agy's model list in New Session, a tag on
 // agy sessions, the model and effort menu of a running agy session, and the list of what an agy session cannot
-// do in wusel.
+// do in LARP.
 import { Hint } from '@/components/ui/tooltip'
 import { Check, ChevronDown } from 'lucide-react'
 import { Popover } from 'radix-ui'
@@ -25,7 +25,7 @@ export function useAgentList(open = true): AgentInfo[] | null {
   useEffect(() => {
     if (!open) return
     let alive = true
-    void window.wusel
+    void window.larp
       .agents()
       .then((a) => {
         cache = a
@@ -126,7 +126,7 @@ export function AgentMark({ agent }: { agent: AgentKind }) {
 
 /**
  * The model and effort of a running agy session, switched with agy's own /model and /effort. `name` is the
- * status line's model ("Gemini 4 Neon (High)"); what wusel cannot do for agy sits at the bottom.
+ * status line's model ("Gemini 4 Neon (High)"); what LARP cannot do for agy sits at the bottom.
  */
 export function AgyModelSwitch({
   models,

@@ -69,7 +69,7 @@ export function ContextMenu({
   compactAt: number | null
   /** The model's context window as the CLI reports it (agy); null: from the model name (Claude). */
   window?: number | null
-  /** wusel's auto-compact setting applies (Claude Code only). */
+  /** LARP's auto-compact setting applies (Claude Code only). */
   autoCompact?: boolean
   onCompact: () => void
   onRestart: () => void
@@ -83,7 +83,7 @@ export function ContextMenu({
   const [cfg, setCfg] = useState<number | null | undefined>(undefined)
   const [open, setOpen] = useState(false)
   useEffect(() => {
-    if (open) void window.wusel.config().then((x) => setCfg(x.autoCompactWindow))
+    if (open) void window.larp.config().then((x) => setCfg(x.autoCompactWindow))
   }, [open])
   const p = usage.parts
   const parts = p
@@ -145,7 +145,7 @@ export function ContextMenu({
               options={COMPACT}
               value={cfg}
               onChange={(v) =>
-                void window.wusel.setConfig({ autoCompactWindow: v }).then((x) => setCfg(x.autoCompactWindow))
+                void window.larp.setConfig({ autoCompactWindow: v }).then((x) => setCfg(x.autoCompactWindow))
               }
             />
             <p className="mt-1.5 text-[11px] leading-[1.45] text-fg-3">

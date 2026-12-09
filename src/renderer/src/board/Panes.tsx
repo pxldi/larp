@@ -1,4 +1,4 @@
-// The board's panes inside wusel's layout: a tracker's board, the ticket in focus, Confluence pages.
+// The board's panes inside LARP's layout: a tracker's board, the ticket in focus, Confluence pages.
 // Plus what belongs to the boards once, wherever they are shown: hover previews, confetti.
 import { getPref, reducedMotion } from '@/lib/prefs'
 import { defaultDropAnimationSideEffects, DndContext, DragOverlay, type DropAnimation } from '@dnd-kit/core'
@@ -319,7 +319,7 @@ function ErrorState({ title, message, onRetry }: { title: string; message: strin
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="max-w-md text-center">
         <div className="text-[14px] font-semibold text-fg">{title}</div>
         <p className="mt-2 text-[12.5px] leading-relaxed break-words text-fg-2 select-text">{message}</p>
-        <p className="mt-3 text-[12px] text-fg-3">Config: ~/.config/wusel/trackers.json</p>
+        <p className="mt-3 text-[12px] text-fg-3">Config: ~/.config/larp/trackers.json</p>
         {onRetry && (
           <button
             onClick={onRetry}
@@ -340,7 +340,7 @@ function NoBoard() {
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="max-w-md text-center">
         <div className="text-[14px] font-semibold text-fg">No board yet</div>
         <p className="mt-2 text-[12.5px] leading-relaxed text-fg-2">
-          wusel shows the tickets of the trackers listed in <span className="font-mono text-[12px] select-text">~/.config/wusel/trackers.json</span>.
+          LARP shows the tickets of the trackers listed in <span className="font-mono text-[12px] select-text">~/.config/larp/trackers.json</span>.
           None are set up.
         </p>
         <button

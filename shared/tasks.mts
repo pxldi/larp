@@ -132,7 +132,7 @@ export function stepOf(t: Task[] | null | undefined): TaskStep | null {
   return { text: now ? (now.activeForm ?? now.content) : null, done: t.filter((x) => x.status === 'completed').length, total: t.length }
 }
 
-/** One line of the PostToolUse hook's payload (wusel appends them per session) as the transcript items it stands for.
+/** One line of the PostToolUse hook's payload (LARP appends them per session) as the transcript items it stands for.
  * Claude Code writes the transcript in batches, so this is the live source; the same calls from the transcript count once. */
 export function hookItems(line: string): TranscriptItem[] {
   let h: { tool_name?: unknown; tool_input?: unknown; tool_response?: unknown; tool_use_id?: unknown }

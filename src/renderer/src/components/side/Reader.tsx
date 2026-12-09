@@ -173,7 +173,7 @@ function CopyPath({ path }: { path: string }) {
     <ReaderButton
       label={done ? 'Copied' : 'Copy path'}
       onClick={() => {
-        window.wusel.copy(path)
+        window.larp.copy(path)
         setDone(true)
         setTimeout(() => setDone(false), 1200)
       }}

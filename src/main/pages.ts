@@ -3,13 +3,14 @@
 // app's partition (shared/webapps.mts), all apart from the app's session, with no preload, no node and a
 // sandboxed renderer. Pages get no permissions (a web app may get notifications), load only http(s), and download
 // nothing. A web app's tab stays on its app's hosts; a link anywhere else opens in the person's browser.
-import { BrowserWindow, clipboard, Menu, type MenuItemConstructorOptions, session, type Session as WebSession, type WebContents, WebContentsView } from 'electron'
+import { app, BrowserWindow, clipboard, Menu, type MenuItemConstructorOptions, session, type Session as WebSession, type WebContents, WebContentsView } from 'electron'
 import { allowedUrl, frameAllowed, isBlank, type PageNav, type PageState, type Rect, viewBounds } from '../../shared/browser.mts'
 import { appFor, appHosts, appOfPage, appPageId, appPartition, hostAllowed, isAppPage, type WebApp } from '../../shared/webapps.mts'
 import { openBrowser } from './browser'
+import { APP_ID } from '../../shared/brand.mts'
 
 /** Logins to dev servers and sites survive restarts here, and never mix with the app's own storage. */
-export const PARTITION = 'persist:wusel-browser'
+export const PARTITION = `persist:${APP_ID}-browser`
 /** The `session` of every web app page: no session of the daemon, so none ever closes them. */
 export const APPS = '@apps'
 
@@ -78,8 +79,10 @@ function ses(name = PARTITION): WebSession {
     const p = pageOf(wc ?? null)
     if (p) notify(p, 'page:download', item.getURL(), item.getFilename())
   })
-  // Sites that turn Electron away (some logins do, and Teams may) see the Chrome it is built on.
-  s.setUserAgent(s.getUserAgent().replace(/\s(?:wusel|Electron)\/\S+/g, ''))
+  // Sites that turn Electron away (some logins do, and Teams may) see the Chrome it is built on. Electron puts
+  // the app's name with the app's version in, and the name may be the keyring's (src/main/index.ts).
+  const own = new RegExp(`\\s(?:[^\\s/]+/${app.getVersion().replace(/\./g, '\\.')}|Electron/\\S+)(?=\\s|$)`, 'g')
+  s.setUserAgent(s.getUserAgent().replace(own, ''))
   sessions.set(name, s)
   return s
 }

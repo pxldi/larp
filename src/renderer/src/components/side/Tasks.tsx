@@ -1,5 +1,5 @@
 // What a session has going on besides its own turn: commands left running in the background, subagents, and the
-// helper sessions it started through the wusel MCP server. Running ones as cards with a live clock, finished ones
+// helper sessions it started through the LARP MCP server. Running ones as cards with a live clock, finished ones
 // folded away below.
 import {
   Ban,

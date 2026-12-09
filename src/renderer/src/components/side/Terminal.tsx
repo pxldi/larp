@@ -23,17 +23,17 @@ export function TerminalTab({ s, ctx }: { s: Session; ctx: SideCtx }) {
     const off = mount(s.id, host.current, 1)
     const check = (): void => setHeld(holds(s.id, host.current))
     const h = (e: Event): void => void ((e as CustomEvent<string>).detail === s.id && check())
-    addEventListener('wusel:term-place', h)
+    addEventListener('larp:term-place', h)
     check()
     return () => {
-      removeEventListener('wusel:term-place', h)
+      removeEventListener('larp:term-place', h)
       off()
     }
   }, [s.id, show])
   if (!s.running && failedExit(s.exit))
     return (
       <div className="h-full overflow-y-auto p-4">
-        <ExitReport exit={s.exit} agent={agentOf(s)} onResume={() => void window.wusel.resume(s.id, 120, 34).catch(() => {})} />
+        <ExitReport exit={s.exit} agent={agentOf(s)} onResume={() => void window.larp.resume(s.id, 120, 34).catch(() => {})} />
       </div>
     )
   if (!s.running) return <Note>The session has ended. Resume it to see its terminal.</Note>

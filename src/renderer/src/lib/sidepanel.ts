@@ -1,6 +1,6 @@
 // The side panel next to a session: whether it is open, its tabs and the one shown, how wide, which file the
 // reader shows.
-// Kept per session in localStorage (`side:<id>`); every change goes out as a `wusel:side` event, so the pane,
+// Kept per session in localStorage (`side:<id>`); every change goes out as a `larp:side` event, so the pane,
 // its header icons and a popped-out copy all follow.
 import { useEffect, useRef, useState } from 'react'
 import type { Session } from '../../../../shared/protocol'
@@ -135,7 +135,7 @@ export function setSide(id: string, f: (s: SideState) => Partial<SideState>): vo
   } catch {
     /* ignore */
   }
-  dispatchEvent(new CustomEvent('wusel:side', { detail: id }))
+  dispatchEvent(new CustomEvent('larp:side', { detail: id }))
 }
 
 export function useSide(id: string | null | undefined): SideState | null {
@@ -147,10 +147,10 @@ export function useSide(id: string | null | undefined): SideState | null {
       const d = (e as CustomEvent<string>).detail
       if (d === id) setS(getSide(id))
     }
-    addEventListener('wusel:side', h)
+    addEventListener('larp:side', h)
     const off = onPrefs((k) => k === 'panel.open' && setS(getSide(id)))
     return () => {
-      removeEventListener('wusel:side', h)
+      removeEventListener('larp:side', h)
       off()
     }
   }, [id])
@@ -166,19 +166,19 @@ export function openFile(session: string, path: string, line: number | null, end
     file: { path, line, end, at: Date.now() },
     recent: [path, ...s.recent.filter((p) => p !== path)].slice(0, 12)
   }))
-  dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))
+  dispatchEvent(new CustomEvent('larp:side-show', { detail: session }))
 }
 
 /** Open the panel on a tab, or close it when that tab is already showing (the shortcuts). */
 export function toggleTab(session: string, tab: SideTab): void {
   setSide(session, (s) => (s.open && s.tab === tab ? { open: false } : { open: true, tab }))
-  dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))
+  dispatchEvent(new CustomEvent('larp:side-show', { detail: session }))
 }
 
 /** Show that view in the panel, opening the panel when it is closed (the palette's side panel items). */
 export function showTab(session: string, tab: SideTab): void {
   setSide(session, () => ({ open: true, tab }))
-  dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))
+  dispatchEvent(new CustomEvent('larp:side-show', { detail: session }))
 }
 
 /** Open or close the panel; with no tab open it shows the launcher. */
@@ -211,7 +211,7 @@ export function closeTab(session: string, tab: SideTab): void {
 /** Show a changed file's diff in the Changes tab. `path` is relative to the session's folder. */
 export function openDiff(session: string, path: string): void {
   setSide(session, () => ({ open: true, tab: 'changes', diff: { path, at: Date.now() } }))
-  dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))
+  dispatchEvent(new CustomEvent('larp:side-show', { detail: session }))
 }
 
 /** How often a side panel view refreshes while its session works. */

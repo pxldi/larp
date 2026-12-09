@@ -57,7 +57,7 @@ function theme(): Record<string, string> {
 function listen(): void {
   if (listening) return
   listening = true
-  window.wusel.onData((id, data) => entries.get(id)?.term.write(data))
+  window.larp.onData((id, data) => entries.get(id)?.term.write(data))
 }
 
 function entry(id: string): Entry {
@@ -85,8 +85,8 @@ function entry(id: string): Entry {
   })
   const fit = new FitAddon()
   term.loadAddon(fit)
-  term.onData((d) => window.wusel.input(id, d))
-  term.onResize(({ cols, rows }) => window.wusel.resize(id, cols, rows))
+  term.onData((d) => window.larp.input(id, d))
+  term.onResize(({ cols, rows }) => window.larp.resize(id, cols, rows))
   e = { term, fit, el, opened: false }
   entries.set(id, e)
   return e
@@ -127,7 +127,7 @@ function place(id: string): void {
       fit(e)
       e.term.refresh(0, e.term.rows - 1)
     })
-  dispatchEvent(new CustomEvent('wusel:term-place', { detail: id }))
+  dispatchEvent(new CustomEvent('larp:term-place', { detail: id }))
 }
 
 /** Whether the session's terminal sits in this host right now (another host may outrank it). */
@@ -158,7 +158,7 @@ export function mount(id: string, host: HTMLElement, prio = 1): () => void {
       /* falls back to the DOM renderer */
     }
     fit(e)
-    void window.wusel.attach(id, e.term.cols, e.term.rows)
+    void window.larp.attach(id, e.term.cols, e.term.rows)
   }
   const ro = new ResizeObserver(() => requestAnimationFrame(() => e.el.parentElement === host && fit(e)))
   ro.observe(host)
@@ -197,8 +197,8 @@ export function screen(id: string): string[] {
   return out
 }
 
-// For debugging from devtools: wuselScreen('<session id>')
-;(window as unknown as { wuselScreen: typeof screen }).wuselScreen = screen
+// For debugging from devtools: larpScreen('<session id>')
+;(window as unknown as { larpScreen: typeof screen }).larpScreen = screen
 
 /** Called (throttled) whenever the terminal drew something. */
 export function onDraw(id: string, cb: () => void): () => void {
@@ -220,12 +220,12 @@ export function onDraw(id: string, cb: () => void): () => void {
 /** Type into the session: text goes in as a paste (so newlines stay newlines), then Enter. */
 export function send(id: string, text: string): void {
   const paste = text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text
-  window.wusel.input(id, paste)
-  window.setTimeout(() => window.wusel.input(id, '\r'), 40)
+  window.larp.input(id, paste)
+  window.setTimeout(() => window.larp.input(id, '\r'), 40)
 }
 
 export function key(id: string, seq: string): void {
-  window.wusel.input(id, seq)
+  window.larp.input(id, seq)
 }
 
 export function focus(id: string): void {
@@ -236,7 +236,7 @@ export function focus(id: string): void {
 export function drop(id: string): void {
   const e = entries.get(id)
   if (!e) return
-  void window.wusel.detach(id)
+  void window.larp.detach(id)
   e.term.dispose()
   e.el.remove()
   entries.delete(id)
@@ -261,7 +261,7 @@ export function retheme(): void {
 export async function keys(id: string, seq: string[], gap = 70): Promise<void> {
   for (const [i, k] of seq.entries()) {
     if (i) await new Promise((r) => setTimeout(r, gap))
-    window.wusel.input(id, k)
+    window.larp.input(id, k)
   }
 }
 
@@ -272,12 +272,12 @@ export async function keys(id: string, seq: string[], gap = 70): Promise<void> {
 export async function submit(id: string, text: string, images: string[]): Promise<void> {
   const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
   for (const p of images) {
-    window.wusel.input(id, `\x1b[200~${p}\x1b[201~`)
+    window.larp.input(id, `\x1b[200~${p}\x1b[201~`)
     await wait(350)
-    window.wusel.input(id, ' ')
+    window.larp.input(id, ' ')
     await wait(60)
   }
-  if (text) window.wusel.input(id, text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text)
+  if (text) window.larp.input(id, text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text)
   await wait(images.length ? 200 : 40)
-  window.wusel.input(id, '\r')
+  window.larp.input(id, '\r')
 }

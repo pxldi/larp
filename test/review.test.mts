@@ -21,7 +21,7 @@ import {
 } from '../shared/review.mts'
 import { ReviewStore } from '../shared/review-store.mts'
 
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'wusel-review-')))
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'larp-review-')))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
 const comment = (c: Partial<ReviewComment> & Pick<ReviewComment, 'n'>): ReviewComment => ({
@@ -203,7 +203,7 @@ describe('R numbers in the chat', () => {
     assert.deepEqual(parseReviewHref(p[1].url), { review: 'rv-0002', n: 2 })
     assert.equal(tree.children![1].value, 'R2 in a block')
     assert.equal(tree.children![2].children![0].url, 'https://x')
-    assert.equal(parseReviewHref('https://example.com/#wusel-review/rv-0002/R2'), null)
+    assert.equal(parseReviewHref('https://example.com/#larp-review/rv-0002/R2'), null)
   })
 })
 

@@ -1,5 +1,5 @@
 // Which CLIs a new session can run, for the app's New Session dialog: whether agy is installed, and its models.
-// Also agy's quota for the sidebar meter (`agy usage`), as agy has no endpoint wusel could ask with a token.
+// Also agy's quota for the sidebar meter (`agy usage`), as agy has no endpoint LARP could ask with a token.
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { type AccountUsage, mapAgyUsage } from '../shared/accounts.mts'

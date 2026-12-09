@@ -1,8 +1,8 @@
 [Unit]
-Description=wusel: Claude Code sessions that keep running
+Description=LARP (Live Agent Runtime Panel): agent sessions that keep running
 
 [Service]
-ExecStart=%h/.local/bin/wusel daemon
+ExecStart=%h/.local/bin/larp daemon
 Restart=on-failure
 # The daemon starts claude processes; they must not inherit anything Claude-specific from here.
 UnsetEnvironment=CLAUDECODE

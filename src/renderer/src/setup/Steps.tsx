@@ -33,7 +33,7 @@ export function Steps({ look, start = 'agents', finish }: { look: Look; start?: 
   const done = (): void => {
     markSetupDone()
     // App brings the board into view when one was added.
-    dispatchEvent(new Event('wusel:setup-done'))
+    dispatchEvent(new Event('larp:setup-done'))
     finish()
   }
   const nav: Nav = {

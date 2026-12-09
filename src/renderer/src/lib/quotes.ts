@@ -12,7 +12,7 @@ export interface Quote {
 }
 
 const NONE: Quote[] = []
-const storeKey = (session: string): string => `wusel.quotes.${session}`
+const storeKey = (session: string): string => `larp.quotes.${session}`
 const cache = new Map<string, Quote[]>()
 const subs = new Map<string, Set<() => void>>()
 const added = new Map<string, Set<() => void>>()

@@ -1,4 +1,4 @@
-// The office: every session is a wusel blob at a desk, and what it does there shows what the session does.
+// The office: every session is a LARP blob at a desk, and what it does there shows what the session does.
 // Poses are CSS animations keyed off one attribute per desk; a lead's walk to a helper is a Web Animation
 // on its blob. React renders on session and transcript updates only, never per frame.
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
