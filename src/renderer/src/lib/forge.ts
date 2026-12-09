@@ -1,7 +1,7 @@
 // The Forge panel on the renderer's side: asking main for a session's pull request and pipelines while the panel
 // shows, and the pipeline dots on tabs and board cards. Main says when to ask again (faster while a pipeline
 // runs, slower when the rate limit runs low); nothing is asked while the window is hidden.
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { DotStatus, ForgeJob, ForgeLog, ForgeView } from '../../../../shared/forge.mts'
 import type { Session } from '../../../../shared/protocol'
 import { getPref, onPrefs } from './prefs'
@@ -26,14 +26,17 @@ export function useForgeView(s: Session): { view: ForgeView | null; at: number |
   const [at, setAt] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [n, setN] = useState(0)
+  const handled = useRef(0)
   const [tick, setTick] = useState(0)
   const visible = useVisible()
   useEffect(() => {
     if (!visible) return
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
-    // The first run after a Refresh click looks at everything again; the timer's runs use main's caches.
-    let fresh = n > 0
+    // The first run after a Refresh click looks at everything again; the timer's runs, a session switch and the panel
+    // showing again use main's caches.
+    let fresh = n !== handled.current
+    handled.current = n
     const run = async (): Promise<void> => {
       setBusy(true)
       const v = await window.forge.view(s.id, fresh).catch(
