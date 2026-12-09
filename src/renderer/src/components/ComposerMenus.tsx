@@ -208,11 +208,11 @@ function Growth({ history, limit }: { history: number[]; limit: number }) {
   )
 }
 
-export const MODELS: { alias: string; name: string; note?: string }[] = [
-  { alias: 'opus', name: 'Opus', note: 'Most capable' },
-  { alias: 'sonnet', name: 'Sonnet', note: 'Fast and capable' },
-  { alias: 'haiku', name: 'Haiku', note: 'Fastest' },
-  { alias: 'fable', name: 'Fable' }
+export const MODELS: { alias: string; name: string }[] = [
+  { alias: 'fable', name: 'Fable' },
+  { alias: 'opus', name: 'Opus' },
+  { alias: 'sonnet', name: 'Sonnet' },
+  { alias: 'haiku', name: 'Haiku' }
 ]
 export const EFFORT: { v: string; label: string; note: string; color: string }[] = [
   { v: 'low', label: 'low', note: 'Quick answers, little thinking', color: '#8d93a5' },
@@ -322,7 +322,6 @@ export function ModelMenu({
               >
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] font-medium text-fg">{m.name}</span>
-                  {m.note && <span className="block text-[11.5px] text-fg-3">{m.note}</span>}
                 </span>
                 {on && <Check size={14} className="text-fg-2" />}
               </button>
