@@ -9,6 +9,7 @@ import { existsSync, statSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import type { TranscriptItem } from '../shared/protocol.ts'
 import { agyParser, agyTranscriptPath } from './agy-transcript.mts'
+import { activity } from '../shared/tool-phrases.mts'
 
 type AgentItem = Extract<TranscriptItem, { k: 'agent' }>
 
@@ -130,7 +131,7 @@ export function followAgyAgents(
           for (const it of c.parse(l))
             if (it.k === 'tool') {
               c.item.tools++
-              c.item.last = `${it.name} ${it.summary}`.trim().slice(0, 160)
+              c.item.last = activity(it.tool, it.args, true)
             }
         }
         const quiet = existsSync(c.tail.path) && now() - statSync(c.tail.path).mtimeMs > QUIET_MS
