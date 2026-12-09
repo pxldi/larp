@@ -29,6 +29,7 @@ import { toast, Toaster } from 'sonner'
 import { ImageViewer } from './components/ImageViewer'
 import { BoardOverlays } from './board/Panes'
 import { BoardsProvider, useBoards } from './board/store'
+import { boardBadge } from './board/unread.mts'
 import { enabledPanels, ExtensionOverlays, ExtensionsProvider, extTab, keepTab, useExtensions } from './extensions'
 import type { ThemeMode } from '../../../shared/app'
 import type { Session } from '../../../shared/protocol'
@@ -1133,13 +1134,20 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
   const all = useBoards()
   const x = useExtensions()
   const isOn = useNavOn()
+  const boardBadges = usePref('sidebar.boardBadges')
   const facts = { boards: all.trackers.length }
+  // A board's entry counts its own unread tickets; an extension's, what its panel reports.
+  const badgeOf = (id: string, tab: string): number => {
+    if (id !== 'board') return x.unread[id] ?? 0
+    const t = L.trackerOfBoardTab(tab)
+    return boardBadge((t ? all.boards[t] : all.primary)?.unreadCount ?? 0, boardBadges)
+  }
   const items = [
     { id: NEW, label: 'New session', icon: <Plus size={14} />, badge: 0 },
     ...navItems(x.panels)
       .filter((n) => isOn(n, facts))
       // One board: "Board", as always. Several: each by its tracker's name.
-      .flatMap((n) => navTabs(n, all.trackers).map(({ tab, label }) => ({ id: tab, label, icon: <n.Icon size={14} />, badge: x.unread[n.id] ?? 0 })))
+      .flatMap((n) => navTabs(n, all.trackers).map(({ tab, label }) => ({ id: tab, label, icon: <n.Icon size={14} />, badge: badgeOf(n.id, tab) })))
   ]
   return (
     <div className="mb-2 border-b border-line/70 pb-2">

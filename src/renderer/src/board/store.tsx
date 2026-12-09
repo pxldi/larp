@@ -28,6 +28,7 @@ import { isConfluence } from './Confluence'
 import { boardTab, isTicketTab, TICKET, TICKET_TAB } from '@/lib/layout'
 import { statusLook } from './icons'
 import { describeActivity } from './activity'
+import { addActivity, readTicket, unreadCards as unreadCardsOf, unreadCount as unreadCountOf } from './unread.mts'
 import { flyTicket } from '../components/TicketGhost'
 import { markDragEnd } from '@/lib/drag'
 import { DONE_DEFAULT, DONE_DEFAULT_EVENT } from '../settings/store'
@@ -165,6 +166,8 @@ export interface Board {
   progress: Record<string, { done: number; total: number }>
   unread: Record<string, Activity[]>
   unreadCards: Record<string, boolean>
+  /** How many of the cards the board shows have the dot (unread.mts), for its sidebar entry and tab. */
+  unreadCount: number
   recent: Activity[] | null
   agentsByKey: Record<string, AgentSession[]>
   agentsOnCards: Record<string, AgentSession[]>
@@ -597,11 +600,7 @@ function TrackerStore({
     const offR = window.board.onRefreshing((t, busy) => t === id && setRefreshing(busy))
     const offA = window.board.onActivity((t, events) => {
       if (t !== id) return
-      setUnread((u) => {
-        const n = { ...u }
-        for (const e of events) n[e.key] = [...(n[e.key] ?? []), e].slice(-20)
-        return n
-      })
+      setUnread((u) => addActivity(u, events))
       if (!document.hasFocus()) return
       const byKey = new Map<string, Activity[]>()
       for (const e of events) byKey.set(e.key, [...(byKey.get(e.key) ?? []), e])
@@ -822,10 +821,8 @@ function TrackerStore({
       const k = focusRef.current
       if (!k || !document.hasFocus()) return
       setUnread((u) => {
-        if (!u[k]) return u
-        setRecent({ key: k, events: u[k] })
-        const { [k]: _, ...rest } = u
-        return rest
+        if (u[k]) setRecent({ key: k, events: u[k] })
+        return readTicket(u, k)
       })
     }
     read()
@@ -839,11 +836,8 @@ function TrackerStore({
   /** Sessions per ticket key, most urgent first, archived ones left out; a sub-task's also show on its parent card. */
   const agentsByKey = useMemo(() => agentsByTicket(Object.values(sessions)), [sessions])
   const agentsOnCards = useMemo(() => agentsOnCardsOf(agentsByKey, (k) => subs[k]?.parent?.key), [agentsByKey, subs])
-  const unreadCards = useMemo(() => {
-    const m: Record<string, boolean> = {}
-    for (const k of Object.keys(unread)) m[subs[k]?.parent?.key ?? k] = true
-    return m
-  }, [unread, subs])
+  const unreadCards = useMemo(() => unreadCardsOf(unread, (k) => subs[k]?.parent?.key), [unread, subs])
+  const unreadCount = useMemo(() => unreadCountOf(cols, folds, unreadCards), [cols, folds, unreadCards])
 
   const select = useCallback((key: string, origin: string | null = null) => {
     setSelected(key)
@@ -1091,6 +1085,7 @@ function TrackerStore({
     progress,
     unread,
     unreadCards,
+    unreadCount,
     recent: recentAct && focus && recentAct.key === focus.key ? recentAct.events : null,
     agentsByKey,
     agentsOnCards,
