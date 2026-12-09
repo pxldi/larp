@@ -35,7 +35,8 @@ import { currentKind } from './WorkingLine'
 import { MessageActions, QuotedText } from './Quotes'
 import { RunInBackground } from './RunInBackground'
 
-const md = { remarkPlugins: [remarkGfm, linkFiles], rehypePlugins: [[rehypeHighlight, { detect: true, ignoreMissing: true }]] as never, urlTransform }
+// Only a fence that names its language is highlighted: guessing turned plain prose into "perl".
+const md = { remarkPlugins: [remarkGfm, linkFiles], rehypePlugins: [[rehypeHighlight, { detect: false, ignoreMissing: true }]] as never, urlTransform }
 /** Text of a rendered node tree (for copying a code block). */
 function textOf(n: React.ReactNode): string {
   if (n == null || typeof n === 'boolean') return ''
