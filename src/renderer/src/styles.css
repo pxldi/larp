@@ -579,6 +579,41 @@ body {
 .side-diff .sd-hunk .sd-t {
   color: var(--muted);
 }
+/* Review mode: the line numbers are where a comment starts; a comment sits under its lines at the panel's width. */
+.side-diff.reviewing {
+  container-type: inline-size;
+}
+.side-diff.reviewing .sd:not(.sd-hunk) .sd-n {
+  cursor: pointer;
+}
+.side-diff.reviewing .sd:not(.sd-hunk):hover .sd-n {
+  color: var(--accent);
+  opacity: 1;
+  background: var(--accent-soft);
+}
+.side-diff .sd-cm .sd-n:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.side-diff .sd-sel,
+.side-diff .sd-sel .sd-n {
+  background: color-mix(in oklab, var(--accent) 16%, transparent);
+}
+.side-diff .sd-sel .sd-n {
+  color: var(--accent);
+  opacity: 1;
+}
+.side-diff .sd-note {
+  position: sticky;
+  left: 0;
+  width: 100cqw;
+  padding: 0 10px;
+  white-space: normal;
+  font-family: var(--font-sans);
+}
+.chat-md.review-md {
+  font-size: 12.5px;
+  line-height: 1.55;
+}
 
 @keyframes chat-in {
   from {
@@ -755,6 +790,23 @@ body {
 .chat-md a.ticket-link:hover {
   color: var(--accent);
   border-bottom: 1px solid var(--accent);
+}
+/* An R number of the session's review: a chip that opens the comment in Changes. */
+.chat-md a.review-chip {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  font-weight: 600;
+  line-height: 1.5;
+  text-decoration: none;
+  transition: background-color 0.15s;
+}
+.chat-md a.review-chip:hover {
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
 }
 
 /* ---- Board (formerly jiradash): ticket descriptions, comments, Confluence pages ---- */

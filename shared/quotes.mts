@@ -13,9 +13,13 @@ export function quoteBlock(text: string): string {
     .join('\n')
 }
 
-/** The message as sent: each quote as a blockquote, a blank line between them, then the typed text. */
-export function withQuotes(quotes: string[], typed: string): string {
-  return [...quotes.map(quoteBlock), lf(typed).trim()].filter(Boolean).join('\n\n')
+/**
+ * The message as sent: each quote as a blockquote, a blank line between them, then the typed text. A `raw`
+ * quote (a review from the Changes tab) goes out as it is: it holds code fences that `>` would break.
+ */
+export function withQuotes(quotes: (string | { text: string; raw?: boolean })[], typed: string): string {
+  const block = (q: string | { text: string; raw?: boolean }): string => (typeof q === 'string' ? quoteBlock(q) : q.raw ? lf(q.text).trim() : quoteBlock(q.text))
+  return [...quotes.map(block), lf(typed).trim()].filter(Boolean).join('\n\n')
 }
 
 /** A quote in one line, for its chip. */
