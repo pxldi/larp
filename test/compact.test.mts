@@ -54,7 +54,8 @@ test('a manual compaction is one divider: the /compact command after it adds no 
     rows.map((r) => r.k),
     ['user', 'assistant', 'turn', 'compact']
   )
-  assert.equal(turnStart, 0)
+  // The turn before the compaction ended, so none of its rows belongs to a turn that still runs.
+  assert.equal(turnStart, rows.length)
   // The turn before it is not the one the transcript ends with: the divider comes after it.
   assert.equal(endedTurn(parseLines(MANUAL)), null)
 })
