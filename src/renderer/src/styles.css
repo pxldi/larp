@@ -650,6 +650,72 @@ body {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
 }
 
+/* The chat's jump-to-latest button: dots and arrow share one cell and cross-fade. The dots show while the
+   session works and give way to the arrow on hover or keyboard focus. */
+.jump-end > * {
+  grid-area: 1 / 1;
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease;
+}
+.jump-dots {
+  display: flex;
+  gap: 3px;
+}
+.jump-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: jump-dot 1.2s ease-in-out infinite;
+}
+.jump-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.jump-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes jump-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+.jump-end:not([data-working]) .jump-dots,
+.jump-end[data-working]:is(:hover, :focus-visible) .jump-dots {
+  opacity: 0;
+  transform: scale(0.6);
+}
+.jump-end[data-working]:not(:hover, :focus-visible) .jump-arrow {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+/* Under reduced motion only the fades stay: the dots stand still and nothing moves. */
+@media (prefers-reduced-motion: reduce) {
+  .jump-end > * {
+    transition: opacity 0.16s ease;
+    transform: none !important;
+  }
+  .jump-dots i {
+    animation: none;
+    opacity: 0.8;
+  }
+}
+:root.reduce-motion .jump-end > * {
+  transition: opacity 0.16s ease;
+  transform: none !important;
+}
+:root.reduce-motion .jump-dots i {
+  animation: none;
+  opacity: 0.8;
+}
+
 /* A search hit the chat scrolled to. */
 @keyframes chat-flash {
   0%,

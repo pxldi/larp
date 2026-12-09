@@ -2,7 +2,8 @@ import { Hint } from '@/components/ui/tooltip'
 import { getPref } from '@/lib/prefs'
 import { diffLines } from 'diff'
 import { ArrowDown, Check, ChevronRight, Circle, Copy, CornerDownRight, FileSymlink, History, ListTodo, Network, X } from 'lucide-react'
-import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import Markdown from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
@@ -524,6 +525,47 @@ function HelperNote({ text, fresh }: { text: string; fresh: boolean }) {
   )
 }
 
+/**
+ * Back to the end of the chat. Shown while the end is out of view; while the session works it shows three dots
+ * (more is being written below), which turn into the arrow on hover or keyboard focus.
+ */
+function JumpToEnd({ show, working, onJump }: { show: boolean; working: boolean; onJump: () => void }) {
+  // Under reduced motion it only fades, from the first frame on.
+  const rise = useReducedMotionConfig() ? 0 : 6
+  return (
+    <AnimatePresence initial={false}>
+      {show && (
+        // The wrapper centres the button; motion's y would overwrite a translate on the button itself.
+        <motion.div
+          key="jump"
+          initial={{ opacity: 0, y: rise }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: rise }}
+          transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
+          className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center"
+        >
+          <Hint label="Jump to latest" keys={['End']}>
+            <button
+              type="button"
+              onClick={onJump}
+              aria-label={working ? 'Jump to latest, still working' : 'Jump to latest'}
+              data-working={working || undefined}
+              className="jump-end pointer-events-auto grid size-9 place-items-center rounded-full border border-line-strong bg-surface text-fg-2 shadow-[var(--shadow-card)] transition-colors hover:bg-surface-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:outline-none"
+            >
+              <span className="jump-dots" aria-hidden>
+                <i />
+                <i />
+                <i />
+              </span>
+              <ArrowDown size={16} strokeWidth={2} className="jump-arrow" aria-hidden />
+            </button>
+          </Hint>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}
+
 export function ChatView({
   id,
   brief,
@@ -561,18 +603,35 @@ export function ChatView({
   const { rows: list, images, agents, turnStart } = useMemo(() => chatRows(items, tasks), [items, tasks])
   const folded = useMemo(() => (foldLastTurn ? (endedTurn(items)?.id ?? null) : null), [foldLastTurn, items])
   const box = useRef<HTMLDivElement>(null)
+  // Whether the chat follows the end as it grows. The button below shows whether the end is out of view.
   const atBottom = useRef(true)
+  const [below, setBelow] = useState(false)
   // Rows that were there when the pane opened appear at once; later ones fade in. By id, since the plan moves.
-  // The same view can switch to another session (a tab in the pane): that one counts as just opened.
+  // The same view can switch to another session (a tab in the pane): that one counts as just opened, at its end.
   const initial = useRef<Set<string> | null>(null)
   const initialFor = useRef(id)
   if (initialFor.current !== id) {
     initialFor.current = id
     initial.current = null
+    atBottom.current = true
+    if (below) setBelow(false)
   }
   if (initial.current == null && list.length) initial.current = new Set(list.map((r) => r.id))
   const fresh = (rid: string): boolean => initial.current != null && !initial.current.has(rid)
-  const [below, setBelow] = useState(false)
+  /** Shows the button exactly while the end is out of view, from the box as it is now. */
+  const sync = useCallback((el: HTMLElement): boolean => {
+    const away = endOutOfView(el.scrollHeight, el.scrollTop, el.clientHeight)
+    setBelow(away)
+    return away
+  }, [])
+  const jump = useCallback(() => {
+    const el = box.current
+    if (!el) return
+    // At once: a smooth scroll aims at the height it started with and falls short while rows keep arriving.
+    el.scrollTop = el.scrollHeight
+    atBottom.current = true
+    setBelow(false)
+  }, [])
   const hold = useMemo(
     () => () => {
       atBottom.current = false
@@ -591,25 +650,23 @@ export function ChatView({
     if (atBottom.current) el.scrollTop = el.scrollHeight
     // Only when the end is really out of view: with less than a screen of chat there is nothing to scroll to,
     // and no scroll event would ever take the button away again.
-    else setBelow(endOutOfView(el.scrollHeight, el.scrollTop, el.clientHeight))
-  }, [list, pending])
-  // Pane resized, an image loaded, a block got highlighted: keep following the end if I was there.
+    else sync(el)
+  }, [list, pending, id, sync])
+  // Pane resized, an image loaded, a tool run opened, the working line came: keep following the end if I was
+  // there, else show or hide the button for the new height.
   useEffect(() => {
     const el = box.current
     const inner = el?.firstElementChild
     if (!el || !inner) return
     const ro = new ResizeObserver(() => {
       if (atBottom.current) el.scrollTop = el.scrollHeight
-      else if (!endOutOfView(el.scrollHeight, el.scrollTop, el.clientHeight)) {
-        // The chat shrank or the pane grew until the end is in view: following it again.
-        atBottom.current = true
-        setBelow(false)
-      }
+      // The chat shrank or the pane grew until the end is in view: following it again.
+      else if (!sync(el)) atBottom.current = true
     })
     ro.observe(el)
     ro.observe(inner)
     return () => ro.disconnect()
-  }, [])
+  }, [sync])
 
   // A search hit in this session: scroll to it (once the transcript has it) and flash it.
   const [seek, setSeek] = useState(() => revealTarget())
@@ -629,15 +686,27 @@ export function ChatView({
   return (
     <FileSession.Provider value={id.split('/')[0]}>
     <Hold.Provider value={hold}>
-      <div className={nested ? 'relative' : 'relative h-full min-h-0'}>
+      <div
+        className={nested ? 'relative' : 'relative h-full min-h-0'}
+        onKeyDown={(e) => {
+          if (e.key !== 'End' || e.shiftKey || e.altKey) return
+          const t = e.target as HTMLElement
+          if (t.isContentEditable || t.closest('input, textarea, select')) return
+          // A subagent's chat inside a card handles its own End; the chat around it stays where it is.
+          e.stopPropagation()
+          e.preventDefault()
+          jump()
+        }}
+      >
         <div
           ref={box}
+          // Clicking into the chat focuses it, so End reaches the handler above.
+          tabIndex={-1}
           onScroll={(e) => {
-            const el = e.currentTarget
-            atBottom.current = !endOutOfView(el.scrollHeight, el.scrollTop, el.clientHeight)
-            if (atBottom.current) setBelow(false)
+            // Scrolling up stops following the end and shows the button; scrolling back down does both the other way.
+            atBottom.current = !sync(e.currentTarget)
           }}
-          className={['chat-scroll overflow-y-auto', nested ? 'max-h-[380px] px-3.5 pt-2.5 pb-5 text-[0.96em]' : 'h-full px-5 pt-3 pb-8'].join(' ')}
+          className={['chat-scroll overflow-y-auto outline-none', nested ? 'max-h-[380px] px-3.5 pt-2.5 pb-5 text-[0.96em]' : 'h-full px-5 pt-3 pb-8'].join(' ')}
         >
           <div className="mx-auto max-w-[760px] space-y-3">
             {brief && <Brief text={brief.text} lead={brief.lead} onLead={brief.onLead} />}
@@ -725,14 +794,7 @@ export function ChatView({
             {tail}
           </div>
         </div>
-        {below && (
-          <button
-            onClick={() => box.current?.scrollTo({ top: box.current.scrollHeight, behavior: 'smooth' })}
-            className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-line-strong bg-surface px-2.5 py-1 text-[11.5px] text-fg-2 shadow-[var(--shadow-lift)]"
-          >
-            <ArrowDown size={12} /> Latest
-          </button>
-        )}
+        <JumpToEnd show={below} working={working} onJump={jump} />
       </div>
     </Hold.Provider>
     </FileSession.Provider>
