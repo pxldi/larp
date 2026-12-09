@@ -1,4 +1,5 @@
 import { toAdf } from './adf'
+import { bodyHtml } from './adf-html.mts'
 import type {
   Activity,
   Attachment,
@@ -118,7 +119,7 @@ export class JiraTracker implements Tracker {
           nextPageToken: next
         })
       })
-      issues.push(...r.issues.map((x) => toIssue(x, inSprint, me)))
+      issues.push(...r.issues.map((x) => toIssue(x, inSprint, me, this.cfg.site)))
       next = r.nextPageToken
     } while (next)
     return issues
@@ -311,7 +312,7 @@ export class JiraTracker implements Tracker {
     const raw = await this.req<RawIssue>(
       `/rest/api/3/issue/${key}?fields=${FIELDS.filter((f) => f !== 'description').join(',')}`
     )
-    const issue = toIssue(raw, false, await this.me())
+    const issue = toIssue(raw, false, await this.me(), this.cfg.site)
     return { issue, icons: await this.iconsFor([issue]) }
   }
 
@@ -351,6 +352,7 @@ export class JiraTracker implements Tracker {
       id: string
       author?: { accountId: string; displayName: string; avatarUrls?: Record<string, string> }
       created: string
+      body?: unknown
       renderedBody?: string
     }
     const c = await this.req<R>(`/rest/api/3/issue/${key}/comment?expand=renderedBody`, {
@@ -365,7 +367,7 @@ export class JiraTracker implements Tracker {
       mine: true,
       avatar: (url && avatars[url]) || null,
       created: c.created,
-      html: c.renderedBody ?? ''
+      html: bodyHtml(c.body, c.renderedBody, this.cfg.site) ?? ''
     }
   }
 
@@ -398,7 +400,7 @@ export class JiraTracker implements Tracker {
     const raw = await this.req<RawIssue>(
       `/rest/api/3/issue/${created.key}?expand=renderedFields&fields=${FIELDS.join(',')}`
     )
-    return toIssue(raw, true, me)
+    return toIssue(raw, true, me, this.cfg.site)
   }
 
   /**
@@ -446,13 +448,14 @@ export class JiraTracker implements Tracker {
     return html
   }
 
-  /** Newest first, as rendered HTML. */
+  /** Newest first, as HTML from the ADF body (Jira's rendered HTML where wusel cannot render it). */
   async comments(key: string): Promise<Comment[]> {
     type R = {
       comments: {
         id: string
         author?: { accountId: string; displayName: string; avatarUrls?: Record<string, string> }
         created: string
+        body?: unknown
         renderedBody?: string
       }[]
     }
@@ -469,7 +472,7 @@ export class JiraTracker implements Tracker {
         mine: c.author?.accountId === me,
         avatar: (url && avatars[url]) || null,
         created: c.created,
-        html: c.renderedBody ?? ''
+        html: bodyHtml(c.body, c.renderedBody, this.cfg.site) ?? ''
       }
     })
   }
@@ -515,7 +518,7 @@ export class JiraTracker implements Tracker {
       body: JSON.stringify({ transition: { id: t.id } })
     })
     const raw = await this.req<RawIssue>(`/rest/api/3/issue/${key}?expand=renderedFields&fields=${FIELDS.join(',')}`)
-    return toIssue(raw, inSprint, await this.me())
+    return toIssue(raw, inSprint, await this.me(), this.cfg.site)
   }
 }
 
@@ -561,12 +564,14 @@ interface RawIssue {
     parent?: { key: string; fields?: { summary?: string } } | null
     labels?: string[]
     updated: string
+    /** ADF with the v3 API. */
+    description?: unknown
     [POINTS]?: number | null
   }
   renderedFields?: { description?: string | null }
 }
 
-function toIssue(r: RawIssue, inSprint: boolean, me: string): Issue {
+function toIssue(r: RawIssue, inSprint: boolean, me: string, site: string): Issue {
   const f = r.fields
   return {
     key: r.key,
@@ -580,7 +585,9 @@ function toIssue(r: RawIssue, inSprint: boolean, me: string): Issue {
     points: f[POINTS] ?? null,
     labels: f.labels ?? [],
     updated: f.updated,
-    descriptionHtml: r.renderedFields?.description || null,
+    // From the ADF: Jira's renderedFields read `*` in inline code as bold. Its HTML still supplies the attachment
+    // ids of pictures, and stands in for ADF that wusel cannot render.
+    descriptionHtml: bodyHtml(f.description, r.renderedFields?.description, site),
     inSprint,
     subtask: f.issuetype.subtask ?? false,
     assignee: f.assignee?.displayName ?? null,

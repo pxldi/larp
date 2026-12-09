@@ -8,7 +8,8 @@ import { useTranscript } from '@/lib/transcripts'
 import { MiniLoader } from '../Activity'
 import { modelLabel } from '../ComposerMenus'
 import { StatusIcon } from '../StatusIcon'
-import { background, detail, doing } from '../WorkingLine'
+import { background } from '../../../../../shared/background.mts'
+import { detail, doing } from '../WorkingLine'
 import type { SideCtx } from './SidePanel'
 
 function Group({ title, children }: { title: string; children: React.ReactNode }) {

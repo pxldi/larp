@@ -36,6 +36,9 @@ export interface Features {
   usageMeter: boolean
   /** Turn time and cost under a turn. */
   turnStats: boolean
+  /** "Run in background" on a running command or subagent (Ctrl+B in Claude Code). agy has the key for shell
+   * commands, but how its transcript records the move is not known, so it stays off there. */
+  runInBackground: boolean
 }
 
 export const FEATURES: Record<AgentKind, Features> = {
@@ -48,7 +51,8 @@ export const FEATURES: Record<AgentKind, Features> = {
     slashCommands: true,
     subagentCards: true,
     usageMeter: true,
-    turnStats: true
+    turnStats: true,
+    runInBackground: true
   },
   agy: {
     accounts: false,
@@ -59,7 +63,8 @@ export const FEATURES: Record<AgentKind, Features> = {
     slashCommands: true,
     subagentCards: true,
     usageMeter: true,
-    turnStats: false
+    turnStats: false,
+    runInBackground: false
   }
 }
 

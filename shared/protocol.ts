@@ -194,8 +194,8 @@ export type TranscriptItem =
   | { k: 'user'; id: string; at: string; text: string; images?: string[] }
   | { k: 'assistant'; id: string; at: string; text: string; model?: string }
   | { k: 'tool'; id: string; at: string; name: string; tool: string; summary: string; args: Record<string, unknown> }
-  /** `taskId`: the id a TaskCreate call got. */
-  | { k: 'result'; id: string; at: string; ok: boolean; text: string; images?: string[]; taskId?: string }
+  /** `taskId`: the id a TaskCreate call got. `bg`: the background task a command or subagent was handed to. */
+  | { k: 'result'; id: string; at: string; ok: boolean; text: string; images?: string[]; taskId?: string; bg?: string }
   /** Token use of the last API call: how full the context is. */
   | {
       k: 'usage'

@@ -18,7 +18,10 @@ export function onTicketContext(session: string, f: (key: string) => void): () =
 const plain = (html: string | null): string => {
   if (!html) return ''
   const doc = new DOMParser().parseFromString(html, 'text/html')
-  doc.querySelectorAll('li').forEach((li) => li.prepend('- '))
+  doc.querySelectorAll('li:not([data-nest])').forEach((li) => {
+    const task = li.getAttribute('data-task')
+    li.prepend(task === 'done' ? '- [x] ' : task ? '- [ ] ' : '- ')
+  })
   doc.querySelectorAll('p, li, h1, h2, h3, h4, tr, br').forEach((el) => el.append('\n'))
   return (doc.body.textContent ?? '').replace(/\n{3,}/g, '\n\n').trim()
 }
