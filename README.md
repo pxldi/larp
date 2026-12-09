@@ -52,8 +52,8 @@ you see is its transcript (markdown, diffs, tool calls, images) plus what only t
 
 **Around it.** Ctrl+K searches sessions, commands and every prompt and answer; images pasted or dropped
 into the chat box go to Claude Code as files, and images in a conversation open in a viewer. Plan usage
-sits at the bottom of the sidebar, one meter per account with the limits its plan has. Light, dark, or
-whatever the system uses.
+sits at the bottom of the sidebar, one row per account with the limit closest to running out; hover it for
+all the limits its plan has. Light, dark, or whatever the system uses.
 
 ![The same in light mode](docs/screenshots/light.png)
 
