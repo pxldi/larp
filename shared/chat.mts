@@ -1,12 +1,15 @@
 // The session chat as rows: runs of tool calls folded into one line, subagents as cards, the plan under the
 // newest message of its turn. Pure, so the rules can be tested without a renderer.
 import { diffLines } from 'diff'
+import { backgroundId } from './background.mts'
 import type { TranscriptItem } from './protocol.ts'
 import { TaskList, type Task } from './tasks.mts'
 import { toolPhraseInline } from './tool-phrases.mts'
 
 export type CallData = {
   id: string
+  /** When Claude made the call (the transcript's time of its message). */
+  at?: string
   name: string
   tool: string
   summary: string
@@ -82,7 +85,7 @@ export function chatRows(
     }
     if (it.k === 'result') tasks.add([it])
     if (it.k === 'tool') {
-      const call: CallData = { id: it.id, name: it.name, tool: it.tool, summary: it.summary, args: it.args }
+      const call: CallData = { id: it.id, at: it.at, name: it.name, tool: it.tool, summary: it.summary, args: it.args }
       calls.set(it.id, call)
       const last = out[out.length - 1]
       if (it.tool === 'AskUserQuestion') out.push({ k: 'ask', id: it.id, call })
@@ -94,7 +97,7 @@ export function chatRows(
     } else if (it.k === 'result') {
       const c = calls.get(it.id)
       // A background agent's launch receipt is not its result; that comes later as a notification.
-      if (c && isAgent(c.tool) && /^Async agent launched/.test(it.text)) c.launched = true
+      if (c && isAgent(c.tool) && backgroundId(it, c.tool)) c.launched = true
       else if (c) c.result = { ok: it.ok, text: it.text, images: it.images }
       if (it.images) images.push(...it.images)
     } else if (it.k === 'user' && it.text.trimStart().startsWith('<task-notification>')) {

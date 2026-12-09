@@ -26,6 +26,7 @@ export function AgentCard({
   result,
   launched,
   live,
+  background,
   renderTranscript
 }: {
   /** The session (for the subagent's own transcript). */
@@ -38,6 +39,8 @@ export function AgentCard({
   launched?: boolean
   /** The parent is still working (an Agent call without result is then running, not stuck). */
   live: boolean
+  /** "Run in background", shown while the agent runs in the foreground. */
+  background?: React.ReactNode
   renderTranscript: (key: string) => React.ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -71,6 +74,7 @@ export function AgentCard({
           <span className="flex items-center gap-2">
             <span className="min-w-0 truncate text-[12.5px] font-medium text-fg">{desc || 'Subagent'}</span>
             <span className="ml-auto flex shrink-0 items-center gap-1.5 text-[11px] text-fg-3 tabular-nums">
+              {running && live && !launched && !result && !info?.background && background}
               {state === 'run' && <MiniLoader size={12} color="var(--warn)" />}
               {state === 'done' && <Check size={12} className="text-[var(--ok)]" />}
               {state === 'error' && <X size={12} className="text-[var(--bad)]" />}

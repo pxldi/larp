@@ -912,6 +912,7 @@ function ChatPane({
           agent={agent}
           exit={!running && failedExit(s.exit) ? s.exit : null}
           foldLastTurn={running && !ask}
+          background={running && !ask && can.runInBackground ? s.id : null}
           tail={
             running &&
             !ask && (
@@ -920,6 +921,7 @@ function ChatPane({
                 word={live.working}
                 busy={busy}
                 onStop={() => key(s.id, "\x1b")}
+                session={can.runInBackground ? s.id : null}
               />
             )
           }
