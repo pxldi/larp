@@ -11,6 +11,7 @@ import { mentionedPaths } from '../shared/files.mts'
 import { findTask, isPanelCall, panelArgs, panelCallArgs, panelCard, type PanelShow } from '../shared/panel.mts'
 import type { TranscriptItem } from '../shared/protocol.ts'
 import { checkTarget, expand } from '../daemon/panel.mts'
+import { agyParser } from '../daemon/agy-transcript.mts'
 
 after(() => rmSync(tmp, { recursive: true, force: true }))
 const at = '2026-01-01T10:00:00Z'
@@ -148,6 +149,36 @@ test('tasks: a background command by its id, a subagent by its call or agent id,
   assert.deepEqual(findTask('ACME-12', items, [{ id: 'h1', key: 'ACME-12', name: 'Fix the login' }]), { id: 'h1', name: 'Fix the login' })
   assert.equal(findTask('toolu_1', items), null, 'a call id that never went to the background is no task')
   assert.equal(findTask('zzz', items), null)
+})
+
+test('agy: its logged MCP call and result, in the shapes seen in a real agy transcript, make the card; a denied call none', () => {
+  const parse = agyParser()
+  const call = (step: number, args: Record<string, unknown>) =>
+    JSON.stringify({
+      step_index: step,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: at,
+      tool_calls: [{ name: 'call_mcp_tool', args: { Arguments: JSON.stringify(args), ServerName: '"wusel"', ToolName: '"show_in_panel"' } }]
+    })
+  const done = (step: number, text: string) =>
+    JSON.stringify({ step_index: step, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: at, content: `Created At: x\nCompleted At: x\n${text}` })
+  const denied = (step: number) =>
+    JSON.stringify({ step_index: step, source: 'MODEL', type: 'GENERIC', status: 'ERROR', error: 'permission check failed for mcp "wusel/show_in_panel"', created_at: at, content: 'Encountered error' })
+  const answer = JSON.stringify({ card: 'file', path: '/w/notes/plan.md', lines: '3', shown: 'A card …' }, null, 1)
+  const items = [
+    ...parse(JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: at, content: '<USER_REQUEST>\nlook\n</USER_REQUEST>' })),
+    ...parse(call(1, { kind: 'file', path: '/w/notes/plan.md', line: 3 })),
+    ...parse(done(2, answer)),
+    ...parse(call(3, { kind: 'url', url: 'https://example.com' })),
+    ...parse(denied(4))
+  ]
+  const rows = chatRows(items).rows.filter((r) => r.k === 'panel')
+  assert.equal(rows.length, 2)
+  const [file, url] = rows.map((r) => (r.k === 'panel' ? panelCard(r.call) : null))
+  assert.deepEqual(file?.target, { kind: 'file', path: '/w/notes/plan.md', line: 3, end: null })
+  assert.equal(url, null, 'the denied call shows as a plain row')
 })
 
 // ---- Against the disk
