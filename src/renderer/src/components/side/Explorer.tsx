@@ -24,7 +24,8 @@ type Row = (TreeRow & { at?: undefined }) | { path: string; name: string; dir: f
 
 /**
  * The session's folder as a tree: folders load when opened, git marks on files and folders, a fuzzy name filter.
- * Lists come from main (window.files.tree), which only names what git lists in the folder.
+ * Lists come from main (window.files.tree), which only names what git lists in the folder; outside git it reads
+ * each folder when it is opened.
  */
 export function Explorer({ s, current }: { s: Session; current: string | null }) {
   const saved = useMemo(() => getTree(s.id), [s.id])
@@ -234,8 +235,13 @@ export function Explorer({ s, current }: { s: Session; current: string | null })
           className="h-7 min-w-0 flex-1 bg-transparent text-[12px] text-fg outline-none placeholder:text-fg-3"
         />
         {q && found && (
-          <span data-explorer-count className="shrink-0 font-mono text-[11px] text-fg-3">
+          <span
+            data-explorer-count
+            title={found.partial ? 'Not a git repository: the search skipped dependencies, build output and caches, and stopped early.' : undefined}
+            className="shrink-0 font-mono text-[11px] text-fg-3"
+          >
             {found.total > found.hits.length ? `${found.hits.length} of ${found.total}` : found.total}
+            {found.partial ? '+' : ''}
           </span>
         )}
         {query ? (
@@ -290,7 +296,11 @@ export function Explorer({ s, current }: { s: Session; current: string | null })
           </div>
         )}
       </div>
-      {data?.truncated && <div className="shrink-0 border-t border-line px-3 py-1.5 text-[11px] text-fg-3">Only the first 200,000 files are listed.</div>}
+      {data?.truncated && (
+        <div className="shrink-0 border-t border-line px-3 py-1.5 text-[11px] text-fg-3">
+          {data.git ? 'Only the first 200,000 files are listed.' : 'A folder with more than 5,000 entries shows only the first 5,000.'}
+        </div>
+      )}
     </div>
   )
 }

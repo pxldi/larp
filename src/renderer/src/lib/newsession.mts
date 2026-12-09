@@ -1,12 +1,17 @@
 // What the New session dialog sends and what it starts with: the start request from the form, the name it
-// shows before anyone types one, and the choices it remembers from the last start. Pure, so node --test runs it.
+// shows before anyone types one, the choices it remembers from the last start, and the folder list with each
+// worktree under its repo. Pure, so node --test runs it.
 import type { StartRequest } from '../../../../shared/protocol'
+import type { Folder } from '../../../../shared/setup'
 import type { AgentKind } from '../../../../shared/agent-kind.mts'
 import type { Delegation } from '../../../../shared/orchestrator.mts'
 import { firstPrompt, shortTitle } from './firstprompt.mts'
 
 export interface Form {
-  dir: string
+  /** The folder picked; null: "No folder", the session runs in `noFolder`. */
+  dir: string | null
+  /** Where a session with "No folder" runs (Settings → Projects). */
+  noFolder: string
   prompt: string
   images: string[]
   /** A complete ticket key, or '' for none. */
@@ -15,7 +20,7 @@ export interface Form {
   title: string | null
   /** A name typed by hand; '' or null takes the one the dialog shows. */
   name: string | null
-  /** With a ticket: work in the ticket's own worktree. */
+  /** With a ticket: work in the ticket's own worktree (only in a folder picked, never with "No folder"). */
   worktree: boolean
   agent: AgentKind
   /** Claude: alias and effort. */
@@ -57,13 +62,13 @@ export function startRequest(f: Form): { req: StartRequest; send: { text: string
   const first = firstPrompt(promptFor(f.agent, f.key, f.prompt), f.images)
   const typed = f.name?.trim() || undefined
   const req: StartRequest = {
-    dir: f.dir,
+    dir: f.dir ?? f.noFolder,
     agent: f.agent,
     prompt: first.prompt,
     // Left out, the daemon names the session after the key or the prompt, as the dialog showed it. With
     // pictures the prompt waits, so the dialog passes the name the prompt would have given, unless a key names it.
     name: typed ?? (f.key ? undefined : first.name),
-    ...(f.key ? { key: f.key, worktree: f.worktree, title: f.title ?? undefined } : {}),
+    ...(f.key ? { key: f.key, worktree: f.dir != null && f.worktree, title: f.title ?? undefined } : {}),
     ...(claude
       ? { model: f.model, effort: f.effort, ...(f.account ? { account: f.account } : {}) }
       : f.agyModel
@@ -78,6 +83,7 @@ export function startRequest(f: Form): { req: StartRequest; send: { text: string
 
 /** What the dialog keeps from the last start (localStorage). */
 export interface Last {
+  /** The folder of the last start; offered in the list, never picked by itself. */
   dir?: string
   agent?: AgentKind
   orchestrator?: boolean
@@ -108,7 +114,7 @@ export function parseLast(raw: string | null): Last {
 /** What to remember of a start. */
 export function lastOf(f: Form, base: { model: string; effort: string }, agyBase: string | null): Last {
   return {
-    dir: f.dir,
+    dir: f.dir ?? undefined,
     agent: f.agent,
     orchestrator: f.orchestrator,
     maxHelpers: f.maxHelpers,
@@ -137,10 +143,34 @@ export function agyModelFrom(last: Last, agyModel: string | null): string | null
   return last.agyModel !== undefined && (last.agyBase ?? null) === agyModel ? last.agyModel : agyModel
 }
 
-/** The folders to offer, the last used one first among them if the scan did not find it, and the one to preselect. */
-export function foldersFrom(last: Last, repos: string[]): { repos: string[]; dir: string | null } {
-  const list = last.dir && !repos.includes(last.dir) ? [last.dir, ...repos] : repos
-  return { repos: list, dir: last.dir ?? list[0] ?? null }
+/** The folders to offer: the last used one first if the scan did not find it (a plain folder picked by hand). */
+export function foldersFrom(last: Last, found: Folder[]): Folder[] {
+  return last.dir && !found.some((f) => f.dir === last.dir) ? [{ dir: last.dir, repo: null }, ...found] : found
+}
+
+/** A row of the folder menu: a worktree sits one level in, under its repo. */
+export interface FolderRow {
+  dir: string
+  depth: 0 | 1
+}
+
+/**
+ * The folder menu's rows. Each repo comes with its worktrees right below it, the group where its most recent
+ * member is. A worktree whose repo is not listed stands on its own. At most `limit` groups.
+ */
+export function groupFolders(list: Folder[], limit = 14): FolderRow[] {
+  const listed = new Set(list.map((f) => f.dir))
+  const heads: string[] = []
+  const kids = new Map<string, string[]>()
+  for (const f of list) {
+    const head = f.repo && f.repo !== f.dir && listed.has(f.repo) ? f.repo : f.dir
+    if (!kids.has(head)) {
+      heads.push(head)
+      kids.set(head, [])
+    }
+    if (head !== f.dir && !kids.get(head)!.includes(f.dir)) kids.get(head)!.push(f.dir)
+  }
+  return heads.slice(0, limit).flatMap((h) => [{ dir: h, depth: 0 as const }, ...kids.get(h)!.map((dir) => ({ dir, depth: 1 as const }))])
 }
 
 /** The last agent if it is still installed, else Claude Code. */
