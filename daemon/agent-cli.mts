@@ -62,7 +62,7 @@ export interface Signals {
 export interface Role {
   /** The role's prompt: a file for --append-system-prompt-file (claude), the text before the first prompt (agy). */
   prompt: { file: string; text: string } | null
-  /** Folders the session may use besides its own (the crew's notes folder). */
+  /** Folders the session may use besides its own (the crew's notes folder): --settings for claude, --add-dir for agy. */
   addDirs: string[]
   /** Hook commands: gate checks before Bash (helpers), compaction brief and roster (orchestrators). */
   hooks: { gate?: string; preCompact?: string; afterCompact?: string }

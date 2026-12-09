@@ -129,11 +129,10 @@ test('notes: questions, waits and opened gates keep the note prefix; helper text
 
 test('prompts and launch flags: placeholders filled; the role prompt and notes folder go on every launch', () => {
   assert.equal(renderPrompt('At most {max}; notes in {notes}, {notes}.', { max: 3, notes: '/n' }), 'At most 3; notes in /n, /n.')
+  // The notes folder goes into --settings: Claude Code asks about every --add-dir folder, and its default answer exits.
   assert.deepEqual(roleArgs({ prompt: { file: '/p.md', text: '' }, addDirs: ['/crew'], hooks: {}, window: null }), [
     '--append-system-prompt-file',
-    '/p.md',
-    '--add-dir',
-    '/crew'
+    '/p.md'
   ])
   assert.deepEqual(roleArgs(null), [])
 })
@@ -231,7 +230,9 @@ test('daemon: an orchestrator and its helper get their prompts, folder and hooks
   await until('orchestrator launched', () => launches(lead.id).length === 1)
   const promptFile = join(STATE, `${lead.id}.prompt.md`)
   const notes = crewDir(lead.id)
-  assert.ok(launches(lead.id)[0].includes(`--append-system-prompt-file ${promptFile} --add-dir ${notes}`))
+  assert.ok(launches(lead.id)[0].includes(`--append-system-prompt-file ${promptFile} -- Ship v2`))
+  assert.ok(!launches(lead.id)[0].includes('--add-dir'))
+  assert.deepEqual(settings(lead.id).permissions.additionalDirectories, [notes], 'the notes folder is a workspace folder')
   const prompt = readFileSync(promptFile, 'utf8')
   assert.match(prompt, /At most 3 helpers run at once/)
   assert.ok(prompt.includes(notes), 'notes folder filled in')
@@ -250,7 +251,8 @@ test('daemon: an orchestrator and its helper get their prompts, folder and hooks
     [...DEFAULT_GATES.map((g) => g.name), 'db']
   )
   await until('helper launched', () => launches(helper.id).length === 1)
-  assert.ok(launches(helper.id)[0].includes(`--add-dir ${notes}`), 'the helper writes to the same notes folder')
+  assert.deepEqual(settings(helper.id).permissions.additionalDirectories, [notes], 'the helper writes to the same notes folder')
+  assert.ok(!launches(helper.id)[0].includes('--add-dir'))
   assert.match(readFileSync(join(STATE, `${helper.id}.prompt.md`), 'utf8'), /call `ask_lead`/)
   const gate = settings(helper.id).hooks.PreToolUse.find((h: { matcher?: string }) => h.matcher === 'Bash')
   assert.match(gate.hooks[0].command, /hook\.mts' gate/)

@@ -84,7 +84,10 @@ async function settings(s: Session, o: ClaudeOptions, role?: Role | null): Promi
     ...(r.preCompact ? { PreCompact: cmd(r.preCompact) } : {}),
     ...(r.afterCompact ? { SessionStart: [{ matcher: 'compact', hooks: [{ type: 'command', command: r.afterCompact }] }] } : {})
   }
-  await writeFile(path, JSON.stringify({ hooks, statusLine, ...compact }))
+  // The crew's notes folder goes in as a workspace folder here, not with --add-dir: Claude Code asks about every
+  // --add-dir folder it has not seen in that session, and the dialog's default answer "No, exit" ends the process.
+  const dirs = role?.addDirs.length ? { permissions: { additionalDirectories: role.addDirs } } : {}
+  await writeFile(path, JSON.stringify({ hooks, statusLine, ...compact, ...dirs }))
   return path
 }
 
@@ -97,17 +100,14 @@ type ClaudeLine = {
 }
 
 /**
- * The role's prompt file, folders and permission mode. On resume too: after a compaction Claude Code renders the
+ * The role's prompt file and permission mode. On resume too: after a compaction Claude Code renders the
  * prompt from these flags, and a resumed helper must not fall back to the account's default mode. They come
- * after config.json's `args`, so a helper's mode wins over a --permission-mode there.
+ * after config.json's `args`, so a helper's mode wins over a --permission-mode there. The role's folders go
+ * into the --settings file (see settings()).
  */
 export function roleArgs(role: Role | null | undefined): string[] {
   if (!role) return []
-  return [
-    ...(role.prompt ? ['--append-system-prompt-file', role.prompt.file] : []),
-    ...role.addDirs.flatMap((d) => ['--add-dir', d]),
-    ...(role.mode ? ['--permission-mode', role.mode] : [])
-  ]
+  return [...(role.prompt ? ['--append-system-prompt-file', role.prompt.file] : []), ...(role.mode ? ['--permission-mode', role.mode] : [])]
 }
 
 export function claudeCli(o: ClaudeOptions): AgentCli {
@@ -125,7 +125,7 @@ export function claudeCli(o: ClaudeOptions): AgentCli {
       if (model) args.push('--model', model)
       if (effort) args.push('--effort', effort)
       args.push('--settings', await settings(s, o, role), ...remoteArgs(s), ...roleArgs(role))
-      // --add-dir takes several folders, so without the -- an orchestrator's prompt was read as one more folder.
+      // Options such as --mcp-config take several values, so without the -- a prompt after one is read as a value.
       if (s.prompt) args.push('--', s.prompt)
       return { command: o.claude, args: [...o.args, ...args], env: o.env ?? {} }
     },
