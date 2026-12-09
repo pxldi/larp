@@ -52,9 +52,11 @@ const time = (iso: string | null | undefined): number | null => {
   return Number.isFinite(t) ? t : null
 }
 
-/** A `<task-notification>` message, read field by field; null for any other text. */
-export function notice(text: string, at: string): Notice | null {
-  if (!text.trimStart().startsWith('<task-notification>')) return null
+/** A `<task-notification>` message, read field by field; null for any other text. Like background(), it finds the
+ * block anywhere in the message, since text can come before it. */
+export function notice(message: string, at: string): Notice | null {
+  const text = message.match(/<task-notification>[\s\S]*?<\/task-notification>/)?.[0]
+  if (!text) return null
   const summary = tag(text, 'summary')
   const exit = summary?.match(/exit code (-?\d+)/)?.[1]
   return {
@@ -215,6 +217,9 @@ export function stepsLine(steps: Step[], todos: Task[] | null): string {
   return parts.join(' · ')
 }
 
-/** What the Stop button types into the session. Claude Code stops a background task on the model's own call. */
-export const stopMessage = (b: Pick<BgItem, 'kind' | 'task' | 'title'>): string =>
-  `Stop the background ${b.kind === 'agent' ? 'subagent' : 'command'} ${b.task} ("${b.title.replace(/\s+/g, ' ')}"). This message asks for nothing else.`
+/**
+ * What the Stop button types into the session. Claude Code stops a background task on the model's own call. Only
+ * the id goes in: the text is typed key by key, and a title's `@` or `/` could open the CLI's completion.
+ */
+export const stopMessage = (b: Pick<BgItem, 'kind' | 'task'>): string =>
+  `Stop the background ${b.kind === 'agent' ? 'subagent' : 'command'} ${String(b.task).replace(/[^\w-]/g, '')}. This message asks for nothing else.`

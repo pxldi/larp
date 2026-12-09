@@ -219,24 +219,27 @@ function StopButton({ s, b, promptUp }: { s: Session; b: BgItem; promptUp: boole
   }, [pending, at])
   const label = pending ? 'Asked Claude to stop it' : promptUp ? 'Answer the prompt in the session first' : 'Ask Claude to stop it'
   return (
+    // The tooltip sits on a wrapper: a disabled button gets no pointer events, and the hint says why it is off.
     <Hint label={label}>
-      <button
-        data-bg-stop
-        aria-label={label}
-        disabled={pending || promptUp}
-        onClick={(e) => {
-          e.stopPropagation()
-          // Checked again on the click: the screen may have changed since the last draw.
-          const lines = screen(s.id)
-          if (!lines.length || readScreen(lines).prompt) return
-          asked.set(key, Date.now())
-          redraw((n) => n + 1)
-          void submit(s.id, stopMessage(b), [])
-        }}
-        className="grid size-6 shrink-0 place-items-center rounded-md text-fg-3 transition-colors hover:bg-surface-2 hover:text-[var(--bad)] disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-fg-3"
-      >
-        {pending ? <MiniLoader size={10} color="var(--muted)" /> : <Square size={10} fill="currentColor" />}
-      </button>
+      <span data-bg-stop-wrap className="grid shrink-0">
+        <button
+          data-bg-stop
+          aria-label={label}
+          disabled={pending || promptUp}
+          onClick={(e) => {
+            e.stopPropagation()
+            // Checked again on the click: the screen may have changed since the last draw.
+            const lines = screen(s.id)
+            if (!lines.length || readScreen(lines).prompt) return
+            asked.set(key, Date.now())
+            redraw((n) => n + 1)
+            void submit(s.id, stopMessage(b), [])
+          }}
+          className="grid size-6 place-items-center rounded-md text-fg-3 transition-colors hover:bg-surface-2 hover:text-[var(--bad)] disabled:pointer-events-none disabled:opacity-50"
+        >
+          {pending ? <MiniLoader size={10} color="var(--muted)" /> : <Square size={10} fill="currentColor" />}
+        </button>
+      </span>
     </Hint>
   )
 }

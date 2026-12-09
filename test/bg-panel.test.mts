@@ -71,6 +71,9 @@ test('a notification reads its fields, exit code included', () => {
   const n = notice((items[4] as { text: string }).text, at(18))
   assert.deepEqual(n && { task: n.task, use: n.use, status: n.status, exit: n.exit }, { task: 'b2', use: 't2', status: 'completed', exit: 0 })
   assert.equal(notice('just text', at(0)), null)
+  // Text before the block, as a queued message can carry it.
+  const late = notice(`Earlier note.\n\n${(items[7] as { text: string }).text}`, at(14))
+  assert.deepEqual(late && [late.task, late.status, late.exit], ['b3', 'failed', 2])
   assert.equal(outcome({ status: 'completed', exit: 0 }), 'ok')
   assert.equal(outcome({ status: 'completed', exit: 1 }), 'failed')
   assert.equal(outcome({ status: 'failed', exit: null }), 'failed')
@@ -178,10 +181,14 @@ test("a subagent's calls in plain words, with the running one and its todos", ()
   assert.equal(stepsLine([], null), 'No tool calls yet')
 })
 
-test('the stop message names the task id', () => {
-  assert.equal(
-    stopMessage({ kind: 'command', task: 'b1', title: 'Start the\ndev server' }),
-    'Stop the background command b1 ("Start the dev server"). This message asks for nothing else.'
-  )
-  assert.match(stopMessage({ kind: 'agent', task: 'a-t5', title: 'Look' }), /^Stop the background subagent a-t5 /)
+test('the stop message names the task id and nothing that the CLI could complete', () => {
+  assert.equal(stopMessage({ kind: 'command', task: 'b1' }), 'Stop the background command b1. This message asks for nothing else.')
+  assert.equal(stopMessage({ kind: 'agent', task: 'a-t5' }), 'Stop the background subagent a-t5. This message asks for nothing else.')
+  assert.equal(stopMessage({ kind: 'command', task: 'b1 @x/y' }), 'Stop the background command b1xy. This message asks for nothing else.')
+})
+
+test('a notification with text before it still ends its command', () => {
+  const late = items.map((it) => (it.k === 'user' && it.id === 'n-b3' ? { ...it, text: `Done meanwhile.\n${it.text}` } : it))
+  const b = bgItems(late, NOW).find((x) => x.id === 't3')
+  assert.deepEqual(b && [b.status, b.exit, elapsed(b, NOW)], ['failed', 2, 60_000])
 })
