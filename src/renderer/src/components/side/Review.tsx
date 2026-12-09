@@ -165,15 +165,18 @@ type Filter = 'open' | 'resolved' | 'all'
 export function CommentList({ review, placed, onJump }: { review: Review; placed: Set<number>; onJump: (c: ReviewComment) => void }) {
   const [open, setOpen] = useState(true)
   const [filter, setFilter] = useState<Filter>('open')
-  // Ticked for sending: every open comment, unless unticked.
-  const [off, setOff] = useState<Set<number>>(new Set())
-  useEffect(() => setOff(new Set()), [review.id])
+  // Ticked for sending: the open comments not sent yet (all open ones once every one went out), unless flipped.
+  const [flipped, setFlipped] = useState<Set<number>>(new Set())
+  useEffect(() => setFlipped(new Set()), [review.id])
   const shown = useMemo(
     () => review.comments.filter((c) => filter === 'all' || c.status === filter).sort((a, b) => a.n - b.n),
     [review.comments, filter]
   )
   const openOnes = review.comments.filter((c) => c.status === 'open')
-  const ticked = openOnes.filter((c) => !off.has(c.n))
+  const fresh = openOnes.some((c) => !c.sent)
+  const isOn = (c: ReviewComment): boolean => (!fresh || !c.sent) !== flipped.has(c.n)
+  const off = new Set(openOnes.filter((c) => !isOn(c)).map((c) => c.n))
+  const ticked = openOnes.filter(isOn)
   const send = (): void => {
     if (!ticked.length) return
     const now = Date.now()
@@ -183,6 +186,7 @@ export function CommentList({ review, placed, onJump }: { review: Review; placed
       replace: (q) => !!q.raw && q.text.startsWith(`Code review ${review.id} `)
     })
     saveReview({ ...review, comments: review.comments.map((c) => (ticked.some((t) => t.n === c.n) ? { ...c, sent: now } : c)) })
+    setFlipped(new Set())
   }
   return (
     <div data-comment-list className="flex max-h-[45%] shrink-0 flex-col border-t border-line bg-surface">
@@ -240,7 +244,7 @@ export function CommentList({ review, placed, onJump }: { review: Review; placed
                     aria-pressed={!off.has(c.n)}
                     onClick={(e) => {
                       e.stopPropagation()
-                      setOff((s) => {
+                      setFlipped((s) => {
                         const n = new Set(s)
                         if (n.has(c.n)) n.delete(c.n)
                         else n.add(c.n)

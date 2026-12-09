@@ -212,6 +212,7 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
           base={!range && shown?.base ? { branch: shown.branch, ref: shown.base.ref, commit: shown.base.commit } : null}
           onPick={(r) => setSide(s.id, () => ({ range: r?.range ?? null, step: null }))}
         />
+        {revs?.vcs && (
         <Hint label={reviewing ? 'Leave review mode' : 'Review: comment on lines and send the comments to the session'}>
           <button
             data-review-toggle
@@ -227,6 +228,7 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
             {reviewing && openCount > 0 && <span className="rounded bg-brand px-1 text-[10px] leading-[15px] text-white">{openCount}</span>}
           </button>
         </Hint>
+        )}
         <ReaderButton label="Refresh" onClick={refresh}>
           <RotateCw size={12} className={busy ? 'animate-spin' : ''} />
         </ReaderButton>

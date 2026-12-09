@@ -185,7 +185,7 @@ export function RangePicker({
             })}
           </div>
           {list.length > 0 && (
-            <div className="flex items-center gap-1.5 border-t border-line px-3 py-2 text-[11px] text-fg-3">
+            <div className="border-t border-line px-3 py-2 text-[11px] leading-[18px] text-fg-3">
               Click a commit. <Key>Shift</Key>-click a second one for the commits between.
             </div>
           )}
@@ -196,5 +196,5 @@ export function RangePicker({
 }
 
 function Key({ children }: { children: React.ReactNode }) {
-  return <kbd className="grid h-[18px] place-items-center rounded border border-line bg-surface-2 px-1 font-sans text-[10.5px] text-fg-3">{children}</kbd>
+  return <kbd className="inline-block h-[18px] rounded border border-line bg-surface-2 px-1 font-sans text-[10.5px] leading-[16px] text-fg-3">{children}</kbd>
 }
