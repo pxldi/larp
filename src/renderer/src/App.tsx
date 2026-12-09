@@ -666,7 +666,9 @@ export function App() {
                 void act('Could not send', async () => {
                   // Open review comments come first: the wrap-up asks the session to answer them.
                   const open = openCount(await window.reviews.list(s.id).catch(() => []))
-                  const first = open ? `. First answer the ${open === 1 ? 'open code review comment' : `${open} open code review comments`} with review_get and review_reply` : ''
+                  const first = open
+                    ? `. First check the code review: ${open === 1 ? '1 open comment' : `${open} open comments`} (review_get); answer the ones for you with review_reply`
+                    : ''
                   await window.wusel.say(s.id, wrapUp(s.key!) + first)
                   toast('Wrap-up sent', { description: `${s.key}: ${open ? `${open} open review ${open === 1 ? 'comment' : 'comments'}, ` : ''}commit, push, merge request, In Review` })
                 })

@@ -401,8 +401,9 @@ export function CommentList({
   const shown = useMemo(() => review.comments.filter((c) => has(c.status)).sort((a, b) => a.n - b.n), [review.comments, has])
   const followUp = review.comments.some((c) => c.sent != null)
   const openOnes = review.comments.filter((c) => isOpen(c.status))
-  const fresh = openOnes.some((c) => !c.sent)
-  const byDefault = (c: ReviewComment): boolean => (followUp ? c.status === 'discuss' || c.sent == null : !fresh || !c.sent)
+  const fresh = openOnes.some((c) => !c.sent && c.by !== 'agent')
+  // The agent's own comments (review_show) are for me to read: ticked only by hand.
+  const byDefault = (c: ReviewComment): boolean => c.by !== 'agent' && (followUp ? c.status === 'discuss' || c.sent == null : !fresh || !c.sent)
   const isOn = (c: ReviewComment): boolean => byDefault(c) !== flipped.has(c.n)
   const off = new Set(openOnes.filter((c) => !isOn(c)).map((c) => c.n))
   const ticked = openOnes.filter(isOn)

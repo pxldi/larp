@@ -196,7 +196,7 @@ export const CardView = memo(function CardView({
             </Hint>
           )}
           {reviewOpen > 0 && agents && (
-            <Hint label="Review comments that wait for the session · open in wusel">
+            <Hint label="Open code review comments in this ticket's sessions · open in wusel">
               <span
                 role="button"
                 data-review-badge={reviewOpen}
