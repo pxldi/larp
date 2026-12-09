@@ -29,6 +29,7 @@ import { FreshRows } from '@/lib/fresh.mts'
 import type { ExitInfo } from '../../../../shared/protocol'
 import { ExitReport } from './ExitReport'
 import { AgentCard } from './AgentCard'
+import { PanelCallCard } from './PanelCard'
 import { openImage, Thumb } from './ImageViewer'
 import { ActivityLoader, MiniLoader, type ActivityKind } from './Activity'
 import { currentKind } from './WorkingLine'
@@ -850,6 +851,10 @@ export function ChatView({
               ) : r.k === 'review' ? (
                 <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
                   <ReviewShowCard session={id.split('/')[0]} call={r.call} fallback={<ToolRun calls={[r.call]} live={live} />} />
+                </div>
+              ) : r.k === 'panel' ? (
+                <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+                  <PanelCallCard session={id.split('/')[0]} call={r.call} fallback={<ToolRun calls={[r.call]} live={live} />} />
                 </div>
               ) : r.k === 'agents' ? (
                 <div key={r.id} className={['grid gap-2', r.calls.length > 1 ? '@[640px]/pane:grid-cols-2' : '', fresh(r.id) ? 'chat-in' : ''].join(' ')}>

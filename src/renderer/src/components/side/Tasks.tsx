@@ -13,7 +13,7 @@ import {
   Users,
   X
 } from 'lucide-react'
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Session } from '../../../../../shared/protocol'
 import { agentSteps, type BgItem, bgItems, clock, elapsed, groupBg, type Step, stepsLine } from '../../../../../shared/bg-panel.mts'
 import { groupOf, LABEL } from '@/lib/session'
@@ -22,6 +22,7 @@ import { Hint } from '@/components/ui/tooltip'
 import { MiniLoader } from '../Activity'
 import { StatusIcon } from '../StatusIcon'
 import { ReaderButton } from './Reader'
+import type { SideState } from '@/lib/sidepanel'
 import type { SideCtx } from './SidePanel'
 
 // Finished items cleared from view, per session. Only this view forgets them; the transcript keeps them.
@@ -188,17 +189,24 @@ function RunningCard({
   b,
   now,
   open,
-  onToggle
+  onToggle,
+  hit
 }: {
   s: Session
   b: BgItem
   now: number
   open: boolean
   onToggle: () => void
+  /** The task a show_in_panel card opened. */
+  hit?: boolean
 }) {
   const ms = elapsed(b, now)
   return (
-    <div data-bg-card={b.id} className="overflow-hidden rounded-lg border border-[var(--warn)]/35 bg-surface">
+    <div
+      data-bg-card={b.id}
+      data-task-hit={hit || undefined}
+      className={['overflow-hidden rounded-lg border border-[var(--warn)]/35 bg-surface', hit ? 'ring-1 ring-[var(--warn)]/50' : ''].join(' ')}
+    >
       <div className="flex items-center gap-1.5 py-1 pr-2.5 pl-1.5">
         <button onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-0.5 pl-0.5 text-left">
           <ChevronRight size={12} className={['shrink-0 text-fg-3 transition-transform', open ? 'rotate-90' : ''].join(' ')} />
@@ -245,10 +253,10 @@ function CommandBody({ b, open }: { b: BgItem; open: boolean }) {
   )
 }
 
-function FinishedRow({ sid, b, open, onToggle }: { sid: string; b: BgItem; open: boolean; onToggle: () => void }) {
+function FinishedRow({ sid, b, open, onToggle, hit }: { sid: string; b: BgItem; open: boolean; onToggle: () => void; hit?: boolean }) {
   const ms = elapsed(b, 0)
   return (
-    <div data-bg-row={b.id}>
+    <div data-bg-row={b.id} data-task-hit={hit || undefined} className={hit ? 'rounded-md bg-surface-2/60' : undefined}>
       <button onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-surface-2">
         <ChevronRight size={12} className={['shrink-0 text-fg-3 transition-transform', open ? 'rotate-90' : ''].join(' ')} />
         <span className="shrink-0 text-fg-3">
@@ -271,7 +279,7 @@ function SectionHead({ children }: { children: React.ReactNode }) {
 
 const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
 
-export function TasksTab({ s, ctx }: { s: Session; ctx: SideCtx }) {
+export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx: SideCtx }) {
   const all = useBg(s.id)
   const hidden = useCleared(s.id)
   const { running, finished, failed } = useMemo(() => groupBg(all, hidden), [all, hidden])
@@ -297,9 +305,23 @@ export function TasksTab({ s, ctx }: { s: Session; ctx: SideCtx }) {
     }
   }
   const empty = !running.length && !finished.length && !helpers.length
+  // A show_in_panel card's task: opened, scrolled to and marked; a note when the session has none by that id.
+  const want = state?.task ?? null
+  const isWanted = (b: BgItem): boolean => !!want && (b.id === want.id || b.task === want.id || b.agentId === want.id)
+  const hit = want ? (all.find(isWanted)?.id ?? helpers.find((h) => h.id === want.id)?.id ?? null) : null
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!want || !hit) return
+    setOpen((o) => new Set([...o, hit]))
+    if (finished.some((b) => b.id === hit)) setShowFinished(true)
+    requestAnimationFrame(() => {
+      box.current?.querySelector('[data-task-hit]')?.scrollIntoView({ block: 'nearest' })
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [want?.at, hit])
 
   return (
-    <div data-side-tasks className="flex h-full min-h-0 flex-col">
+    <div ref={box} data-side-tasks className="flex h-full min-h-0 flex-col">
       <div className="flex h-9 shrink-0 items-center gap-0.5 pr-1.5 pl-3">
         <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-fg">Background tasks</span>
         {finished.length > 0 && (
@@ -313,6 +335,11 @@ export function TasksTab({ s, ctx }: { s: Session; ctx: SideCtx }) {
           </ReaderButton>
         )}
       </div>
+      {want && !hit && (
+        <div data-task-gone className="mx-2 mb-2 rounded-md bg-surface-2/60 px-2 py-1.5 text-[12px] text-fg-3">
+          Task <span className="font-mono">{want.id}</span> is not in this session any more.
+        </div>
+      )}
       {empty ? (
         <div data-bg-empty className="grid flex-1 place-items-center p-6 text-center text-[12.5px] text-fg-3">
           No background tasks
@@ -327,6 +354,7 @@ export function TasksTab({ s, ctx }: { s: Session; ctx: SideCtx }) {
               <div className="flex flex-col gap-1.5">
                 {running.map((b) => (
                   <RunningCard
+                    hit={b.id === hit}
                     key={b.id}
                     s={s}
                     b={b}
@@ -356,7 +384,7 @@ export function TasksTab({ s, ctx }: { s: Session; ctx: SideCtx }) {
                   )}
                 </span>
               </button>
-              {showFinished && finished.map((b) => <FinishedRow key={b.id} sid={s.id} b={b} open={open.has(b.id)} onToggle={() => toggle(b.id)} />)}
+              {showFinished && finished.map((b) => <FinishedRow key={b.id} sid={s.id} b={b} open={open.has(b.id)} onToggle={() => toggle(b.id)} hit={b.id === hit} />)}
             </section>
           )}
           {helpers.length > 0 && (
@@ -366,7 +394,8 @@ export function TasksTab({ s, ctx }: { s: Session; ctx: SideCtx }) {
                 <button
                   key={h.id}
                   onClick={() => ctx.show(h.id)}
-                  className="flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-surface-2"
+                  data-task-hit={h.id === hit || undefined}
+                  className={['flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-surface-2', h.id === hit ? 'bg-surface-2' : ''].join(' ')}
                 >
                   <Users size={12} className="shrink-0 text-fg-3" />
                   <span className="min-w-0 flex-1">

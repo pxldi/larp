@@ -14,6 +14,8 @@ import type { Session, TranscriptItem } from '../shared/protocol.ts'
 import { errorLine, failedExit } from '../shared/exit.mts'
 import { noWorktreeLine } from '../shared/branch.mts'
 import { archiveNote, defaultStore, PLAIN as PLAIN_TEXT, type Plain, type ReviewCtx, reviewCall, REVIEW_TOOL_NAMES, REVIEW_TOOLS } from './review-mcp.mts'
+import { findTask, PANEL_TOOL, panelArgs } from '../shared/panel.mts'
+import { checkTarget } from './panel.mts'
 
 const SOCKET = process.env.WUSEL_SOCKET!
 const ME = process.env.WUSEL_SESSION ?? null
@@ -201,6 +203,27 @@ const TOOLS: Tool[] = [
     description:
       'Archive this session (only this one) when the current turn ends: wusel stops it and moves it to the archive once your reply is complete. Use it only when the user asked for it or agreed to it, after the work is finished and you have reported. Call it last, then end your reply. If the user writes again before the turn ends, the archive is called off; the user can undo it in wusel.',
     inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: PANEL_TOOL,
+    description:
+      "Put a card into this session's chat in wusel that opens something in the side panel when the user clicks it: a file at a line or line range (Files), a commit range or the working copy's changes (Changes), a web page (Browser), or a background task, subagent or helper (Tasks). Use it to point the user at something worth looking at: the code a finding is about, the diff to review, the page you built, the server you left running. Not for every file you read or edit; one card per thing you want looked at. It shows the card only; the panel opens when the user clicks. Give a short title and a one-line note saying why to look.",
+    inputSchema: {
+      type: 'object',
+      required: ['kind'],
+      properties: {
+        kind: { type: 'string', enum: ['file', 'changes', 'url', 'task'] },
+        title: { type: 'string', description: 'Short title for the card (default: the file name, "Changes", the host, "Background task"). At most 80 characters.' },
+        note: { type: 'string', description: 'One line on why to look. At most 200 characters.' },
+        path: { type: 'string', description: "file: relative to this session's folder, or absolute or ~/… (must exist)." },
+        line: { type: 'number', description: 'file: the line to open at (from 1).' },
+        end_line: { type: 'number', description: 'file: the last line of the range to mark, with line.' },
+        range: { type: 'string', description: 'changes: a commit, A..B or A.. as the Changes range picker takes it (git, or hg revsets). Default: the working copy against the base branch.' },
+        repo: { type: 'string', description: "changes: a git or Mercurial repository other than this session's own (any folder in it)." },
+        url: { type: 'string', description: 'url: an http or https address.' },
+        task: { type: 'string', description: 'task: the id of a background command or subagent, a subagent call id, or a helper session id.' }
+      }
+    }
   }
 ]
 
@@ -232,12 +255,12 @@ const START_ORCHESTRATED: Tool = {
   }
 }
 
-const PLAIN = ['sessions', 'start_helper', 'message_helper', 'read_session', 'read_report', 'wait_for_helpers', 'stop_helper', 'archive_self']
+const PLAIN = ['sessions', 'start_helper', 'message_helper', 'read_session', 'read_report', 'wait_for_helpers', 'stop_helper', 'archive_self', PANEL_TOOL]
 const TOOLS_FOR: Record<Kind, string[]> = {
   plain: PLAIN,
   orchestrator: [...PLAIN, 'crew', 'helper_status', 'mark_verified', 'archive_helper', 'answer_helper', 'open_gate'],
   // A helper may archive itself; its lead sees it as archived in the roster.
-  helper: ['sessions', 'read_session', 'ask_lead', 'archive_self']
+  helper: ['sessions', 'read_session', 'ask_lead', 'archive_self', PANEL_TOOL]
 }
 
 /** The tool names a session gets: an orchestrator with subagents only has no start_helper. */
@@ -426,6 +449,20 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
         note: 'Finish your reply now and call no more tools. wusel archives this session once the turn ends; a new message from the user calls it off.',
         ...(reviews ? { reviews } : {})
       }
+    }
+    case PANEL_TOOL: {
+      // Shows a card in the caller's own chat only: the card is this call as its transcript keeps it.
+      if (!ME) throw new Error('only sessions started by wusel have a chat in wusel')
+      const show = panelArgs(a)
+      const me = await api<Session>('GET', `/sessions/${encodeURIComponent(ME)}`)
+      const find = async (id: string): Promise<{ id: string; name: string } | null> => {
+        const [items, all] = await Promise.all([
+          api<TranscriptItem[]>('GET', `/sessions/${encodeURIComponent(ME)}/transcript?last=200`),
+          api<Session[]>('GET', '/sessions')
+        ])
+        return findTask(id, items, all.filter((x) => x.parent === ME))
+      }
+      return { ...(await checkTarget(me, show, find)), shown: 'A card in your chat in wusel opens this in the side panel when the user clicks it.' }
     }
     case 'stop_helper': {
       const s = await own(str(a, 'session'))

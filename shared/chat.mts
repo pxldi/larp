@@ -3,6 +3,7 @@
 import { diffLines } from 'diff'
 import { backgroundId } from './background.mts'
 import { isReviewShowCall } from './review.mts'
+import { isPanelCall } from './panel.mts'
 import type { TranscriptItem } from './protocol.ts'
 import { TaskList, type Task } from './tasks.mts'
 import { toolPhraseInline } from './tool-phrases.mts'
@@ -33,6 +34,8 @@ export type Row =
   | { k: 'ask'; id: string; call: CallData }
   /** A code review the agent put into the chat (review_show): a card that opens it in the side panel. */
   | { k: 'review'; id: string; call: CallData }
+  /** A card the agent put into the chat (show_in_panel) that opens something in the side panel. */
+  | { k: 'panel'; id: string; call: CallData }
   | { k: 'turn'; id: string; at: string; ms: number }
   | { k: 'note'; id: string; text: string }
   | { k: 'recap'; id: string; at: string; text: string }
@@ -93,6 +96,7 @@ export function chatRows(
       const last = out[out.length - 1]
       if (it.tool === 'AskUserQuestion') out.push({ k: 'ask', id: it.id, call })
       else if (isReviewShowCall(it)) out.push({ k: 'review', id: it.id, call })
+      else if (isPanelCall(it)) out.push({ k: 'panel', id: it.id, call })
       else if (isAgent(it.tool)) {
         if (last?.k === 'agents') last.calls.push(call)
         else out.push({ k: 'agents', id: `a-${it.id}`, calls: [call] })
