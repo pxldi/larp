@@ -353,10 +353,12 @@ function Intro({ setup, onDone }: { setup?: Setup; onDone: () => void }) {
 
   const start = async (): Promise<void> => {
     if (phaseRef.current !== 'welcome') return
-    if (!reduced) await rig.react('cheer')
+    if (!reduced) {
+      // The blobs come out of the icon to cheer, and stay out to follow the steps.
+      void crown(rig, false, 200)
+      await rig.react('cheer')
+    }
     if (setup) {
-      // The blobs come out of the icon again to follow the steps.
-      if (!reduced) void crown(rig, false, 300)
       setSmall(true)
       setPhase('setup')
     } else void leave()
@@ -400,7 +402,7 @@ function Intro({ setup, onDone }: { setup?: Setup; onDone: () => void }) {
               {TAGLINE}
             </motion.p>
             <motion.p {...fade(0.08)} className="mt-1.5 max-w-[420px] text-balance text-center text-[13.5px] leading-relaxed text-fg-2">
-              Your Claude Code sessions keep running, right next to your board.
+              Your agent sessions keep running, side by side, next to your boards and pipelines.
             </motion.p>
             <motion.div {...fade(0.18)} className="mt-7 flex items-center gap-2.5">
               <button
