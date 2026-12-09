@@ -156,6 +156,7 @@ const files: FilesApi = {
   revisions: (session, root) => ipcRenderer.invoke('files:revisions', session, root ?? null),
   resolve: (session, pick, root) => ipcRenderer.invoke('files:resolve', session, pick, root ?? null),
   commits: (session, from, to, root) => ipcRenderer.invoke('files:commits', session, from, to, root ?? null),
+  show: (session, node, path, root) => ipcRenderer.invoke('files:show', session, node, path, root ?? null),
   text: (session, path, root) => ipcRenderer.invoke('files:text', session, path, root ?? null),
   repos: (session) => ipcRenderer.invoke('files:repos', session),
   pickRepo: () => ipcRenderer.invoke('files:pick-repo'),

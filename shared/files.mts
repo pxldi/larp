@@ -387,6 +387,8 @@ export interface FilesApi {
   resolve(session: string, pick: RangePick, root?: string | null): Promise<{ range: ReviewRange; commits: Rev[] } | { error: string }>
   /** The commits of a range, oldest first, for stepping through it. */
   commits(session: string, from: string, to: string | null, root?: string | null): Promise<Rev[]>
+  /** A file at a commit (full hash), `path` relative to the root; null when it was not there. */
+  show(session: string, node: string, path: string, root?: string | null): Promise<string | null>
   /** A file of the repository's working copy, `path` relative to the root, as text. */
   text(session: string, path: string, root?: string | null): Promise<RepoText>
   /** The repositories Changes can switch to for the session. */

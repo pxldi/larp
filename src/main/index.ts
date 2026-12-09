@@ -328,6 +328,11 @@ ipcMain.handle('files:commits', async (_e, id: string, from: unknown, to: unknow
   const repo = await repoOf(id, root)
   return adapterOf(repo).commits(repo, from, to)
 })
+ipcMain.handle('files:show', async (_e, id: string, node: unknown, path: unknown, root: unknown) => {
+  if (!isNode(node) || typeof path !== 'string' || !path || path.startsWith('-') || /[\0\n]/.test(path)) throw new Error('Not a file at a commit')
+  const repo = await repoOf(id, root)
+  return adapterOf(repo).show(repo, node, path)
+})
 ipcMain.handle('files:text', async (_e, id: string, path: unknown, root: unknown) => repoText(await repoOf(id, root), String(path)))
 ipcMain.handle('files:repos', (_e, id: string) => {
   const s = known.get(String(id))

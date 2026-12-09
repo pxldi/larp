@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, FileSymlink, MessageSquareCode, RotateCw, SquareCheck, Square } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import type { Changes as ChangesData, DiffFile, DiffStatus, Revisions } from '../../../../../shared/files.mts'
+import type { Changes as ChangesData, DiffFile, DiffStatus, RepoText, Revisions } from '../../../../../shared/files.mts'
 import type { Session } from '../../../../../shared/protocol'
 import {
   type Anchor,
@@ -154,20 +154,39 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
   const files = shown?.files ?? []
   // Review fixes: each comment found again in its file as it is now (a renamed file under its new name).
   const [now, setNow] = useState<Map<number, Anchored & { path: string }> | null>(null)
+  // The last map stays until the next one arrives (a save or a refresh tick must not unplace the comments);
+  // it goes only when the view shows another review or repository.
+  const nowFor = useRef('')
   useEffect(() => {
-    setNow(null)
+    const id = fixes && review ? `${review.id}|${root ?? ''}` : ''
+    if (id !== nowFor.current) {
+      nowFor.current = id
+      setNow(null)
+    }
     if (!fixes || !review || !shown?.root) return
     let live = true
     const pathOf = (c: ReviewComment): string => shown.files.find((f) => f.status === 'renamed' && f.oldPath === c.path)?.path ?? c.path
     const paths = [...new Set(review.comments.map(pathOf))]
-    Promise.all(paths.map((p) => window.files.text(s.id, p, root).then((v) => [p, v] as const))).then((got) => {
+    const textOf = (v: RepoText): string | null | undefined => (v.kind === 'text' ? v.text : v.kind === 'missing' ? null : undefined)
+    Promise.all([
+      Promise.all(paths.map((p) => window.files.text(s.id, p, root).then((v) => [p, textOf(v)] as const))),
+      // The comments' files at the review's head: where its lines were when the review was made.
+      Promise.all([...new Set(review.comments.map((c) => c.path))].map((p) => window.files.show(s.id, review.head, p, root).then((t) => [p, t] as const)))
+    ]).then(([got, then]) => {
       if (!live) return
-      const texts = new Map(got.map(([p, v]) => [p, v.kind === 'text' ? v.text : v.kind === 'missing' ? null : undefined]))
+      const texts = new Map(got)
+      const heads = new Map(then)
       const out = new Map<number, Anchored & { path: string }>()
       for (const c of review.comments) {
         const t = texts.get(pathOf(c))
         // A file it cannot read as text (too large, binary) leaves the comment unplaced, not gone.
-        if (t !== undefined) out.set(c.n, { ...relocate(c, t), path: pathOf(c) })
+        if (t === undefined) continue
+        // A comment made on one step of the range counts its lines in that commit; at the head they may sit
+        // elsewhere already. Not found there (made on uncommitted lines), its own numbers stand.
+        const h = heads.get(c.path)
+        const was = h != null ? relocate(c, h) : null
+        const base = was && (was.state === 'here' || was.state === 'moved') ? was.start : c.start
+        out.set(c.n, { ...relocate(c, t, base), path: pathOf(c) })
       }
       setNow(out)
     })

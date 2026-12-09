@@ -448,7 +448,12 @@ const nearest = (xs: number[], to: number): number => xs.reduce((a, b) => (Math.
  * removed lines (`side` old) is about code that is not there: it stays `here` while the gap where the lines
  * were is still there, and is `changed` when the lines came back or the gap was edited.
  */
-export function relocate(c: Pick<ReviewComment, 'side' | 'start' | 'end' | 'lines' | 'before' | 'after'>, text: string | null): Anchored {
+export function relocate(
+  c: Pick<ReviewComment, 'side' | 'start' | 'end' | 'lines' | 'before' | 'after'>,
+  text: string | null,
+  /** The line the comment's first line counts as in place at: its own `start`, or where it sat at the review's head. */
+  base = c.start
+): Anchored {
   const gone: Anchored = { state: 'gone', start: c.start, end: c.end }
   if (text == null) return gone
   const file = text.replace(/\r\n?/g, '\n').split('\n')
@@ -463,14 +468,14 @@ export function relocate(c: Pick<ReviewComment, 'side' | 'start' | 'end' | 'line
   const weak = want.join('').replace(/\s/g, '').length < 12
   const exact = runs(file, want).filter((k) => !weak || ctx(k) > 0)
   if (exact.length) {
-    const k = nearest(exact, c.start - 1)
+    const k = nearest(exact, base - 1)
     const at = { start: k + 1, end: k + want.length }
-    return { state: old ? 'changed' : k + 1 === c.start ? 'here' : 'moved', ...at }
+    return { state: old ? 'changed' : k + 1 === base ? 'here' : 'moved', ...at }
   }
   // The context: the lines before and after, nearest the old place, with the after-lines after the before-lines.
   const bs = c.before.length ? runs(file, c.before) : null
   const as = c.after.length ? runs(file, c.after) : null
-  const hint = c.start - 1
+  const hint = base - 1
   let pick: { b: number; a: number } | null = null
   // A missing context side (the comment sat at the start or end of the file) stands for that end of the file.
   const bList = bs ?? (as?.length ? [-c.before.length] : [])

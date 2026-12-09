@@ -145,6 +145,12 @@ describe('a comment found again in the current text', () => {
     assert.deepEqual(relocate(r1, text(moved)), { state: 'moved', start: 20, end: 22 })
   })
 
+  test('a comment made on one step counts from where its lines sat at the review head', () => {
+    // Made on an early commit at line 7; by the head two lines came in above it, and the fixes left it there.
+    assert.deepEqual(relocate(r1, text(FIXED)), { state: 'moved', start: 9, end: 11 })
+    assert.deepEqual(relocate(r1, text(FIXED), relocate(r1, text(FIXED)).start), { state: 'here', start: 9, end: 11 })
+  })
+
   test('changed: the lines were edited, the context around them is still there', () => {
     assert.deepEqual(relocate(r2, text(FIXED)), { state: 'changed', start: 16, end: 16 })
     // Grown to two lines.
