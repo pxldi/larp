@@ -92,7 +92,8 @@ test('agy subagent: followed as a card item, running until its last step answers
     assert.equal(a.description, 'File Counter')
     assert.equal(a.model, 'gemini-4-hydrogen-low')
     assert.equal(a.tools, 1)
-    assert.match(a.last ?? '', /^Bash /)
+    // The latest call in words, as the card shows it: the command's own description.
+    assert.equal(a.last, 'Count repository files')
     assert.equal(a.finished, false)
     writeFileSync(c, `${CHILD.join('\n')}\n`)
     await until('finished', () => got.get(`agent:${CHILD_ID}`)!.finished)

@@ -1,22 +1,24 @@
 // A subagent in the conversation: what it is (type, model, task), whether it still works, what it does
-// right now, how long and how many tool calls it took; opened, its own conversation.
-import { Bot, Check, ChevronRight, X } from 'lucide-react'
+// right now, how long and how many tool calls it took; opened, its own conversation. The card keeps one
+// height from start to end: each part is one line, and the activity line swaps its text in place.
+import { Bot, ChevronRight, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { agentState } from '../../../../shared/chat.mts'
 import type { TranscriptItem } from '../../../../shared/protocol'
 import { modelLabel } from './ComposerMenus'
-import { MiniLoader } from './Activity'
+import { ActivityLoader } from './Activity'
+import { clock } from './WorkingLine'
 import { Hint } from './ui/tooltip'
 
 export type AgentInfo = Extract<TranscriptItem, { k: 'agent' }>
 
-function span(from: string | null, to: string | null, now: number): string {
-  if (!from) return ''
-  const ms = (to ? Date.parse(to) : now) - Date.parse(from)
-  const s = Math.max(0, Math.round(ms / 1000))
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`
-}
+/** The first line of a result with its Markdown marks off, for the done card's activity line. */
+const firstLine = (t: string): string =>
+  t
+    .split('\n')
+    .map((l) => l.replace(/^\s*(#+|[-*+]|\d+[.)]|>)\s+/, '').replace(/[*_`]+/g, '').trim())
+    .find((l) => l) ?? ''
 
 export function AgentCard({
   sid,
@@ -26,6 +28,7 @@ export function AgentCard({
   result,
   launched,
   live,
+  at,
   background,
   renderTranscript
 }: {
@@ -39,6 +42,8 @@ export function AgentCard({
   launched?: boolean
   /** The parent is still working (an Agent call without result is then running, not stuck). */
   live: boolean
+  /** When Claude made the Agent call: the clock runs from here until the subagent's own transcript has a start. */
+  at?: string
   /** "Run in background", shown while the agent runs in the foreground. */
   background?: React.ReactNode
   renderTranscript: (key: string) => React.ReactNode
@@ -52,59 +57,65 @@ export function AgentCard({
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
   }, [running])
-  const took = info ? span(info.startedAt, running ? null : info.lastAt, now) : ''
+  const from = Date.parse(info?.startedAt ?? at ?? '')
+  const to = running ? now : Date.parse(info?.lastAt ?? '')
+  const took = Number.isFinite(from) && Number.isFinite(to) ? clock(to - from) : ''
+  const bg = !!(info?.background || launched)
+  const meta = [
+    info?.type ?? type,
+    info?.model ? (info.model.startsWith('claude-') ? modelLabel(info.model) : info.model) : null,
+    info && info.tools > 0 ? `${info.tools} call${info.tools === 1 ? '' : 's'}` : null,
+    bg ? 'background' : null
+  ].filter(Boolean)
+  // One line for what it does: the latest call while it runs, its answer once it is done.
+  const line = running
+    ? (info?.last ?? 'Starting…')
+    : (result && firstLine(result.text)) || (state === 'error' ? 'Failed' : 'Finished')
 
   return (
-    <div
-      className={[
-        'overflow-hidden rounded-xl border bg-surface transition-colors',
-        running ? 'border-[var(--warn)]/40' : 'border-line'
-      ].join(' ')}
-    >
-      <button onClick={() => setOpen((o) => !o)} className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left hover:bg-surface-2/50">
+    <div data-agent-card={state} className="overflow-hidden rounded-xl border border-line bg-surface">
+      <button onClick={() => setOpen((o) => !o)} className="group flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-surface-hover">
         <span
           className={[
-            'mt-0.5 grid size-6 shrink-0 place-items-center rounded-lg',
-            running ? 'bg-[var(--warn)]/12 text-[var(--warn-text)]' : 'bg-surface-2 text-fg-3'
+            'grid size-6 shrink-0 place-items-center rounded-lg bg-surface-2 transition-colors',
+            running ? 'text-fg-2' : 'text-fg-3'
           ].join(' ')}
         >
           <Bot size={13} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2">
+          <span className="flex h-6 items-center gap-2">
             <span className="min-w-0 truncate text-[12.5px] font-medium text-fg">{desc || 'Subagent'}</span>
-            <span className="ml-auto flex shrink-0 items-center gap-1.5 text-[11px] text-fg-3 tabular-nums">
+            <span className="ml-auto flex shrink-0 items-center gap-1.5 text-[11.5px] text-fg-3 tabular-nums">
               {running && live && !launched && !result && !info?.background && background}
-              {state === 'run' && <MiniLoader size={12} color="var(--warn)" />}
-              {state === 'done' && <Check size={12} className="text-[var(--ok)]" />}
-              {state === 'error' && <X size={12} className="text-[var(--bad)]" />}
-              {took}
+              {/* The working line's dots for a subagent, small; they settle into a tick when it is done. */}
+              {state === 'error' ? <X size={13} className="text-[var(--bad)]" /> : <ActivityLoader kind={running ? 'agent' : 'done'} size={14} quiet={running && bg} />}
+              <span className="min-w-[3ch] text-right">{took}</span>
+              <ChevronRight size={13} className={['shrink-0 transition-transform', open ? 'rotate-90' : ''].join(' ')} />
             </span>
           </span>
-          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-fg-3">
-            <span className="rounded-md bg-surface-2 px-1.5 py-px font-mono text-[10.5px] text-fg-2">{info?.type ?? type}</span>
-            {info?.model && <span>{info.model.startsWith('claude-') ? modelLabel(info.model) : info.model}</span>}
-            {info && info.tools > 0 && <span>{info.tools} tool call{info.tools === 1 ? '' : 's'}</span>}
-            {info?.background && <span>background</span>}
-          </span>
-          <AnimatePresence initial={false}>
-            {running && info?.last && (
-              <motion.span
-                key={info.last}
-                initial={{ opacity: 0, y: 3 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                className="mt-1 block"
-              >
-                {/* Paths are long and the card is narrow: the whole line on hover. */}
-                <Hint label={info.last} className="font-mono text-[11px] break-all">
-                  <span className="block truncate font-mono text-[11px] text-fg-2">{info.last}</span>
-                </Hint>
-              </motion.span>
-            )}
-          </AnimatePresence>
+          <span className="block h-4 truncate text-[11px] leading-4 text-fg-3">{meta.join(' · ')}</span>
+          {/* Paths and answers are long and the card is narrow: the whole line on hover. */}
+          <Hint label={line.length > 40 ? line : null} className="text-[11.5px]">
+            <span className="relative mt-1 block h-[18px] overflow-hidden">
+              <AnimatePresence initial={false}>
+                <motion.span
+                  key={line}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+                  className={[
+                    'absolute inset-x-0 top-0 block truncate text-[12px] leading-[18px]',
+                    running && info?.last ? 'shimmer text-fg-2' : state === 'error' ? 'text-[var(--bad-text)]' : 'text-fg-3'
+                  ].join(' ')}
+                >
+                  {line}
+                </motion.span>
+              </AnimatePresence>
+            </span>
+          </Hint>
         </span>
-        <ChevronRight size={13} className={['mt-1 shrink-0 text-fg-3 transition-transform', open ? 'rotate-90' : ''].join(' ')} />
       </button>
       {open && (
         <div className="border-t border-line">
