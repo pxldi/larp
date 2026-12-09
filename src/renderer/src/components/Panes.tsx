@@ -119,6 +119,8 @@ import { AccountTag, accountName, useAccounts } from "@/lib/accounts";
 
 export interface PaneActions {
   sessions: Record<string, Session>;
+  /** The daemon answers; null until the app has asked it once. */
+  online: boolean | null;
   /** Ticket title for a session, from jiradash. */
   title: (s: Session) => string | null;
   ticketTitle: (key: string) => string | null;
@@ -372,7 +374,7 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
         ) : tool === TICKET ? (
           <TicketPane />
         ) : tool === OFFICE ? (
-          <Office sessions={a.sessions} onOpen={a.show} />
+          <Office sessions={a.sessions} online={a.online} onOpen={a.show} />
         ) : ext ? (
           <ExtensionPane ext={ext} />
         ) : tool && isTicketTab(tool) ? (
@@ -402,7 +404,11 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
             </button>
           </div>
         ) : (
-          <QuickStart paneId={pane.id} big={a.only} a={a} />
+          a.online === false ? (
+            <DaemonDown />
+          ) : a.online ? (
+            <QuickStart paneId={pane.id} big={a.only} a={a} />
+          ) : null
         )}
       </div>
       {docked && s && side && defaults.side === "right" && (
@@ -1174,6 +1180,20 @@ function boardName(
 }
 
 /** An empty pane: say what Claude should do, pick a repo, go. Or pull in a running session. */
+/** An empty pane while the daemon is away: a session could not start, so it offers none. */
+function DaemonDown() {
+  return (
+    <div className="grid h-full place-items-center p-6 text-center">
+      <div className="max-w-[360px]">
+        <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-fg">The daemon is not running</h2>
+        <p className="mt-1 text-[12.5px] leading-[1.5] text-fg-3">
+          New sessions start here once it is back. The app reconnects by itself.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function QuickStart({
   paneId,
   big,

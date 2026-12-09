@@ -11,6 +11,8 @@ export interface Boot {
   sessions: Session[]
   /** The daemon could not be reached or started. */
   error: string | null
+  /** The daemon answered. The window shows it offline from the first frame when it did not. */
+  up: boolean
   /** Session to show first (app started with --session <id>). */
   focus: string | null
 }

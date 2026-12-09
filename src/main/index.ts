@@ -163,15 +163,17 @@ function createWindow(): void {
 
 ipcMain.handle('boot', async (): Promise<Boot> => {
   let sessions: Session[] = []
+  let up = true
   try {
     sessions = await api<Session[]>('GET', '/sessions')
     for (const s of sessions) known.set(s.id, s)
   } catch (e) {
+    up = false
     daemonError = daemonError ?? (e as Error).message
   }
   const focus = pendingFocus
   pendingFocus = null
-  return { theme: state.theme, sessions, error: sessions.length ? null : daemonError, focus }
+  return { theme: state.theme, sessions, error: sessions.length ? null : daemonError, focus, up }
 })
 ipcMain.handle('start', (_e, req: StartRequest) => startTicketSession(req))
 ipcMain.handle('resume', (_e, id: string, cols: number, rows: number) =>

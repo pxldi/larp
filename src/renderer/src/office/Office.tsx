@@ -18,7 +18,7 @@ import './office.css'
 /** The smallest desk; below it the floor gets bigger than the pane and is dragged around. */
 const SMALL = 150
 
-export function Office({ sessions, onOpen }: { sessions: Record<string, Session>; onOpen: (id: string) => void }) {
+export function Office({ sessions, online, onOpen }: { sessions: Record<string, Session>; online: boolean | null; onOpen: (id: string) => void }) {
   const list = useMemo(() => Object.values(sessions), [sessions])
   const seats = useMemo(() => seating(list), [list])
   const root = useRef<HTMLDivElement>(null)
@@ -76,7 +76,8 @@ export function Office({ sessions, onOpen }: { sessions: Record<string, Session>
       <Wall counts={counts} />
       <div ref={floor} className="o-floor">
         <div ref={world} className="o-world">
-          {!desks && <div className="o-empty">Nobody is in yet. Start a session and it gets a desk.</div>}
+          {!desks && online === true && <div className="o-empty">Nobody is in yet. Start a session and it gets a desk.</div>}
+          {!desks && online === false && <div className="o-empty">The daemon is not running, so nobody is in.</div>}
           {seats.pods.map((p) => (
             <div key={p.desks[0]} className="o-pod" data-team={p.lead ? '' : undefined}>
               {p.desks.map((id) => (

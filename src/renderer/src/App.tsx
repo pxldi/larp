@@ -136,7 +136,8 @@ export function App() {
   const showPr = usePref('sidebar.pr')
   const agentMarks = usePref('sidebar.agentMarks')
   const dimStopped = usePref('sidebar.dimStopped')
-  const [online, setOnline] = useState(true)
+  // null until boot says: the first 'daemon' event goes out before this window listens, so it cannot tell.
+  const [online, setOnline] = useState<boolean | null>(null)
   const [creating, setCreating] = useState(false)
   /** The ticket the New session dialog opened for (its session button); null for a plain new session. */
   const [startFor, setStartFor] = useState<{ key: string; epic: string | null } | null>(null)
@@ -229,6 +230,7 @@ export function App() {
       retheme()
       const map = Object.fromEntries(b.sessions.map((s) => [s.id, s]))
       setSessions(map)
+      setOnline((o) => o ?? b.up)
       // Board, ticket and extension panels join the layout once; after that the layout is mine. Tabs of
       // extensions that are off now leave it.
       setLayout((l) => {
@@ -352,6 +354,7 @@ export function App() {
   const actions: PaneActions = {
     sessionMenu: (s) => sessionMenu(s),
     sessions,
+    online,
     title,
     ticketTitle: (k) => tickets.tickets[k]?.summary ?? null,
     repos,
@@ -874,7 +877,7 @@ export function App() {
           <img src={logo} alt="" className="size-[18px]" draggable={false} />
           wusel
         </span>
-        {!online && <span className="text-[11.5px] font-medium text-[#e5484d]">· daemon offline</span>}
+        {online === false && <span className="text-[11.5px] font-medium text-[var(--bad-text)]">· daemon offline</span>}
         <div className="no-drag ml-auto flex items-center gap-1.5">
           <Hint label="Settings" keys={['Ctrl', ',']} side="bottom">
             <button
@@ -911,7 +914,10 @@ export function App() {
                 </AnimatePresence>
               </div>
             )}
-            {!list.length && !rail && (
+            {!list.length && !rail && online === false && (
+              <p className="mx-[13px] mt-2 text-[12px] leading-[1.45] text-fg-3">The daemon is not running. Your sessions show here again once it is.</p>
+            )}
+            {!list.length && !rail && online === true && (
               <button
                 onClick={() => setCreating(true)}
                 className="mx-3 mt-2 flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
