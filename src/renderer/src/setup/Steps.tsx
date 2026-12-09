@@ -47,7 +47,7 @@ export function Steps({ look, start = 'agents', finish }: { look: Look; start?: 
     <LookContext.Provider value={look}>
       {/* A fixed height, so the blobs above stay put while the card grows and shrinks from step to step. */}
       <div ref={frame} data-setup className="no-drag h-[580px] w-[580px] max-w-[calc(100vw-40px)]">
-        <div className="mb-3.5 flex items-center justify-center gap-1">
+        <div className="mb-3.5 flex items-center justify-center">
           {STEPS.map((s, i) => {
             const on = s.id === step
             const past = i < at
@@ -57,7 +57,7 @@ export function Steps({ look, start = 'agents', finish }: { look: Look; start?: 
                 onClick={() => go(s.id)}
                 aria-current={on ? 'step' : undefined}
                 className={cn(
-                  'flex h-7 shrink-0 items-center gap-1.5 rounded-full border pr-3 pl-1.5 text-[11.5px] font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--ring)]',
+                  'flex h-7 shrink-0 items-center gap-1.5 rounded-full border pr-2.5 pl-1 text-[11.5px] font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--ring)]',
                   on ? 'border-line-strong bg-surface text-fg shadow-[var(--shadow-card)]' : 'border-transparent text-fg-3 hover:text-fg-2',
                   past && !on && 'text-fg-2'
                 )}

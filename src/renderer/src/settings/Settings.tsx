@@ -31,7 +31,7 @@ type Section = { id: SectionId; label: string; Icon: ComponentType<{ size?: numb
 
 const LOOK: Section[] = [
   { id: 'general', label: 'General', Icon: SlidersHorizontal, title: 'General', text: 'How wusel looks.' },
-  { id: 'sidebar', label: 'Sidebar', Icon: PanelLeft, title: 'Sidebar', text: 'The list of sessions on the left.' },
+  { id: 'sidebar', label: 'Sidebar', Icon: PanelLeft, title: 'Sidebar', text: 'The entries and the list of sessions on the left.' },
   { id: 'chat', label: 'Sessions', Icon: MessageSquareText, title: 'Sessions', text: 'How a session shows: its chat, the composer and the terminal.' },
   { id: 'board', label: 'Board', Icon: SquareKanban, title: 'Board', text: 'What the cards and columns show, and how a ticket opens.' },
   { id: 'notifications', label: 'Notifications', Icon: Bell, title: 'Notifications', text: 'What wusel tells the desktop while you are in another window.' },
