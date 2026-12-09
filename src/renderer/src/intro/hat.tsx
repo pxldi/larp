@@ -15,7 +15,7 @@ export type LookTarget = Element | { x: number; y: number } | null
 export const ICON = 1024
 const INK = '#1b1c20'
 
-/** Everything below is copied from build/larp.svg; keep the two in step. */
+/** Everything below is copied from build/larp.svg; test/hat-icon.test.mts fails when the two differ. */
 const HAT = {
   /** The squircle behind the hat. */
   tile: { x: 48, size: 928, radius: 224 },
