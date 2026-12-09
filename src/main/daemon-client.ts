@@ -18,7 +18,8 @@ export function api<T>(method: string, path: string, body?: unknown): Promise<T>
       res.on('data', (c) => (raw += c))
       res.on('end', () => {
         const data = raw ? JSON.parse(raw) : {}
-        if ((res.statusCode ?? 500) >= 400) fail(new Error(data.error ?? `HTTP ${res.statusCode}`))
+        // The status goes along: a 404 "no such session" means the daemon has forgotten that session.
+        if ((res.statusCode ?? 500) >= 400) fail(Object.assign(new Error(data.error ?? `HTTP ${res.statusCode}`), { status: res.statusCode }))
         else ok(data as T)
       })
     })

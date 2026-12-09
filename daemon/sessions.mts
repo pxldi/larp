@@ -571,6 +571,9 @@ export class Sessions {
   }
 
   private changed(s: Session): void {
+    // A removed session's CLI exits after the removal, and timers and lookups can still hold it. Sending it
+    // again would put it back in every app, where the daemon no longer knows it.
+    if (!this.all.includes(s)) return
     void writeFile(REGISTRY, JSON.stringify(this.all, null, 2))
     this.emit({ type: 'session', session: s })
   }
@@ -1401,9 +1404,13 @@ export class Sessions {
     this.shown.delete(s.id)
     this.askPolls.delete(s.id)
     if (s.parent) for (const k of ['', ':attention', ':ask', ':gate', ':exit']) this.notes.get(s.parent)?.delete(`${s.id}${k}`)
-    for (const f of [...this.cli(s).files(s), join(STATE, `${s.id}.prompt.md`)]) await rm(f, { recursive: true, force: true })
-    await writeFile(REGISTRY, JSON.stringify(this.all, null, 2))
-    this.emit({ type: 'removed', id: s.id })
+    // Out of the list means out of every app, also when a file cannot be deleted.
+    try {
+      for (const f of [...this.cli(s).files(s), join(STATE, `${s.id}.prompt.md`)]) await rm(f, { recursive: true, force: true })
+    } finally {
+      await writeFile(REGISTRY, JSON.stringify(this.all, null, 2))
+      this.emit({ type: 'removed', id: s.id })
+    }
   }
 
   stopAll(): void {

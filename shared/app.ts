@@ -56,14 +56,17 @@ export interface AgentApi {
   restart(id: string): Promise<Session>
   config(): Promise<DaemonConfig>
   setConfig(c: Partial<DaemonConfig>): Promise<DaemonConfig>
-  /** With `worktree`, the session's own worktree goes too (refused while it has uncommitted changes). */
-  remove(id: string, worktree?: boolean): Promise<void>
+  /**
+   * With `worktree`, the session's own worktree goes too (refused while it has uncommitted changes). False: the
+   * daemon did not know the session, and only its stale entry went.
+   */
+  remove(id: string, worktree?: boolean): Promise<boolean>
   /** Send a message to a running session (no pane needed). */
   say(id: string, text: string): Promise<void>
   rename(id: string, name: string, key: string | null): Promise<Session>
   /** Archive (stops it) or bring back. */
-  /** `helpers`: the same for the session's helpers. */
-  archive(id: string, on: boolean, helpers?: boolean): Promise<Session>
+  /** `helpers`: the same for the session's helpers. Null: the daemon did not know it, and its stale entry went. */
+  archive(id: string, on: boolean, helpers?: boolean): Promise<Session | null>
   /** Archive the session's helpers that are done; returns them. */
   archiveHelpers(id: string): Promise<Session[]>
   /** An orchestrator's helper: open one of its gates for one run, with the user's words (the lead gets a note). */
