@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test } from 'node:test'
 import { ancestors, buildIndex, childrenOf, filterPaths, fuzzy, parseStatus, rollUp, visibleRows } from '../shared/tree.mts'
-import { Trees } from '../src/main/files.mts'
+import { collect, listDir, Trees } from '../src/main/files.mts'
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'wusel-tree-')))
 after(() => rmSync(tmp, { recursive: true, force: true }))
@@ -224,14 +224,73 @@ describe('the explorer in main', () => {
     assert.equal((await new Trees().find('s4', repo, 'out.js', 10)).total, 0)
   })
 
-  test('outside git: a walk without .git', async () => {
+  test('outside git: each folder is read when it is opened, without .git', async () => {
     const plain = join(tmp, 'plain')
     mkdirSync(join(plain, 'notes/.git'), { recursive: true })
+    mkdirSync(join(plain, 'deep/er'), { recursive: true })
     writeFileSync(join(plain, 'notes/a.md'), 'a')
     writeFileSync(join(plain, 'notes/.git/HEAD'), 'x')
-    const d = await new Trees().tree('s5', plain, ['', 'notes'], true)
+    const t = new Trees()
+    const d = await t.tree('s5', plain, ['', 'notes'], true)
     assert.equal(d.git, false)
+    // An empty folder shows too: the listing is the folder's, not built from the files found below it.
+    assert.deepEqual(names(d.children['']), ['deep', 'notes'])
     assert.deepEqual(names(d.children.notes), ['a.md'])
     assert.deepEqual(d.marks, {})
+    // A folder not opened yet is read when asked, so it is current; one read before stays as it was until a fresh call.
+    writeFileSync(join(plain, 'deep/er/new.md'), 'n')
+    writeFileSync(join(plain, 'notes/b.md'), 'b')
+    assert.deepEqual(names((await t.tree('s5', plain, ['deep/er'], false)).children['deep/er']), ['new.md'])
+    assert.deepEqual(names((await t.tree('s5', plain, ['notes'], false)).children.notes), ['a.md'])
+    assert.deepEqual(names((await t.tree('s5', plain, ['notes'], true)).children.notes), ['a.md', 'b.md'])
+  })
+
+  test('outside git: only folders inside the root, and a cut-off for huge ones', async () => {
+    const plain = join(tmp, 'plain2')
+    const outside = join(tmp, 'outside')
+    mkdirSync(join(plain, 'many'), { recursive: true })
+    mkdirSync(outside, { recursive: true })
+    writeFileSync(join(outside, 'secret.txt'), 's')
+    for (let i = 0; i < 5; i++) writeFileSync(join(plain, 'many', `f${i}.txt`), '')
+    symlinkSync(outside, join(plain, 'link'))
+    const d = await new Trees().tree('s6', plain, ['', '..', '../outside', 'link', '/etc', 'many/./', 'missing'], true)
+    assert.deepEqual(Object.keys(d.children).sort(), [''])
+    // A link to a folder shows as an entry of its own, never opened.
+    assert.deepEqual(d.children[''].map((e) => [e.name, e.dir]), [['many', true], ['link', false]])
+    const cut = await listDir(plain, plain, 'many', 3)
+    assert.deepEqual([cut?.entries.length, cut?.truncated], [3, true])
+  })
+
+  test('outside git: a search skips heavy folders, uses each repo below for its own files, and stops early', async () => {
+    const top = join(tmp, 'projects')
+    mkdirSync(join(top, 'notes/node_modules/dep'), { recursive: true })
+    mkdirSync(join(top, 'notes/build'), { recursive: true })
+    writeFileSync(join(top, 'notes/todo.md'), 't')
+    writeFileSync(join(top, 'notes/node_modules/dep/index.js'), 'x')
+    writeFileSync(join(top, 'notes/build/out.js'), 'x')
+    const api = join(top, 'acme-api')
+    mkdirSync(join(api, 'src'), { recursive: true })
+    writeFileSync(join(api, '.gitignore'), 'secret.env\n')
+    writeFileSync(join(api, 'src/server.ts'), 's')
+    writeFileSync(join(api, 'secret.env'), 'x')
+    sh(api, 'init', '-q', '-b', 'main')
+    writeFileSync(join(api, 'src/untracked.ts'), 'u')
+    sh(api, 'add', '.gitignore', 'src/server.ts')
+
+    const all = await collect(top)
+    assert.deepEqual(all.paths.sort(), ['acme-api/.gitignore', 'acme-api/src/server.ts', 'acme-api/src/untracked.ts', 'notes/todo.md'])
+    assert.equal(all.partial, false)
+    // Stopped by the count or by the clock: what it has, marked partial.
+    const few = await collect(top, 2)
+    assert.deepEqual([few.paths.length, few.partial], [2, true])
+    assert.equal((await collect(top, 100, -1)).partial, true)
+
+    const t = new Trees()
+    const r = await t.find('s7', top, 'server', 10)
+    assert.deepEqual([r.hits.map((h) => h.path), r.partial], [['acme-api/src/server.ts'], undefined])
+    // The next keys search the same list: a file made meanwhile is not in it yet.
+    writeFileSync(join(top, 'notes/server-notes.md'), 'n')
+    assert.deepEqual((await t.find('s7', top, 'server', 10)).hits.map((h) => h.path), ['acme-api/src/server.ts'])
+    assert.equal((await t.find('s7', top, 'node_modules', 10)).total, 0)
   })
 })

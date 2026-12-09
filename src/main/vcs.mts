@@ -4,9 +4,10 @@
 // No electron import, so node --test loads it.
 import { execFile } from 'node:child_process'
 import { readFile, stat } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { type Changes, type DiffFile, parseDiff, type Revisions } from '../../shared/files.mts'
 import { type RangePick, type ReviewRange, type Rev, rootParent, type Vcs } from '../../shared/review.mts'
+import { findVcsRoot } from '../../shared/vcs-root.mts'
 
 export interface Repo {
   vcs: Vcs
@@ -25,18 +26,10 @@ const FILE_MAX = 2_000_000
 /** A full commit hash, as main hands them to the renderer and takes them back. */
 export const isNode = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(s)
 
-const exists = (p: string): Promise<boolean> => stat(p).then(
-  () => true,
-  () => false
-)
-
 /** The repository the folder is in: the nearest `.git` or `.hg` upwards wins. */
 export async function findRepo(dir: string): Promise<Repo | null> {
-  for (let d = dir; ; d = dirname(d)) {
-    if (await exists(join(d, '.git'))) return { vcs: 'git', top: d, dir }
-    if (await exists(join(d, '.hg'))) return { vcs: 'hg', top: d, dir }
-    if (dirname(d) === d) return null
-  }
+  const root = await findVcsRoot(dir)
+  return root ? { ...root, dir } : null
 }
 
 function run(cmd: string, cwd: string, args: string[], env: NodeJS.ProcessEnv, anyExit = false): Promise<string | null> {
