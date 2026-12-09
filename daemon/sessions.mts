@@ -55,7 +55,7 @@ import { agyCli, type AgyOptions } from './agy-cli.mts'
 import { claudeCli, type ClaudeOptions } from './claude-cli.mts'
 import { CONFIG_DIR, SOCKET, STATE } from './state.mts'
 import { follow, parseLines, readLines } from './transcript.mts'
-import { prepare, remove as removeWorktree } from './worktree.mts'
+import { remove as removeWorktree, ticketCheckout } from './worktree.mts'
 
 export { STATE }
 const REGISTRY = join(STATE, 'sessions.json')
@@ -809,13 +809,19 @@ export class Sessions {
       this.changed(s)
       return s
     }
-    if (queued.worktree) {
-      s.worktree = await prepare(dir, req.key!, req.title, base)
-      s.dir = s.worktree.path
-    }
+    if (queued.worktree) await this.checkout(s, req.title, base)
     this.all.unshift(s)
     await this.launch(s, model, effort, req.cols, req.rows)
     return s
+  }
+
+  /** A ticket session's own worktree (git), or the reason it runs in its folder (hg, no repository). */
+  private async checkout(s: Session, title?: string | null, base?: string | null): Promise<void> {
+    const c = await ticketCheckout(s.dir, s.key!, title, base)
+    if ('worktree' in c) {
+      s.worktree = c.worktree
+      s.dir = c.worktree.path
+    } else s.noWorktree = c.none
   }
 
   /** The process for a new session, with what its kind adds. */
@@ -877,10 +883,7 @@ export class Sessions {
     if (!q) return s
     s.queued = null
     try {
-      if (q.worktree && s.key) {
-        s.worktree = await prepare(s.dir, s.key, q.title, q.base)
-        s.dir = s.worktree.path
-      }
+      if (q.worktree && s.key) await this.checkout(s, q.title, q.base)
       s.createdAt = new Date().toISOString()
       await this.launch(s, q.model, q.effort)
       s.startError = null

@@ -18,3 +18,11 @@ export function branchName(key: string, title?: string | null): string {
     .join('-')
   return `feat/${key.toLowerCase()}${slug ? `-${slug}` : ''}`.slice(0, 72).replace(/-+$/, '')
 }
+
+/** Why a ticket session that asked for its own worktree runs in its folder: an hg repo, or no repository at all. */
+export type NoWorktree = 'hg' | 'none'
+
+/** The one line the app shows when a ticket session runs without its own worktree. */
+export function noWorktreeLine(why: NoWorktree): string {
+  return why === 'hg' ? 'No worktree: hg repo, the session runs in the repo' : 'No worktree: not a repository, the session runs in the folder'
+}
