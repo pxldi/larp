@@ -366,6 +366,21 @@ test('a sent message shows until its enqueue is in the transcript, and never twi
   assert.deepEqual(unsent([idle], [...base, ...parsed(prompt(30, 'Now the docs'))]), [])
 })
 
+test('agy logs no queue: the prompt row a queued message became takes it, also when two came out as one', () => {
+  const agy: TranscriptItem[] = [
+    { k: 'user', id: 'u1', at: at(0), text: 'Run the test suite for ACME' },
+    { k: 'tool', id: 'c1', at: at(1), name: 'Bash', tool: 'Bash', summary: '', args: {} }
+  ]
+  const mine = (text: string): Sent => ({ id: text, text, images: [], from: agy.length, queued: true, at: 0 })
+  const a = mine('first queued note')
+  const b = mine('second queued note')
+  assert.deepEqual(unsent([a, b], agy), [a, b])
+  const joined: TranscriptItem = { k: 'user', id: 'u2', at: at(20), text: 'first queued note\nsecond queued note' }
+  assert.deepEqual(unsent([a, b], [...agy, joined]), [])
+  const other: TranscriptItem = { k: 'user', id: 'u3', at: at(20), text: 'something the CLI reworded' }
+  assert.deepEqual(unsent([a, b], [...agy, other]), [b])
+})
+
 test('a queued message the transcript never shows goes once the session has been idle a while', () => {
   const s: Sent = { id: 'x', text: 'x', images: [], from: 0, queued: true, at: 1000 }
   assert.ok(sentAlive(s, 600_000, null))

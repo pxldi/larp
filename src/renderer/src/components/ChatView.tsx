@@ -875,7 +875,11 @@ export function ChatView({
                   <div key={q.id} data-queued-item className="chat-in ml-auto w-fit max-w-[85%]">
                     <div className="rounded-2xl rounded-br-md border border-dashed border-line-strong bg-surface-2/40 px-3.5 py-2.5 text-[13px] whitespace-pre-wrap text-fg-3">
                       <PendingImages images={q.images} />
-                      <QuotedText text={q.text.replace(/^(\[Image #\d+\]\s*)+/, '')} className="line-clamp-6" />
+                      {q.text.replace(/^(\[Image #\d+\]\s*)+/, '') ? (
+                        <QuotedText text={q.text.replace(/^(\[Image #\d+\]\s*)+/, '')} className="line-clamp-6" />
+                      ) : (
+                        !q.images.length && <span className="italic">Picture</span>
+                      )}
                     </div>
                     <div className="mt-1 flex items-center justify-end gap-1 pr-1 text-[11px] text-fg-3">
                       <Clock size={11} aria-hidden />

@@ -739,10 +739,13 @@ function ChatPane({
   // its enqueue is there.
   const [sent, setSent] = useState<Sent[]>([]);
   useEffect(() => setSent([]), [s.id]);
-  const idleSince = useRef<number | null>(busy ? null : Date.now());
+  // A turn held at a permission prompt or question still holds the queue.
+  const midTurn =
+    busy || (running && (s.status === "attention" || !!live.prompt));
+  const idleSince = useRef<number | null>(midTurn ? null : Date.now());
   useEffect(() => {
-    idleSince.current = busy ? null : Date.now();
-  }, [busy]);
+    idleSince.current = midTurn ? null : Date.now();
+  }, [midTurn]);
   const inQueue = useMemo(() => waiting(items).length > 0, [items]);
   const [now, setNow] = useState(() => Date.now());
   const ticking = sent.length > 0 || inQueue;
@@ -767,11 +770,11 @@ function ChatPane({
     () =>
       running
         ? [
-            ...shownWaiting(items, busy, now).map((w) => ({ id: w.id, text: w.text, images: [] as string[] })),
+            ...shownWaiting(items, midTurn, now).map((w) => ({ id: w.id, text: w.text, images: [] as string[] })),
             ...left.filter((x) => x.queued).map((x) => ({ id: x.id, text: x.shown ?? x.text, images: x.images })),
           ]
         : [],
-    [running, items, busy, now, left],
+    [running, items, midTurn, now, left],
   );
   const ask = running ? live.prompt : null;
   const other = ask?.choices.find((c) => c.other) ?? null;

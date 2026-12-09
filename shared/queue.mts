@@ -35,9 +35,12 @@ export function waiting(items: TranscriptItem[]): Waiting[] {
 /** How long a message can sit in the transcript's queue while the session is idle before it counts as stale. */
 const STALE = 30_000
 
-/** The queue to show: while Claude works, or briefly after (a stopped turn takes the queue up as its next prompt). */
-export function shownWaiting(items: TranscriptItem[], busy: boolean, now: number): Waiting[] {
-  return waiting(items).filter((w) => busy || now - Date.parse(w.at) < STALE)
+/**
+ * The queue to show: while a turn runs (also held at a permission prompt), or briefly after (a stopped turn takes the
+ * queue up as its next prompt).
+ */
+export function shownWaiting(items: TranscriptItem[], midTurn: boolean, now: number): Waiting[] {
+  return waiting(items).filter((w) => midTurn || now - Date.parse(w.at) < STALE)
 }
 
 /** A message as it compares: without picture marks, pasted-text tags and spacing differences. */
@@ -64,7 +67,8 @@ export type Sent = {
 /**
  * Sent messages the transcript does not have yet. Each one is taken by the first later record of the same text: its
  * `enqueue`, or the prompt or handed-over message it became. A queued message whose text came out different (a
- * picture, a paste) is taken by the next `enqueue` after it, so it never shows twice.
+ * picture, a paste) is taken by the next `enqueue` after it, so it never shows twice; in a transcript without a
+ * queue (agy), by the next prompt.
  */
 export function unsent(sent: Sent[], items: TranscriptItem[]): Sent[] {
   const takers: { i: number; enqueue: boolean; text: string }[] = []
@@ -81,9 +85,15 @@ export function unsent(sent: Sent[], items: TranscriptItem[]): Sent[] {
       left.delete(s)
     }
   }
+  // agy logs no queue: there the prompt row it became takes it, also when several messages came out as one.
+  const logsQueue = items.some((it) => it.k === 'queue')
   for (const s of sent) {
     if (!left.has(s) || !s.queued) continue
-    const t = takers.find((t) => t.enqueue && t.i >= s.from && !taken.has(t.i))
+    if (!logsQueue && norm(s.text) && takers.some((t) => t.i >= s.from && norm(t.text).includes(norm(s.text)))) {
+      left.delete(s)
+      continue
+    }
+    const t = takers.find((t) => (t.enqueue || !logsQueue) && t.i >= s.from && !taken.has(t.i))
     if (t) {
       taken.add(t.i)
       left.delete(s)
@@ -97,7 +107,10 @@ export const SENT_TIMEOUT = 20_000
 /** A queued message the transcript never shows (agy logs no queue) goes once the session has been idle this long. */
 export const QUEUED_IDLE_TIMEOUT = 15_000
 
-/** Whether a sent message should still show: `idleSince` is when the session stopped working, null while it works. */
+/**
+ * Whether a sent message should still show: `idleSince` is when the session's turn ended, null while one runs (a
+ * turn held at a permission prompt runs too).
+ */
 export function sentAlive(s: Sent, now: number, idleSince: number | null): boolean {
   if (!s.queued) return now - s.at < SENT_TIMEOUT
   return idleSince == null || now - Math.max(idleSince, s.at) < QUEUED_IDLE_TIMEOUT
