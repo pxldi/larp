@@ -1,0 +1,95 @@
+// A session's reviews in the renderer: loaded from main once, changed here and written back through main,
+// which keeps them in wusel's state folder. Changes and the chat's R chips read the same list.
+import { useCallback, useSyncExternalStore } from 'react'
+import { newReviewId, type Review, type ReviewComment } from '../../../../shared/review.mts'
+import { setSide } from './sidepanel'
+
+const NONE: Review[] = []
+const cache = new Map<string, Review[]>()
+const loading = new Set<string>()
+const subs = new Map<string, Set<() => void>>()
+
+const ping = (session: string): void => {
+  for (const f of subs.get(session) ?? []) f()
+}
+
+function load(session: string): void {
+  if (loading.has(session) || !window.reviews) return
+  loading.add(session)
+  window.reviews.list(session).then(
+    (list) => {
+      loading.delete(session)
+      cache.set(session, list)
+      ping(session)
+    },
+    () => loading.delete(session)
+  )
+}
+
+let listening = false
+function listen(): void {
+  if (listening || !window.reviews) return
+  listening = true
+  // Main says when a session's reviews changed on disk; a list this window wrote comes back the same.
+  window.reviews.onChange((session) => cache.has(session) && load(session))
+}
+
+export function reviewsOf(session: string): Review[] {
+  listen()
+  if (!cache.has(session)) {
+    load(session)
+    return NONE
+  }
+  return cache.get(session)!
+}
+
+/** The session's reviews, newest first. Empty until main answered. */
+export function useReviews(session: string | null): Review[] {
+  const subscribe = useCallback(
+    (f: () => void) => {
+      if (!session) return () => {}
+      if (!subs.has(session)) subs.set(session, new Set())
+      subs.get(session)!.add(f)
+      return () => subs.get(session)?.delete(f)
+    },
+    [session]
+  )
+  return useSyncExternalStore(subscribe, () => (session ? reviewsOf(session) : NONE))
+}
+
+/** Store a review: here at once, in main's file right after. */
+export function saveReview(r: Review): void {
+  const next = { ...r, updated: Date.now() }
+  cache.set(r.session, [next, ...reviewsOf(r.session).filter((x) => x.id !== r.id)])
+  ping(r.session)
+  void window.reviews.put(next).catch(() => load(r.session))
+}
+
+export function deleteReview(session: string, id: string): void {
+  cache.set(
+    session,
+    reviewsOf(session).filter((x) => x.id !== id)
+  )
+  ping(session)
+  void window.reviews.remove(session, id)
+}
+
+/** A new, empty review of a range. */
+export function makeReview(session: string, fields: Pick<Review, 'vcs' | 'root' | 'range' | 'head'>): Review {
+  const now = Date.now()
+  return { v: 1, id: newReviewId(reviewsOf(session).map((r) => r.id)), session, ...fields, created: now, updated: now, next: 1, comments: [], viewed: {} }
+}
+
+/** The review with a comment added; it gets the next R number. */
+export function withComment(r: Review, c: Omit<ReviewComment, 'n' | 'created' | 'updated' | 'sent' | 'status'>): Review {
+  const now = Date.now()
+  return { ...r, next: r.next + 1, comments: [...r.comments, { ...c, n: r.next, status: 'open', created: now, updated: now, sent: null }] }
+}
+
+/** Open Changes on a review and scroll to one of its comments (an R chip in the chat). */
+export function openReview(session: string, id: string, n: number): void {
+  const r = reviewsOf(session).find((x) => x.id === id)
+  if (!r) return
+  setSide(session, () => ({ open: true, tab: 'changes', range: r.range.kind === 'worktree' ? null : r.range, step: null, reviewing: true, jump: { review: id, n, at: Date.now() } }))
+  dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))
+}

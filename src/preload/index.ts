@@ -6,6 +6,7 @@ import { EXT_NAME, type ExtApi } from '../../shared/extensions.mts'
 import type { JiraApi } from '../../shared/jira'
 import type { SetupApi } from '../../shared/setup'
 import type { FilesApi } from '../../shared/files.mts'
+import type { ReviewsApi } from '../../shared/review.mts'
 import type { PagesApi } from '../../shared/browser.mts'
 import type { Session, TranscriptItem } from '../../shared/protocol'
 
@@ -154,11 +155,24 @@ contextBridge.exposeInMainWorld('jira', jira)
 const files: FilesApi = {
   read: (session, ref) => ipcRenderer.invoke('files:read', session, ref),
   changes: (session) => ipcRenderer.invoke('files:changes', session),
+  diff: (session, from, to) => ipcRenderer.invoke('files:diff', session, from, to),
+  revisions: (session) => ipcRenderer.invoke('files:revisions', session),
+  resolve: (session, pick) => ipcRenderer.invoke('files:resolve', session, pick),
+  commits: (session, from, to) => ipcRenderer.invoke('files:commits', session, from, to),
   tree: (session, dirs, fresh) => ipcRenderer.invoke('files:tree', session, dirs, fresh),
   find: (session, query, limit) => ipcRenderer.invoke('files:find', session, query, limit),
   openInEditor: (session, ref, line) => ipcRenderer.invoke('files:open-editor', session, ref, line)
 }
 contextBridge.exposeInMainWorld('files', files)
+
+// Reviews of a session's changes; main keeps them in the state folder.
+const reviews: ReviewsApi = {
+  list: (session) => ipcRenderer.invoke('reviews:list', session),
+  put: (review) => ipcRenderer.invoke('reviews:put', review),
+  remove: (session, id) => ipcRenderer.invoke('reviews:remove', session, id),
+  onChange: on<[string]>('reviews')
+}
+contextBridge.exposeInMainWorld('reviews', reviews)
 
 // The side panel's browser. Its pages are views of their own in main; nothing of this preload reaches them.
 const pages: PagesApi = {

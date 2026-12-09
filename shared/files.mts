@@ -3,6 +3,7 @@
 // renderer use the same functions, so what the chat links is what main lets the reader open. No node: imports,
 // the renderer loads it too.
 
+import type { RangePick, ReviewRange, Rev, Vcs } from './review.mts'
 import type { FindResult, TreeData } from './tree.mts'
 
 /** A file reference as the chat writes it: `src/a.ts`, `src/a.ts:42`, `src/a.ts:42:7`, `a.md#L12`, `file:///x`. */
@@ -347,11 +348,29 @@ export interface Changes {
   error: string | null
 }
 
+/** The commits the range picker offers, and where the work left its base. */
+export interface Revisions {
+  vcs: Vcs | null
+  branch: string | null
+  base: { ref: string; node: string } | null
+  /** The newest commits up to the working copy's parent, newest first. */
+  revs: Rev[]
+  error: string | null
+}
+
 export interface FilesApi {
   /** A file of a session: inside its folder, or outside when the session's chat mentions it. */
   read(session: string, ref: string): Promise<FileView>
   /** What the session changed in its folder against the branch it started from, uncommitted work included. */
   changes(session: string): Promise<Changes>
+  /** The changes from one commit to another (`to` null: the working copy). Full hashes only. */
+  diff(session: string, from: string, to: string | null): Promise<Changes>
+  /** Recent commits of the session's repository, git or hg. */
+  revisions(session: string): Promise<Revisions>
+  /** A picked or typed range as commits; `error` says why the text names nothing. */
+  resolve(session: string, pick: RangePick): Promise<{ range: ReviewRange; commits: Rev[] } | { error: string }>
+  /** The commits of a range, oldest first, for stepping through it. */
+  commits(session: string, from: string, to: string | null): Promise<Rev[]>
   /**
    * The explorer: the entries of the session's folders named (relative, `''` is the root) and the git marks.
    * `fresh` lists the files again; otherwise the last list is used (opening a folder).
