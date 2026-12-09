@@ -3,7 +3,7 @@
 // does not move while choices change or data arrives; a choice that does not apply is disabled with a reason.
 import { Hint } from '@/components/ui/tooltip'
 import { sendKey, usePref } from '@/lib/prefs'
-import { Check, ChevronDown, FolderGit2, FolderOpen, ImagePlus, Network, Play, SquareTerminal, Ticket, UserRound, X } from 'lucide-react'
+import { Check, ChevronDown, Folder, FolderGit2, FolderOpen, GitBranch, ImagePlus, Network, Play, SquareTerminal, Ticket, UserRound, X } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -11,6 +11,7 @@ import type { Session, StartRequest } from '../../../../shared/protocol'
 import { PictureStrip, pastedFiles, sendWhenReady, usePictureFiles } from './Pictures'
 import { type Account, startDefaults } from '../../../../shared/accounts.mts'
 import type { DaemonConfig } from '../../../../shared/protocol'
+import type { Folder as FolderEntry, NoFolder } from '../../../../shared/setup'
 import { base, branchFor, home } from '@/lib/session'
 import { ModelMenu } from './ComposerMenus'
 import { AgyModelMenu, Unsupported, useAgents } from './AgentBits'
@@ -18,7 +19,7 @@ import { AGENT_NAMES, type AgentKind } from '../../../../shared/agent-kind.mts'
 import { useBoards } from '../board/store'
 import { KEY } from '../../../../shared/keys.mts'
 import { DEFAULT_MAX, type Delegation, HARD_MAX } from '../../../../shared/orchestrator.mts'
-import { LAST_KEY, agentFrom, agyModelFrom, autoName, autoPrompt, foldersFrom, lastOf, modelFrom, parseLast, startRequest, type Form } from '@/lib/newsession.mts'
+import { LAST_KEY, agentFrom, agyModelFrom, autoName, autoPrompt, foldersFrom, groupFolders, lastOf, modelFrom, parseLast, startRequest, type Form } from '@/lib/newsession.mts'
 
 const panel = 'ad-pop z-50 outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95'
 const chipClass =
@@ -46,7 +47,7 @@ export function NewSession({
   ticketTitle: (key: string) => string | null
   /** The project prefix most tickets have ("PROJ-"), typed in already when a ticket is linked. */
   prefix: string
-  /** Opened from a ticket's session button: the ticket comes linked and its folder preselected. */
+  /** Opened from a ticket's session button: the ticket comes linked and its folder preselected. Otherwise "No folder" is. */
   ticket?: { key: string; epic: string | null } | null
 }) {
   const boards = useBoards()
@@ -68,8 +69,12 @@ export function NewSession({
   /** Model or effort picked by hand in this dialog: switching the account then keeps them. */
   const [modelByHand, setModelByHand] = useState(false)
   const [agyByHand, setAgyByHand] = useState(false)
-  const [repos, setRepos] = useState<string[]>([])
+  const [folders, setFolders] = useState<FolderEntry[]>([])
+  /** The folder picked; null: "No folder", the session runs in `noFolder.path`. */
   const [dir, setDir] = useState<string | null>(null)
+  const [noFolder, setNoFolder] = useState<NoFolder | null>(null)
+  /** A folder picked by hand or suggested for a ticket goes on top of the list if the scan did not find it. */
+  const offer = (d: string): void => setFolders((r) => (r.some((f) => f.dir === d) ? r : [{ dir: d, repo: null }, ...r]))
   const [busy, setBusy] = useState(false)
   const [orchestrator, setOrchestrator] = useState(false)
   const [maxHelpers, setMaxHelpers] = useState(DEFAULT_MAX)
@@ -100,14 +105,14 @@ export function NewSession({
     setOrchestrator(!!last.orchestrator)
     setMaxHelpers(last.maxHelpers ?? DEFAULT_MAX)
     setDelegation(last.delegation ?? null)
-    setDir(last.dir ?? null)
-    if (last.dir) setRepos((r) => (r.includes(last.dir!) ? r : [last.dir!, ...r]))
-    void window.wusel.repos().then((r) => {
+    // "No folder" unless a ticket's folder comes in (below) or one is picked.
+    setDir(null)
+    void window.wusel.folders().then((r) => {
       const f = foldersFrom(readLast(), r)
       // A ticket's folder may have come in first; it stays in the list.
-      setRepos((prev) => [...prev.filter((x) => !f.repos.includes(x)), ...f.repos])
-      setDir((d) => d ?? f.dir)
+      setFolders((prev) => [...prev.filter((x) => !f.some((y) => y.dir === x.dir)), ...f])
     })
+    void window.wusel.noFolder().then(setNoFolder)
     void window.wusel.config().then(setCfg)
   }, [open])
 
@@ -121,7 +126,7 @@ export function NewSession({
   const key = KEY.test(raw) ? raw : ''
   const title = key ? ticketTitle(key) : null
   // A linked ticket: the repo it was last started in, else one named after it, else its epic's or its project's.
-  // None known: the folder stays the last one used.
+  // None known: the folder stays as it is ("No folder" unless one was picked).
   useEffect(() => {
     if (!open || !key) return
     let alive = true
@@ -129,7 +134,7 @@ export function NewSession({
       .claudeDirs(boards.boardFor(key)?.tracker.id ?? '', key, forTicket?.key === key ? forTicket.epic : null)
       .then((d) => {
         if (!alive || !d.suggested) return
-        setRepos((r) => (r.includes(d.suggested!) ? r : [d.suggested!, ...r]))
+        offer(d.suggested)
         setDir(d.suggested)
       })
       .catch(() => {})
@@ -138,11 +143,12 @@ export function NewSession({
     }
   }, [open, key])
   // The account a start here gets by default: the one last used in this repo (or for this project's tickets).
+  const where = dir ?? noFolder?.path ?? null
   useEffect(() => {
     if (!open) return
     let alive = true
     void window.wusel
-      .accounts(dir, key || null)
+      .accounts(where, key || null)
       .then((c) => {
         if (!alive) return
         setAccounts(c.accounts)
@@ -152,7 +158,7 @@ export function NewSession({
     return () => {
       alive = false
     }
-  }, [open, dir, key])
+  }, [open, where, key])
 
   const claude = agent === 'claude'
   const account = picked ?? suggested
@@ -169,8 +175,9 @@ export function NewSession({
     setAgyModel(agyModelFrom(readLast(), cfg.agyModel))
   }, [open, cfg, agyByHand])
   const shownName = name ?? autoName(prompt, key)
-  const form = (d: string): Form => ({
-    dir: d,
+  const form = (nf: string): Form => ({
+    dir,
+    noFolder: nf,
     prompt,
     images: pictures.files,
     key,
@@ -187,9 +194,9 @@ export function NewSession({
     delegation
   })
   const submit = async (): Promise<void> => {
-    if (!dir || busy) return
+    if (!where || busy) return
     setBusy(true)
-    const f = form(dir)
+    const f = form(noFolder?.path ?? where)
     const { req, send } = startRequest(f)
     const s = await onStart(req)
     if (s) {
@@ -200,7 +207,8 @@ export function NewSession({
       }
       if (send) void sendWhenReady(s, send.text, send.images)
       // The folder this ticket's project starts in next time (the ticket's session button preselects it).
-      if (req.key) void window.board.claudeUsed(req.key, forTicket?.key === req.key ? forTicket.epic : null, f.dir).catch(() => {})
+      // "No folder" is no folder of the project's, so it is not remembered.
+      if (req.key && f.dir) void window.board.claudeUsed(req.key, forTicket?.key === req.key ? forTicket.epic : null, f.dir).catch(() => {})
     }
     setBusy(false)
   }
@@ -275,18 +283,32 @@ export function NewSession({
           <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_128px_160px_116px_144px] gap-1.5">
             <Menu
               label="Folder"
-              icon={<FolderGit2 size={13} className="shrink-0 text-fg-3" />}
-              value={dir ? base(dir) : 'Choose folder'}
-              hint={dir ? home(dir) : 'The folder the session works in'}
+              icon={dir ? <FolderGit2 size={13} className="shrink-0 text-fg-3" /> : <Folder size={13} className="shrink-0 text-fg-3" />}
+              value={dir ? base(dir) : 'No folder'}
+              hint={dir ? home(dir) : noFolder ? `runs in ${home(noFolder.path)}` : 'The folder the session works in'}
               onClosed={refocus}
               width={360}
             >
               {(close) => (
                 <div data-folder-menu className="p-1.5">
+                  <Item on={dir === null} onClick={() => (setDir(null), close())}>
+                    <Folder size={14} className={dir === null ? 'text-brand' : 'text-fg-3'} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium">No folder</span>
+                      <span data-no-folder-path className="block truncate font-mono text-[11px] text-fg-3">
+                        {noFolder ? `Runs in ${home(noFolder.path)}` : 'Runs in your projects folder'}
+                      </span>
+                    </span>
+                  </Item>
+                  <div className="mx-1 my-1 border-t border-line" />
                   <div className="max-h-[224px] overflow-y-auto">
-                    {repos.map((r) => (
+                    {groupFolders(folders).map(({ dir: r, depth }) => (
                       <Item key={r} on={r === dir} onClick={() => (setDir(r), close())}>
-                        <FolderGit2 size={14} className={r === dir ? 'text-brand' : 'text-fg-3'} />
+                        {depth ? (
+                          <GitBranch size={13} data-worktree className={['ml-4', r === dir ? 'text-brand' : 'text-fg-3'].join(' ')} />
+                        ) : (
+                          <FolderGit2 size={14} className={r === dir ? 'text-brand' : 'text-fg-3'} />
+                        )}
                         <span className="shrink-0 font-medium">{base(r)}</span>
                         <span className="min-w-0 flex-1 truncate text-right font-mono text-[11px] text-fg-3">{home(r)}</span>
                       </Item>
@@ -296,7 +318,7 @@ export function NewSession({
                   <Item
                     onClick={() => {
                       close()
-                      void window.wusel.pickDir().then((d) => d && (setRepos((r) => (r.includes(d) ? r : [d, ...r])), setDir(d)))
+                      void window.wusel.pickDir().then((d) => d && (offer(d), setDir(d)))
                     }}
                   >
                     <FolderOpen size={14} className="text-fg-3" />
@@ -475,7 +497,7 @@ export function NewSession({
                   e.preventDefault()
                   void submit()
                 }}
-                placeholder={dir ? `${base(dir)} (from the prompt or ticket)` : 'From the prompt or ticket'}
+                placeholder={where ? `${base(where)} (from the prompt or ticket)` : 'From the prompt or ticket'}
                 className="min-w-0 flex-1 bg-transparent text-[12.5px] text-fg outline-none placeholder:text-fg-3"
               />
               {name !== null && (
@@ -522,7 +544,7 @@ export function NewSession({
           </button>
           <button
             onClick={() => void submit()}
-            disabled={!dir || busy}
+            disabled={!where || busy}
             className="flex h-8 w-[104px] items-center justify-center gap-1.5 rounded-lg bg-fg text-[12.5px] font-medium text-[var(--bg)] transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             <Play size={13} /> {busy ? 'Starting …' : 'Start'}
@@ -645,6 +667,8 @@ function TicketMenu({
   onClosed: () => void
 }) {
   const [open, setOpen] = useState(false)
+  // A worktree needs a repo: with "No folder" the session runs in the projects folder itself.
+  const can = !!linked && !!dir
   return (
     <Popover.Root
       open={open}
@@ -693,14 +717,18 @@ function TicketMenu({
           <label
             className={[
               'mt-1 flex items-start gap-2.5 rounded-lg border border-line px-2.5 py-2',
-              linked ? 'cursor-pointer' : 'pointer-events-none opacity-50'
+              can ? 'cursor-pointer' : 'pointer-events-none opacity-50'
             ].join(' ')}
           >
-            <input type="checkbox" checked={own} disabled={!linked} onChange={(e) => setOwn(e.target.checked)} className="mt-[3px] accent-[var(--accent)]" />
+            <input type="checkbox" checked={own && !!dir} disabled={!can} onChange={(e) => setOwn(e.target.checked)} className="mt-[3px] accent-[var(--accent)]" />
             <span className="min-w-0">
               <span className="block text-[12.5px] text-fg">Own worktree{linked ? ` for ${linked}` : ''}</span>
               <span className="block truncate font-mono text-[11px] text-fg-3">
-                {linked && dir ? `${base(dir)}-${linked.toLowerCase().replace(/-/g, '')}-wt · ${branchFor(linked, title)}` : 'next to the repo, on its own branch'}
+                {linked && dir
+                  ? `${base(dir)}-${linked.toLowerCase().replace(/-/g, '')}-wt · ${branchFor(linked, title)}`
+                  : linked
+                    ? 'needs a repo: pick a folder first'
+                    : 'next to the repo, on its own branch'}
               </span>
             </span>
           </label>

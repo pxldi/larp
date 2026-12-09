@@ -121,6 +121,7 @@ import {
 import { toast } from "sonner";
 import { WorkingLine } from "./WorkingLine";
 import { AccountTag, accountName, useAccounts } from "@/lib/accounts";
+import { useNoFolder } from "@/lib/nofolder";
 
 export interface PaneActions {
   sessions: Record<string, Session>;
@@ -1281,12 +1282,15 @@ function QuickStart({
   a: PaneActions;
 }) {
   const [text, setText] = useState("");
+  // As in the New session dialog: "No folder" (null) until a folder is picked.
   const [dir, setDir] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pictures = usePictureFiles();
   const earlyPaste = useEarlyPasteGuard();
-  const repo = dir ?? a.repos[0] ?? null;
-  const shown = a.repos.slice(0, big ? 6 : 4);
+  const boards = useBoards();
+  const noFolder = useNoFolder();
+  const repo = dir ?? noFolder?.path ?? null;
+  const shown = a.repos.slice(0, big ? 5 : 3);
   // A folder picked with "Choose folder …" shows as a chip of its own.
   const chips = dir && !shown.includes(dir) ? [dir, ...shown] : shown;
   const addFiles = async (files: File[]): Promise<void> => {
@@ -1303,14 +1307,22 @@ function QuickStart({
     setBusy(true);
     // "PROJ-123" alone starts the ticket workflow; anything else is the first prompt.
     const key = TICKET_KEY.test(t.toUpperCase()) ? t.toUpperCase() : undefined;
+    // With "No folder" a ticket goes to the folder it was last started in, if there is one.
+    const suggested =
+      key && !dir
+        ? await window.board
+            .claudeDirs(boards.boardFor(key)?.tracker.id ?? "", key, null)
+            .then((d) => d.suggested, () => null)
+        : null;
+    const where = dir ?? suggested ?? null;
     const first = firstPrompt(key ? `/ticket ${key}` : t, pictures.files);
     const s = await a.startIn(paneId, {
-      dir: repo,
+      dir: where ?? repo,
       key,
       prompt: first.prompt,
       name: first.name,
-      // A ticket gets its own worktree and branch next to the repo.
-      worktree: !!key,
+      // A ticket gets its own worktree and branch next to the repo; the projects folder is no repo.
+      worktree: !!key && !!where,
       title: key ? (a.ticketTitle(key) ?? undefined) : undefined,
     });
     if (s && first.send) void sendWhenReady(s, first.send.text, first.send.images);
@@ -1377,6 +1389,26 @@ function QuickStart({
           />
           <div className="flex items-center gap-1.5 pt-1 pb-0.5">
             <div className="flex min-w-0 flex-1 flex-wrap gap-1">
+              <Hint
+                label={
+                  noFolder
+                    ? `Runs in ${home(noFolder.path)}`
+                    : "Runs in your projects folder"
+                }
+              >
+                <button
+                  data-no-folder
+                  onClick={() => setDir(null)}
+                  className={[
+                    "rounded-full border px-2 py-0.5 text-[11.5px] transition-colors",
+                    dir === null
+                      ? "border-brand/60 bg-brand-soft text-fg"
+                      : "border-line text-fg-3 hover:text-fg-2",
+                  ].join(" ")}
+                >
+                  No folder
+                </button>
+              </Hint>
               {chips.map((r) => (
                 <Hint key={r} label={r}>
                 <button
@@ -1384,7 +1416,7 @@ function QuickStart({
                   onClick={() => setDir(r)}
                   className={[
                     "rounded-full border px-2 py-0.5 text-[11.5px] transition-colors",
-                    r === repo
+                    r === dir
                       ? "border-brand/60 bg-brand-soft text-fg"
                       : "border-line text-fg-3 hover:text-fg-2",
                   ].join(" ")}
