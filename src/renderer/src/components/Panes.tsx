@@ -321,11 +321,18 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
             <TabFor key={id} id={id} pane={pane} a={a} />
           ))}
         </div>
+        {/* The pane's buttons have a place of their own at the end of the strip, so no tab ever sits under them;
+            the strip scrolls before it reaches them. The place is as wide as the most buttons any tab of the pane
+            brings, so switching tabs does not resize the tabs. */}
         <div
+          data-pane-tools
+          style={{ minWidth: toolsWidth(pane, a, pane.view ?? defaultView) }}
           className={[
-            "absolute top-1 right-1.5 flex items-center gap-0.5 bg-gradient-to-l from-surface from-70% to-transparent pl-6 opacity-0 transition-opacity group-hover/pane:opacity-100",
+            "flex h-6 shrink-0 items-center justify-end gap-0.5 pl-1 transition-opacity",
             a.only ? "hidden" : "",
-            docked ? "opacity-100" : "",
+            docked
+              ? "opacity-100"
+              : "opacity-0 group-hover/pane:opacity-100 focus-within:opacity-100",
           ].join(" ")}
         >
           {s && (
@@ -427,6 +434,18 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
       </div>
     </section>
   );
+}
+
+/** Room for the pane's buttons: maximize and close, plus the side panel, crew and chat view buttons its tabs bring. */
+function toolsWidth(pane: Pane, a: PaneActions, view: View): number {
+  const sessions = pane.tabs.map((t) => a.sessions[t]).filter(Boolean);
+  const n =
+    2 +
+    (sessions.length ? 1 : 0) +
+    (sessions.some((x) => x.kind === "orchestrator") ? 1 : 0) +
+    (sessions.length && view === "terminal" ? 1 : 0);
+  // size-6 buttons, gap-0.5 between them, pl-1 before them.
+  return n * 24 + (n - 1) * 2 + 4;
 }
 
 const draftKey = (id: string): string => `wusel.draft.${id}`;
