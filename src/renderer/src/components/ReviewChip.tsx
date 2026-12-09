@@ -2,7 +2,7 @@
 // that review and scrolls to the comment.
 import { Hint } from '@/components/ui/tooltip'
 import { openReview, useReviews } from '@/lib/reviews'
-import { where } from '../../../../shared/review.mts'
+import { STATUS_LABEL, where } from '../../../../shared/review.mts'
 
 export function ReviewChip({ session, review, n, children }: { session: string; review: string; n: number; children?: React.ReactNode }) {
   const c = useReviews(session)
@@ -15,7 +15,7 @@ export function ReviewChip({ session, review, n, children }: { session: string; 
         c ? (
           <span className="block max-w-72">
             <span className="font-mono opacity-80">{where(c)}</span> · {c.kind}
-            {c.status === 'resolved' ? ' · resolved' : ''}
+            {c.status !== 'open' ? ` · ${STATUS_LABEL[c.status]}` : ''}
             <span className="mt-0.5 block">{body.length > 160 ? `${body.slice(0, 160)} …` : body}</span>
           </span>
         ) : null

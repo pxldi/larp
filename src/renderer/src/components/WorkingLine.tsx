@@ -6,6 +6,7 @@ import { ActivityLoader, kindOf, type ActivityKind } from './Activity'
 import { currentTurn, endedTurn, turnStartTime } from '../../../../shared/chat.mts'
 import { toolWords } from '../../../../shared/tool-phrases.mts'
 import { background } from '../../../../shared/background.mts'
+import { waitingAgents } from '../../../../shared/waiting.mts'
 import { RunInBackground } from './RunInBackground'
 
 type Tool = Extract<TranscriptItem, { k: 'tool' }>
@@ -71,7 +72,8 @@ export function detail(t: Tool): string | null {
 
 const dayClock = (iso: string): string => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
-const clock = (ms: number): string => {
+/** A duration as the working line and the subagent cards show it: "38s", "2m 05s", "1h 03m". */
+export const clock = (ms: number): string => {
   const s = Math.max(0, Math.floor(ms / 1000))
   if (s < 60) return `${s}s`
   const m = Math.floor(s / 60)
@@ -135,6 +137,8 @@ export function WorkingLine({
     return tool && done.has(tool.id) ? null : tool
   }, [items])
   const bg = useMemo(() => background(items), [items])
+  // Claude's turn ended and Claude Code waits for background agents to report back: no thinking, just waiting.
+  const waiting = useMemo(() => (busy ? 0 : waitingAgents(items)), [busy, items])
   useEffect(() => {
     if (busy) since.current = Date.now()
   }, [busy])
@@ -169,6 +173,8 @@ export function WorkingLine({
     ? ended
       ? `Worked for ${clock(ended.ms)}`
       : 'Done'
+    : waiting > 0
+    ? `Waiting for ${waiting} background agent${waiting === 1 ? '' : 's'}`
     : !fg
     ? bg.length === 1
       ? doing(bg[0].tool)
@@ -177,7 +183,7 @@ export function WorkingLine({
       ? doing(tool)
       : (claudeWord ?? 'Thinking')
   const more = !working ? null : !fg ? bg.map((b) => detail(b.tool) ?? doing(b.tool)).join('\n') : tool ? detail(tool) : word
-  const kind = working ? kindOf(fg ? (tool?.tool ?? null) : (bg[0]?.tool.tool ?? null)) : 'done'
+  const kind = waiting ? 'agent' : working ? kindOf(fg ? (tool?.tool ?? null) : (bg[0]?.tool.tool ?? null)) : 'done'
   if (working) lastClock.current = now - t0
   return (
     <AnimatePresence initial={false}>
@@ -205,7 +211,7 @@ export function WorkingLine({
                     animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
                     exit={{ opacity: 0, y: -8, filter: 'blur(2px)' }}
                     transition={{ duration: 0.24, ease: [0.2, 0, 0, 1] }}
-                    className={['truncate text-fg-2 transition-colors group-hover:text-fg', working ? 'shimmer' : ''].join(' ')}
+                    className={['truncate text-fg-2 transition-colors group-hover:text-fg', working && !waiting ? 'shimmer' : ''].join(' ')}
                   >
                     {label}
                   </motion.span>
@@ -221,7 +227,7 @@ export function WorkingLine({
               <button onClick={onStop} className="ml-auto shrink-0 text-[12px] text-fg-3 hover:text-fg">
                 Esc to stop
               </button>
-            ) : (
+            ) : waiting ? null : (
               <span className="ml-auto shrink-0 text-[12px] text-fg-3">in the background</span>
             )}
             {fg && tool && session && <RunInBackground key={tool.id} session={session} tool={tool.tool} at={tool.at} />}

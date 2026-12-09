@@ -36,11 +36,20 @@ async function userStatusLine(configDir: string | null | undefined): Promise<str
   }
 }
 
+/**
+ * The PreToolUse/PostToolUse status hook: a call means Claude works. A subagent's calls fire these hooks too, with
+ * its agent_id in the payload. A background agent works on after Claude's turn ended (Stop wrote "waiting"), so
+ * its calls must not make the session look busy again; they only end an "attention" (a prompt inside it answered).
+ */
+export const callHookCommand = (file: string): string =>
+  `if grep -q '"agent_id":"[^"]*","agent_type"'; then [ "$(cat '${file}' 2>/dev/null)" = attention ] || exit 0; fi; printf working > '${file}'`
+
 /** Hooks for exactly this claude process: they write its status into a file the daemon watches. */
 async function settings(s: Session, o: ClaudeOptions, role?: Role | null): Promise<string> {
   const id = s.id
   const file = join(STATE, `${id}.status`)
   const set = (st: Status) => [{ hooks: [{ type: 'command', command: `printf ${st} > '${file}'` }] }]
+  const callHook = [{ hooks: [{ type: 'command', command: callHookCommand(file) }] }]
   const path = join(STATE, `${id}.settings.json`)
   // Notification fires for permission prompts and questions, but also when a session just sits idle
   // ("Claude is waiting for your input"); only the former need me.
@@ -76,8 +85,8 @@ async function settings(s: Session, o: ClaudeOptions, role?: Role | null): Promi
   const hooks = {
     UserPromptSubmit: set('working'),
     // A helper's gated commands: the hook asks the daemon and exits 2 (blocked, message to Claude) while the gate is shut.
-    PreToolUse: [...set('working'), ...(r.gate ? [{ matcher: 'Bash', hooks: [{ type: 'command', command: r.gate, timeout: 15 }] }] : [])],
-    PostToolUse: [...set('working'), taskHook],
+    PreToolUse: [...callHook, ...(r.gate ? [{ matcher: 'Bash', hooks: [{ type: 'command', command: r.gate, timeout: 15 }] }] : [])],
+    PostToolUse: [...callHook, taskHook],
     Notification: notify,
     Stop: set('waiting'),
     // An orchestrator's compaction keeps the user's approvals and the plan; afterwards the roster comes back.

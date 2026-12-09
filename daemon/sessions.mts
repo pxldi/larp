@@ -1225,6 +1225,9 @@ export class Sessions {
       const reply = await this.cli(s).lastReply(s).catch(() => null)
       const asked = Date.parse(s.archiveAfterTurn!.at)
       if ((reply?.at && Date.parse(reply.at) >= asked) || Date.now() >= until) {
+        // A background agent still at work reports back in a turn of its own, and archiving would stop it: the
+        // archive waits for the end of that turn.
+        if (await this.cli(s).runningAgents(s).catch(() => 0)) return
         if (due()) this.archivedBySelf(s)
         return
       }

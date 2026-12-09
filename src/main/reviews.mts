@@ -3,7 +3,7 @@
 // No electron import, so node --test loads it.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { KINDS, type Review } from '../../shared/review.mts'
+import { KINDS, migrateReview, type Review, STATUSES } from '../../shared/review.mts'
 
 const SESSION = /^[\w.-]{1,200}$/
 
@@ -22,7 +22,7 @@ export function validReview(r: unknown): r is Review {
     !!x.range &&
     typeof x.range.from === 'string' &&
     Array.isArray(x.comments) &&
-    x.comments.every((c) => Number.isInteger(c?.n) && typeof c.path === 'string' && typeof c.body === 'string' && KINDS.includes(c.kind) && Array.isArray(c.lines)) &&
+    x.comments.every((c) => Number.isInteger(c?.n) && typeof c.path === 'string' && typeof c.body === 'string' && KINDS.includes(c.kind) && STATUSES.includes(c.status) && Array.isArray(c.lines)) &&
     !!x.viewed &&
     typeof x.viewed === 'object'
   )
@@ -43,20 +43,31 @@ export class ReviewStore {
     return join(this.dir, `${session}.json`)
   }
 
+  /** The file's entries as stored, and the ones this version reads, migrated. */
+  private async read(session: string): Promise<{ raw: unknown[]; list: Review[] }> {
+    try {
+      const raw = (JSON.parse(await readFile(this.file(session), 'utf8')) as { reviews?: unknown[] }).reviews ?? []
+      const list = raw.map(migrateReview).filter((r): r is Review => validReview(r))
+      return { raw, list: list.sort((a, b) => b.updated - a.updated) }
+    } catch {
+      return { raw: [], list: [] }
+    }
+  }
+
   /** The session's reviews, newest first. */
   async list(session: string): Promise<Review[]> {
-    try {
-      const raw = JSON.parse(await readFile(this.file(session), 'utf8')) as { reviews?: unknown[] }
-      return (raw.reviews ?? []).filter(validReview).sort((a, b) => b.updated - a.updated)
-    } catch {
-      return []
-    }
+    return (await this.read(session)).list
   }
 
   private change(session: string, f: (list: Review[]) => Review[]): Promise<void> {
     const prev = this.queue.get(session) ?? Promise.resolve()
     const next = prev.then(async () => {
-      const list = f(await this.list(session))
+      const cur = await this.read(session)
+      // Entries this version cannot read (a newer build's) are written back as they were, never dropped.
+      const known = new Set(cur.list.map((r) => r.id))
+      const kept = cur.raw.filter((x) => !known.has((x as Review)?.id) && !!x && typeof x === 'object')
+      const mine = f(cur.list)
+      const list = [...mine, ...(kept as Review[]).filter((x) => !mine.some((r) => r.id === x.id))]
       await mkdir(this.dir, { recursive: true })
       // Written next to it and renamed, so a crash never leaves half a file.
       const tmp = `${this.file(session)}.${process.pid}.tmp`

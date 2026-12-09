@@ -104,6 +104,57 @@ export function toolPhrase(tool: string, args: Record<string, unknown> = {}, run
   return mcp(tool, args) ?? (running ? RUNNING[tool] : undefined) ?? PHRASES[tool] ?? cap(words(tool))
 }
 
+const base = (p: unknown): string => str(p).split('/').pop() || str(p)
+const cut = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+/** The first line of a command, without the `cd <dir> &&` or `cd <dir>;` in front that says nothing. */
+const command = (c: string): string => c.trim().split('\n')[0].replace(/^(cd\s+\S+\s*(&&|;)\s*)+/, '')
+
+/**
+ * One call as a subagent card's activity line: the phrase plus what it works on, in one short line ("Reading
+ * stock.ts", "Searching for vitest"). A command reads as Claude's own description of it when it has one.
+ */
+export function activity(tool: string, args: Record<string, unknown> = {}, running = false): string {
+  const p = toolPhrase(tool, args, running)
+  switch (tool) {
+    case 'Bash': {
+      const what = str(args.description).trim().split('\n')[0]
+      if (what) return cut(what, 120)
+      const cmd = command(str(args.command))
+      return cmd ? `${p} ${cut(cmd, 80)}` : running ? 'Running a command' : 'Ran a command'
+    }
+    case 'Read':
+    case 'NotebookRead':
+    case 'Write':
+    case 'Edit':
+    case 'MultiEdit':
+    case 'NotebookEdit': {
+      const f = base(args.file_path ?? args.notebook_path)
+      return f ? `${p} ${f}` : p
+    }
+    case 'Grep':
+    case 'Glob': {
+      const pat = str(args.pattern).trim()
+      return pat ? `${p} ${cut(pat, 60)}` : p
+    }
+    case 'WebSearch': {
+      const q = str(args.query).trim()
+      return q ? `${p} for ${cut(q, 80)}` : p
+    }
+    case 'WebFetch':
+      try {
+        return `${running ? 'Reading' : 'Read'} ${new URL(str(args.url)).host}`
+      } catch {
+        return p
+      }
+    case 'Agent':
+    case 'Task': {
+      const d = str(args.description).trim()
+      return d ? `${p}: ${cut(d, 80)}` : p
+    }
+  }
+  return p
+}
+
 /** The phrase inside a sentence: lower-case, except where it starts with an MCP server's name. */
 export function toolPhraseInline(tool: string, args: Record<string, unknown> = {}): string {
   const p = toolPhrase(tool, args)
