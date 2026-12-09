@@ -1287,7 +1287,7 @@ function QuickStart({
   const boards = useBoards();
   const noFolder = useNoFolder();
   const repo = dir ?? noFolder?.path ?? null;
-  const shown = a.repos.slice(0, big ? 5 : 3);
+  const shown = a.repos.slice(0, big ? 6 : 4);
   // A folder picked with "Choose folder …" shows as a chip of its own.
   const chips = dir && !shown.includes(dir) ? [dir, ...shown] : shown;
   const addFiles = async (files: File[]): Promise<void> => {
@@ -1338,8 +1338,8 @@ function QuickStart({
               What should Claude do?
             </h2>
             <p className="mt-1 text-[12.5px] text-fg-3">
-              A ticket key like PROJ-123 starts the ticket workflow in its own
-              worktree.
+              A ticket key like PROJ-123 starts the ticket workflow, in its
+              own worktree once its repo is picked or known.
             </p>
           </div>
         )}
