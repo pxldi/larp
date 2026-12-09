@@ -263,6 +263,12 @@ body {
   user-select: text;
   overflow-wrap: anywhere;
 }
+/* The summary of a compaction: Claude Code's text, kept quieter than the conversation around it. */
+.chat-compact .chat-md {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
 .chat-md > * + * {
   margin-top: 0.6em;
 }
@@ -633,7 +639,6 @@ body {
   }
 }
 
-
 /* Text of something still running (the working line, a call row): its own colour, with a lighter band passing
    over it left to right every 2 s. The band is mixed from the text's colour, so hover colours keep it. */
 :root {
@@ -670,6 +675,7 @@ body {
   background-image: none;
   -webkit-text-fill-color: currentColor;
 }
+
 
 
 @keyframes pane-in {
