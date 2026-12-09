@@ -557,7 +557,7 @@ function About() {
         </Item>
       </Group>
       <div className="mt-6 flex items-center gap-1">
-        <Btn kind="ghost" className="h-7 px-2 text-[11.5px]" onClick={() => window.larp.openExternal('https://github.com/pxldi/wusel')}>
+        <Btn kind="ghost" className="h-7 px-2 text-[11.5px]" onClick={() => window.larp.openExternal('https://github.com/pxldi/larp')}>
           Source on GitHub
         </Btn>
       </div>
