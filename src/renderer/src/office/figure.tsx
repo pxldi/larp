@@ -216,9 +216,12 @@ export function BlobFigure({ kind, walker, id }: { kind: BlobKind; walker: Walke
             <rect x="75" y="80.2" width="50" height="1.4" rx="0.7" fill="#fff" opacity="0.35" />
             {/* The logo on the lid, or a globe while the session is on the web. */}
             <g className="o-logo">
-              <circle cx="98.4" cy="91.4" r="3.2" fill={BLOBS.clay.color} />
-              <circle cx="102.6" cy="88.3" r="2" fill={BLOBS.amber.color} />
-              <circle cx="103.5" cy="92.3" r="1.5" fill={BLOBS.blue.color} />
+              {/* The hat from build/larp.svg (brim, its top, the cone), in the icon's 1024-unit space. */}
+              <g transform="translate(100 90.4) scale(0.013) translate(-512 -492)">
+                <path d="M868 784C868 819.3 708.6 848 512 848C315.4 848 156 819.3 156 784C156 748.7 315.4 720 512 720C708.6 720 868 748.7 868 784Z" fill="#a95a3b" />
+                <path d="M163.3 771C196.8 741.9 340.2 720 512 720C683.8 720 827.2 741.9 860.7 771C827.2 800.1 683.8 822 512 822C340.2 822 196.8 800.1 163.3 771Z" fill="#c46f4c" />
+                <path d="M262 798C304 604 372 410 452 282C512 186 600 136 708 156C780 170 828 216 848 282C800 250 736 244 694 274C630 320 652 560 762 798Z" fill="#e08a65" />
+              </g>
             </g>
             <g className="o-only o-web">
               <circle cx="100" cy="90" r="6" fill={BLOBS.blue.color} />

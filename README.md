@@ -1,8 +1,13 @@
 <p align="center"><img src="build/larp.png" width="96" alt=""></p>
 
-<h1 align="center">LARP</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="build/wordmark-dark.svg">
+    <img src="build/wordmark-light.svg" height="40" alt="LARP">
+  </picture>
+</h1>
 
-<p align="center"><b>Live Agent Runtime Panel</b>: coding-agent sessions that keep running, next to the sprint board they belong to.</p>
+<p align="center"><b>Live Agent Runtime Panel</b>: agent sessions that keep running, side by side, next to your boards and pipelines.</p>
 
 ![LARP: board, ticket, and a session with its review subagent](docs/screenshots/overview.png)
 
@@ -105,8 +110,10 @@ That gives you `larp` (CLI), `larp-app` (the app), `larp.desktop` and `larp.serv
 An install that still has agentdash's state and config moves them over on the first start
 (`~/.local/state/agentdash` → `larp`, `~/.config/agentdash` → `larp`).
 
-The icon has one source, `build/larp.svg`. `scripts/icons.sh` renders it into `build/larp.png` (the
-window's icon) and `build/icons/<size>.png` (what install.sh puts into the icon theme).
+The icon has one source, `build/larp.svg`, and the wordmark one, `build/wordmark.svg` (in `currentColor`; the
+app draws it inline). `scripts/icons.sh` renders the icon into `build/larp.png` (the window's icon) and
+`build/icons/<size>.png` (what install.sh puts into the icon theme), and writes the wordmark in the two theme
+colours for this README.
 
 ### Renamed from wusel
 

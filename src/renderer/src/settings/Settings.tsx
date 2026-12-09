@@ -26,7 +26,8 @@ import { Group, Item } from './ui'
 import { Shortcuts } from './keys'
 import { ForgeSettings } from './forge'
 import { WebApps } from './webapps'
-import { APP_NAME, TAGLINE } from '../../../../shared/brand.mts'
+import { BrandIcon, Wordmark } from '@/components/Brand'
+import { TAGLINE } from '../../../../shared/brand.mts'
 
 export type { SettingsProps }
 
@@ -499,8 +500,15 @@ function About() {
   const or = (v: ReactNode, bone: string): ReactNode => (info ? <span className={fade}>{v}</span> : <Bone>{bone}</Bone>)
   return (
     <>
+      <div className="mb-5 flex items-center gap-4">
+        <BrandIcon size={64} />
+        <div className="flex flex-col gap-2 text-fg">
+          <Wordmark caps={26} />
+          <span className="text-[12px] font-medium tracking-[0.02em] text-fg-3">{TAGLINE}</span>
+        </div>
+      </div>
       <Group>
-        <Item label={APP_NAME} text={or(`${TAGLINE} · Electron ${info?.electron}`, `${TAGLINE} · Electron 45.6.1`)}>
+        <Item label="Version" text={or(`Electron ${info?.electron}`, 'Electron 45.6.1')}>
           <span className="font-mono text-[12.5px] text-fg tabular-nums">{or(info?.version, '0.1.0')}</span>
         </Item>
         <Item

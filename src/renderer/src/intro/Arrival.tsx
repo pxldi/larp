@@ -2,14 +2,14 @@
 // <App/>, which loads underneath from the first frame; the overlay never holds the app back.
 import { motion } from 'motion/react'
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import logo from '../../../../build/larp.svg'
 import { Kbd } from '@/components/ui/kbd'
 import { BlobStage, type Blobs, useBlobs } from './blobs'
-import { drop, findLogo, flyHome, settle, showTile } from './choreo'
+import { crown, drop, findLogo, flyHome, settle, showTile } from './choreo'
 import { KINDS } from './geometry'
 import { arrival, type Arrival as Mode, INTRO_KEY, TIMING } from './plan.mts'
 import { anim, ended } from './waapi'
-import { APP_NAME, TAGLINE } from '../../../../shared/brand.mts'
+import { TAGLINE } from '../../../../shared/brand.mts'
+import { Wordmark } from '@/components/Brand'
 
 /** What the onboarding steps get once "Get started" is pressed. */
 export interface SetupContext {
@@ -98,13 +98,17 @@ export function Arrival({ setup }: { setup?: Setup }) {
   return mode === 'intro' ? <Intro setup={setup} onDone={done} /> : <Loader onDone={done} />
 }
 
-/** Hide the real icon while the blobs fly onto it, then hand over. */
+/** Hide the real icon while the blobs fly onto it, then hand over. On the way they turn into the icon. */
 async function land(rig: Blobs, x: HTMLElement, y: HTMLElement, fromLanding = false): Promise<void> {
-  const target = findLogo(logo)
+  const target = findLogo()
   if (target) target.style.visibility = 'hidden'
   performance.mark('larp:fly')
   try {
-    await Promise.all([flyHome(rig, x, y, target, fromLanding), rig.tile && getComputedStyle(rig.tile).opacity === '1' ? null : showTile(rig, 320)])
+    await Promise.all([
+      flyHome(rig, x, y, target, fromLanding),
+      rig.tile && getComputedStyle(rig.tile).opacity === '1' ? null : showTile(rig, 320),
+      crown(rig, true, Math.round(TIMING.fly * 0.6))
+    ])
   } finally {
     if (target) target.style.visibility = ''
     performance.mark('larp:home')
@@ -184,7 +188,7 @@ function Loader({ onDone }: { onDone: () => void }) {
       <div ref={backdrop} className="absolute inset-0 bg-bg" />
       <div ref={y} className="relative">
         <div ref={x}>
-          <BlobStage rig={rig} size={120} tile={reduced} />
+          <BlobStage rig={rig} size={120} tile={reduced} hat={reduced} />
         </div>
       </div>
     </div>
@@ -233,6 +237,7 @@ function Intro({ setup, onDone }: { setup?: Setup; onDone: () => void }) {
       rig.smile('rest')
       rig.lookAt(null)
       void showTile(rig, 260)
+      void crown(rig, true, 260)
       setPhase('welcome')
     }
     // Hidden until their turn; their drop takes over from there.
@@ -272,6 +277,8 @@ function Intro({ setup, onDone }: { setup?: Setup; onDone: () => void }) {
         await cheer
         if (!alive) return
         alive = false
+        // The blobs become the app icon for the welcome.
+        void crown(rig, true, 420)
         performance.mark('larp:welcome')
         setPhase('welcome')
       } catch {
@@ -338,6 +345,7 @@ function Intro({ setup, onDone }: { setup?: Setup; onDone: () => void }) {
     const shown = reveal(backdrop.current!, TIMING.settle + TIMING.fly)
     root.current!.style.pointerEvents = 'none'
     rig.idle(false)
+    void crown(rig, true, TIMING.settle + 120)
     await settle(rig, TIMING.settle)
     await Promise.all([land(rig, x.current!, y.current!), shown])
     onDone()
@@ -347,6 +355,8 @@ function Intro({ setup, onDone }: { setup?: Setup; onDone: () => void }) {
     if (phaseRef.current !== 'welcome') return
     if (!reduced) await rig.react('cheer')
     if (setup) {
+      // The blobs come out of the icon again to follow the steps.
+      if (!reduced) void crown(rig, false, 300)
       setSmall(true)
       setPhase('setup')
     } else void leave()
@@ -376,17 +386,17 @@ function Intro({ setup, onDone }: { setup?: Setup; onDone: () => void }) {
             animate={small ? { scale: 0.56, marginTop: -39, marginBottom: -39 } : { scale: 1, marginTop: 0, marginBottom: 0 }}
             transition={{ duration: 0.5, ease: [0.2, 0.7, 0.3, 1] }}
           >
-            <BlobStage rig={rig} size={176} tile={reduced} />
+            <BlobStage rig={rig} size={176} tile={reduced} hat={reduced} />
           </motion.div>
         </div>
       </div>
       <div className={`relative flex flex-col items-center ${small ? 'mt-4' : 'mt-7 min-h-[150px]'}`}>
         {(phase === 'welcome' || phase === 'leaving') && (
           <>
-            <motion.h1 {...fade(0)} className="text-[30px] font-semibold tracking-[-0.03em] text-fg">
-              {APP_NAME}
+            <motion.h1 {...fade(0)} className="text-fg">
+              <Wordmark caps={30} />
             </motion.h1>
-            <motion.p {...fade(0.04)} className="mt-0.5 text-[12px] font-medium tracking-[0.02em] text-fg-3">
+            <motion.p {...fade(0.04)} className="mt-2 text-[12px] font-medium tracking-[0.02em] text-fg-3">
               {TAGLINE}
             </motion.p>
             <motion.p {...fade(0.08)} className="mt-1.5 max-w-[420px] text-balance text-center text-[13.5px] leading-relaxed text-fg-2">

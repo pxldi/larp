@@ -41,7 +41,7 @@ cat > "$apps/larp.desktop" <<DESKTOP
 [Desktop Entry]
 Name=LARP
 GenericName=Live Agent Runtime Panel
-Comment=Coding-agent sessions that keep running
+Comment=Agent sessions that keep running
 Exec=$bin/larp-app %U
 Icon=larp
 Type=Application

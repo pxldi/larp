@@ -98,10 +98,20 @@ export function showTile(rig: Blobs, ms: number, delay = 0): Promise<void> {
   )
 }
 
-/** The title bar's LARP icon: the <img> App renders with the same file. */
-export function findLogo(src: string): HTMLImageElement | null {
-  for (const img of Array.from(document.images)) if (img.getAttribute('src') === src && !img.closest('[data-arrival]')) return img
-  return null
+/** Fade the app icon in over the blobs, or out again. The icon's tile is the blobs' tile, so only the
+ * blobs turn into the hat. */
+export function crown(rig: Blobs, on: boolean, ms: number): Promise<void> {
+  const hat = rig.hat
+  if (!hat) return Promise.resolve()
+  const from = getComputedStyle(hat).opacity
+  for (const a of hat.getAnimations()) a.cancel()
+  hat.style.opacity = on ? '1' : '0'
+  return ended(anim(hat, [{ opacity: from }, { opacity: on ? 1 : 0 }], { duration: ms, easing: 'ease-in-out', fill: 'none' }))
+}
+
+/** The title bar's LARP icon. About and the welcome screen show the same file, so it is found by its mark. */
+export function findLogo(): HTMLImageElement | null {
+  return document.querySelector<HTMLImageElement>('img[data-logo="titlebar"]')
 }
 
 /** Fly the stage onto `logo` (a hop off, an arc up, shrinking to its size). `x` and `y` are the two

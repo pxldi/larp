@@ -46,7 +46,7 @@ import { openCount } from '../../../shared/review.mts'
 import { Settings as SettingsDialog } from './settings/Settings'
 import { openSettings } from './settings/store'
 import * as SidePanel from './lib/sidepanel'
-import logo from '../../../build/larp.svg'
+import { BrandIcon, Wordmark } from './components/Brand'
 import { DragLayer } from './components/DragLayer'
 import { TicketGhost } from './components/TicketGhost'
 import { UsageMeter } from './components/UsageMeter'
@@ -969,9 +969,9 @@ export function App() {
             <PanelLeft size={14} />
           </button>
         </Hint>
-        <span className="flex items-center gap-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-fg-2">
-          <img src={logo} alt="" className="size-[18px]" draggable={false} />
-          {APP_NAME}
+        <span className="flex items-center gap-1.5 text-fg">
+          <BrandIcon size={24} data-logo="titlebar" />
+          <Wordmark caps={16} />
         </span>
         {online === false && <span className="text-[11.5px] font-medium text-[var(--bad-text)]">· daemon offline</span>}
         <div className="no-drag ml-auto flex items-center gap-1.5">
