@@ -106,7 +106,7 @@ export function Reader({ s, file, recent, onBack }: { s: Session; file: OpenFile
           md && !source ? (
             <MarkdownView s={s} path={view.path} text={view.text} />
           ) : (
-            <CodeView key={view.path} text={view.text} lang={langOf(view.path)} line={file.line} at={file.at} />
+            <CodeView key={view.path} text={view.text} lang={langOf(view.path)} line={file.line} end={file.end ?? null} at={file.at} />
           )
         ) : view.kind === 'image' ? (
           <ImageView url={view.url} size={view.size} />
@@ -187,8 +187,9 @@ function CopyPath({ path }: { path: string }) {
 const LH = 19
 const OVERSCAN = 40
 
-/** Code with line numbers, highlighted, drawn only around what is visible; scrolled so `line` sits near the top. */
-function CodeView({ text, lang, line, at }: { text: string; lang: string | null; line: number | null; at: number }) {
+/** Code with line numbers, highlighted, drawn only around what is visible; scrolled so `line` sits near the top.
+ * `end` marks the lines from `line` to it. */
+function CodeView({ text, lang, line, end = null, at }: { text: string; lang: string | null; line: number | null; end?: number | null; at: number }) {
   const lines = useMemo(() => highlightLines(text.replace(/\n$/, ''), lang), [text, lang])
   const box = useRef<HTMLDivElement>(null)
   const [win, setWin] = useState({ top: 0, height: 800 })
@@ -221,7 +222,7 @@ function CodeView({ text, lang, line, at }: { text: string; lang: string | null;
           {lines.slice(first, last).map((toks, i) => {
             const n = first + i + 1
             return (
-              <div key={n} data-line={n} className={['rl', n === line ? 'rl-hit' : ''].join(' ')} style={{ height: LH }}>
+              <div key={n} data-line={n} className={['rl', n === line || (line != null && end != null && n > line && n <= end) ? 'rl-hit' : ''].join(' ')} style={{ height: LH }}>
                 <span className="rl-n" style={{ width: `${gutter + 2}ch` }}>
                   {n}
                 </span>

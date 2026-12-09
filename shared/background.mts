@@ -55,16 +55,16 @@ export function bgControl(o: { tool: string; startedAt: number; shownAt: number;
 type Tool = Extract<TranscriptItem, { k: 'tool' }>
 
 /** Commands and agents Claude left running in the background that have not reported back yet. */
-export function background(items: TranscriptItem[], now = Date.now()): { tool: Tool; at: number }[] {
+export function background(items: TranscriptItem[], now = Date.now()): { tool: Tool; at: number; task: string }[] {
   const calls = new Map<string, Tool>()
-  const open = new Map<string, { tool: Tool; at: number }>()
+  const open = new Map<string, { tool: Tool; at: number; task: string }>()
   for (const it of items) {
     if (it.k === 'tool') calls.set(it.id, it)
     else if (it.k === 'result') {
       const t = calls.get(it.id)
       if (!t) continue
       const task = backgroundId(it, t.tool)
-      if (task) open.set(task, { tool: t, at: Date.parse(t.at) })
+      if (task) open.set(task, { tool: t, at: Date.parse(t.at), task })
     } else if (it.k === 'user' && it.text.includes('<task-notification>')) {
       const task = it.text.match(/<task-id>([^<]+)<\/task-id>/)?.[1]
       const use = it.text.match(/<tool-use-id>([^<]+)<\/tool-use-id>/)?.[1]

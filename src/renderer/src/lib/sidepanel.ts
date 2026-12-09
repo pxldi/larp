@@ -14,6 +14,8 @@ const TABS: SideTab[] = ['changes', 'browser', 'files', 'terminal', 'tasks']
 export interface OpenFile {
   path: string
   line: number | null
+  /** The last line of a range to mark, from a show_in_panel card. */
+  end?: number | null
   /** Changes on every open, so a second click on the same link scrolls again. */
   at: number
 }
@@ -57,6 +59,8 @@ export interface SideState {
   reviewing: boolean
   /** A comment to scroll to, from an R chip in the chat. */
   jump: { review: string; n: number; at: number } | null
+  /** The task Tasks marks, from a show_in_panel card: a background task's, subagent's or helper's id. */
+  task?: { id: string; at: number } | null
 }
 
 export const SIDE_MIN = 280
@@ -149,12 +153,12 @@ export function useSide(id: string | null | undefined): SideState | null {
 }
 
 /** Show a file in the session's reader, scrolled to the line. A popped-out panel is brought to the front. */
-export function openFile(session: string, path: string, line: number | null): void {
+export function openFile(session: string, path: string, line: number | null, end: number | null = null): void {
   setSide(session, (s) => ({
     open: true,
     tab: 'files',
     tree: false,
-    file: { path, line, at: Date.now() },
+    file: { path, line, end, at: Date.now() },
     recent: [path, ...s.recent.filter((p) => p !== path)].slice(0, 12)
   }))
   dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))

@@ -5,6 +5,7 @@
 
 import type { RangePick, ReviewRange, Rev, Vcs } from './review.mts'
 import type { FindResult, TreeData } from './tree.mts'
+import { panelCallArgs } from './panel.mts'
 
 /** A file reference as the chat writes it: `src/a.ts`, `src/a.ts:42`, `src/a.ts:42:7`, `a.md#L12`, `file:///x`. */
 export interface FileRef {
@@ -71,11 +72,12 @@ export function hrefRef(href: string | null | undefined): FileRef | null {
  * The paths a transcript item mentions as the chat shows them: words in a prompt or an answer, and the file
  * arguments of a tool call. Not tool output: a `find` or a fetched page lists paths nobody linked.
  */
-export function mentionedPaths(item: { k: string; text?: unknown; args?: unknown }): string[] {
+export function mentionedPaths(item: { k: string; text?: unknown; args?: unknown; tool?: unknown }): string[] {
   const out: string[] = []
   if ((item.k === 'assistant' || item.k === 'user') && typeof item.text === 'string') for (const r of findRefs(item.text)) out.push(r.path)
   if (item.k === 'tool' && item.args && typeof item.args === 'object') {
-    const a = item.args as Record<string, unknown>
+    // agy logs an MCP call's arguments inside the call (a show_in_panel card's path).
+    const a = (typeof item.tool === 'string' && panelCallArgs({ tool: item.tool, args: item.args as Record<string, unknown> })) || (item.args as Record<string, unknown>)
     for (const k of ['file_path', 'notebook_path', 'path'])
       if (typeof a[k] === 'string' && a[k]) out.push(a[k] as string)
   }
