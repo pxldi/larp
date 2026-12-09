@@ -7,10 +7,10 @@
 //        POST   /sessions/:id/restart     -> Session   (the CLI again, resumed: settings apply, conversation stays)
 //        GET    /agents                   -> AgentInfo[]   (the CLIs a session can run, and whether they are installed)
 //        GET    /agents/agy/usage         -> AccountUsage | null   (Antigravity's quota from `agy usage`; null: not installed)
-//        GET    /schnipsel-mcp            -> {connection}   (schnipsel's tools for sessions: {url, via} or null)
-//        PUT    /schnipsel-mcp            {url, grant, tokens} | {url, token} -> {connection}
-//        DELETE /schnipsel-mcp            -> {connection: null}   (ends the login)
-//        GET    /schnipsel-mcp/tools      -> {tools}   POST /schnipsel-mcp/call {name, arguments} -> MCP result
+//        GET    /quest-mcp            -> {connection}   (QUEST's tools for sessions: {url, via} or null)
+//        PUT    /quest-mcp            {url, grant, tokens} | {url, token} -> {connection}
+//        DELETE /quest-mcp            -> {connection: null}   (ends the login)
+//        GET    /quest-mcp/tools      -> {tools}   POST /quest-mcp/call {name, arguments} -> MCP result
 //        GET    /version                  -> {version, startedAt}   (the install it runs from)
 //        GET    /config                   -> DaemonConfig
 //        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, delegation?, sharedGates?, approve?} -> DaemonConfig

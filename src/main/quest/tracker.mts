@@ -1,4 +1,4 @@
-// A schnipsel board (API v1) as a wusel tracker: one board of one project, its cards and sub-tasks, kept live
+// A QUEST board (API v1) as a wusel tracker: one board of one project, its cards and sub-tasks, kept live
 // over the WebSocket. No Electron in here: fetch, the socket and image shrinking can be swapped (tests do).
 import WebSocket from 'ws'
 import type {
@@ -9,19 +9,19 @@ import type {
   Comment,
   Issue,
   Person,
-  SchnipselProbe,
+  QuestProbe,
   SessionLink,
   Tracker,
   TrackerCapabilities,
   TrackerCursors
 } from '../../../shared/board.ts'
 import { cursorFrame, type CursorMessage } from '../../../shared/cursors.mts'
-import { needsLogin, OAuthError } from '../../../shared/schnipsel-oauth.mts'
+import { needsLogin, OAuthError } from '../../../shared/quest-oauth.mts'
 import type * as S from './api.mts'
 import { catchUp, EventLog, LiveFeed, type SocketLike } from './events.mts'
 import { byOthers, columnsOf, toActivity, toAttachment, toChecklists, toComment, toIssue, type MapContext } from './map.mts'
 
-export interface SchnipselOptions {
+export interface QuestOptions {
   id: string
   name: string
   /** The web UI's URL ("https://kanban.example.com"); the API is under /api/v1. */
@@ -48,11 +48,11 @@ export interface TokenProvider {
 
 const IMAGE = /^image\/(png|jpeg|gif|webp)$/
 const MAX_IMAGE = 400_000
-/** schnipsel takes files up to 25 MB. */
+/** QUEST takes files up to 25 MB. */
 const MAX_FILE = 26_000_000
 
 /** GET /projects with a token: who it is and every board it can see (the settings form uses this). */
-export async function probe(url: string, token: string | TokenProvider, f: typeof fetch = fetch): Promise<SchnipselProbe> {
+export async function probe(url: string, token: string | TokenProvider, f: typeof fetch = fetch): Promise<QuestProbe> {
   const api = new Api(url.replace(/\/+$/, ''), token, f)
   const [me, projects] = await Promise.all([api.get<S.Me>('/me'), api.get<S.ProjectWithBoards[]>('/projects')])
   return {
@@ -100,9 +100,9 @@ class Api {
         signal: AbortSignal.timeout(20_000)
       })
     } catch (e) {
-      if (needsLogin(e)) throw new Error('The schnipsel login has ended. Open Settings → Boards, remove the board and add it again.')
+      if (needsLogin(e)) throw new Error('The QUEST login has ended. Open Settings → Boards, remove the board and add it again.')
       if (e instanceof OAuthError) throw e
-      throw new Error(`schnipsel at ${this.url} not reachable: ${(e as Error).message}`)
+      throw new Error(`QUEST at ${this.url} not reachable: ${(e as Error).message}`)
     }
     if (!res.ok) {
       const text = await res.text().catch(() => '')
@@ -112,7 +112,7 @@ class Api {
       } catch {
         /* not an ApiError */
       }
-      throw new Error(res.status === 401 ? `schnipsel refused the token (${msg})` : `schnipsel ${res.status}: ${msg}`)
+      throw new Error(res.status === 401 ? `QUEST refused the token (${msg})` : `QUEST ${res.status}: ${msg}`)
     }
     return (res.status === 204 ? undefined : await res.json()) as T
   }
@@ -120,7 +120,7 @@ class Api {
   /** Bytes of any file on the server (an attachment), with the token. */
   async file(path: string): Promise<{ data: Buffer; type: string } | null> {
     const res = await this.send(`${this.url}/api/v1${path}`, { signal: AbortSignal.timeout(60_000) })
-    if (!res.ok) throw new Error(`schnipsel ${res.status}`)
+    if (!res.ok) throw new Error(`QUEST ${res.status}`)
     const data = Buffer.from(await res.arrayBuffer())
     if (data.length > MAX_FILE) return null
     return { data, type: (res.headers.get('content-type') ?? 'application/octet-stream').split(';')[0] }
@@ -142,15 +142,15 @@ class Api {
   }
 }
 
-export class SchnipselTracker implements Tracker {
-  readonly kind = 'schnipsel'
+export class QuestTracker implements Tracker {
+  readonly kind = 'quest'
   readonly id: string
   readonly name: string
   readonly site: string
   readonly prefixes: string[]
   readonly issueUrl: string
   readonly capabilities: TrackerCapabilities = { confluence: false, checklists: true, archive: true, attachments: true, cursors: true }
-  #o: SchnipselOptions
+  #o: QuestOptions
   #api: Api
   #me: S.Me | null = null
   #board: S.BoardSnapshot | null = null
@@ -187,7 +187,7 @@ export class SchnipselTracker implements Tracker {
     this.#feed?.join(this.#showing ? this.#boardId : null)
   }
 
-  constructor(o: SchnipselOptions) {
+  constructor(o: QuestOptions) {
     this.#o = o
     this.id = o.id
     this.name = o.name
@@ -208,13 +208,13 @@ export class SchnipselTracker implements Tracker {
     if (this.#boardId != null) return this.#boardId
     const projects = await this.#api.get<S.ProjectWithBoards[]>('/projects')
     const first = projects.find((p) => p.boards.length)?.boards[0]
-    if (!first) throw new Error('No board on this schnipsel server that the token can see')
+    if (!first) throw new Error('No board on this QUEST server that the token can see')
     this.#boardId = first.id
     return first.id
   }
 
   /** An event of the board this tracker shows (or of its project as a whole, like a new member). */
-  #ours(e: S.SchnipselEvent): boolean {
+  #ours(e: S.QuestEvent): boolean {
     const b = this.#board
     if (!b) return e.boardId === this.#boardId
     return e.projectKey === b.project.key && (e.boardId === b.board.id || e.boardId === null)
@@ -233,7 +233,7 @@ export class SchnipselTracker implements Tracker {
         (s) => this.#api.get<S.EventsPage>(`/events?since=${s}&project=${encodeURIComponent(board.project.key)}&limit=1000`),
         since
       ).catch((e: Error) => {
-        this.#o.log?.(`schnipsel ${this.id}: catch-up failed: ${e.message}`)
+        this.#o.log?.(`QUEST ${this.id}: catch-up failed: ${e.message}`)
         return null
       })
       if (r) this.log.add(r.events.filter((e) => this.#ours(e)))
@@ -373,7 +373,7 @@ export class SchnipselTracker implements Tracker {
     await this.#api.req<S.CardDetail>('DELETE', `/cards/${key}`)
   }
 
-  /** schnipsel shows the session and its branch on the card. Adding the same link twice is a no-op there. */
+  /** QUEST shows the session and its branch on the card. Adding the same link twice is a no-op there. */
   async linkSession(key: string, s: SessionLink): Promise<void> {
     await this.#api.req<S.Link>('POST', `/cards/${key}/links`, { kind: 'session', ref: s.id, title: s.name })
     if (s.branch) await this.#api.req<S.Link>('POST', `/cards/${key}/links`, { kind: 'branch', ref: s.branch })
@@ -381,7 +381,7 @@ export class SchnipselTracker implements Tracker {
 
   async sessionPrompt(key: string): Promise<string> {
     const d = await this.#api.get<S.CardDetail>(`/cards/${key}`)
-    const parts = [`Work on the schnipsel card ${key}: ${d.title}`, `${this.site}/${key}`]
+    const parts = [`Work on the QUEST card ${key}: ${d.title}`, `${this.site}/${key}`]
     if (d.description.trim()) parts.push(d.description.trim())
     const open = d.checklists.flatMap((l) => l.items.filter((i) => !i.done).map((i) => `- [ ] ${i.text}`))
     if (open.length) parts.push(`Open checklist items:\n${open.join('\n')}`)

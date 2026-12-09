@@ -518,16 +518,16 @@ export function runMcp(): void {
         })
       if (m.method === 'ping') return reply({})
       if (m.method === 'tools/list') {
-        // schnipsel's tools when the user connected it for sessions (Setup in the app).
-        const extra = await api<{ tools: unknown[] }>('GET', '/schnipsel-mcp/tools').then((r) => r.tools, () => [])
+        // QUEST's tools when the user connected it for sessions (Setup in the app).
+        const extra = await api<{ tools: unknown[] }>('GET', '/quest-mcp/tools').then((r) => r.tools, () => [])
         const m = await mine()
         return reply({ tools: [...toolsFor(m.kind, m.delegation), ...extra] })
       }
       if (m.method === 'tools/call') {
         const name = String(m.params?.name ?? '')
-        if (name.startsWith('schnipsel_')) {
+        if (name.startsWith('quest_')) {
           try {
-            return reply(await api('POST', '/schnipsel-mcp/call', { name, arguments: m.params?.arguments ?? {} }))
+            return reply(await api('POST', '/quest-mcp/call', { name, arguments: m.params?.arguments ?? {} }))
           } catch (e) {
             return reply({ content: [{ type: 'text', text: (e as Error).message }], isError: true })
           }

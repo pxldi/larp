@@ -7,14 +7,14 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { BoardData, JiraAddRequest, JiraProbe, SchnipselAddRequest, SchnipselProbe, Tracker, TrackerCapabilities } from '../../../shared/board'
+import type { BoardData, JiraAddRequest, JiraProbe, QuestAddRequest, QuestProbe, Tracker, TrackerCapabilities } from '../../../shared/board'
 import {
   DEFAULT_PROJECTS_DIR,
   freeId,
   isJira,
-  isSchnipsel,
+  isQuest,
   parseTrackersFile,
-  type SchnipselTrackerConfig,
+  type QuestTrackerConfig,
   sprintJqlFor,
   type TrackerConfig,
   withoutTracker,
@@ -22,13 +22,14 @@ import {
 } from '../../../shared/trackers-config.mts'
 import { DEMO, DEMO_MAIN, DEMO_SIDE, DemoTracker } from '../jira/demo'
 import { JiraTracker } from '../jira/jira'
-import { probe, SchnipselTracker, type TokenProvider } from '../schnipsel/tracker.mts'
-import { type Grant, loopbackLogin, revoke, TokenSource, type TokenSet } from '../../../shared/schnipsel-oauth.mts'
+import { probe, QuestTracker, type TokenProvider } from '../quest/tracker.mts'
+import { type Grant, loopbackLogin, revoke, TokenSource, type TokenSet } from '../../../shared/quest-oauth.mts'
 import {
   boardDataDir,
   expandHome,
   extDataDir,
   migrateJiradash,
+  migrateSchnipsel,
   type Paths,
   paths,
   readSecrets,
@@ -116,9 +117,9 @@ function shrink(data: Buffer, type: string): { data: Buffer; type: string } | nu
   return type === 'image/jpeg' ? { data: small.toJPEG(80), type } : { data: small.toPNG(), type: 'image/png' }
 }
 
-function schnipsel(cfg: SchnipselTrackerConfig, token: string | TokenProvider, p: Paths): SchnipselTracker {
+function questTracker(cfg: QuestTrackerConfig, token: string | TokenProvider, p: Paths): QuestTracker {
   const file = join(boardDataDir(p), `${cfg.id}.cursor`)
-  return new SchnipselTracker({
+  return new QuestTracker({
     ...cfg,
     token,
     shrink,
@@ -137,25 +138,25 @@ function schnipsel(cfg: SchnipselTrackerConfig, token: string | TokenProvider, p
 }
 
 async function make(cfg: TrackerConfig, p: Paths): Promise<Tracker> {
-  if (!isJira(cfg) && !isSchnipsel(cfg))
+  if (!isJira(cfg) && !isQuest(cfg))
     return new BrokenTracker(cfg, `This version of wusel does not know the tracker kind "${cfg.kind}" yet`)
-  if (isSchnipsel(cfg) && cfg.auth === 'oauth') {
+  if (isQuest(cfg) && cfg.auth === 'oauth') {
     const src = await sourceFor(cfg.url)
-    return src ? schnipsel(cfg, src, p) : new BrokenTracker(cfg, `Not logged in to ${cfg.url}. Open Settings → Boards, remove it and add it again.`)
+    return src ? questTracker(cfg, src, p) : new BrokenTracker(cfg, `Not logged in to ${cfg.url}. Open Settings → Boards, remove it and add it again.`)
   }
   const token =
     (await secret(cfg.id, 'token')) ??
     (cfg.tokenFile ? await readFile(expandHome(cfg.tokenFile, p.home), 'utf8').then((s) => s.trim(), () => null) : null)
   if (!token) return new BrokenTracker(cfg, `No API token for ${cfg.name} (${cfg.id})`)
-  return isJira(cfg) ? new JiraTracker(cfg, token) : schnipsel(cfg, token, p)
+  return isJira(cfg) ? new JiraTracker(cfg, token) : questTracker(cfg, token, p)
 }
 
 // ---- Logins and adding trackers (the setup steps).
 
-/** Where a schnipsel login is kept: one per server URL, shared by every board on it. */
+/** Where a QUEST login is kept: one per server URL, shared by every board on it. */
 const grantKey = (url: string): string => `oauth:${url}`
 const grantFile = (p: Paths, url: string): string =>
-  join(p.config, 'wusel/schnipsel-oauth', `${new URL(url).host.replace(/[^\w.-]/g, '_')}.json`)
+  join(p.config, 'wusel/quest-oauth', `${new URL(url).host.replace(/[^\w.-]/g, '_')}.json`)
 
 async function saveGrant(g: Grant): Promise<void> {
   const p = paths()
@@ -178,7 +179,7 @@ async function loadGrant(url: string): Promise<Grant | null> {
   }
 }
 
-/** One token source per schnipsel URL in this process: two holders of one refresh token would end the login. */
+/** One token source per QUEST URL in this process: two holders of one refresh token would end the login. */
 const sources = new Map<string, TokenSource>()
 
 async function sourceFor(url: string): Promise<TokenSource | null> {
@@ -195,10 +196,10 @@ async function sourceFor(url: string): Promise<TokenSource | null> {
 const logins = new Map<string, { grant: Grant; tokens: TokenSet }>()
 
 /**
- * Log in to a schnipsel server in the browser and return a handle plus what the login sees. The grant is kept
+ * Log in to a QUEST server in the browser and return a handle plus what the login sees. The grant is kept
  * only when a board of it is added. A new login replaces the URL's old one (its boards use the new one).
  */
-export async function schnipselLogin(rawUrl: string, open: (url: string) => void | Promise<void>, signal?: AbortSignal): Promise<{ login: string; probe: SchnipselProbe }> {
+export async function questLogin(rawUrl: string, open: (url: string) => void | Promise<void>, signal?: AbortSignal): Promise<{ login: string; probe: QuestProbe }> {
   if (DEMO) throw new Error('Not in demo mode')
   const url = cleanUrl(rawUrl)
   const r = await loopbackLogin({ url, name: 'wusel', open, signal })
@@ -248,10 +249,10 @@ async function freePrefix(prefix: string): Promise<string[]> {
 }
 
 /**
- * Add a schnipsel board to trackers.json and return it running. With `token` the token goes to the keyring (or a
+ * Add a QUEST board to trackers.json and return it running. With `token` the token goes to the keyring (or a
  * file of its own without one); with `login` the browser login is kept for the board's URL.
  */
-export async function addSchnipsel(req: SchnipselAddRequest): Promise<Tracker> {
+export async function addQuest(req: QuestAddRequest): Promise<Tracker> {
   if (DEMO) throw new Error('Not in demo mode')
   const url = cleanUrl(req.url)
   const login = req.login ? logins.get(req.login) : null
@@ -261,7 +262,7 @@ export async function addSchnipsel(req: SchnipselAddRequest): Promise<Tracker> {
   const found = (await probe(url, login ? login.tokens.accessToken : token!)).boards.find((b) => b.id === Number(req.board))
   if (!found) throw new Error(`This login does not see board ${req.board}`)
   const entry: Record<string, unknown> = {
-    kind: 'schnipsel',
+    kind: 'quest',
     name: String(req.name || '').trim() || found.project,
     url,
     board: found.id,
@@ -274,7 +275,7 @@ export async function addSchnipsel(req: SchnipselAddRequest): Promise<Tracker> {
     sources.set(url, new TokenSource({ grant: login.grant, tokens: login.tokens, save: saveGrant }))
     logins.delete(req.login!)
   }
-  return make(await writeTracker('schnipsel', entry, token), paths())
+  return make(await writeTracker('quest', entry, token), paths())
 }
 
 async function jiraGet<T>(site: string, email: string, token: string, path: string): Promise<T> {
@@ -345,6 +346,12 @@ export async function loadSetup(): Promise<Setup> {
   } catch (e) {
     return { ...base, error: `Moving jiradash's config failed: ${(e as Error).message}` }
   }
+  try {
+    const ids = await migrateSchnipsel(p)
+    if (ids) console.log(`board: schnipsel boards are QUEST boards now (ids: ${JSON.stringify(ids)})`)
+  } catch (e) {
+    return { ...base, error: `Renaming the schnipsel boards to QUEST failed: ${(e as Error).message}` }
+  }
   if (!existsSync(trackersPath(p))) return { ...base, error: null }
   let file
   try {
@@ -358,7 +365,7 @@ export async function loadSetup(): Promise<Setup> {
 
 /**
  * Take a tracker out of trackers.json and drop what wusel itself stored for it: its keyring secret, a token
- * file wusel wrote, and the schnipsel login of its URL once no other board uses that login. A token file the
+ * file wusel wrote, and the QUEST login of its URL once no other board uses that login. A token file the
  * person pointed at stays, so does the board's cache.
  */
 export async function removeTracker(id: string): Promise<void> {

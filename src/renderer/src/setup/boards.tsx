@@ -1,14 +1,14 @@
-// Step 4: the boards. schnipsel logs in through the browser (a personal token still works), Jira takes site,
+// Step 4: the boards. QUEST logs in through the browser (a personal token still works), Jira takes site,
 // email and API token. Both test the connection, then the board to show is picked and added at once. The
 // settings' Boards section uses the same forms (AddBoards).
 import { ArrowRight, Check, KanbanSquare, SquareKanban } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
-import type { JiraProbe, SchnipselProbe, TrackerInfo } from '../../../../shared/board'
+import type { JiraProbe, QuestProbe, TrackerInfo } from '../../../../shared/board'
 import { cn } from '@/lib/utils'
 import { Badge, Btn, errText, ErrorText, Field, Foot, Head, type Nav, Pick, Row, useLook } from './parts'
 
-export type Kind = 'schnipsel' | 'jira'
+export type Kind = 'quest' | 'jira'
 
 const reveal = {
   initial: { opacity: 0, height: 0 },
@@ -26,7 +26,7 @@ export function BoardsStep({ nav }: { nav: Nav }) {
   return (
     <>
       <Head title="Your boards">
-        wusel shows your tickets next to the sessions. Pick where they are: schnipsel, Jira or both.
+        wusel shows your tickets next to the sessions. Pick where they are: QUEST, Jira or both.
       </Head>
       {have.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-1.5">
@@ -52,15 +52,15 @@ export function AddBoards({ className, start = [] }: { className?: string; start
   return (
     <>
       <div className="grid grid-cols-2 gap-2">
-        <Choice on={kinds.includes('schnipsel')} onClick={() => toggle('schnipsel')} icon={<SquareKanban size={16} />} title="schnipsel" text="Log in with the browser" />
+        <Choice on={kinds.includes('quest')} onClick={() => toggle('quest')} icon={<SquareKanban size={16} />} title="QUEST" text="Log in with the browser" />
         <Choice on={kinds.includes('jira')} onClick={() => toggle('jira')} icon={<KanbanSquare size={16} />} title="Jira" text="Site, email and API token" />
       </div>
       <div className={cn('overflow-y-auto', className)}>
         <AnimatePresence initial={false}>
-          {kinds.includes('schnipsel') && (
+          {kinds.includes('quest') && (
             <motion.div key="s" {...reveal} className="overflow-hidden">
               <div className="pt-3">
-                <SchnipselForm />
+                <QuestForm />
               </div>
             </motion.div>
           )}
@@ -156,24 +156,24 @@ function AddBoard({
   )
 }
 
-function SchnipselForm() {
+function QuestForm() {
   const look = useLook()
   const [url, setUrl] = useState('')
   const [token, setToken] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [found, setFound] = useState<{ probe: SchnipselProbe; login?: string; token?: string } | null>(null)
-  useEffect(() => () => void window.board.schnipselCancelLogin(), [])
+  const [found, setFound] = useState<{ probe: QuestProbe; login?: string; token?: string } | null>(null)
+  useEffect(() => () => void window.board.questCancelLogin(), [])
   const okUrl = /^https?:\/\/[^/\s]+/.test(url.trim())
   const connect = async (how: 'browser' | 'token'): Promise<void> => {
     setBusy(true)
     setError(null)
     try {
       if (how === 'browser') {
-        const r = await window.board.schnipselLogin(url)
+        const r = await window.board.questLogin(url)
         setFound({ probe: r.probe, login: r.login })
       } else {
-        setFound({ probe: await window.board.schnipselProbe(url, token ?? ''), token: token ?? '' })
+        setFound({ probe: await window.board.questProbe(url, token ?? ''), token: token ?? '' })
       }
       void look.react('cheer')
     } catch (e) {
@@ -189,7 +189,7 @@ function SchnipselForm() {
   return (
     <Row className="space-y-3">
       <div className="flex items-center gap-2 text-[12.5px] font-medium text-fg">
-        <SquareKanban size={14} className="text-fg-3" /> schnipsel
+        <SquareKanban size={14} className="text-fg-3" /> QUEST
         {found && <Badge tone="ok">Signed in as {found.probe.me}</Badge>}
       </div>
       {!found ? (
@@ -201,7 +201,7 @@ function SchnipselForm() {
             placeholder="https://kanban.example.com"
             type="url"
             mono
-            name="schnipsel-url"
+            name="quest-url"
             onEnter={() => okUrl && token == null && !busy && void connect('browser')}
           />
           {token == null ? (
@@ -209,7 +209,7 @@ function SchnipselForm() {
               {busy ? (
                 <>
                   <Badge tone="busy">Waiting for the browser</Badge>
-                  <Btn kind="ghost" className="h-7 px-2 text-[11.5px]" onClick={() => void window.board.schnipselCancelLogin()}>
+                  <Btn kind="ghost" className="h-7 px-2 text-[11.5px]" onClick={() => void window.board.questCancelLogin()}>
                     Cancel
                   </Btn>
                 </>
@@ -235,7 +235,7 @@ function SchnipselForm() {
                   mono
                   autoFocus
                   placeholder="sn_…"
-                  hint="schnipsel → Settings → Tokens. wusel keeps it in the system keyring."
+                  hint="QUEST → Settings → Tokens. wusel keeps it in the system keyring."
                   onEnter={() => okUrl && token.trim() && void connect('token')}
                 />
               </div>
@@ -251,7 +251,7 @@ function SchnipselForm() {
         <AddBoard
           boards={found.probe.boards.map((b) => ({ id: b.id, label: `${b.project} · ${b.name}`, detail: b.projectKey, name: b.project }))}
           onAdd={async (board, name) => {
-            await window.board.schnipselAdd({ url, board, name, ...(found.login ? { login: found.login } : { token: found.token }) })
+            await window.board.questAdd({ url, board, name, ...(found.login ? { login: found.login } : { token: found.token }) })
           }}
         />
       )}

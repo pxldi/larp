@@ -13,13 +13,13 @@ test('keys are PREFIX-123 for any prefix', () => {
 test('a key goes to the tracker that owns its prefix, the first claim wins', () => {
   const trackers = [
     { id: 'jira', prefixes: ['PROJ', 'OPS'] },
-    { id: 'schnipsel', prefixes: ['DD', 'WSL'] },
+    { id: 'quest', prefixes: ['DD', 'WSL'] },
     { id: 'late', prefixes: ['DD'] }
   ]
   assert.equal(routeKey('PROJ-1', trackers), 'jira')
   assert.equal(routeKey('OPS-9', trackers), 'jira')
-  assert.equal(routeKey('DD-12', trackers), 'schnipsel')
-  assert.equal(routeKey('WSL-3', trackers), 'schnipsel')
+  assert.equal(routeKey('DD-12', trackers), 'quest')
+  assert.equal(routeKey('WSL-3', trackers), 'quest')
   assert.equal(routeKey('XYZ-3', trackers), null)
   assert.equal(routeKey('not a key', trackers), null)
   assert.equal(routeKey('PROJ-1', []), null)
@@ -38,13 +38,13 @@ test('prefixes are read from cards, sub-tasks and parents', () => {
 
 test('ticket URLs from a template, and keys back out of links', () => {
   const jira = 'https://acme.atlassian.net/browse/{key}'
-  const other = 'https://schnipsel.home/cards/{key}'
+  const other = 'https://quest.example/cards/{key}'
   assert.equal(issueUrl(jira, 'PROJ-1'), 'https://acme.atlassian.net/browse/PROJ-1')
   assert.equal(keyInHref('https://acme.atlassian.net/browse/PROJ-1', [jira]), 'PROJ-1')
   // Relative links and other hosts with the same path, as before.
   assert.equal(keyInHref('/browse/PROJ-1?focusedCommentId=3', [jira]), 'PROJ-1')
   assert.equal(keyInHref('https://other.atlassian.net/browse/OPS-2#x', [jira]), 'OPS-2')
-  assert.equal(keyInHref('https://schnipsel.home/cards/DD-12', [jira, other]), 'DD-12')
+  assert.equal(keyInHref('https://quest.example/cards/DD-12', [jira, other]), 'DD-12')
   assert.equal(keyInHref('https://acme.atlassian.net/browse/PROJ-1/extra', [jira]), null)
   assert.equal(keyInHref('https://acme.atlassian.net/wiki/spaces/X', [jira]), null)
   assert.equal(keyInHref(null, [jira]), null)

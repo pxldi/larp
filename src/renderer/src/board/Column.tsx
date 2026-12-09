@@ -22,7 +22,7 @@ const EMPTY: Record<StatusLook['kind'], string> = {
 
 interface Props {
   id: string
-  /** The tracker's column id where the board shows live cursors (schnipsel), as `data-col` for their anchors. */
+  /** The tracker's column id where the board shows live cursors (QUEST), as `data-col` for their anchors. */
   anchor?: string
   name: string
   category?: StatusCategory

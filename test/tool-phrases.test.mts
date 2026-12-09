@@ -20,7 +20,7 @@ test('known tools read as past-tense phrases', () => {
 test('MCP tools name their server, then the tool in words', () => {
   assert.equal(toolPhrase('mcp__claude_ai_Atlassian_MCP__getJiraIssue'), 'Atlassian: get jira issue')
   assert.equal(toolPhrase('mcp__plugin_cloudflare_cloudflare__docs'), 'cloudflare: docs')
-  assert.equal(toolPhrase('mcp__schnipsel__create_card'), 'schnipsel: create card')
+  assert.equal(toolPhrase('mcp__quest__create_card'), 'quest: create card')
   assert.equal(toolPhrase('mcp__1a59c906-04da-521d-bda7-7f71b9f9e01c__batch'), 'MCP: batch')
   // Antigravity's call_mcp_tool, with the server's prefix on the tool's name.
   assert.equal(toolPhrase('call_mcp_tool', { ServerName: 'spike', ToolName: 'spike_whoami' }), 'spike: whoami')
@@ -37,15 +37,15 @@ test("Antigravity's own names, and the fallback for any other", () => {
 test('inside a sentence the phrase is lower-case, an MCP server keeps its name', () => {
   assert.equal(toolPhraseInline('AskUserQuestion'), 'asked you a question')
   assert.equal(toolPhraseInline('mcp__claude_ai_Atlassian_MCP__getJiraIssue'), 'Atlassian: get jira issue')
-  assert.equal(toolWords('mcp__schnipsel__create_card'), 'schnipsel: create card')
+  assert.equal(toolWords('mcp__quest__create_card'), 'quest: create card')
   assert.equal(toolWords('EnterPlanMode'), 'enter plan mode')
 })
 
 const call = (tool: string, args: Record<string, unknown> = {}): CallData => ({ id: tool, name: tool, tool, summary: '', args })
 
 test('the summary line uses the same phrases for tools it has no kind for', () => {
-  const s = summarize([call('Bash'), call('ExitPlanMode'), call('mcp__schnipsel__create_card'), call('mcp__schnipsel__create_card')])
-  assert.equal(summaryText(s), 'Ran 1 command, proposed a plan, schnipsel: create card twice')
+  const s = summarize([call('Bash'), call('ExitPlanMode'), call('mcp__quest__create_card'), call('mcp__quest__create_card')])
+  assert.equal(summaryText(s), 'Ran 1 command, proposed a plan, quest: create card twice')
 })
 
 test('the summary line and the rows say the same for a web page', () => {
@@ -74,6 +74,6 @@ test("a subagent card's activity line reads like the chat, not like the raw call
   assert.equal(activity('WebSearch', { query: 'vitest coverage' }), 'Searched the web for vitest coverage')
   assert.equal(activity('Agent', { description: 'Check the build' }, true), 'Running a subagent: Check the build')
   assert.equal(activity('Skill', { skill: 'handoff' }, true), 'Using the handoff skill')
-  assert.equal(activity('mcp__schnipsel__create_card', { title: 'x' }), 'schnipsel: create card')
+  assert.equal(activity('mcp__quest__create_card', { title: 'x' }), 'quest: create card')
   assert.ok(activity('Bash', { command: 'x'.repeat(300) }, true).length <= 90)
 })

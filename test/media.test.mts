@@ -11,7 +11,7 @@ import { CHECK, desk, png } from '../src/main/jira/pixels.mts'
 const SN = 'https://kanban.example.com'
 const JIRA = 'https://acme.atlassian.net'
 
-test('attachment ids in schnipsel and Jira URLs, relative or absolute, only on the tracker itself', () => {
+test('attachment ids in QUEST and Jira URLs, relative or absolute, only on the tracker itself', () => {
   assert.equal(attachmentIdIn('/api/v1/attachments/14/content', SN), '14')
   assert.equal(attachmentIdIn(`${SN}/api/v1/attachments/15/content`, SN), '15')
   assert.equal(attachmentIdIn('/rest/api/3/attachment/content/10010', JIRA), '10010')

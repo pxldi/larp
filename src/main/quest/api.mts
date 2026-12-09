@@ -1,5 +1,5 @@
-// Copied from schnipsel's shared/api.ts (at schnipsel commit 3670962), the API v1 contract. Kept as a copy so
-// wusel builds without the schnipsel repo; the API only changes additively within v1.
+// Copied from QUEST's shared/api.ts (at commit 3670962, when the repo was still called schnipsel), the API v1
+// contract. Kept as a copy so wusel builds without the QUEST repo; the API only changes additively within v1.
 
 // Conventions
 // - Base path `/api/v1`. JSON in and out. Timestamps are ISO 8601 strings in UTC.
@@ -463,14 +463,14 @@ export interface EventMeta {
   cardKey: string | null
 }
 
-export type SchnipselEvent = EventMeta & EventPayload
+export type QuestEvent = EventMeta & EventPayload
 
 /**
  * GET /events?since=<id>&project=<key>&card=<key>&limit=<n>. Oldest first, only the caller's
  * projects. `more` is true when the limit cut the list; ask again with since=lastEventId.
  */
 export interface EventsPage {
-  events: SchnipselEvent[]
+  events: QuestEvent[]
   /** The id of the last event in `events`, or the `since` given when there were none. */
   lastEventId: number
   more: boolean
@@ -486,12 +486,12 @@ export interface EventsPage {
 
 export type LiveMessage =
   | { t: 'hello'; me: Me; lastEventId: number }
-  | { t: 'event'; event: SchnipselEvent }
+  | { t: 'event'; event: QuestEvent }
   | { t: 'notification'; notification: Notification }
   | CursorMessage
 
 /**
- * Messages a client sends on /live (schnipsel 0.3.2): `join` names the board it shows (null: none), then its
+ * Messages a client sends on /live (QUEST 0.3.2): `join` names the board it shows (null: none), then its
  * pointer about 20 times a second. The server relays each one to the other people on that board and stores
  * nothing. The cursor types live in shared/cursors.mts, which the renderer uses too.
  */
@@ -514,7 +514,7 @@ export interface SearchResult {
 
 export interface Notification {
   id: number
-  event: SchnipselEvent
+  event: QuestEvent
   read: boolean
   createdAt: string
 }

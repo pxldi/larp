@@ -1,4 +1,4 @@
-// Live cursors on a schnipsel board, in schnipsel's own format (v0.3.2, server/live.ts and
+// Live cursors on a QUEST board, in QUEST's own format (v0.3.2, server/live.ts and
 // web/src/board/Cursors.tsx), so wusel and the web client see each other.
 //
 // A position is anchored to what the pointer is over: a card (its key and fractions of its box) or a
@@ -40,7 +40,7 @@ export const IDLE_MS = 60_000
 export const STALE_MS = 5000
 /** Positions play this far behind the sender, so there is a next one to move towards. */
 export const DELAY_MS = 100
-/** The column header above the well, for a folded list that has no well (wusel's and schnipsel's are both 36 px). */
+/** The column header above the well, for a folded list that has no well (wusel's and QUEST's are both 36 px). */
 export const HEADER_PX = 36
 /** A pointer farther than this from every column is off the board. */
 const NEAR_PX = 40
@@ -53,7 +53,7 @@ const id = (v: unknown): v is number => typeof v === 'number' && Number.isSafeIn
 const key = (v: unknown): v is string => typeof v === 'string' && KEY.test(v)
 
 /**
- * A frame inside the limits schnipsel's server takes (`parseClientMessage`): x in -1..2, a card's y in -1..2, a column's
+ * A frame inside the limits QUEST's server takes (`parseClientMessage`): x in -1..2, a card's y in -1..2, a column's
  * y in -500..20000 px, a drag offset in 0..2000 px. A frame without a position carries no drag.
  */
 export function cursorFrame(at: CursorAt | null, drag: CursorDrag | null, ts: number): CursorFrame {
@@ -216,7 +216,7 @@ export const sameDrag = (a: CursorDrag | null, b: CursorDrag | null): boolean =>
 
 const HUES = [28, 42, 160, 200, 225, 265, 300, 340]
 
-/** A person's colour from their username, the same hue schnipsel's web client gives them. */
+/** A person's colour from their username, the same hue QUEST's web client gives them. */
 export function cursorColor(username: string): string {
   let h = 0
   for (const ch of username) h = (h * 31 + ch.charCodeAt(0)) >>> 0

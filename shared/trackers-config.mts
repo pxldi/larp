@@ -16,9 +16,9 @@ export interface JiraTrackerConfig {
   tokenFile?: string
 }
 
-export interface SchnipselTrackerConfig {
+export interface QuestTrackerConfig {
   id: string
-  kind: 'schnipsel'
+  kind: 'quest'
   name: string
   /** The web UI's URL, without a trailing slash. */
   url: string
@@ -39,7 +39,7 @@ export interface OtherTrackerConfig {
   [field: string]: unknown
 }
 
-export type TrackerConfig = JiraTrackerConfig | SchnipselTrackerConfig | OtherTrackerConfig
+export type TrackerConfig = JiraTrackerConfig | QuestTrackerConfig | OtherTrackerConfig
 
 export interface TrackersFile {
   trackers: TrackerConfig[]
@@ -64,7 +64,7 @@ const ID = /^[a-z0-9][a-z0-9_-]*$/
 const PREFIX = /^[A-Z][A-Z0-9]+$/
 
 export const isJira = (t: TrackerConfig): t is JiraTrackerConfig => t.kind === 'jira'
-export const isSchnipsel = (t: TrackerConfig): t is SchnipselTrackerConfig => t.kind === 'schnipsel'
+export const isQuest = (t: TrackerConfig): t is QuestTrackerConfig => t.kind === 'quest'
 
 /** The project key a JQL query is about ("PROJ" for "project = PROJ AND …"). */
 export const jqlProject = (jql: string): string | null => jql.match(/project\s*=\s*"?(\w+)/i)?.[1]?.toUpperCase() ?? null
@@ -93,15 +93,15 @@ export function parseTrackersFile(raw: unknown): TrackersFile {
       if (owner.has(p)) throw new Error(`The prefix ${p} belongs to both ${owner.get(p)} and ${id}`)
       owner.set(p, id)
     }
-    if (kind === 'schnipsel') {
+    if (kind === 'quest') {
       const url = str(t.url, `${id}: url`).replace(/\/+$/, '')
       if (!/^https?:\/\/[^/]+/.test(url)) throw new Error(`${id}: url must start with http:// or https://`)
       const board = t.board == null || t.board === '' ? null : Number(t.board)
       if (board !== null && !Number.isInteger(board)) throw new Error(`${id}: board must be a board id (a number)`)
       return {
         id,
-        kind: 'schnipsel',
-        name: typeof t.name === 'string' && t.name ? t.name : 'schnipsel',
+        kind: 'quest',
+        name: typeof t.name === 'string' && t.name ? t.name : 'QUEST',
         url,
         board,
         prefixes,

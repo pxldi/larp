@@ -48,7 +48,7 @@ test('a paste right after a text field appeared is the middle click that made it
 })
 
 test('"Open in" names the tool, not the board', () => {
-  assert.equal(toolName({ kind: 'schnipsel', name: 'Side project' }), 'schnipsel')
+  assert.equal(toolName({ kind: 'quest', name: 'Side project' }), 'QUEST')
   assert.equal(toolName({ kind: 'jira', name: 'Work board' }), 'Jira')
   assert.equal(toolName({ kind: 'demo', name: 'Side project' }), 'Jira')
   assert.equal(toolName({ kind: 'linear', name: 'Linear' }), 'Linear')

@@ -27,7 +27,7 @@ export const DEFAULTS = {
   'board.header.counts': true,
   'board.header.fetched': true,
   'board.confetti': true,
-  /** A card click shows the ticket in a popup over the board (the user's choice, like the schnipsel website), or in the ticket panel. */
+  /** A card click shows the ticket in a popup over the board (the user's choice, like the QUEST website), or in the ticket panel. */
   'ticket.open': 'popup' as 'panel' | 'popup',
   // Sidebar
   /** The number of unread tickets next to each board, in the sidebar and on its tab. */

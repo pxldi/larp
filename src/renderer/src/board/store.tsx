@@ -342,7 +342,7 @@ function Join({
 }) {
   const primary = trackers.length ? (boards[trackers[0].id] ?? null) : null
   const boardFor = (key: string): Board | null => {
-    // The board that has the card wins: two boards of one schnipsel project share a prefix.
+    // The board that has the card wins: two boards of one QUEST project share a prefix.
     const holder = Object.values(boards).find((b) => b.issues[key] || b.subs[key])
     if (holder) return holder
     const id = routeKey(key, trackers)

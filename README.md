@@ -202,20 +202,26 @@ both are required. `backlogJql` defaults to my open tickets of the same project 
 Without a keyring the token stays in its file. Deleting trackers.json makes wusel convert again. Boards
 cache in `~/.local/share/wusel/board/`. With no trackers the board shows an empty state.
 
-A schnipsel board is a tracker of kind `schnipsel`:
+A QUEST board is a tracker of kind `quest`:
 
 ```json
-{ "id": "schnipsel", "kind": "schnipsel", "name": "Side project", "url": "https://kanban.example.com", "board": 3, "prefixes": ["SN"] }
+{ "id": "quest", "kind": "quest", "name": "Side project", "url": "https://kanban.example.com", "board": 3, "prefixes": ["SN"] }
 ```
 
-`board` is the board id (`/p/SN/b/3` in schnipsel's URL); without it wusel shows the first board the
-token sees. The token is a personal token from schnipsel's Settings → Tokens. "Add schnipsel board…" in
+`board` is the board id (`/p/SN/b/3` in QUEST's URL); without it wusel shows the first board the
+token sees. The token is a personal token from QUEST's Settings → Tokens. "Add a board…" in
 the command palette (or the button on the empty board) tests URL and token, lets you pick the board,
 and writes the entry plus the token (keyring, or a `tokenFile` without one). The board stays current
-over schnipsel's WebSocket, catches up on what changed while wusel was closed (`GET /events?since=`,
+over QUEST's WebSocket, catches up on what changed while wusel was closed (`GET /events?since=`,
 cursor in `~/.local/share/wusel/board/<id>.cursor`), and notifies about changes by other people and by
 your own agents' tokens. Cards show their cover and checklist progress, the ticket pane ticks
 checklist items, and a session started from a card adds the session and its branch to the card's links.
+
+QUEST was called schnipsel before. On the first start of this version wusel turns trackers of kind
+`schnipsel` into `quest` and renames the ids its setup gave them (`schnipsel` → `quest`, `schnipsel-2` →
+`quest-2`). Their secrets, token files, caches, cursors, browser logins and the sessions' connection
+(`schnipsel-mcp.json` → `quest-mcp.json`) move along, and so do unread marks, card order and board tabs.
+The server URL stays as it was.
 
 `extensions` turns on optional panels, one section each; without a section an extension does not run
 (every extension is on in the demo). wusel ships with none. Extensions live in `src/extensions/<id>/` and are listed once in

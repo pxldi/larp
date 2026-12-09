@@ -64,7 +64,7 @@ test('trackers.json is checked', () => {
   const ok = parseTrackersFile({
     trackers: [
       { id: 'jira', kind: 'jira', site: 'https://a.atlassian.net', email: 'e', board: 3, jql: 'project = PROJ' },
-      { id: 'home', kind: 'schnipsel', url: 'https://schnipsel.home', prefixes: ['dd', 'WSL'] }
+      { id: 'home', kind: 'quest', url: 'https://quest.example', prefixes: ['dd', 'WSL'] }
     ]
   })
   assert.equal(ok.trackers.length, 2)
@@ -73,8 +73,8 @@ test('trackers.json is checked', () => {
   // The backlog query follows the project of the sprint query.
   assert.ok((ok.trackers[0] as { backlogJql: string }).backlogJql.startsWith('project = PROJ AND assignee = currentUser()'))
   assert.deepEqual(ok.trackers[1].prefixes, ['DD', 'WSL'])
-  assert.equal(ok.trackers[1].name, 'schnipsel')
-  assert.equal(ok.trackers[1].url, 'https://schnipsel.home')
+  assert.equal(ok.trackers[1].name, 'QUEST')
+  assert.equal(ok.trackers[1].url, 'https://quest.example')
   assert.equal(ok.projectsDir, '~/work/projects')
   assert.deepEqual(ok.extensions, {})
   assert.deepEqual(parseTrackersFile({ trackers: [] }).trackers, [])
@@ -148,10 +148,10 @@ test('withoutTracker drops one tracker and keeps the rest of the file', () => {
     extensions: { chat: { on: true } },
     trackers: [
       { id: 'jira', kind: 'jira', name: 'Work', site: 'https://x.atlassian.net', email: 'a@b.c', board: 1, jql: 'x', tokenFile: '/t' },
-      { id: 'schnipsel', kind: 'schnipsel', name: 'Home', url: 'https://k.example', board: 2, auth: 'oauth' }
+      { id: 'quest', kind: 'quest', name: 'Home', url: 'https://k.example', board: 2, auth: 'oauth' }
     ]
   }
-  const { next, removed } = withoutTracker(raw, 'schnipsel')
+  const { next, removed } = withoutTracker(raw, 'quest')
   assert.equal(removed.url, 'https://k.example')
   assert.deepEqual(
     (next.trackers as { id: string }[]).map((t) => t.id),

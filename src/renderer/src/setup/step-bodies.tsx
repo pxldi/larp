@@ -1,5 +1,5 @@
 // The setup steps: which agent CLIs run here, which Claude Code logins sessions can use, where the repos are,
-// the boards, schnipsel's tools for sessions, what the sidebar shows, and a summary. Each one is skippable and can be run again later.
+// the boards, QUEST's tools for sessions, what the sidebar shows, and a summary. Each one is skippable and can be run again later.
 // Each step is a body plus the step's title and buttons; the settings show the same bodies without those.
 import { ArrowRight, FolderOpen, FolderPlus, Plus, RotateCcw, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
@@ -613,14 +613,14 @@ function NoFolderSetting() {
 
 export { BoardsStep }
 
-// ---- 5. schnipsel's tools for sessions
+// ---- 5. QUEST's tools for sessions
 
 export function SessionsStep({ nav }: { nav: Nav }) {
   return (
     <>
-      <Head title="schnipsel in every session">
-        Optional. Sessions get schnipsel's tools (cards, comments, moves) through wusel, signed in as you. This is a login of its
-        own, named “wusel sessions” in schnipsel's Connected apps.
+      <Head title="QUEST in every session">
+        Optional. Sessions get QUEST's tools (cards, comments, moves) through wusel, signed in as you. This is a login of its
+        own, named “wusel sessions” in QUEST's Connected apps.
       </Head>
       <SessionsBody />
       <Foot nav={nav} />
@@ -646,11 +646,11 @@ export function SidebarStep({ nav }: { nav: Nav }) {
   )
 }
 
-/** The daemon answers 404 on /schnipsel-mcp: it runs from before this app (main says so in its error). */
+/** The daemon answers 404 on /quest-mcp: it runs from before this app (main says so in its error). */
 const oldDaemon = (e: string | null): boolean => !!e && /older than this app/.test(e)
 export const RESTART_DAEMON = 'systemctl --user restart wusel'
 
-/** Whether sessions get schnipsel's tools, and the login that gives them. */
+/** Whether sessions get QUEST's tools, and the login that gives them. */
 export function SessionsBody() {
   const look = useLook()
   const [conn, setConnState] = useState<McpConnection | null | undefined>(() => remembered<{ c: McpConnection | null }>('mcp')?.c)
@@ -667,7 +667,7 @@ export function SessionsBody() {
       setError(errText(e))
     })
     void window.board.trackers().then((l) => {
-      const list = [...new Set(l.trackers.filter((t) => t.kind === 'schnipsel').map((t) => t.site))]
+      const list = [...new Set(l.trackers.filter((t) => t.kind === 'quest').map((t) => t.site))]
       setUrls(list)
       setUrl((u) => u || list[0] || '')
     })
@@ -695,20 +695,20 @@ export function SessionsBody() {
           <Badge tone="warn">Restart needed</Badge>
         </div>
         <p className="text-[12px] leading-relaxed text-fg-2">
-          It does not know schnipsel's tools for sessions yet. Restart it when no session is busy; running sessions come back
+          It does not know QUEST's tools for sessions yet. Restart it when no session is busy; running sessions come back
           on their own.
         </p>
         <Command text={RESTART_DAEMON} />
       </Row>
     )
-  if (conn === undefined && !error) return <RowBone name="Sessions use schnipsel" line="https://kanban.example.com · browser login" />
+  if (conn === undefined && !error) return <RowBone name="Sessions use QUEST" line="https://kanban.example.com · browser login" />
   return (
     <div className={fade}>
       {conn ? (
         <Row>
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
-              <div className="text-[13px] font-medium text-fg">Sessions use schnipsel</div>
+              <div className="text-[13px] font-medium text-fg">Sessions use QUEST</div>
               <div className="truncate font-mono text-[11px] text-fg-3">
                 {conn.url} · {conn.via === 'oauth' ? 'browser login' : 'personal token'}
               </div>
@@ -731,7 +731,7 @@ export function SessionsBody() {
               ))}
             </div>
           ) : (
-            <Field label="schnipsel URL" value={url} onChange={setUrl} placeholder="https://kanban.example.com" type="url" mono />
+            <Field label="QUEST URL" value={url} onChange={setUrl} placeholder="https://kanban.example.com" type="url" mono />
           )}
           {token == null ? (
             <div className="flex items-center gap-2">
@@ -775,8 +775,8 @@ const DONE_LINES: [string, string][] = [
   ['Agents', 'Claude Code, Antigravity CLI'],
   ['Accounts', 'Default'],
   ['Projects', '12 repos in 1 folder'],
-  ['Boards', 'Team board (schnipsel)'],
-  ['Sessions', 'schnipsel tools on'],
+  ['Boards', 'Team board (QUEST)'],
+  ['Sessions', 'QUEST tools on'],
   ['Sidebar', 'Board, Office']
 ]
 
@@ -804,8 +804,8 @@ export function DoneStep({ nav, finish }: { nav: Nav; finish: () => void }) {
         ['Agents', ready.length ? ready.join(', ') : 'none signed in yet', ready.length > 0],
         ['Accounts', s.accounts.map((a) => a.name).join(', ') || 'Default', true],
         ['Projects', s.roots ? `${s.roots.repos.length} repo${s.roots.repos.length === 1 ? '' : 's'} in ${s.roots.roots.filter((r) => r.exists).length} folder${s.roots.roots.filter((r) => r.exists).length === 1 ? '' : 's'}` : '–', !!s.roots?.repos.length],
-        ['Boards', s.boards.length ? s.boards.map((b) => `${b.name} (${b.kind === 'jira' ? 'Jira' : 'schnipsel'})`).join(', ') : 'none yet', s.boards.length > 0],
-        ['Sessions', s.mcp ? 'schnipsel tools on' : 'schnipsel tools off', !!s.mcp],
+        ['Boards', s.boards.length ? s.boards.map((b) => `${b.name} (${b.kind === 'jira' ? 'Jira' : 'QUEST'})`).join(', ') : 'none yet', s.boards.length > 0],
+        ['Sessions', s.mcp ? 'QUEST tools on' : 'QUEST tools off', !!s.mcp],
         ['Sidebar', ['New session', ...s.sidebar].join(', '), true]
       ]
     : DONE_LINES.map(([k, v]) => [k, null, true] as [string, null, boolean])

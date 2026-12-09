@@ -88,14 +88,14 @@ function registry(cacheDir: string | null = null) {
 test('two trackers run side by side, each board stamped with its id', async () => {
   const { r, log } = registry()
   await r.add(new Fake('jira', ['PROJ'], [issue('PROJ-1'), issue('PROJ-2')]))
-  await r.add(new Fake('schnipsel', ['DD'], [issue('DD-1')]))
-  assert.deepEqual(r.ids(), ['jira', 'schnipsel'])
+  await r.add(new Fake('quest', ['DD'], [issue('DD-1')]))
+  assert.deepEqual(r.ids(), ['jira', 'quest'])
   const res = await r.refreshAll()
   assert.ok(res.every((x) => x.status === 'fulfilled'))
   assert.equal(r.last('jira')?.tracker, 'jira')
-  assert.equal(r.last('schnipsel')?.issues[0].key, 'DD-1')
+  assert.equal(r.last('quest')?.issues[0].key, 'DD-1')
   assert.ok(log.includes('snapshot jira jira 2'))
-  assert.ok(log.includes('snapshot schnipsel schnipsel 1'))
+  assert.ok(log.includes('snapshot quest quest 1'))
   await assert.rejects(r.add(new Fake('jira', [], [])), /Two trackers/)
   assert.throws(() => r.get('nope'), /Unknown tracker/)
 })
@@ -107,12 +107,12 @@ test('one failing or hanging tracker does not hold up the other', async () => {
   let open!: () => void
   const slow = new Fake('slow', ['SLOW'], [issue('SLOW-1')])
   slow.gate = new Promise((ok) => (open = ok))
-  const fine = new Fake('schnipsel', ['DD'], [issue('DD-1')])
+  const fine = new Fake('quest', ['DD'], [issue('DD-1')])
   for (const t of [broken, slow, fine]) await r.add(t)
   const all = r.refreshAll()
   // The good board is there while the slow one still waits.
-  await r.refresh('schnipsel')
-  assert.equal(r.last('schnipsel')?.issues.length, 1)
+  await r.refresh('quest')
+  assert.equal(r.last('quest')?.issues.length, 1)
   assert.equal(r.last('slow'), null)
   open()
   const res = await all
@@ -138,13 +138,13 @@ test('a fetch in flight is shared, not repeated', async () => {
 test('keys find their tracker by configured and seen prefixes', async () => {
   const { r } = registry()
   await r.add(new Fake('jira', ['PROJ'], [issue('PROJ-1', { parent: { key: 'EPIC-3', summary: 'Epic' } }), issue('OPS-4')]))
-  await r.add(new Fake('schnipsel', ['DD'], []))
+  await r.add(new Fake('quest', ['DD'], []))
   assert.equal(r.route('OPS-4'), null) // not seen before the first board
   await r.refreshAll()
   assert.deepEqual(r.info()[0].prefixes, ['PROJ', 'EPIC', 'OPS'])
   assert.equal(r.route('OPS-4'), 'jira')
   assert.equal(r.route('EPIC-3'), 'jira')
-  assert.equal(r.route('DD-77'), 'schnipsel')
+  assert.equal(r.route('DD-77'), 'quest')
   assert.equal(r.route('XYZ-1'), null)
   assert.equal(r.find('OPS-4')?.tracker, 'jira')
 })
@@ -153,7 +153,7 @@ test('changed tickets land in the board and in its cache; caches stay apart', as
   const dir = join(root, 'cache')
   const { r } = registry(dir)
   await r.add(new Fake('jira', ['PROJ'], [issue('PROJ-1')]))
-  await r.add(new Fake('schnipsel', ['DD'], [issue('DD-1')]))
+  await r.add(new Fake('quest', ['DD'], [issue('DD-1')]))
   await r.refreshAll()
   const back = r.update('jira', issue('PROJ-1', { statusId: '4', inSprint: false }))
   assert.equal(back.inSprint, true, 'the board knows PROJ-1 is in the sprint')
@@ -162,7 +162,7 @@ test('changed tickets land in the board and in its cache; caches stay apart', as
   const cached = JSON.parse(readFileSync(join(dir, 'jira.json'), 'utf8')) as Snapshot
   assert.equal(cached.issues[0].statusId, '4')
   assert.equal(cached.subtasks[0].key, 'PROJ-9')
-  assert.equal((JSON.parse(readFileSync(join(dir, 'schnipsel.json'), 'utf8')) as Snapshot).issues[0].key, 'DD-1')
+  assert.equal((JSON.parse(readFileSync(join(dir, 'quest.json'), 'utf8')) as Snapshot).issues[0].key, 'DD-1')
 
   // A new registry starts from the cache, before any fetch.
   const again = registry(dir)
@@ -200,7 +200,7 @@ test('activity: new cards of mine and what others did on changed ones', async ()
 
 test('a tracker that pushes changes gets fetched again', async () => {
   const { r } = registry()
-  const t = new Fake('schnipsel', ['DD'], [issue('DD-1')])
+  const t = new Fake('quest', ['DD'], [issue('DD-1')])
   let changed!: () => void
   let stopped = false
   Object.assign(t, {
@@ -213,24 +213,24 @@ test('a tracker that pushes changes gets fetched again', async () => {
   changed()
   await new Promise((ok) => setTimeout(ok, 20))
   assert.equal(t.fetches, 1)
-  assert.equal(r.last('schnipsel')?.issues[0].key, 'DD-1')
+  assert.equal(r.last('quest')?.issues[0].key, 'DD-1')
   r.stop()
   assert.ok(stopped)
 })
 
 test('a removed tracker is gone and stops watching; the others stay', async () => {
   const { r } = registry()
-  const t = new Fake('schnipsel', ['DD'], [issue('DD-1')])
+  const t = new Fake('quest', ['DD'], [issue('DD-1')])
   let stopped = false
   Object.assign(t, { watch: () => () => (stopped = true) })
   await r.add(new Fake('jira', ['PROJ'], []))
   await r.add(t)
-  r.remove('schnipsel')
+  r.remove('quest')
   assert.ok(stopped)
   assert.deepEqual(r.ids(), ['jira'])
   assert.equal(r.route('DD-1'), null)
   r.remove('nope')
   // The id is free again for a board added later.
-  await r.add(new Fake('schnipsel', ['DD'], []))
-  assert.deepEqual(r.ids(), ['jira', 'schnipsel'])
+  await r.add(new Fake('quest', ['DD'], []))
+  assert.deepEqual(r.ids(), ['jira', 'quest'])
 })

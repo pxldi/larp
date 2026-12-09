@@ -1,14 +1,15 @@
-// schnipsel's MCP tools for every session, carried by the wusel MCP server each session already has: its
-// tools/list adds schnipsel's tools as `schnipsel_<name>`, and their calls come here. The daemon holds the
+// QUEST's MCP tools for every session, carried by the wusel MCP server each session already has: its
+// tools/list adds QUEST's tools as `quest_<name>`, and their calls come here. The daemon holds the
 // connection, so one refresh token has one owner however many sessions run. The connection is its own login
-// ("wusel sessions" in schnipsel's Connected apps), apart from the boards' login in the app, or a personal token.
-// Kept in ~/.config/wusel/schnipsel-mcp.json, readable by the owner only.
+// ("wusel sessions" in QUEST's Connected apps), apart from the boards' login in the app, or a personal token.
+// Kept in ~/.config/wusel/quest-mcp.json, readable by the owner only.
+import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { type Grant, revoke, TokenSource, type TokenSet } from '../shared/schnipsel-oauth.mts'
+import { type Grant, revoke, TokenSource, type TokenSet } from '../shared/quest-oauth.mts'
 
-export const PREFIX = 'schnipsel_'
+export const PREFIX = 'quest_'
 
 interface Stored {
   url: string
@@ -23,21 +24,26 @@ export interface McpStatus {
 
 type Fetch = typeof fetch
 
-export class SchnipselMcp {
+export class QuestMcp {
   #file: string
+  /** schnipsel-mcp.json, where the connection was kept before QUEST's rename; moved to #file once. */
+  #old: string | null
   #fetch: Fetch
   #stored: Stored | null | undefined
   #source: TokenSource | null = null
   #tools: { at: number; list: unknown[] } | null = null
   #id = 1
 
-  constructor(o: { file?: string; fetch?: Fetch } = {}) {
-    this.#file = o.file ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'wusel/schnipsel-mcp.json')
+  constructor(o: { file?: string; old?: string; fetch?: Fetch } = {}) {
+    const dir = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'wusel')
+    this.#file = o.file ?? join(dir, 'quest-mcp.json')
+    this.#old = o.old ?? (o.file ? null : join(dir, 'schnipsel-mcp.json'))
     this.#fetch = o.fetch ?? fetch
   }
 
   async #load(): Promise<Stored | null> {
     if (this.#stored !== undefined) return this.#stored
+    if (this.#old && existsSync(this.#old) && !existsSync(this.#file)) await rename(this.#old, this.#file).catch(() => {})
     try {
       const s = JSON.parse(await readFile(this.#file, 'utf8')) as Stored
       this.#stored = s?.url && (s.grant || s.token) ? s : null
@@ -119,14 +125,14 @@ export class SchnipselMcp {
     }
     let res = await once()
     if (res.status === 401 && src) res = await once()
-    if (res.status === 401) throw new Error('schnipsel refused the login for the sessions. Open Setup… in wusel and connect again.')
-    if (!res.ok) throw new Error(`schnipsel ${res.status}`)
+    if (res.status === 401) throw new Error('QUEST refused the login for the sessions. Open Setup… in wusel and connect again.')
+    if (!res.ok) throw new Error(`QUEST ${res.status}`)
     const m = (await res.json()) as { result?: Record<string, unknown>; error?: { message?: string } }
-    if (m.error) throw new Error(m.error.message ?? 'schnipsel MCP error')
+    if (m.error) throw new Error(m.error.message ?? 'QUEST MCP error')
     return m.result ?? {}
   }
 
-  /** schnipsel's tools with the prefix; none when no connection is set up or schnipsel cannot be reached. */
+  /** QUEST's tools with the prefix; none when no connection is set up or QUEST cannot be reached. */
   async tools(): Promise<unknown[]> {
     const s = await this.#load()
     if (!s) return []
@@ -136,7 +142,7 @@ export class SchnipselMcp {
       const list = (Array.isArray(r.tools) ? r.tools : []).map((t: { name: string; description?: string }) => ({
         ...t,
         name: `${PREFIX}${t.name}`,
-        description: `schnipsel: ${t.description ?? t.name}`
+        description: `QUEST: ${t.description ?? t.name}`
       }))
       this.#tools = { at: Date.now(), list }
       return list
@@ -145,10 +151,10 @@ export class SchnipselMcp {
     }
   }
 
-  /** One tool call, answered with schnipsel's own result (content, isError). */
+  /** One tool call, answered with QUEST's own result (content, isError). */
   async call(name: string, args: unknown): Promise<Record<string, unknown>> {
     const s = await this.#load()
-    if (!s) throw new Error('schnipsel is not connected for sessions')
+    if (!s) throw new Error('QUEST is not connected for sessions')
     if (!name.startsWith(PREFIX)) throw new Error(`unknown tool ${name}`)
     return this.#rpc(s, 'tools/call', { name: name.slice(PREFIX.length), arguments: args ?? {} })
   }

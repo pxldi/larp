@@ -63,13 +63,13 @@ const SETUP: Section[] = [
     text: 'Each login lives in its own config dir. Name the ones sessions may run on; wusel picks the one last used in a repo.'
   },
   { id: 'projects', label: 'Projects', Icon: FolderGit2, title: 'Projects', text: 'New sessions offer the git repos in these folders, most recently used first.' },
-  { id: 'boards', label: 'Boards', Icon: KanbanSquare, title: 'Boards', text: 'The schnipsel and Jira boards wusel shows next to the sessions.' },
+  { id: 'boards', label: 'Boards', Icon: KanbanSquare, title: 'Boards', text: 'The QUEST and Jira boards wusel shows next to the sessions.' },
   {
     id: 'sessions',
     label: 'Session tools',
     Icon: Plug,
-    title: 'schnipsel in every session',
-    text: "Sessions get schnipsel's tools (cards, comments, moves) through wusel, signed in as you. This is a login of its own, named “wusel sessions” in schnipsel's Connected apps."
+    title: 'QUEST in every session',
+    text: "Sessions get QUEST's tools (cards, comments, moves) through wusel, signed in as you. This is a login of its own, named “wusel sessions” in QUEST's Connected apps."
   },
   {
     id: 'forge',
@@ -404,7 +404,7 @@ function Boards() {
   return (
     <>
       {list?.error && <ErrorText>{list.error}</ErrorText>}
-      {!list && <RowBone icon name="Garden Shed" line="schnipsel · kanban.example.com" />}
+      {!list && <RowBone icon name="Garden Shed" line="QUEST · kanban.example.com" />}
       {trackers.length > 0 && (
         <div className={cn('space-y-2', fade)}>
           {trackers.map((t) => (
@@ -426,7 +426,7 @@ function BoardRow({ t }: { t: TrackerInfo }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const jira = t.kind === 'jira'
-  const where = jira ? 'Jira' : t.kind === 'schnipsel' ? 'schnipsel' : null
+  const where = jira ? 'Jira' : t.kind === 'quest' ? 'QUEST' : null
   return (
     <Row>
       <div className="flex items-center gap-3">

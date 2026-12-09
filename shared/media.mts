@@ -3,7 +3,7 @@
 import type { Attachment } from './board.ts'
 
 // Attachment URLs as the trackers write them into ticket HTML:
-//   schnipsel  /api/v1/attachments/14/content
+//   QUEST  /api/v1/attachments/14/content
 //   Jira       /rest/api/3/attachment/content/10010, /rest/api/2/attachment/thumbnail/10010,
 //              /secure/attachment/10010/name.png, /secure/thumbnail/10010/name.png
 const PATTERNS = [

@@ -30,7 +30,7 @@ import { demoUsage, UsagePoller } from './usage.mts'
 import { DEMO } from './jira/demo'
 import { boardTickets, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
 import { migrateFromAgentdash } from '../../shared/migrate.mts'
-import { loopbackLogin, revoke } from '../../shared/schnipsel-oauth.mts'
+import { loopbackLogin, revoke } from '../../shared/quest-oauth.mts'
 import type { McpConnection } from '../../shared/setup'
 import { openBrowser } from './browser'
 import { appsChanged, closePagesOf, hideAllPages, setupPages } from './pages'
@@ -432,7 +432,7 @@ ipcMain.handle('tickets', () => boardTickets())
 // ---- The setup steps.
 const OLD_DAEMON = 'The running wusel daemon is older than this app. Restart it (systemctl --user restart wusel) when no session is busy, then try again.'
 const mcpApi = <T,>(method: string, body?: unknown): Promise<T> =>
-  api<T>(method, '/schnipsel-mcp', body).catch((e: Error) => {
+  api<T>(method, '/quest-mcp', body).catch((e: Error) => {
     throw new Error(e.message === 'not found' ? OLD_DAEMON : e.message)
   })
 // The app shows the rows at once and polls for agy's login, which takes seconds to ask.
