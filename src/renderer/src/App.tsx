@@ -34,6 +34,7 @@ import { enabledPanels, ExtensionOverlays, ExtensionsProvider, extTab, keepTab, 
 import type { ThemeMode } from '../../../shared/app'
 import type { Session } from '../../../shared/protocol'
 import { finished, sessionTree } from '../../../shared/subsessions.mts'
+import { noWorktreeLine } from '../../../shared/branch.mts'
 import { NewSession } from './components/NewSession'
 import { Palette } from './components/Palette'
 import { RenameDialog } from './components/RenameDialog'
@@ -380,6 +381,7 @@ export function App() {
     startIn: async (paneId, req) => {
       try {
         const s = await window.wusel.start(req)
+        if (s.noWorktree) toast(noWorktreeLine(s.noWorktree))
         setSessions((m) => ({ ...m, [s.id]: s }))
         setLayout((l) => L.setSession(l, paneId, s.id))
         setFocused(paneId)
@@ -1068,6 +1070,7 @@ export function App() {
         onStart={async (req) => {
           try {
             const s = await window.wusel.start(req)
+            if (s.noWorktree) toast(noWorktreeLine(s.noWorktree))
             setSessions((m) => ({ ...m, [s.id]: s }))
             setCreating(false)
             setStartFor(null)

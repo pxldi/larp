@@ -1,5 +1,6 @@
 // Between the wusel app's main process and its window.
 import type { AccountUsage } from './accounts.mts'
+import type { Folder, NoFolder } from './setup.ts'
 import type { AccountChoice, AgentInfo, DaemonConfig, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem } from './protocol.ts'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
@@ -104,6 +105,10 @@ export interface AgentApi {
   /** Path of a file dropped from the file manager. */
   pathFor(file: File): string
   repos(): Promise<string[]>
+  /** The folders the New session dialog offers, most recently touched first, worktrees with their repo. */
+  folders(): Promise<Folder[]>
+  /** Where a session with "No folder" runs. */
+  noFolder(): Promise<NoFolder>
   /** Plan usage per account, the last known numbers (fetched in the background every few minutes). */
   usage(): Promise<AccountUsage[]>
   onUsage(cb: (u: AccountUsage[]) => void): () => void

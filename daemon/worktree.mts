@@ -1,9 +1,11 @@
 // A git worktree per ticket: work on PROJ-123 happens in <repo>-proj123-wt on its own branch, next to the
 // repo, so several tickets run side by side without stepping on each other's checkout.
+// Mercurial repos and plain folders get no copy: the session runs in the folder as it is (see ticketCheckout).
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
-import { branchName } from '../shared/branch.mts'
+import { branchName, type NoWorktree } from '../shared/branch.mts'
+import { findVcsRoot } from '../shared/vcs-root.mts'
 
 export { branchName }
 
@@ -73,6 +75,21 @@ export async function prepare(dir: string, key: string, title?: string | null, f
   const branch = branchName(key, title)
   await git(repo, ['worktree', 'add', '--no-track', '-b', branch, path, base])
   return { path, branch, repo, created: true }
+}
+
+/**
+ * Git gets the ticket's worktree; hg and plain folders run in place, since `hg share` needs an extension that is
+ * off by default and its help warns that history edits break shares.
+ */
+export async function ticketCheckout(
+  dir: string,
+  key: string,
+  title?: string | null,
+  from?: string | null
+): Promise<{ worktree: Worktree } | { none: NoWorktree }> {
+  const root = await findVcsRoot(resolve(dir))
+  if (root?.vcs === 'git') return { worktree: await prepare(dir, key, title, from) }
+  return { none: root ? 'hg' : 'none' }
 }
 
 /** Remove a worktree; refuses when it has changes that are not committed. */
