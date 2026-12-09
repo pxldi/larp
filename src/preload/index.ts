@@ -154,11 +154,15 @@ contextBridge.exposeInMainWorld('jira', jira)
 // The side panel's files; main checks every path against the session's folder and its chat.
 const files: FilesApi = {
   read: (session, ref) => ipcRenderer.invoke('files:read', session, ref),
-  changes: (session) => ipcRenderer.invoke('files:changes', session),
-  diff: (session, from, to) => ipcRenderer.invoke('files:diff', session, from, to),
-  revisions: (session) => ipcRenderer.invoke('files:revisions', session),
-  resolve: (session, pick) => ipcRenderer.invoke('files:resolve', session, pick),
-  commits: (session, from, to) => ipcRenderer.invoke('files:commits', session, from, to),
+  changes: (session, root) => ipcRenderer.invoke('files:changes', session, root ?? null),
+  diff: (session, from, to, root) => ipcRenderer.invoke('files:diff', session, from, to, root ?? null),
+  revisions: (session, root) => ipcRenderer.invoke('files:revisions', session, root ?? null),
+  resolve: (session, pick, root) => ipcRenderer.invoke('files:resolve', session, pick, root ?? null),
+  commits: (session, from, to, root) => ipcRenderer.invoke('files:commits', session, from, to, root ?? null),
+  show: (session, node, path, root) => ipcRenderer.invoke('files:show', session, node, path, root ?? null),
+  text: (session, path, root) => ipcRenderer.invoke('files:text', session, path, root ?? null),
+  repos: (session) => ipcRenderer.invoke('files:repos', session),
+  pickRepo: () => ipcRenderer.invoke('files:pick-repo'),
   tree: (session, dirs, fresh) => ipcRenderer.invoke('files:tree', session, dirs, fresh),
   find: (session, query, limit) => ipcRenderer.invoke('files:find', session, query, limit),
   openInEditor: (session, ref, line) => ipcRenderer.invoke('files:open-editor', session, ref, line)

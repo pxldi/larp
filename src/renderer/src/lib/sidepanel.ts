@@ -49,6 +49,8 @@ export interface SideState {
   diff: { path: string; at: number } | null
   /** The browser tab's pages. */
   browser: SideBrowser
+  /** The repository Changes shows (RepoChoice.dir); null is the session's own folder. */
+  root: string | null
   /** The range Changes shows; null is the working copy against the base branch (the view it always had). */
   range: ReviewRange | null
   /** One step of the range: a commit's index, or the commits' count for the uncommitted changes. Null: all. */
@@ -105,6 +107,7 @@ export function getSide(id: string): SideState {
     tree: true,
     diff: null,
     browser: { pages: [], active: null },
+    root: null,
     range: null,
     step: null,
     reviewing: false,

@@ -1,13 +1,28 @@
 // The review parts of the Changes tab: the comment editor under the lines it is about, a comment as it shows in
-// the diff, and the list of all comments with "Send review".
-import { Check, ChevronRight, MessageSquareCode, Pencil, RotateCcw, Send, Trash2 } from 'lucide-react'
+// the diff, and the list of all comments with "Send review". After the session answered, each comment gets an
+// outcome (done, discuss further, resolved), and Review fixes shows where it sits on the code now.
+import { ArrowLeft, Check, CheckCheck, ChevronRight, FileSymlink, ListChecks, MessageSquareCode, MessagesSquare, Pencil, RotateCcw, Send, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { KINDS, type CommentKind, type Review, type ReviewComment, reviewMessage, where } from '../../../../../shared/review.mts'
+import {
+  type Anchored,
+  type AnchorState,
+  type CommentKind,
+  type CommentStatus,
+  isOpen,
+  KINDS,
+  type Review,
+  type ReviewComment,
+  reviewHeader,
+  reviewMessage,
+  STATUS_LABEL,
+  where
+} from '../../../../../shared/review.mts'
 import { Hint } from '@/components/ui/tooltip'
 import { addQuote } from '@/lib/quotes'
 import { saveReview } from '@/lib/reviews'
+import { openFile } from '@/lib/sidepanel'
 import { ReaderButton } from './Reader'
 
 export const KIND_STYLE: Record<CommentKind, { label: string; cls: string }> = {
@@ -101,8 +116,97 @@ export function CommentEditor({
   )
 }
 
-/** A comment in the diff, under its last line. */
-export function CommentCard({ review, c, flash }: { review: Review; c: ReviewComment; flash?: number }) {
+/** How an outcome reads: its colour in the card and the list. */
+export const STATUS_STYLE: Record<CommentStatus, string> = {
+  open: 'text-fg-3',
+  discuss: 'text-[var(--warn-text)]',
+  done: 'text-[var(--ok-text)]',
+  resolved: 'text-fg-3'
+}
+
+/** How a comment sits on the code now, in a few words. */
+export function stateLabel(a: Pick<Anchored, 'state' | 'start' | 'end'>, c: Pick<ReviewComment, 'start' | 'end'>): string {
+  const lines = (x: { start: number; end: number }): string => (x.start === x.end ? `:${x.start}` : `:${x.start}–${x.end}`)
+  if (a.state === 'here') return 'in place'
+  if (a.state === 'moved') return `moved ${lines(c)} → ${lines(a)}`
+  if (a.state === 'changed') return 'changed since comment'
+  return 'outdated'
+}
+
+const STATE_CLS: Record<AnchorState, string> = {
+  here: 'text-fg-3',
+  moved: 'text-[var(--blue)]',
+  changed: 'text-[var(--warn-text)]',
+  gone: 'text-fg-3 italic'
+}
+
+/** The lines a comment was made on, as they were. */
+function Quote({ c }: { c: ReviewComment }) {
+  if (!c.lines.length) return null
+  return (
+    <div data-comment-quote className="side-diff mt-1.5 overflow-x-auto rounded-md border border-line py-0.5">
+      {c.lines.map((l, i) => (
+        <div key={i} className={['sd', `sd-${l.kind}`].join(' ')}>
+          <span className="sd-t">
+            <span className="sd-sign">{l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}</span>
+            {l.text}
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Done, Discuss further and Resolve: the outcome once the session answered. A second click opens it again. */
+function Outcomes({ c, put }: { c: ReviewComment; put: (status: CommentStatus) => void }) {
+  const opts: { s: CommentStatus; label: string; icon: React.ReactNode; hint: string }[] = [
+    { s: 'done', label: 'Done', icon: <CheckCheck size={12} />, hint: 'Fixed as asked' },
+    { s: 'discuss', label: 'Discuss further', icon: <MessagesSquare size={12} />, hint: 'Goes into the follow-up message' },
+    { s: 'resolved', label: 'Resolve', icon: <Check size={12} />, hint: 'Settled without a fix' }
+  ]
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+      {opts.map((o) => {
+        const on = c.status === o.s
+        return (
+          <Hint key={o.s} label={on ? 'Open it again' : o.hint}>
+            <button
+              data-outcome={o.s}
+              aria-pressed={on}
+              onClick={() => put(on ? 'open' : o.s)}
+              className={[
+                'flex h-6 items-center gap-1 rounded-md border px-1.5 text-[11px] font-medium transition-colors',
+                on ? `border-current bg-surface-2 ${STATUS_STYLE[o.s] === 'text-fg-3' ? 'text-fg-2' : STATUS_STYLE[o.s]}` : 'border-line text-fg-3 hover:bg-surface-2 hover:text-fg-2'
+              ].join(' ')}
+            >
+              {o.icon}
+              {o.label}
+            </button>
+          </Hint>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * A comment in the diff, under its last line, or opened in the list. `state` says how it sits on the code now
+ * (Review fixes); a changed or outdated one shows the lines it was made on.
+ */
+export function CommentCard({
+  review,
+  c,
+  flash,
+  state,
+  quote
+}: {
+  review: Review
+  c: ReviewComment
+  flash?: number
+  state?: Pick<Anchored, 'state' | 'start' | 'end'> | null
+  /** Show the lines it was made on whatever its state (the list, where no diff is around it). */
+  quote?: boolean
+}) {
   const [editing, setEditing] = useState(false)
   const el = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -125,151 +229,272 @@ export function CommentCard({ review, c, flash }: { review: Review; c: ReviewCom
         }}
       />
     )
-  const resolved = c.status === 'resolved'
+  const settled = !isOpen(c.status)
+  // Once it went out, the answer decides its outcome: the buttons stay in view.
+  const answered = c.sent != null || c.status === 'done' || c.status === 'discuss'
   return (
     <div
       ref={el}
       data-comment={c.n}
-      className={['review-card group/cm my-1.5 rounded-lg border border-line bg-surface px-2.5 py-2 font-sans shadow-[var(--shadow-card)]', resolved ? 'opacity-60' : ''].join(' ')}
+      data-status={c.status}
+      data-anchor={state?.state ?? ''}
+      className={['review-card group/cm my-1.5 rounded-lg border border-line bg-surface px-2.5 py-2 font-sans shadow-[var(--shadow-card)]', settled ? 'opacity-70' : ''].join(' ')}
     >
       <div className="flex h-5 items-center gap-1.5 text-[11px]">
         <RBadge n={c.n} />
         <span className={['font-medium', KIND_STYLE[c.kind].cls].join(' ')}>{KIND_STYLE[c.kind].label}</span>
-        {resolved && <span className="text-fg-3">· resolved</span>}
-        {c.sent && !resolved && <span className="text-fg-3">· sent</span>}
+        {c.status !== 'open' && <span className={STATUS_STYLE[c.status]}>· {STATUS_LABEL[c.status]}</span>}
+        {c.status === 'open' && c.sent && <span className="text-fg-3">· sent</span>}
+        {state && state.state !== 'here' && <span className={['min-w-0 truncate', STATE_CLS[state.state]].join(' ')}>· {stateLabel(state, c)}</span>}
         <span className="ml-auto flex items-center opacity-0 transition-opacity group-hover/cm:opacity-100 focus-within:opacity-100">
           <ReaderButton label="Edit" onClick={() => setEditing(true)}>
             <Pencil size={11} />
           </ReaderButton>
-          <ReaderButton label={resolved ? 'Reopen' : 'Resolve'} onClick={() => put((x) => ({ status: x.status === 'resolved' ? 'open' : 'resolved' }))}>
-            {resolved ? <RotateCcw size={11} /> : <Check size={12} />}
-          </ReaderButton>
+          {!answered && (
+            <ReaderButton label={settled ? 'Reopen' : 'Resolve'} onClick={() => put((x) => ({ status: isOpen(x.status) ? 'resolved' : 'open' }))}>
+              {settled ? <RotateCcw size={11} /> : <Check size={12} />}
+            </ReaderButton>
+          )}
           <ReaderButton label="Delete" onClick={() => saveReview({ ...review, comments: review.comments.filter((x) => x.n !== c.n) })}>
             <Trash2 size={11} />
           </ReaderButton>
         </span>
       </div>
+      {(quote || state?.state === 'changed' || state?.state === 'gone') && (
+        <>
+          {state?.state === 'changed' && <div className="mt-1 text-[11px] text-fg-3">It was made on these lines:</div>}
+          <Quote c={c} />
+        </>
+      )}
       <div className="chat-md review-md mt-1">
         <Markdown remarkPlugins={[remarkGfm]}>{c.body}</Markdown>
       </div>
+      {answered && <Outcomes c={c} put={(status) => put(() => ({ status }))} />}
     </div>
   )
 }
 
-type Filter = 'open' | 'resolved' | 'all'
+type Filter = 'open' | 'discuss' | 'done' | 'resolved' | 'all'
+const FILTERS: { f: Filter; label: string; has: (s: CommentStatus) => boolean }[] = [
+  { f: 'open', label: 'Open', has: isOpen },
+  { f: 'discuss', label: 'Discuss', has: (s) => s === 'discuss' },
+  { f: 'done', label: 'Done', has: (s) => s === 'done' },
+  { f: 'resolved', label: 'Resolved', has: (s) => s === 'resolved' },
+  { f: 'all', label: 'All', has: () => true }
+]
 
 /**
- * Every comment of the review, with a status filter; a click jumps to the comment. "Send review" puts the
- * ticked open comments into the composer as one message.
+ * Every comment of the review, with a status filter; a click jumps to the comment, or opens it in the list when
+ * it is not in the diff shown. "Send review" puts the ticked comments into the composer as one message; once the
+ * review went out, a follow-up: the comments marked Discuss further and the new ones.
  */
-export function CommentList({ review, placed, onJump }: { review: Review; placed: Set<number>; onJump: (c: ReviewComment) => void }) {
+export function CommentList({
+  review,
+  placed,
+  anchors,
+  root,
+  flash,
+  onJump,
+  onFixes,
+  onBack
+}: {
+  review: Review
+  /** The comments shown in the diff. */
+  placed: Set<number>
+  /** Review fixes: where each comment sits on the code now. */
+  anchors: ReadonlyMap<number, Anchored & { path: string }> | null
+  root: string | null
+  flash: { n: number; at: number } | null
+  onJump: (c: ReviewComment) => void
+  /** Shows the review's fixes; null when there are none or they are shown. */
+  onFixes: (() => void) | null
+  /** Back from the fixes to the review's own range. */
+  onBack: (() => void) | null
+}) {
   const [open, setOpen] = useState(true)
   const [filter, setFilter] = useState<Filter>('open')
-  // Ticked for sending: the open comments not sent yet (all open ones once every one went out), unless flipped.
+  const [expanded, setExpanded] = useState<number | null>(null)
+  // Ticked for sending. First round: the open comments not sent yet (all open ones once every one went out).
+  // Follow-up: the ones marked Discuss further and the new ones. A click flips a tick.
   const [flipped, setFlipped] = useState<Set<number>>(new Set())
   useEffect(() => setFlipped(new Set()), [review.id])
-  const shown = useMemo(
-    () => review.comments.filter((c) => filter === 'all' || c.status === filter).sort((a, b) => a.n - b.n),
-    [review.comments, filter]
-  )
-  const openOnes = review.comments.filter((c) => c.status === 'open')
+  // An R chip's jump to a comment that is not in the diff opens it here.
+  useEffect(() => {
+    if (flash && !placed.has(flash.n)) {
+      setExpanded(flash.n)
+      if (!FILTERS.find((x) => x.f === filter)!.has(review.comments.find((c) => c.n === flash.n)?.status ?? 'open')) setFilter('all')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flash?.at])
+  const has = FILTERS.find((x) => x.f === filter)!.has
+  const shown = useMemo(() => review.comments.filter((c) => has(c.status)).sort((a, b) => a.n - b.n), [review.comments, has])
+  const followUp = review.comments.some((c) => c.sent != null)
+  const openOnes = review.comments.filter((c) => isOpen(c.status))
   const fresh = openOnes.some((c) => !c.sent)
-  const isOn = (c: ReviewComment): boolean => (!fresh || !c.sent) !== flipped.has(c.n)
+  const byDefault = (c: ReviewComment): boolean => (followUp ? c.status === 'discuss' || c.sent == null : !fresh || !c.sent)
+  const isOn = (c: ReviewComment): boolean => byDefault(c) !== flipped.has(c.n)
   const off = new Set(openOnes.filter((c) => !isOn(c)).map((c) => c.n))
   const ticked = openOnes.filter(isOn)
   const send = (): void => {
     if (!ticked.length) return
     const now = Date.now()
-    addQuote(review.session, reviewMessage(review, ticked), {
+    const ns = ticked.map((c) => `R${c.n}`).join(', ')
+    addQuote(review.session, reviewMessage(review, ticked, followUp ? { followUp, now: anchors ?? undefined } : {}), {
       raw: true,
-      label: `Review ${review.id} · ${ticked.map((c) => `R${c.n}`).join(', ')}`,
-      replace: (q) => !!q.raw && q.text.startsWith(`Code review ${review.id} `)
+      label: followUp ? `Follow-up to ${review.id} · ${ns}` : `Review ${review.id} · ${ns}`,
+      replace: (q) => !!q.raw && reviewHeader(q.text.split('\n')[0])?.id === review.id
     })
-    saveReview({ ...review, comments: review.comments.map((c) => (ticked.some((t) => t.n === c.n) ? { ...c, sent: now } : c)) })
+    // Discuss further was the outcome of the last round; once sent again, the comment waits for an answer.
+    saveReview({
+      ...review,
+      comments: review.comments.map((c) => (ticked.some((t) => t.n === c.n) ? { ...c, sent: now, status: 'open' as const } : c))
+    })
     setFlipped(new Set())
   }
+  const counts = new Map(FILTERS.map((x) => [x.f, review.comments.filter((c) => x.has(c.status)).length]))
   return (
     <div data-comment-list className="flex max-h-[45%] shrink-0 flex-col border-t border-line bg-surface">
       <div className="flex h-9 shrink-0 items-center gap-2 px-2 text-[12px]">
-        <button onClick={() => setOpen((o) => !o)} className="flex h-7 items-center gap-1.5 rounded-md px-1 font-medium text-fg hover:bg-surface-2">
-          <ChevronRight size={12} className={['text-fg-3 transition-transform', open ? 'rotate-90' : ''].join(' ')} />
+        <button onClick={() => setOpen((o) => !o)} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1 font-medium text-fg hover:bg-surface-2">
+          <ChevronRight size={12} className={['shrink-0 text-fg-3 transition-transform', open ? 'rotate-90' : ''].join(' ')} />
           Comments
-          <span className="font-normal text-fg-3">
-            {openOnes.length} open{review.comments.length > openOnes.length ? ` · ${review.comments.length - openOnes.length} resolved` : ''}
+          <span data-comment-counts className="truncate font-normal text-fg-3">
+            {[
+              `${openOnes.length} open`,
+              ...(['discuss', 'done', 'resolved'] as const).map((s) => [s, review.comments.filter((c) => c.status === s).length] as const).filter(([, n]) => n).map(([s, n]) => `${n} ${s === 'discuss' ? 'to discuss' : s}`)
+            ].join(' · ')}
           </span>
         </button>
-        {open && (
+        <span className="ml-auto flex shrink-0 items-center gap-1.5">
+          {onFixes && (
+            <Hint label="What changed since this review: the commits after its head and the uncommitted changes, with each comment where it is now">
+              <button
+                data-review-fixes
+                onClick={onFixes}
+                className="flex h-7 items-center gap-1.5 rounded-md border border-line px-2 text-[12px] text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg"
+              >
+                <ListChecks size={12} className="text-brand" /> Review fixes
+              </button>
+            </Hint>
+          )}
+          {onBack && (
+            <Hint label="Back to the range this review was made on">
+              <button
+                data-review-back
+                onClick={onBack}
+                className="flex h-7 items-center gap-1.5 rounded-md border border-line px-2 text-[12px] text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg"
+              >
+                <ArrowLeft size={12} /> Review
+              </button>
+            </Hint>
+          )}
+          <Hint
+            label={
+              ticked.length
+                ? followUp
+                  ? 'Put the ticked comments into the composer as a follow-up to this review'
+                  : 'Put the ticked comments into the chat’s composer as one message'
+                : 'No open comment is ticked'
+            }
+          >
+            <button
+              data-send-review
+              onClick={send}
+              aria-disabled={!ticked.length}
+              className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-brand px-2.5 text-[12px] font-medium text-white transition-opacity aria-disabled:opacity-40"
+            >
+              <Send size={12} /> {followUp ? 'Send follow-up' : 'Send review'}
+              {ticked.length ? ` (${ticked.length})` : ''}
+            </button>
+          </Hint>
+        </span>
+      </div>
+      {open && (
+        <div className="flex shrink-0 px-2 pb-1.5">
           <span className="flex rounded-md bg-[var(--border)] p-px">
-            {(['open', 'resolved', 'all'] as Filter[]).map((f) => (
+            {FILTERS.map(({ f, label }) => (
               <button
                 key={f}
                 data-filter={f}
                 onClick={() => setFilter(f)}
                 className={[
-                  'h-[22px] rounded-[5px] px-2 text-[11px] font-medium capitalize transition-colors',
+                  'flex h-[22px] items-center gap-1 rounded-[5px] px-2 text-[11px] font-medium transition-colors',
                   f === filter ? 'bg-surface text-fg shadow-[0_1px_2px_rgb(0_0_0/0.15)]' : 'text-fg-3 hover:text-fg-2'
                 ].join(' ')}
               >
-                {f}
+                {label}
+                <span className="font-normal text-fg-3 tabular-nums">{counts.get(f)}</span>
               </button>
             ))}
           </span>
-        )}
-        <Hint label={ticked.length ? 'Put the ticked comments into the chat’s composer as one message' : 'No open comment is ticked'}>
-          <button
-            data-send-review
-            onClick={send}
-            aria-disabled={!ticked.length}
-            className="ml-auto flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-brand px-2.5 text-[12px] font-medium text-white transition-opacity aria-disabled:opacity-40"
-          >
-            <Send size={12} /> Send review{ticked.length ? ` (${ticked.length})` : ''}
-          </button>
-        </Hint>
-      </div>
+        </div>
+      )}
       {open && (
         <div className="min-h-0 overflow-y-auto px-1 pb-1">
           {!shown.length && <div className="px-2 py-2 text-[12px] text-fg-3">{filter === 'open' ? 'No open comments.' : 'Nothing here.'}</div>}
-          {shown.map((c) => (
-            <div
-              key={c.n}
-              data-comment-row={c.n}
-              role="button"
-              onClick={() => onJump(c)}
-              className="group/row flex h-8 cursor-default items-center gap-2 rounded-md px-1.5 text-[12px] text-fg-2 transition-colors hover:bg-surface-2"
-            >
-              {c.status === 'open' ? (
-                <Hint label={off.has(c.n) ? 'Left out of the next review message' : 'Goes into the next review message'}>
-                  <button
-                    data-tick={c.n}
-                    aria-pressed={!off.has(c.n)}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setFlipped((s) => {
-                        const n = new Set(s)
-                        if (n.has(c.n)) n.delete(c.n)
-                        else n.add(c.n)
-                        return n
-                      })
-                    }}
-                    className={[
-                      'grid size-4 shrink-0 place-items-center rounded border transition-colors',
-                      off.has(c.n) ? 'border-line-strong text-transparent' : 'border-brand bg-brand text-white'
-                    ].join(' ')}
-                  >
-                    <Check size={10} strokeWidth={3} />
-                  </button>
-                </Hint>
-              ) : (
-                <MessageSquareCode size={13} className="shrink-0 text-fg-3" />
-              )}
-              <RBadge n={c.n} />
-              <span className={['w-[58px] shrink-0 text-[11px] font-medium', KIND_STYLE[c.kind].cls].join(' ')}>{KIND_STYLE[c.kind].label}</span>
-              <span className="min-w-0 flex-1 truncate">{c.body.replace(/\s+/g, ' ')}</span>
-              <span className={['max-w-[45%] shrink-0 truncate font-mono text-[11px]', placed.has(c.n) ? 'text-fg-3' : 'text-fg-3/60 italic'].join(' ')}>
-                {where(c)}
-              </span>
-            </div>
-          ))}
+          {shown.map((c) => {
+            const a = anchors?.get(c.n)
+            const inDiff = placed.has(c.n)
+            return (
+              <div key={c.n}>
+                <div
+                  data-comment-row={c.n}
+                  data-status={c.status}
+                  data-anchor={a?.state ?? ''}
+                  role="button"
+                  onClick={() => (inDiff ? onJump(c) : setExpanded((x) => (x === c.n ? null : c.n)))}
+                  className="group/row flex h-8 cursor-default items-center gap-2 rounded-md px-1.5 text-[12px] text-fg-2 transition-colors hover:bg-surface-2"
+                >
+                  {isOpen(c.status) ? (
+                    <Hint label={off.has(c.n) ? 'Left out of the next review message' : 'Goes into the next review message'}>
+                      <button
+                        data-tick={c.n}
+                        aria-pressed={!off.has(c.n)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setFlipped((s) => {
+                            const n = new Set(s)
+                            if (n.has(c.n)) n.delete(c.n)
+                            else n.add(c.n)
+                            return n
+                          })
+                        }}
+                        className={[
+                          'grid size-4 shrink-0 place-items-center rounded border transition-colors',
+                          off.has(c.n) ? 'border-line-strong text-transparent' : 'border-brand bg-brand text-white'
+                        ].join(' ')}
+                      >
+                        <Check size={10} strokeWidth={3} />
+                      </button>
+                    </Hint>
+                  ) : c.status === 'done' ? (
+                    <CheckCheck size={13} className="shrink-0 text-[var(--ok-text)]" />
+                  ) : (
+                    <MessageSquareCode size={13} className="shrink-0 text-fg-3" />
+                  )}
+                  <RBadge n={c.n} />
+                  <span className={['w-[58px] shrink-0 text-[11px] font-medium', KIND_STYLE[c.kind].cls].join(' ')}>{KIND_STYLE[c.kind].label}</span>
+                  <span className="min-w-0 flex-1 truncate">{c.body.replace(/\s+/g, ' ')}</span>
+                  {c.status !== 'open' && <span className={['shrink-0 text-[11px]', STATUS_STYLE[c.status]].join(' ')}>{STATUS_LABEL[c.status]}</span>}
+                  {a && <span className={['shrink-0 text-[11px]', STATE_CLS[a.state]].join(' ')}>{stateLabel(a, c)}</span>}
+                  <span className={['max-w-[35%] shrink-0 truncate font-mono text-[11px]', inDiff ? 'text-fg-3' : 'text-fg-3/60 italic'].join(' ')}>{where(c)}</span>
+                </div>
+                {expanded === c.n && !inDiff && (
+                  <div data-comment-open={c.n} className="px-1.5 pb-1">
+                    <CommentCard review={review} c={c} state={a ?? null} quote flash={flash?.n === c.n ? flash.at : undefined} />
+                    {a && a.state !== 'gone' && root && (
+                      <button
+                        onClick={() => openFile(review.session, `${root}/${a.path}`, a.start)}
+                        className="mb-1 flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-fg-3 hover:bg-surface-2 hover:text-fg"
+                      >
+                        <FileSymlink size={11} /> Open {a.path}:{a.start}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          })}
         </div>
       )}
     </div>
