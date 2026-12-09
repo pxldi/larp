@@ -120,6 +120,10 @@ export function chatRows(
       const [cmd, arg] = it.text.slice(1).split(/\s+/)
       const what = cmd === 'model' ? 'Model' : cmd === 'effort' ? 'Effort' : cmd === 'fast' ? 'Fast mode' : 'Auto-compact'
       out.push({ k: 'note', id: it.id, text: arg ? `${what} → ${arg}` : what })
+    } else if (it.k === 'user' && it.queued) {
+      // Typed while Claude worked and handed over mid-turn: it joins the turn, so the turn's start and plan stay.
+      out.push({ k: 'user', id: it.id, text: it.text, images: it.images })
+      if (it.images) images.push(...it.images)
     } else if (it.k === 'user') {
       flush(false)
       touched = false
@@ -291,7 +295,8 @@ export type CurrentTurn = {
 }
 
 /**
- * The turn Claude is in, from the transcript. A typed prompt always starts a turn. A message Claude Code puts in by
+ * The turn Claude is in, from the transcript. A typed prompt always starts a turn; a message Claude Code handed
+ * over in the middle of one (`queued`) never does. A message Claude Code puts in by
  * itself (a `<task-notification>` when a background task or agent finishes, a `<scheduled-task>`) starts one only
  * after the last turn ended: after its `turn` record, an interrupt or Claude's reply. Right after a tool call or its
  * result it was handed over mid-turn, and the turn goes on.
@@ -311,7 +316,9 @@ export function currentTurn(items: TranscriptItem[]): CurrentTurn {
       last = 'none'
     } else if (it.k === 'assistant') last = 'assistant'
     else if (it.k === 'tool' || it.k === 'result') last = 'call'
-    else if (it.k === 'user' && !SETTING.test(it.text)) {
+    else if (it.k === 'user' && it.queued) {
+      // Handed over in the middle of the turn (a message typed meanwhile, a notification): the turn goes on.
+    } else if (it.k === 'user' && !SETTING.test(it.text)) {
       // A message Claude Code put in right after another one, before Claude answered, joins that one's turn.
       const tagged = it.text.trimStart().startsWith('<')
       if (!tagged || start === -1 || last === 'assistant') {

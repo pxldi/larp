@@ -119,6 +119,13 @@ export function Sidebar({ sidebar, onSidebarReset, onRail }: SettingsProps) {
       <Group title="Entries" text="What shows at the top, above your sessions. A hidden one still opens from the palette (Ctrl K).">
         <NavSwitches />
       </Group>
+      <Group>
+        <PrefSwitch
+          k="sidebar.boardBadges"
+          label="Board badges"
+          text="How many tickets on each board someone else changed or commented on since you looked. On the board's entry and its tab."
+        />
+      </Group>
       <Group title="Size">
         <Item label="Width" text={`${width} px. Drag the sidebar's right edge to change it.`}>
           <Btn

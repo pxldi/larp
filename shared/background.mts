@@ -54,12 +54,20 @@ export function bgControl(o: { tool: string; startedAt: number; shownAt: number;
 
 type Tool = Extract<TranscriptItem, { k: 'tool' }>
 
-/** Commands and agents Claude left running in the background that have not reported back yet. */
+/**
+ * Commands and agents Claude left running in the background that have not reported back yet. A notification counts
+ * whether it started a turn or was handed over in the middle of one. An agent whose own transcript says it finished
+ * is done too: its notification can wait a long time (the main thread sits at a permission prompt).
+ */
 export function background(items: TranscriptItem[], now = Date.now()): { tool: Tool; at: number }[] {
   const calls = new Map<string, Tool>()
   const open = new Map<string, { tool: Tool; at: number }>()
+  const finished = new Set<string>()
   for (const it of items) {
-    if (it.k === 'tool') calls.set(it.id, it)
+    if (it.k === 'agent') {
+      if (it.finished) finished.add(it.toolUseId)
+      else finished.delete(it.toolUseId)
+    } else if (it.k === 'tool') calls.set(it.id, it)
     else if (it.k === 'result') {
       const t = calls.get(it.id)
       if (!t) continue
@@ -73,5 +81,5 @@ export function background(items: TranscriptItem[], now = Date.now()): { tool: T
     }
   }
   // Nothing runs for days in the background; older ones died with an earlier run of the session.
-  return [...open.values()].filter((b) => now - b.at < 12 * 3_600_000)
+  return [...open.values()].filter((b) => !finished.has(b.tool.id) && now - b.at < 12 * 3_600_000)
 }
