@@ -1,7 +1,7 @@
 // The setup steps: which agent CLIs run here, which Claude Code logins sessions can use, where the repos are,
 // the boards, schnipsel's tools for sessions, what the sidebar shows, and a summary. Each one is skippable and can be run again later.
 // Each step is a body plus the step's title and buttons; the settings show the same bodies without those.
-import { ArrowRight, FolderPlus, Plus, RotateCcw, X } from 'lucide-react'
+import { ArrowRight, FolderOpen, FolderPlus, Plus, RotateCcw, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { Account } from '../../../../shared/accounts.mts'
@@ -12,6 +12,9 @@ import { remember, remembered } from './memo'
 import { BoardsStep } from './boards'
 import { enabledPanels } from '../extensions'
 import { NavSwitches, navSummary } from '../settings/nav'
+import { Group } from '../settings/ui'
+import { NO_FOLDER_EVENT, useNoFolder } from '@/lib/nofolder'
+import { home } from '@/lib/session'
 
 /** Poll `load` every `ms` while the step shows (a login done in a terminal shows up by itself). */
 function usePoll<T>(load: () => Promise<T>, ms: number, key: string): [T | null, () => void] {
@@ -556,8 +559,53 @@ export function ProjectsBody({ head, foot, all }: { head?: (info: RootsInfo | nu
         </div>
       )}
       {error && <div className="mt-2"><ErrorText>{error}</ErrorText></div>}
+      {all && <NoFolderSetting />}
       {foot}
     </>
+  )
+}
+
+/** Settings → Projects: the folder a session started with "No folder" runs in (config.json `noFolderDir`). */
+function NoFolderSetting() {
+  const nf = useNoFolder()
+  const [error, setError] = useState<string | null>(null)
+  const set = async (path: string | null): Promise<void> => {
+    setError(null)
+    try {
+      await window.setup.setNoFolder(path)
+      dispatchEvent(new Event(NO_FOLDER_EVENT))
+    } catch (e) {
+      setError(errText(e))
+    }
+  }
+  const pick = async (): Promise<void> => {
+    const dir = await window.wusel.pickDir()
+    if (dir) await set(dir)
+  }
+  return (
+    <Group
+      className="mt-7"
+      title="Folder for sessions without a project"
+      text={<>A session started with “No folder” runs here. By default the folder your projects share, else ~/projects, else your home.</>}
+    >
+      <div data-no-folder-setting className="flex items-center gap-3 px-3.5 py-3">
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-mono text-[12.5px] text-fg">{nf ? home(nf.path) : <Bone>~/projects</Bone>}</div>
+          <div className="mt-0.5 truncate text-[11.5px] text-fg-3">
+            {!nf ? <Bone>The default</Bone> : nf.missing ? `${home(nf.custom!)} does not exist, so the default is used` : nf.custom ? 'Picked by you' : 'The default'}
+          </div>
+        </div>
+        <Btn kind="ghost" className="h-7 shrink-0 px-2 text-[11.5px]" onClick={() => void pick()}>
+          <FolderOpen size={13} /> Choose…
+        </Btn>
+        {nf?.custom && (
+          <Btn kind="ghost" className="h-7 shrink-0 px-2 text-[11.5px]" onClick={() => void set(null)}>
+            <RotateCcw size={12} /> Default
+          </Btn>
+        )}
+      </div>
+      {error && <div className="px-3.5 pb-3"><ErrorText>{error}</ErrorText></div>}
+    </Group>
   )
 }
 

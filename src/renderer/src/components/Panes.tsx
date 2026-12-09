@@ -104,6 +104,7 @@ import { clearQuotes, onQuoteAdded, useQuotes } from "@/lib/quotes";
 import { withQuotes } from "../../../../shared/quotes.mts";
 import { QuoteChips } from "./Quotes";
 import { useTranscript } from "@/lib/transcripts";
+import { sentAlive, shownWaiting, unsent, waiting, type Sent } from "../../../../shared/queue.mts";
 import {
   fileUrl,
   PictureStrip,
@@ -123,6 +124,7 @@ import {
 import { toast } from "sonner";
 import { WorkingLine } from "./WorkingLine";
 import { AccountTag, accountName, useAccounts } from "@/lib/accounts";
+import { useNoFolder } from "@/lib/nofolder";
 
 export interface PaneActions {
   sessions: Record<string, Session>;
@@ -769,19 +771,49 @@ function ChatPane({
   }, [focused, running]);
 
   const busy = running && (s.status === "working" || !!live.working);
-  // What I just sent, shown greyed until the transcript has it (or after a while, whatever happens).
-  const [pending, setPending] = useState<{
-    text: string;
-    images: string[];
-  } | null>(null);
+  // What I sent, greyed until the transcript has it. Sent while Claude works, it waits in Claude Code's queue and
+  // shows as queued until Claude Code hands it over mid-turn or makes it the next prompt. The transcript logs that
+  // queue, so it also holds messages typed in the terminal view; a message of mine shows from the transcript once
+  // its enqueue is there.
+  const [sent, setSent] = useState<Sent[]>([]);
+  useEffect(() => setSent([]), [s.id]);
+  // A turn held at a permission prompt or question still holds the queue.
+  const midTurn =
+    busy || (running && (s.status === "attention" || !!live.prompt));
+  const idleSince = useRef<number | null>(midTurn ? null : Date.now());
   useEffect(() => {
-    if (!pending) return;
-    const t = setTimeout(() => setPending(null), 20_000);
-    return () => clearTimeout(t);
-  }, [pending]);
+    idleSince.current = midTurn ? null : Date.now();
+  }, [midTurn]);
+  const inQueue = useMemo(() => waiting(items).length > 0, [items]);
+  const [now, setNow] = useState(() => Date.now());
+  const ticking = sent.length > 0 || inQueue;
   useEffect(() => {
-    if (pending && s.status === "working") setPending(null);
-  }, [s.status, pending]);
+    if (!ticking) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [ticking]);
+  const left = useMemo(
+    () => unsent(sent, items).filter((x) => sentAlive(x, now, idleSince.current)),
+    [sent, items, now],
+  );
+  // Forget what the transcript has taken or what timed out.
+  useEffect(() => {
+    if (left.length !== sent.length) setSent(left);
+  }, [left, sent]);
+  const pending = useMemo(
+    () => left.filter((x) => !x.queued).map((x) => ({ id: x.id, text: x.shown ?? x.text, images: x.images })),
+    [left],
+  );
+  const queued = useMemo(
+    () =>
+      running
+        ? [
+            ...shownWaiting(items, midTurn, now).map((w) => ({ id: w.id, text: w.text, images: [] as string[] })),
+            ...left.filter((x) => x.queued).map((x) => ({ id: x.id, text: x.shown ?? x.text, images: x.images })),
+          ]
+        : [],
+    [running, items, midTurn, now, left],
+  );
   const ask = running ? live.prompt : null;
   const other = ask?.choices.find((c) => c.other) ?? null;
   // Picking a permission mode: Claude Code only cycles them (Shift+Tab), so press it until the footer shows
@@ -886,11 +918,21 @@ function ChatPane({
       return;
     }
     void submit(s.id, t, atts);
-    if (!t.startsWith("/"))
-      setPending({
-        text: ctx.length ? `${ctx.join(", ")} · ${said}` : t,
-        images: atts.map(fileUrl),
-      });
+    if (!t.startsWith("/")) {
+      const at = Date.now();
+      setSent((l) => [
+        ...l,
+        {
+          id: `sent-${at}-${l.length}`,
+          text: t,
+          shown: ctx.length ? `${ctx.join(", ")} · ${said}` : t,
+          images: atts.map(fileUrl),
+          from: items.length,
+          queued: busy,
+          at,
+        },
+      ]);
+    }
     setText("");
     pictures.clear();
     setCtx([]);
@@ -939,6 +981,7 @@ function ChatPane({
           working={busy}
           tasks={s.tasks}
           pending={pending}
+          queued={queued}
           starting={
             running &&
             s.status === "new" &&
@@ -1315,11 +1358,14 @@ function QuickStart({
   a: PaneActions;
 }) {
   const [text, setText] = useState("");
+  // As in the New session dialog: "No folder" (null) until a folder is picked.
   const [dir, setDir] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pictures = usePictureFiles();
   const earlyPaste = useEarlyPasteGuard();
-  const repo = dir ?? a.repos[0] ?? null;
+  const boards = useBoards();
+  const noFolder = useNoFolder();
+  const repo = dir ?? noFolder?.path ?? null;
   const shown = a.repos.slice(0, big ? 6 : 4);
   // A folder picked with "Choose folder …" shows as a chip of its own.
   const chips = dir && !shown.includes(dir) ? [dir, ...shown] : shown;
@@ -1337,14 +1383,22 @@ function QuickStart({
     setBusy(true);
     // "PROJ-123" alone starts the ticket workflow; anything else is the first prompt.
     const key = TICKET_KEY.test(t.toUpperCase()) ? t.toUpperCase() : undefined;
+    // With "No folder" a ticket goes to the folder it was last started in, if there is one.
+    const suggested =
+      key && !dir
+        ? await window.board
+            .claudeDirs(boards.boardFor(key)?.tracker.id ?? "", key, null)
+            .then((d) => d.suggested, () => null)
+        : null;
+    const where = dir ?? suggested ?? null;
     const first = firstPrompt(key ? `/ticket ${key}` : t, pictures.files);
     const s = await a.startIn(paneId, {
-      dir: repo,
+      dir: where ?? repo,
       key,
       prompt: first.prompt,
       name: first.name,
-      // A ticket gets its own worktree and branch next to the repo.
-      worktree: !!key,
+      // A ticket gets its own worktree and branch next to the repo; the projects folder is no repo.
+      worktree: !!key && !!where,
       title: key ? (a.ticketTitle(key) ?? undefined) : undefined,
     });
     if (s && first.send) void sendWhenReady(s, first.send.text, first.send.images);
@@ -1363,8 +1417,8 @@ function QuickStart({
               What should Claude do?
             </h2>
             <p className="mt-1 text-[12.5px] text-fg-3">
-              A ticket key like PROJ-123 starts the ticket workflow in its own
-              worktree.
+              A ticket key like PROJ-123 starts the ticket workflow, in its
+              own worktree once its repo is picked or known.
             </p>
           </div>
         )}
@@ -1411,6 +1465,26 @@ function QuickStart({
           />
           <div className="flex items-center gap-1.5 pt-1 pb-0.5">
             <div className="flex min-w-0 flex-1 flex-wrap gap-1">
+              <Hint
+                label={
+                  noFolder
+                    ? `Runs in ${home(noFolder.path)}`
+                    : "Runs in your projects folder"
+                }
+              >
+                <button
+                  data-no-folder
+                  onClick={() => setDir(null)}
+                  className={[
+                    "rounded-full border px-2 py-0.5 text-[11.5px] transition-colors",
+                    dir === null
+                      ? "border-brand/60 bg-brand-soft text-fg"
+                      : "border-line text-fg-3 hover:text-fg-2",
+                  ].join(" ")}
+                >
+                  No folder
+                </button>
+              </Hint>
               {chips.map((r) => (
                 <Hint key={r} label={r}>
                 <button
@@ -1418,7 +1492,7 @@ function QuickStart({
                   onClick={() => setDir(r)}
                   className={[
                     "rounded-full border px-2 py-0.5 text-[11.5px] transition-colors",
-                    r === repo
+                    r === dir
                       ? "border-brand/60 bg-brand-soft text-fg"
                       : "border-line text-fg-3 hover:text-fg-2",
                   ].join(" ")}
