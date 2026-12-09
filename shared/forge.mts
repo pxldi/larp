@@ -160,7 +160,8 @@ export interface GitlabTest {
 }
 
 export interface ForgeApi {
-  view(session: string): Promise<ForgeView>
+  /** `fresh`: look at the remote, the login and the token again (the Refresh button). */
+  view(session: string, fresh?: boolean): Promise<ForgeView>
   jobs(session: string, pipeline: number): Promise<ForgeJob[]>
   log(session: string, job: number): Promise<ForgeLog>
   act(session: string, what: 'retry' | 'cancel', target: 'pipeline' | 'job', id: number): Promise<void>

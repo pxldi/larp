@@ -246,7 +246,7 @@ export function JobLog({
                 <Fragment key={i}>
                   <div data-line={i} data-err={i === err ? '' : undefined} className={['flex px-2', i === flash ? 'forge-flash' : ''].join(' ')}>
                     <span className="w-11 shrink-0 pr-2.5 text-right text-fg-3/60 select-none tabular-nums">{i + 1}</span>
-                    <span className="min-w-0 flex-1 break-all whitespace-pre-wrap">
+                    <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
                       <LineBody raw={raw} plain={plain[i]} hits={h} len={q.length} current={now_?.line === i ? now_.at : null} />
                     </span>
                   </div>

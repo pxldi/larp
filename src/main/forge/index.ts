@@ -26,7 +26,7 @@ export function setupForge(known: Map<string, Session>): ForgeService {
     fetch: (url, init) => net.fetch(url, init),
     tokens: new ForgeTokens(dir, crypt)
   })
-  ipcMain.handle('forge:view', (_e, session: string) => forge.view(String(session)))
+  ipcMain.handle('forge:view', (_e, session: string, fresh: unknown) => forge.view(String(session), fresh === true))
   ipcMain.handle('forge:jobs', (_e, session: string, pipeline: unknown) => forge.jobs(String(session), pipeline))
   ipcMain.handle('forge:log', (_e, session: string, job: unknown) => forge.log(String(session), job))
   ipcMain.handle('forge:act', (_e, session: string, what: unknown, target: unknown, id: unknown) => forge.act(String(session), what, target, id))

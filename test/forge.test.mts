@@ -220,7 +220,8 @@ test('the first error, with the runner’s closing line only as the last resort'
   assert.equal(firstError(['npm ci', 'added 300 packages', 'src/cart.ts(12,5): error TS2322: Type mismatch', 'ERROR: Job failed: exit code 1']), 2)
   assert.equal(firstError(['build', 'Found 0 errors.', 'ERROR: Job failed: exit code 1']), 2)
   assert.equal(firstError(['##[group]Run npm test', 'not ok 3 - cart totals', '##[error]Process completed with exit code 1.']), 1)
-  assert.equal(firstError(['all good']), -1)
+  assert.equal(firstError([' ✓ adds', ' × refunds a partial amount', ' FAIL refunds']), 1)
+  assert.equal(firstError(['a 3×4 grid', 'all good']), -1)
 })
 
 const longLog = (errAt: number, n: number): string[] => Array.from({ length: n }, (_, i) => (i === errAt ? '\x1b[31mError: payment declined\x1b[0m' : `line ${i}`))

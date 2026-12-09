@@ -32,9 +32,11 @@ export function useForgeView(s: Session): { view: ForgeView | null; at: number |
     if (!visible) return
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
+    // The first run after a Refresh click looks at everything again; the timer's runs use main's caches.
+    let fresh = n > 0
     const run = async (): Promise<void> => {
       setBusy(true)
-      const v = await window.forge.view(s.id).catch(
+      const v = await window.forge.view(s.id, fresh).catch(
         (e: Error): ForgeView => ({
           where: null,
           branch: null,
@@ -47,6 +49,7 @@ export function useForgeView(s: Session): { view: ForgeView | null; at: number |
           rate: null
         })
       )
+      fresh = false
       if (!live) return
       setBusy(false)
       setView(v)

@@ -88,7 +88,8 @@ export class ForgeService {
   /** The hosts gh is logged in to; asked again after five minutes, or after one while it says none. */
   private async hosts(): Promise<{ missing: boolean; hosts: string[] }> {
     const h = this.ghHosts
-    const ttl = h && h.hosts.length ? 5 * 60_000 : 60_000
+    // Logged out: asked again soon, so a gh auth login in a terminal shows here within a poll or two.
+    const ttl = h && h.hosts.length ? 5 * 60_000 : 20_000
     if (h && this.now() - h.at < ttl) return h
     const r = await this.github.hosts()
     this.ghHosts = { at: this.now(), ...r }
@@ -135,8 +136,10 @@ export class ForgeService {
     return { where: w, branch, problem: null, hint: null }
   }
 
-  async view(session: string): Promise<ForgeView> {
-    const ctx = await this.context(session)
+  /** `fresh` (the Refresh button): remote, login and token are looked at again. */
+  async view(session: string, fresh = false): Promise<ForgeView> {
+    if (fresh) this.ghHosts = null
+    const ctx = await this.context(session, fresh ? 0 : 15_000)
     const base = { where: ctx.where, branch: ctx.branch, problem: ctx.problem, hint: ctx.hint, change: null, pipelines: [], can: NONE, rate: null }
     if (ctx.problem || !ctx.where || !ctx.branch) return { ...base, nextMs: ctx.problem === 'logged-out' || ctx.problem === 'no-token' ? 30_000 : 120_000 }
     const w = ctx.where

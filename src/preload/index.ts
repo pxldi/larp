@@ -203,7 +203,7 @@ contextBridge.exposeInMainWorld('pages', pages)
 
 // The Forge panel: a session's pull or merge request and pipelines. The renderer names sessions and numeric ids.
 const forge: ForgeApi = {
-  view: (session) => ipcRenderer.invoke('forge:view', session),
+  view: (session, fresh) => ipcRenderer.invoke('forge:view', session, !!fresh),
   jobs: (session, pipeline) => ipcRenderer.invoke('forge:jobs', session, pipeline),
   log: (session, job) => ipcRenderer.invoke('forge:log', session, job),
   act: (session, what, target, id) => ipcRenderer.invoke('forge:act', session, what, target, id),

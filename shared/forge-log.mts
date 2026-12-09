@@ -97,7 +97,7 @@ export function ansiSpans(line: string): Span[] {
 /** Lines the runner writes at the end of every failed job: an error only when nothing else says one. */
 const CLOSING = /^(?:##\[error\]Process completed with exit code \d+|ERROR: Job failed\b|Cleaning up project directory|Error: Process completed with exit code \d+)/
 const ERROR =
-  /##\[error\]|(?:^|[\s[(])(?:error|ERROR|Error)(?:\[[^\]]*\])?(?::|\s{2}|$)|\berror [A-Z]{1,5}\d+\b|\bERR!|(?:^|\s)FAIL(?:ED)?\b|\bfailed\b|Traceback \(most recent call last\)|^panic:|\bAssertionError\b|^not ok \d+|✗|✖|\bfatal:/
+  /##\[error\]|(?:^|[\s[(])(?:error|ERROR|Error)(?:\[[^\]]*\])?(?::|\s{2}|$)|\berror [A-Z]{1,5}\d+\b|\bERR!|(?:^|\s)FAIL(?:ED)?\b|\bfailed\b|Traceback \(most recent call last\)|^panic:|\bAssertionError\b|^not ok \d+|^\s*[×✗✖]\s|\bfatal:/
 
 /** Whether a line (without ANSI) reads as an error. "0 errors" and the like do not. */
 export function isErrorLine(line: string): boolean {
