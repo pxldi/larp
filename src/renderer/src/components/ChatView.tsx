@@ -640,6 +640,9 @@ function JumpToEnd({ show, working, kind, onJump }: { show: boolean; working: bo
   )
 }
 
+/** Rows a chat mounts from its end; scrolling near its top mounts this many more. */
+const ROWS_AT_ONCE = 150
+
 export function ChatView({
   id,
   brief,
@@ -693,6 +696,9 @@ export function ChatView({
   // Whether the chat follows the end as it grows. The button below shows whether the end is out of view.
   const atBottom = useRef(true)
   const [below, setBelow] = useState(false)
+  // A long chat mounts only its last rows; scrolling near the top mounts more (see onScroll). With all rows of a
+  // 400-turn chat mounted, the working loader's frames alone kept the renderer at about 60 % of a core.
+  const [shown, setShown] = useState(ROWS_AT_ONCE)
   // Rows that were there when the pane opened appear at once; later ones fade in. By id, since the plan moves.
   // The same view can switch to another session (a tab in the pane): that one counts as just opened, at its end.
   const initialFor = useRef(id)
@@ -700,7 +706,15 @@ export function ChatView({
     initialFor.current = id
     atBottom.current = true
     if (below) setBelow(false)
+    if (shown !== ROWS_AT_ONCE) setShown(ROWS_AT_ONCE)
   }
+  const lastLen = useRef(list.length)
+  if (list.length !== lastLen.current) {
+    // While I read older rows, rows that come at the end must not unmount the ones I read.
+    if (!atBottom.current && list.length > lastLen.current) setShown(shown + list.length - lastLen.current)
+    lastLen.current = list.length
+  }
+  const from = Math.max(0, list.length - shown)
   const seen = useRef(new FreshRows())
   seen.current.update(id, loaded, list.map((r) => r.id))
   const fresh = (rid: string): boolean => seen.current.fresh(rid)
@@ -717,6 +731,7 @@ export function ChatView({
     el.scrollTop = el.scrollHeight
     atBottom.current = true
     setBelow(false)
+    setShown(ROWS_AT_ONCE)
   }, [])
   const hold = useMemo(
     () => () => {
@@ -733,11 +748,15 @@ export function ChatView({
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
-    if (atBottom.current) el.scrollTop = el.scrollHeight
+    if (atBottom.current) {
+      el.scrollTop = el.scrollHeight
+      // Following the end again after reading older rows: let them go.
+      if (shown > ROWS_AT_ONCE) setShown(ROWS_AT_ONCE)
+    }
     // Only when the end is really out of view: with less than a screen of chat there is nothing to scroll to,
     // and no scroll event would ever take the button away again.
     else sync(el)
-  }, [list, pending, queued, id, sync])
+  }, [list, pending, queued, id, sync, shown])
   // Pane resized, an image loaded, a tool run opened, the working line came: keep following the end if I was
   // there, else show or hide the button for the new height.
   useEffect(() => {
@@ -757,23 +776,38 @@ export function ChatView({
   // A search hit in this session: scroll to it (once the transcript has it) and flash it.
   const [seek, setSeek] = useState(() => revealTarget())
   useEffect(() => onReveal(() => setSeek(revealTarget())), [])
-  useEffect(() => {
+  // Set while a hit is older than the rows mounted, so the next run, with the rows there, jumps to it at once.
+  const far = useRef(false)
+  // A layout effect: the rows mounted for a far hit would otherwise show the end for a frame, and the resize
+  // observer above would take that as following the end again.
+  useLayoutEffect(() => {
     if (!seek || seek.session !== id) return
     const el = box.current?.querySelector(`[data-row="${CSS.escape(seek.item)}"]`)
-    if (!el) return
+    if (!el) {
+      // The hit is older than the rows mounted: mount down to it, then this runs again.
+      const at = list.findIndex((r) => r.id === seek.item)
+      if (at < 0 || at >= from) return
+      // Not following the end any more, or the layout effect would let the older rows go again.
+      atBottom.current = false
+      far.current = true
+      setShown(list.length - at + ROWS_AT_ONCE / 2)
+      return
+    }
     atBottom.current = false
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    el.scrollIntoView({ block: 'center', behavior: far.current ? 'instant' : 'smooth' })
+    far.current = false
     el.classList.remove('chat-flash')
     void (el as HTMLElement).offsetWidth
     el.classList.add('chat-flash')
     setSeek(null)
-  }, [seek, id, list])
+  }, [seek, id, list, from])
 
   // The rows as elements, made again only when what they show changes: the pane around the chat re-renders
   // on every terminal draw and every key typed in the composer, and must not take hundreds of rows with it.
   const rows = useMemo(
     () =>
-      list.map((r, i) => {
+      list.slice(from).map((r, j) => {
+        const i = from + j
         // Calls of the turn Claude is still in may be running; older ones without a result were cut off.
         const live = working && i > turnStart
         return r.k === 'user' && isHelperNote(r.text) ? (
@@ -852,7 +886,7 @@ export function ChatView({
       }),
     // fresh() changes only with the session and its history loading, both in here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, working, turnStart, folded, images, agents, id, background, nested, loaded]
+    [list, from, working, turnStart, folded, images, agents, id, background, nested, loaded]
   )
 
   return (
@@ -878,7 +912,10 @@ export function ChatView({
           tabIndex={-1}
           onScroll={(e) => {
             // Scrolling up stops following the end and shows the button; scrolling back down does both the other way.
-            atBottom.current = !sync(e.currentTarget)
+            const el = e.currentTarget
+            atBottom.current = !sync(el)
+            // Near the top: mount the next older rows. Scroll anchoring keeps the rows in view where they are.
+            if (from > 0 && el.scrollTop < el.clientHeight) setShown((n) => Math.max(n, list.length - from + ROWS_AT_ONCE))
           }}
           className={['chat-scroll overflow-y-auto outline-none', nested ? 'max-h-[380px] px-3.5 pt-2.5 pb-5 text-[0.96em]' : 'h-full px-5 pt-3 pb-8'].join(' ')}
         >
