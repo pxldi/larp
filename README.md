@@ -7,7 +7,9 @@
   </picture>
 </h1>
 
-<p align="center"><b>Live Agent Runtime Panel</b>: agent sessions that keep running, side by side, next to your boards and pipelines.</p>
+<p align="center"><b>Live Agent Runtime Panel</b></p>
+
+<p align="center">Agent sessions that keep running, side by side, next to your boards and pipelines.</p>
 
 ![LARP: board, ticket, and a session with its review subagent](docs/screenshots/overview.png)
 
