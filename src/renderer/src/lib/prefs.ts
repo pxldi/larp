@@ -44,6 +44,8 @@ export const DEFAULTS = {
   /** The File and Changes panel beside a session's chat: which side, and whether a session opens with it. */
   'panel.side': 'right' as 'right' | 'left',
   'panel.open': false,
+  /** Web links in a session's chat and terminal open in the side panel's browser, or in the person's browser. */
+  'browser.links': 'panel' as 'panel' | 'system',
   // Appearance
   'motion': 'system' as 'system' | 'reduce' | 'full'
 }

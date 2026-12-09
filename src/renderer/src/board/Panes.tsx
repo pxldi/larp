@@ -130,7 +130,7 @@ function Lifted({
   const outside = useLive(drag, (d) => d.dropPane != null)
   const active = key ? issues[key] : null
   return (
-    <DragOverlay dropAnimation={outside ? null : dropAnimation}>
+    <DragOverlay className="app-overlay" dropAnimation={outside ? null : dropAnimation}>
       {active ? <CardView issue={active} lifted progress={progress[active.key]} /> : null}
     </DragOverlay>
   )

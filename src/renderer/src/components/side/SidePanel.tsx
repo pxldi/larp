@@ -16,6 +16,7 @@ import { Hint } from '@/components/ui/tooltip'
 import type { Session } from '../../../../../shared/protocol'
 import { setDragging } from '@/lib/terms'
 import { closeTab, setSide, showLauncher, SIDE_MIN, type SideState, type SideTab, useSide } from '@/lib/sidepanel'
+import { BrowserTab } from './Browser'
 import { Changes } from './Changes'
 import { FilesTab } from './Files'
 import { ReaderButton } from './Reader'
@@ -45,11 +46,11 @@ export interface SideEntry {
 
 /**
  * Everything the panel can show, in the launcher's order. Each entry brings its own icon, shortcut and body;
- * a new one (the browser) plugs in here.
+ * a new one plugs in here.
  */
 export const SIDE_TABS: SideEntry[] = [
   { id: 'changes', label: 'Changes', Icon: FileDiff, keys: ['Ctrl', 'Shift', 'D'], Body: ({ s, state }) => <Changes s={s} focus={state.diff} /> },
-  { id: 'browser', label: 'Browser', Icon: Globe, keys: ['Ctrl', 'Shift', 'B'], soon: 'Coming soon', Body: () => null },
+  { id: 'browser', label: 'Browser', Icon: Globe, keys: ['Ctrl', 'Shift', 'B'], Body: BrowserTab },
   {
     id: 'files',
     label: 'Files',

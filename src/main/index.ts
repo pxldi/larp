@@ -33,6 +33,7 @@ import { migrateFromAgentdash } from '../../shared/migrate.mts'
 import { loopbackLogin, revoke } from '../../shared/schnipsel-oauth.mts'
 import type { McpConnection } from '../../shared/setup'
 import { openBrowser } from './browser'
+import { closePagesOf, hideAllPages, setupPages } from './pages'
 import { checkAgents, claudeDirs, env as setupEnv, roots as setupRoots, setRoots } from './setup.mts'
 import { changes, defaultTextApp, editorCommand, locate, Mentions, readRef, Trees, type Where } from './files.mts'
 
@@ -102,6 +103,22 @@ function notify(prev: Session | undefined, s: Session): void {
   n.show()
 }
 
+/** Ctrl+Q and the app's zoom keys. The side panel's pages pass their keys here too. True when it took one. */
+function appKey(input: Electron.Input): boolean {
+  if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return false
+  if (input.key === 'q') {
+    win?.close()
+    return true
+  }
+  const z = state.zoom ?? 1.2
+  const next = input.key === '+' || input.key === '=' ? z + 0.1 : input.key === '-' ? z - 0.1 : input.key === '0' ? 1.2 : null
+  if (next == null) return false
+  state.zoom = Math.round(Math.min(1.8, Math.max(0.8, next)) * 100) / 100
+  win?.webContents.setZoomFactor(state.zoom)
+  void saveState()
+  return true
+}
+
 function createWindow(): void {
   const dark = state.theme === 'dark' || (state.theme === 'system' && nativeTheme.shouldUseDarkColors)
   win = new BrowserWindow({
@@ -138,19 +155,13 @@ function createWindow(): void {
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (e) => e.preventDefault())
+  // The side panel's pages are views over this page; a reload of it leaves nobody to place them.
+  win.webContents.on('did-start-navigation', (e) => {
+    if (e.isMainFrame && !e.isSameDocument) hideAllPages()
+  })
   win.webContents.on('did-finish-load', () => win?.webContents.setZoomFactor(state.zoom ?? 1.2))
   win.webContents.on('before-input-event', (e, input) => {
-    if (input.type !== 'keyDown' || !input.control) return
-    if (input.key === 'q') win?.close()
-    const z = state.zoom ?? 1.2
-    const next =
-      input.key === '+' || input.key === '=' ? z + 0.1 : input.key === '-' ? z - 0.1 : input.key === '0' ? 1.2 : null
-    if (next != null) {
-      e.preventDefault()
-      state.zoom = Math.round(Math.min(1.8, Math.max(0.8, next)) * 100) / 100
-      win?.webContents.setZoomFactor(state.zoom)
-      void saveState()
-    }
+    if (appKey(input)) e.preventDefault()
   })
   // The renderer cannot read env vars: WUSEL_INTRO=1 replays the first-start intro, demo gets the loader.
   const query: Record<string, string> = {}
@@ -386,7 +397,14 @@ ipcMain.on('open-external', (_e, url: string) => {
 ipcMain.on('open-url', (_e, url: string) => {
   if (!openInApp(url) && /^https:\/\//.test(url)) void shell.openExternal(url)
 })
+ipcMain.handle('open-in-app', (_e, url: string) => openInApp(String(url)))
 ipcMain.on('copy', (_e, text: string) => clipboard.writeText(String(text)))
+setupPages(
+  () => win,
+  appKey,
+  (channel, f) => ipcMain.handle(channel, (_e, ...args) => (f as (...a: unknown[]) => unknown)(...args)),
+  (channel, f) => ipcMain.on(channel, (_e, ...args) => (f as (...a: unknown[]) => void)(...args))
+)
 ipcMain.handle('copy-image', async (_e, src: string) => {
   const img = src.startsWith('data:')
     ? nativeImage.createFromDataURL(src)
@@ -490,6 +508,7 @@ app.whenReady().then(async () => {
         known.delete(e.id)
         mentions.forget(e.id)
         trees.forget(e.id)
+        closePagesOf(e.id)
         send('removed', e.id)
       }
     },

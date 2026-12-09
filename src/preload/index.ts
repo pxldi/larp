@@ -6,6 +6,7 @@ import { EXT_NAME, type ExtApi } from '../../shared/extensions.mts'
 import type { JiraApi } from '../../shared/jira'
 import type { SetupApi } from '../../shared/setup'
 import type { FilesApi } from '../../shared/files.mts'
+import type { PagesApi } from '../../shared/browser.mts'
 import type { Session, TranscriptItem } from '../../shared/protocol'
 
 const on =
@@ -51,6 +52,7 @@ const api: AgentApi = {
   tickets: () => ipcRenderer.invoke('tickets'),
   onTickets: on<[]>('tickets'),
   openUrl: (url) => ipcRenderer.send('open-url', url),
+  openInApp: (url) => ipcRenderer.invoke('open-in-app', url),
   openExternal: (url) => ipcRenderer.send('open-external', url),
   copy: (text) => ipcRenderer.send('copy', text),
   copyImage: (src) => ipcRenderer.invoke('copy-image', src),
@@ -154,6 +156,28 @@ const files: FilesApi = {
   openInEditor: (session, ref, line) => ipcRenderer.invoke('files:open-editor', session, ref, line)
 }
 contextBridge.exposeInMainWorld('files', files)
+
+// The side panel's browser. Its pages are views of their own in main; nothing of this preload reaches them.
+const pages: PagesApi = {
+  show: (id, session, url, rect, owner, bg) => ipcRenderer.send('page:show', id, session, url, rect, owner, bg),
+  bounds: (id, rect) => ipcRenderer.send('page:bounds', id, rect),
+  hide: (id, owner) => ipcRenderer.send('page:hide', id, owner),
+  cover: (id) => ipcRenderer.invoke('page:cover', id),
+  load: (id, url) => ipcRenderer.send('page:load', id, url),
+  go: (id, how) => ipcRenderer.send('page:go', id, how),
+  focus: (id) => ipcRenderer.send('page:focus', id),
+  close: (id) => ipcRenderer.send('page:close', id),
+  closeSession: (session) => ipcRenderer.send('page:close-session', session),
+  state: (id) => ipcRenderer.invoke('page:state', id),
+  external: (url) => ipcRenderer.send('page:external', url),
+  onState: on('page:state'),
+  onOpen: on('page:open'),
+  onBlocked: on('page:blocked'),
+  onDownload: on('page:download'),
+  onAddress: on('page:address'),
+  onKey: on('page:key')
+}
+contextBridge.exposeInMainWorld('pages', pages)
 
 // Extensions reach only their own `ext:<id>:<channel>` channels, never the app's.
 const extChannel = (id: string, channel: string): string => {

@@ -26,6 +26,7 @@ export function TicketGhost() {
       {flies.map((f) => (
         <motion.div
           key={f.id}
+          data-overlay
           className="pointer-events-none fixed z-[95] origin-top-left overflow-hidden rounded-[10px] border border-brand/50 bg-surface p-2.5 shadow-[var(--shadow-lift)]"
           style={{ width: f.from.width }}
           initial={{ left: f.from.left, top: f.from.top, scale: 1, opacity: 1 }}

@@ -1,6 +1,7 @@
 // Terminals live outside React: one xterm per session, created once and moved between panes, so
 // re-arranging the layout never re-attaches (no flicker, no scrollback replay).
 import { getPref, onPrefs } from './prefs'
+import { openLink } from './browser'
 import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebglAddon } from '@xterm/addon-webgl'
@@ -78,8 +79,9 @@ function entry(id: string): Entry {
     scrollSensitivity: 2,
     fastScrollSensitivity: 8,
     theme: theme(),
-    // Claude Code prints OSC 8 links; open them in the browser (main turns window.open into openExternal).
-    linkHandler: { activate: (_e, uri) => window.open(uri, '_blank'), allowNonHttpProtocols: false }
+    // Claude Code prints OSC 8 links. Web pages open in the side panel's browser (Ctrl+click: the person's
+    // browser); anything else goes to main, which turns window.open into openExternal.
+    linkHandler: { activate: (ev, uri) => openLink(id, uri, ev) || window.open(uri, '_blank'), allowNonHttpProtocols: false }
   })
   const fit = new FitAddon()
   term.loadAddon(fit)

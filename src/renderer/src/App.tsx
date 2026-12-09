@@ -459,8 +459,7 @@ export function App() {
         if (!owner || L.isTool(owner)) return
         e.preventDefault()
         e.stopPropagation()
-        if (view === 'browser') toast('The browser is coming soon')
-        else SidePanel.toggleTab(owner, view)
+        SidePanel.toggleTab(owner, view)
         return
       }
       if (e.ctrlKey && !e.shiftKey && k === 'k') {

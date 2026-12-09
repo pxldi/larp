@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Session } from '../../../../shared/protocol'
 import { getPref, onPrefs, usePref } from './prefs'
 
-/** What the panel can show, one tab each. The browser is listed but not there yet. */
+/** What the panel can show, one tab each. */
 export type SideTab = 'changes' | 'browser' | 'files' | 'terminal' | 'tasks'
 const TABS: SideTab[] = ['changes', 'browser', 'files', 'terminal', 'tasks']
 
@@ -15,6 +15,21 @@ export interface OpenFile {
   line: number | null
   /** Changes on every open, so a second click on the same link scrolls again. */
   at: number
+}
+
+/** A page of the panel's browser. The page itself lives in main; this is what survives a restart. */
+export interface SidePage {
+  id: string
+  /** The address it shows, or '' for a new page that has none yet. */
+  url: string
+  title: string
+  /** Set when something asked it to load `url` (a link, the address bar); a new value loads it again. */
+  go?: number
+}
+
+export interface SideBrowser {
+  pages: SidePage[]
+  active: string | null
 }
 
 export interface SideState {
@@ -31,6 +46,8 @@ export interface SideState {
   tree: boolean
   /** The file Changes scrolls to and opens, relative to the session's folder. */
   diff: { path: string; at: number } | null
+  /** The browser tab's pages. */
+  browser: SideBrowser
 }
 
 export const SIDE_MIN = 280
@@ -62,11 +79,14 @@ function normal(s: SideState): SideState {
   let tabs = Array.isArray(s.tabs) ? s.tabs.filter(known) : []
   const tab = known(s.tab) ? s.tab : null
   if (tab && !tabs.includes(tab)) tabs = [...tabs, tab]
-  return { ...s, tab, tabs }
+  const b = s.browser
+  const pages = b && Array.isArray(b.pages) ? b.pages.filter((p) => p && typeof p.id === 'string' && typeof p.url === 'string') : []
+  const active = b && pages.some((p) => p.id === b.active) ? b.active : (pages[0]?.id ?? null)
+  return { ...s, tab, tabs, browser: { pages, active } }
 }
 
 export function getSide(id: string): SideState {
-  const base: SideState = { open: sideDefaults().open, tab: null, tabs: [], width: 480, file: null, recent: [], tree: true, diff: null }
+  const base: SideState = { open: sideDefaults().open, tab: null, tabs: [], width: 480, file: null, recent: [], tree: true, diff: null, browser: { pages: [], active: null } }
   try {
     const raw = localStorage.getItem(KEY(id))
     return normal(raw ? { ...base, ...(JSON.parse(raw) as Partial<SideState>) } : base)
@@ -139,12 +159,20 @@ export function showLauncher(session: string): void {
   setSide(session, () => ({ tab: null }))
 }
 
-/** Close one tab of the panel; the one next to it shows, or the launcher when it was the last. */
+/**
+ * Close one tab of the panel; the one next to it shows, or the launcher when it was the last. Closing the
+ * browser closes its pages, like closing a browser window.
+ */
 export function closeTab(session: string, tab: SideTab): void {
+  if (tab === 'browser') window.pages?.closeSession(session)
   setSide(session, (s) => {
     const i = s.tabs.indexOf(tab)
     const tabs = s.tabs.filter((t) => t !== tab)
-    return { tabs, tab: s.tab === tab ? (tabs[Math.min(i, tabs.length - 1)] ?? null) : s.tab }
+    return {
+      tabs,
+      tab: s.tab === tab ? (tabs[Math.min(i, tabs.length - 1)] ?? null) : s.tab,
+      ...(tab === 'browser' ? { browser: { pages: [], active: null } } : {})
+    }
   })
 }
 

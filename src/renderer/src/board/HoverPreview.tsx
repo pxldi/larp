@@ -109,6 +109,7 @@ export function HoverPreview({ lookup, progress, trackerFor, iconsFor, keyIn }: 
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, transition: { duration: 0.08 } }}
           transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          data-overlay
           className="pointer-events-none fixed z-[70] rounded-xl border border-line-strong bg-surface p-3.5 shadow-[var(--shadow-lift)]"
           style={{ width: W, ...pos }}
         >
