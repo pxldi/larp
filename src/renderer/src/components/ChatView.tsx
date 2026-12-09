@@ -256,7 +256,7 @@ function Call({ c, live }: { c: CallData; live: boolean }) {
             <Check size={12} className="opacity-60" />
           )}
         </span>
-        <span className="shrink-0 font-medium text-fg-2">{toolPhrase(c.tool, c.args, state === 'run')}</span>
+        <span className={['shrink-0 font-medium text-fg-2', state === 'run' ? 'shimmer' : ''].join(' ')}>{toolPhrase(c.tool, c.args, state === 'run')}</span>
         {answer ? (
           <span className="min-w-0 truncate text-fg-2">→ {answer}</span>
         ) : (
@@ -448,6 +448,41 @@ function Recap({ text, at, fresh }: { text: string; at: string; fresh: boolean }
         <span className="font-normal text-fg-3">· {clock(at)}</span>
       </div>
       <div className="text-[13px] leading-[1.55] text-fg">{text}</div>
+    </div>
+  )
+}
+
+/**
+ * Where Claude Code compacted the conversation: a quiet divider with the time. The summary it goes on from sits
+ * folded behind the chevron; it is Claude Code's text, so it must not look like a prompt of mine.
+ */
+function Compacted({ text, at, fresh }: { text: string; at: string; fresh: boolean }) {
+  const [open, setOpen] = useState(false)
+  const hold = useContext(Hold)
+  return (
+    <div data-compact className={fresh ? 'chat-in' : ''}>
+      <div className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
+        <span className="h-px flex-1 bg-[var(--border)]" />
+        <button
+          onClick={() => {
+            if (!open) hold()
+            setOpen((o) => !o)
+          }}
+          disabled={!text}
+          aria-expanded={open}
+          className="flex shrink-0 items-center gap-1 transition-colors enabled:hover:text-fg-2"
+        >
+          Conversation compacted
+          {at && <span className="text-fg-3/80">· {clock(at)}</span>}
+          {text && <ChevronRight size={12} className={['transition-transform', open ? 'rotate-90' : ''].join(' ')} />}
+        </button>
+        <span className="h-px flex-1 bg-[var(--border)]" />
+      </div>
+      {open && (
+        <div className="chat-compact mt-2 max-h-[420px] overflow-y-auto rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5">
+          <Text text={text} />
+        </div>
+      )}
     </div>
   )
 }
@@ -735,6 +770,10 @@ export function ChatView({
                 </div>
               ) : r.k === 'turn' ? (
                 r.id === folded ? null : <Turn key={r.id} ms={r.ms} at={r.at} />
+              ) : r.k === 'compact' ? (
+                <div key={r.id} data-row={r.id}>
+                  <Compacted text={r.text} at={r.at} fresh={fresh(r.id)} />
+                </div>
               ) : r.k === 'recap' ? (
                 <div key={r.id} data-row={r.id}>
                   <Recap text={r.text} at={r.at} fresh={fresh(r.id)} />

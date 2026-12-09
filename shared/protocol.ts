@@ -188,6 +188,8 @@ export type TranscriptItem =
   | { k: 'turn'; id: string; at: string; ms: number }
   /** Claude Code's recap of where things stand, written while I was away. */
   | { k: 'recap'; id: string; at: string; text: string }
+  /** Claude Code compacted the conversation; `text` is the summary it goes on from. Not a prompt of mine. */
+  | { k: 'compact'; id: string; at: string; text: string }
   /** Remote Control is on: the session on claude.ai / in the Claude app. */
   | { k: 'remote'; id: string; at: string; url: string }
   /** What the session has cost so far (API prices). */

@@ -45,6 +45,8 @@ type Rec = {
   timestamp?: string
   isSidechain?: boolean
   isMeta?: boolean
+  /** The summary Claude Code goes on from after it compacted the conversation (a user record). */
+  isCompactSummary?: boolean
   /** Claude Code's structured tool result, next to the text the model saw. */
   toolUseResult?: unknown
   message?: { content?: string | Block[]; model?: string; usage?: Usage; id?: string }
@@ -123,6 +125,21 @@ function userText(s: string): string | null {
 /** "… (turn off recaps in /config)" is Claude Code talking to the terminal user, not part of the recap. */
 const recapText = (t: string): string => t.replace(/\s*\(turn off recaps in \/config\)\s*$/i, '').trim()
 
+/** How Claude Code opens the summary after a compaction: a fallback for a record without isCompactSummary. */
+const COMPACT_START = /^This session is being continued from a previous conversation\b/
+
+/** The summary a compaction left, without Claude Code's opening line; null for any other record. */
+function compactSummary(r: Rec): string | null {
+  if (r.type !== 'user') return null
+  const c = r.message?.content
+  const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('\n') : ''
+  if (!r.isCompactSummary && !COMPACT_START.test(text.trimStart())) return null
+  return text
+    .trimStart()
+    .replace(/^This session is being continued[^\n]*\n+(Summary:[ \t]*\n)?/, '')
+    .trim()
+}
+
 /** System records worth showing: turn time, recap, Remote Control link, cost. */
 function system(r: Rec): TranscriptItem[] {
   const id = r.uuid ?? ''
@@ -144,6 +161,9 @@ export function parse(r: Rec, opts: { sidechain?: boolean } = {}): TranscriptIte
   if ((r.type !== 'user' && r.type !== 'assistant') || (r.isSidechain && !opts.sidechain) || r.isMeta || !r.message) return []
   const at = r.timestamp ?? ''
   const base = r.uuid ?? ''
+  // Claude Code writes it as my message, but nobody typed it: it must not start a turn or show as a prompt.
+  const compacted = compactSummary(r)
+  if (compacted != null) return [{ k: 'compact', id: base, at, text: compacted }]
   const c = r.message.content
   const model = r.message.model
   const u = r.message.usage

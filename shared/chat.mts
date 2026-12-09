@@ -30,6 +30,8 @@ export type Row =
   | { k: 'turn'; id: string; at: string; ms: number }
   | { k: 'note'; id: string; text: string }
   | { k: 'recap'; id: string; at: string; text: string }
+  /** Claude Code compacted the conversation here; `text` is its summary. */
+  | { k: 'compact'; id: string; at: string; text: string }
   /** The task list as it stood when the turn ended; `live` for the latest turn. */
   | { k: 'plan'; id: string; tasks: Task[]; live: boolean }
 
@@ -54,6 +56,8 @@ export function chatRows(
   let start = -1
   let startId = 'start'
   let touched = false
+  // A compaction since the last prompt: the /compact command Claude Code writes after its summary is that same event.
+  let compacted = false
 
   const lastText = (): number => {
     for (let i = out.length - 1; i > start; i--) if (out[i].k === 'assistant') return i
@@ -103,7 +107,11 @@ export function chatRows(
       out.push({ k: 'note', id: it.id, text: sum ?? 'A background agent reported back' })
     } else if (it.k === 'user' && /^\/compact\s*$/.test(it.text)) {
       // agy keeps the command as a prompt row; the summary after it is not shown.
-      out.push({ k: 'note', id: it.id, text: 'Conversation compacted' })
+      if (!compacted) out.push({ k: 'note', id: it.id, text: 'Conversation compacted' })
+    } else if (it.k === 'compact') {
+      // Not a prompt: the turn it lands in goes on, so `start` and the plan stay where they are.
+      out.push(it)
+      compacted = true
     } else if (it.k === 'user' && /^\/(model|effort|fast|autocompact)\b/.test(it.text)) {
       // Settings typed through the composer menus: a quiet note, not a prompt.
       const [cmd, arg] = it.text.slice(1).split(/\s+/)
@@ -112,6 +120,7 @@ export function chatRows(
     } else if (it.k === 'user') {
       flush(false)
       touched = false
+      compacted = false
       start = out.length
       startId = it.id
       out.push({ k: 'user', id: it.id, text: it.text, images: it.images })
@@ -267,7 +276,7 @@ export function endedTurn(items: TranscriptItem[]): Extract<TranscriptItem, { k:
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i]
     if (it.k === 'turn') return it
-    if (it.k === 'user' || it.k === 'assistant' || it.k === 'tool' || it.k === 'result') return null
+    if (it.k === 'user' || it.k === 'assistant' || it.k === 'tool' || it.k === 'result' || it.k === 'compact') return null
   }
   return null
 }

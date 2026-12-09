@@ -236,7 +236,7 @@ export function WorkingLine({
                     animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
                     exit={{ opacity: 0, y: -8, filter: 'blur(2px)' }}
                     transition={{ duration: 0.24, ease: [0.2, 0, 0, 1] }}
-                    className="truncate text-fg-2 transition-colors group-hover:text-fg"
+                    className={['truncate text-fg-2 transition-colors group-hover:text-fg', working ? 'shimmer' : ''].join(' ')}
                   >
                     {label}
                   </motion.span>
