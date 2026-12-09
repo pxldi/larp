@@ -92,8 +92,8 @@ function projectPrefix(t: Record<string, unknown>): string {
 /** One line under a session in the list: what it waits for, the step it works on, its recap, or how its last answer
  * began. */
 function subline(s: Session): { text: string; recap?: boolean; progress?: string; blocks?: { at: number; about: boolean } } | null {
-  // A prompt on screen waits for me whatever the status file says: other tool calls' hooks, such as a background
-  // agent's, write "working" over the Notification hook's "attention".
+  // A prompt on screen waits for me whatever the status file says: another tool call's hook, such as a background
+  // agent's, can write "working" over the Notification hook's "attention".
   if (s.running && s.ask) {
     // "Do you want to proceed?" says less than the command it is about.
     const generic = !s.ask.question || /proceed\?$/.test(s.ask.question)

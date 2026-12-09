@@ -148,6 +148,36 @@ test("a subagent's prompt says which agent asks", () => {
   assert.equal(readScreen(cut).prompt?.from, 'a background agent')
 })
 
+test('a hint row cut before "Esc to cancel" still ends a prompt', () => {
+  const p = readScreen(fx('background-cut-80')).prompt
+  assert.deepEqual(p?.choices.map((c) => c.label), ['Yes', 'No'])
+  assert.equal(p?.from, 'a background agent')
+  assert.equal(p?.title, 'Bash command')
+})
+
+test('other prompts cut at the top: choices parse, the title is generic', () => {
+  // The recorded screens with their rule, title and a few rows scrolled away and the note in the row above the hints.
+  const cut = (name: string, rows: number): string[] => {
+    const l = fx(name)
+    const top = l.findIndex((x) => /^\s*[─▔]{20,}\s*$/.test(x))
+    const rest = l.slice(top + rows)
+    const blank = rest.findLastIndex((x, k) => !x.trim() && k < rest.length - 1)
+    rest[blank] = ` ↑ ${top + rows} more lines`
+    return rest
+  }
+  const w = readScreen(cut('write-permission', 3)).prompt!
+  assert.equal(w.title, 'Permission')
+  assert.equal(w.cut, true)
+  assert.equal(w.question, 'Do you want to create hello.txt?')
+  assert.deepEqual(w.choices.map((c) => c.n), ['1', '2', '3'])
+  assert.deepEqual(w.body, [' 1 hi there'])
+  const p = readScreen(cut('plan', 4)).prompt!
+  assert.equal(p.title, 'Permission')
+  assert.equal(p.question, 'Would you like to proceed?')
+  assert.deepEqual(p.choices.map((c) => c.label), ['Yes, and use auto mode', 'Yes, manually approve edits', 'Tell Claude what to change'])
+  assert.ok(p.body.some((l) => l.includes('Plan: Add "Hello" to README.md')))
+})
+
 test('recorded prompts have no reason, countdown or agent', () => {
   for (const name of ['bash-permission', 'write-permission', 'question', 'plan', 'trust']) {
     const p = readScreen(fx(name)).prompt!

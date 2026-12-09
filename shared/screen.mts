@@ -55,7 +55,9 @@ export interface ScreenState {
 }
 
 const SPIN = /^\s*[·✻✽✶✳✢*✦⏺]\s+([A-Z][\w-]*….*)$/
-const HINT = /Esc to cancel|Enter to (?:confirm|select|submit)|Space to toggle|to navigate/
+// A hint row too long for the screen is cut at the end, so "Esc to cancel" may be gone where a permission prompt
+// also offers amending or stopping background agents.
+const HINT = /Esc to cancel|Enter to (?:confirm|select|submit)|Space to toggle|to navigate|^\s*Tab to amend\b|to stop background agents/
 const RULE = /^[─━▔]{20,}\s*$/
 const DASHED = /^\s*╌{10,}\s*$/
 const EFFORT = /[○◔◑◕●◐◒◓]\s+(low|medium|high|xhigh|max|ultracode)\s+·\s+\/effort/
@@ -71,7 +73,8 @@ const BLOCK = /^\s*⚠\s*Claude Code will automatically block this request\b/
 const BLOCK_IN = /block this request in (?:(\d+):(\d{2})|about (\d+) (minute|second)s?)\b/
 /** "· from the general-purpose agent", beside the title or on its own row under it. */
 const FROM = /(?:^|\s)·\s+from\s+((?:the|a|an)\s.+)$/
-const BACKGROUND = /to stop background agents/
+// "ctrl+x ctrl+k twice to stop background agents", possibly cut at the end of the row.
+const BACKGROUND = /\b(?:twice|again) to st/
 
 const indent = (l: string): number => l.length - l.trimStart().length
 
