@@ -96,6 +96,9 @@ import {
   submit,
 } from "@/lib/terms";
 import { onTicketContext, ticketContext } from "@/lib/ticketctx";
+import { clearQuotes, onQuoteAdded, useQuotes } from "@/lib/quotes";
+import { withQuotes } from "../../../../shared/quotes.mts";
+import { QuoteChips } from "./Quotes";
 import { useTranscript } from "@/lib/transcripts";
 import {
   fileUrl,
@@ -584,6 +587,9 @@ function ChatPane({
   );
   const [dropping, setDropping] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  // Text quoted from the chat, sent as blockquotes in front of the next message.
+  const quotes = useQuotes(s.id);
+  useEffect(() => onQuoteAdded(s.id, () => input.current?.focus()), [s.id]);
   const items = useTranscript(s.id);
   // The latest of each: context use, cost so far.
   const history = useMemo(() => {
@@ -727,7 +733,7 @@ function ChatPane({
   };
 
   const sendButton =
-    busy && !text.trim() && !atts.length ? (
+    busy && !text.trim() && !atts.length && !quotes.length ? (
       <Hint label="Stop" keys={["Esc"]}>
       <motion.button
         layoutId={`send-${s.id}`}
@@ -745,7 +751,7 @@ function ChatPane({
         layoutId={`send-${s.id}`}
         transition={{ type: "spring", stiffness: 520, damping: 40 }}
         onClick={() => send()}
-        disabled={!text.trim() && !atts.length && !ctx.length}
+        disabled={!text.trim() && !atts.length && !ctx.length && !quotes.length}
         aria-label="Send"
         className="ml-0.5 grid size-8 place-items-center rounded-xl bg-fg text-[var(--bg)] transition-[opacity,background-color,color] hover:opacity-90 disabled:bg-[var(--border)] disabled:text-fg-3 disabled:opacity-100"
       >
@@ -756,7 +762,8 @@ function ChatPane({
 
   const send = (): void => {
     const typed = text.trim();
-    if ((!typed && !atts.length && !ctx.length) || !running) return;
+    if ((!typed && !atts.length && !ctx.length && !quotes.length) || !running)
+      return;
     const blocks = ctx
       .map((k) => {
         const board = boards.boardFor(k);
@@ -772,9 +779,13 @@ function ChatPane({
           : `## ${k}`;
       })
       .join("\n\n");
+    const said = withQuotes(
+      quotes.map((q) => q.text),
+      typed,
+    );
     const t = ctx.length
-      ? `Context from ${boardName(boards, ctx)}:\n\n${blocks}\n\n---\n\n${typed || `Have a look at ${ctx.join(", ")}.`}`
-      : typed;
+      ? `Context from ${boardName(boards, ctx)}:\n\n${blocks}\n\n---\n\n${said || `Have a look at ${ctx.join(", ")}.`}`
+      : said;
     if (ask) {
       // While a prompt waits, typing would land in it (a digit could approve something): only free answers.
       if (other && t) answer(other);
@@ -783,12 +794,13 @@ function ChatPane({
     void submit(s.id, t, atts);
     if (!t.startsWith("/"))
       setPending({
-        text: ctx.length ? `${ctx.join(", ")} · ${typed}` : t,
+        text: ctx.length ? `${ctx.join(", ")} · ${said}` : t,
         images: atts.map(fileUrl),
       });
     setText("");
     pictures.clear();
     setCtx([]);
+    clearQuotes(s.id);
   };
 
   const addFiles = async (files: File[]): Promise<void> => {
@@ -899,8 +911,9 @@ function ChatPane({
               data-composer
               className="rounded-2xl border border-line bg-surface-2/50 shadow-[0_1px_2px_rgb(0_0_0/0.06)] transition-colors focus-within:border-[var(--ring)]"
             >
-              {ctx.length > 0 && (
+              {(ctx.length > 0 || quotes.length > 0) && (
                 <div className="flex flex-wrap gap-1.5 px-3 pt-3">
+                  <QuoteChips session={s.id} quotes={quotes} />
                   {ctx.map((k) => (
                     <span
                       key={k}
