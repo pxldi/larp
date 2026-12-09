@@ -13,6 +13,9 @@ import { lookOf } from './setup/parts'
 import { SetupHost } from './setup/SetupHost'
 import { Steps } from './setup/Steps'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { guardMiddlePaste } from '@/lib/middlepaste.mts'
+
+guardMiddlePaste(window)
 
 // Drafts from when wusel was called agentdash.
 try {
