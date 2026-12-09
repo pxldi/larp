@@ -607,7 +607,7 @@ function HelperNote({ text, fresh }: { text: string; fresh: boolean }) {
  * Back to the end of the chat. Shown while the end is out of view; while the session works it shows the working
  * line's spinner (more is being written below), which turns into the arrow on hover or keyboard focus.
  */
-function JumpToEnd({ show, working, kind, onJump }: { show: boolean; working: boolean; kind: ActivityKind; onJump: () => void }) {
+function JumpToEnd({ show, working, kind, onJump }: { show: boolean; working: boolean; kind: ActivityKind | 'done'; onJump: () => void }) {
   // Under reduced motion it only fades, from the first frame on.
   const rise = useReducedMotionConfig() ? 0 : 6
   return (
@@ -967,7 +967,8 @@ export function ChatView({
             )}
           </div>
         </div>
-        <JumpToEnd show={below} working={working} kind={currentKind(items)} onJump={jump} />
+        {/* Not working, the button hides its dots; a pattern that never comes to rest would keep every frame drawn. */}
+        <JumpToEnd show={below} working={working} kind={working ? currentKind(items) : 'done'} onJump={jump} />
       </div>
     </BgSession.Provider>
     </Hold.Provider>
