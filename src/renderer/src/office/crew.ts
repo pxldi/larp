@@ -1,6 +1,6 @@
 // The office's crew: the three blob shapes every desk's figure is drawn from, in a 512-unit space. A lead is the
-// big clay one, a helper the small blue one, everyone else the amber one. They came from wusel's icon and stay
-// as the office's characters; LARP's own icon is the hat (build/larp.svg, intro/hat.tsx).
+// big clay one, a helper the small blue one, everyone else the amber one. They are the office's characters only;
+// LARP's icon is the hat (build/larp.svg, intro/hat.tsx).
 
 export type BlobKind = 'clay' | 'amber' | 'blue'
 
