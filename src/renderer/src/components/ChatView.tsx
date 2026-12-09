@@ -622,6 +622,7 @@ export function ChatView({
   tail,
   foldLastTurn = false,
   exit,
+  endNote,
   background = null
 }: {
   id: string
@@ -644,6 +645,8 @@ export function ChatView({
   foldLastTurn?: boolean
   /** The CLI exited on its own with a failure: its code and last terminal lines end the chat. */
   exit?: ExitInfo | null
+  /** A system line that ends the chat (a session that archived itself). */
+  endNote?: string | null
   /** The session to send Ctrl+B to, for "Run in background" on a running command or subagent; null hides it. */
   background?: string | null
 }) {
@@ -850,6 +853,13 @@ export function ChatView({
             )}
             {tail}
             {exit && <ExitReport exit={exit} agent={agent} />}
+            {endNote && (
+              <div data-end-note className="chat-in flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
+                <span className="h-px flex-1 bg-[var(--border)]" />
+                {endNote}
+                <span className="h-px flex-1 bg-[var(--border)]" />
+              </div>
+            )}
           </div>
         </div>
         <JumpToEnd show={below} working={working} kind={currentKind(items)} onJump={jump} />

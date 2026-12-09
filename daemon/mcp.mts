@@ -49,7 +49,7 @@ const brief = (s: Session) => ({
   dir: short(s.dir),
   agent: s.agent ?? 'claude',
   branch: s.worktree?.branch ?? null,
-  status: s.queued ? 'queued' : s.running ? s.status : 'stopped',
+  status: s.archived ? 'archived' : s.queued ? 'queued' : s.running ? s.status : 'stopped',
   kind: kindOf(s),
   ...(s.parent ? { crew: crewState(s) } : {}),
   ...(s.verified ? { verified: s.verified.evidence } : {}),
@@ -77,7 +77,7 @@ const TOOLS: Tool[] = [
   {
     name: 'sessions',
     description:
-      'List the sessions wusel keeps (Claude Code or Antigravity CLI): status (working, waiting = done with its turn, attention = needs the user, stopped), what it waits for, the start of its last answer, and which ones are helpers of this session.',
+      'List the sessions wusel keeps (Claude Code or Antigravity CLI): status (working, waiting = done with its turn, attention = needs the user, stopped, archived), what it waits for, the start of its last answer, and which ones are helpers of this session.',
     inputSchema: { type: 'object', properties: { helpers_only: { type: 'boolean', description: 'Only the helpers this session started.' } } }
   },
   {
@@ -191,6 +191,12 @@ const TOOLS: Tool[] = [
     description:
       'Ask the session that started you one short question and wait for its answer (up to 30 minutes). With `gate`: ask it to open that gate before a gated step. Use this instead of asking the user; your lead decides what goes to the user.',
     inputSchema: { type: 'object', required: ['question'], properties: { question: { type: 'string' }, gate: { type: 'string' } } }
+  },
+  {
+    name: 'archive_self',
+    description:
+      'Archive this session (only this one) when the current turn ends: wusel stops it and moves it to the archive once your reply is complete. Use it only when the user asked for it or agreed to it, after the work is finished and you have reported. Call it last, then end your reply. If the user writes again before the turn ends, the archive is called off; the user can undo it in wusel.',
+    inputSchema: { type: 'object', properties: {} }
   }
 ]
 
@@ -222,11 +228,12 @@ const START_ORCHESTRATED: Tool = {
   }
 }
 
-const PLAIN = ['sessions', 'start_helper', 'message_helper', 'read_session', 'read_report', 'wait_for_helpers', 'stop_helper']
+const PLAIN = ['sessions', 'start_helper', 'message_helper', 'read_session', 'read_report', 'wait_for_helpers', 'stop_helper', 'archive_self']
 const TOOLS_FOR: Record<Kind, string[]> = {
   plain: PLAIN,
   orchestrator: [...PLAIN, 'crew', 'helper_status', 'mark_verified', 'archive_helper', 'answer_helper', 'open_gate'],
-  helper: ['sessions', 'read_session', 'ask_lead']
+  // A helper may archive itself; its lead sees it as archived in the roster.
+  helper: ['sessions', 'read_session', 'ask_lead', 'archive_self']
 }
 
 /** The tool names a session gets: an orchestrator with subagents only has no start_helper. */
@@ -397,6 +404,16 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
         const busy = mine.filter((s) => s.queued || (s.running && (s.status === 'working' || s.status === 'new')))
         if (!busy.length || Date.now() > until) return { timedOut: busy.length > 0, sessions: mine.map(brief) }
         await new Promise((r) => setTimeout(r, 2000))
+      }
+    }
+    case 'archive_self': {
+      // Only the caller: the daemon refuses any other session (x-wusel-caller must be the session archived).
+      if (!ME) throw new Error('only sessions started by wusel can archive themselves')
+      const s = await api<Session>('POST', `/sessions/${encodeURIComponent(ME)}/archive-self`)
+      return {
+        archive: s.key ?? s.name,
+        when: 'when this turn ends',
+        note: 'Finish your reply now and call no more tools. wusel archives this session once the turn ends; a new message from the user calls it off.'
       }
     }
     case 'stop_helper': {
