@@ -5,6 +5,8 @@ import { AnimatePresence, motion } from 'motion/react'
 import { ActivityLoader, kindOf, type ActivityKind } from './Activity'
 import { endedTurn } from '../../../../shared/chat.mts'
 import { toolWords } from '../../../../shared/tool-phrases.mts'
+import { background } from '../../../../shared/background.mts'
+import { RunInBackground } from './RunInBackground'
 
 type Tool = Extract<TranscriptItem, { k: 'tool' }>
 
@@ -82,29 +84,6 @@ const clock = (ms: number): string => {
  * "Editing server.ts", else Claude's own word for it), how long this turn has taken, and behind the
  * chevron the command or file itself.
  */
-/** Commands and agents Claude left running in the background that have not reported back yet. */
-export function background(items: TranscriptItem[]): { tool: Tool; at: number }[] {
-  const calls = new Map<string, Tool>()
-  const open = new Map<string, { tool: Tool; at: number }>()
-  for (const it of items) {
-    if (it.k === 'tool') calls.set(it.id, it)
-    else if (it.k === 'result') {
-      const t = calls.get(it.id)
-      if (!t) continue
-      const task = it.text.match(/running in background with ID: (\w+)/)?.[1]
-      if (task) open.set(task, { tool: t, at: Date.parse(t.at) })
-      else if (/^Async agent launched/.test(it.text)) open.set(t.id, { tool: t, at: Date.parse(t.at) })
-    } else if (it.k === 'user' && it.text.includes('<task-notification>')) {
-      const task = it.text.match(/<task-id>([^<]+)<\/task-id>/)?.[1]
-      const use = it.text.match(/<tool-use-id>([^<]+)<\/tool-use-id>/)?.[1]
-      if (task) open.delete(task)
-      if (use) open.delete(use)
-    }
-  }
-  // Nothing runs for days in the background; older ones died with an earlier run of the session.
-  return [...open.values()].filter((b) => Date.now() - b.at < 12 * 3_600_000)
-}
-
 /** What the newest unfinished call of the current turn is doing, as the working line's spinner shows it. */
 export function currentKind(items: TranscriptItem[]): ActivityKind {
   const done = new Set<string>()
@@ -126,12 +105,15 @@ export function WorkingLine({
   items,
   word,
   busy,
-  onStop
+  onStop,
+  session
 }: {
   items: TranscriptItem[]
   word: string | null
   busy: boolean
   onStop: () => void
+  /** The session to send Ctrl+B to for "Run in background"; null where it has no such key (agy). */
+  session?: string | null
 }) {
   const since = useRef(Date.now())
   const [now, setNow] = useState(Date.now())
@@ -255,6 +237,7 @@ export function WorkingLine({
             ) : (
               <span className="ml-auto shrink-0 text-[12px] text-fg-3">in the background</span>
             )}
+            {fg && tool && session && <RunInBackground key={tool.id} session={session} tool={tool.tool} at={tool.at} />}
           </div>
           <AnimatePresence initial={false}>
             {open && more && (

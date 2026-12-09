@@ -12,6 +12,7 @@ import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } f
 import { type AgentKind, agentOf, isAgentKind } from '../shared/agent-kind.mts'
 import type { DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem } from '../shared/protocol.ts'
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
+import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
 import {
   type Approval,
@@ -83,6 +84,9 @@ export interface Options extends ClaudeOptions, AgyOptions {
   attentionMs?: number
   /** The orchestrator part of config.json, read when it is needed so a change in Settings applies at once. */
   orchestrator?: () => Promise<OrchestratorConfig>
+  /** How long after its turn ended a session that asked to be archived is archived (ms): the reply reaches the
+   * transcript a moment after the Stop hook. */
+  selfArchiveMs?: number
 }
 
 /** The crew's notes folder: orchestrator and helpers hand long material over here. */
@@ -113,6 +117,7 @@ const hookCmd = (cmd: string, id: string): string =>
 const ASK_POLL_GRACE = 10_000
 
 const NOTE_DELAYS = [300, 1500, 4000]
+const SELF_ARCHIVE_MS = 2000
 /** Open pull requests are looked at again this often, so a merge shows without a new turn. */
 const PR_POLL = 5 * 60_000
 
@@ -220,6 +225,8 @@ export class Sessions {
     for (const s of this.all) {
       s.running = false
       s.ask = null
+      // A restart calls off an archive the session asked for (see shared/self-archive.mts).
+      s.archiveAfterTurn = stepArchive(s.archiveAfterTurn ?? null, { k: 'gone' })
       if (s.queued) continue
       s.status = await this.readStatus(s.id)
       s.last = await this.cli(s).lastReply(s).catch(() => null)
@@ -275,6 +282,7 @@ export class Sessions {
     const was = s.status
     s.status = st
     s.statusAt = new Date().toISOString()
+    if (s.archiveAfterTurn) this.archiveTurn(s, st)
     if (st !== 'working') {
       s.last = await this.cli(s).lastReply(s).catch(() => s.last ?? null)
       // The Stop hook can run a moment before the answer reaches the transcript: look once more.
@@ -540,6 +548,7 @@ export class Sessions {
 
   /** Stop and resume: new settings apply, the conversation goes on. */
   async restart(s: Session, cols?: number, rows?: number): Promise<Session> {
+    this.cancelSelfArchive(s, { k: 'gone' })
     const live = this.live.get(s.id)
     if (live) {
       live.stopping = true
@@ -587,6 +596,7 @@ export class Sessions {
         // Resumed in the meantime: that process is the session now.
         if (this.live.has(s.id)) return
         s.running = false
+        s.archiveAfterTurn = stepArchive(s.archiveAfterTurn ?? null, { k: 'gone' })
         if (!ours) s.exit = { code: signal ? null : exitCode, signal: signal || null, at: new Date().toISOString(), afterMs: Date.now() - live.since, lines }
         this.changed(s)
         // A helper that failed: its lead hears it now instead of waiting for a report that never comes.
@@ -1088,6 +1098,76 @@ export class Sessions {
     return s
   }
 
+  /**
+   * archive_self: the session asks to be archived. It is only marked now, in the middle of its turn; archiveTurn
+   * archives it once the turn has ended, and the user's next message calls it off (shared/self-archive.mts).
+   */
+  archiveSelf(s: Session): Session {
+    if (s.archived) throw new Error(`${s.name} is archived already`)
+    if (!this.live.has(s.id)) throw new Error(`${s.name} is not running`)
+    // A lead must not leave helpers behind at work: their notes would go to an archived lead and be dropped.
+    const busy = this.helpers(s).filter((h) => !h.archived && (h.running || h.queued))
+    if (busy.length)
+      throw new Error(
+        `not archived: ${busy.map((h) => h.key ?? h.name).join(', ')} still ${busy.length === 1 ? 'runs or waits' : 'run or wait'} under this session. Stop or archive ${busy.length === 1 ? 'it' : 'them'} first, or ask the user.`
+      )
+    s.archiveAfterTurn = { at: new Date().toISOString(), turnEnded: null }
+    this.changed(s)
+    return s
+  }
+
+  /** Something the user sent, or the process went away: the archive the session asked for is off. */
+  cancelSelfArchive(s: Session, e: ArchiveEvent = { k: 'user' }): void {
+    if (!s.archiveAfterTurn) return
+    s.archiveAfterTurn = stepArchive(s.archiveAfterTurn, e)
+    this.changed(s)
+  }
+
+  /** A status change of a session that asked to be archived: once its turn ended and the reply had time to land, archive it. */
+  private archiveTurn(s: Session, st: Status): void {
+    const at = new Date().toISOString()
+    s.archiveAfterTurn = stepArchive(s.archiveAfterTurn ?? null, { k: 'status', status: st, at })
+    if (st === 'waiting') void this.archiveOnceWritten(s, at)
+  }
+
+  /**
+   * The grace after the turn's end, then the archive, once the transcript has an answer written after the call.
+   * Claude Code writes the transcript in batches, and stopping it before the last one would lose the reply. A turn
+   * that ends with no text after the call is archived after three graces more.
+   */
+  private async archiveOnceWritten(s: Session, endedAt: string): Promise<void> {
+    const ms = this.opts.selfArchiveMs ?? SELF_ARCHIVE_MS
+    const wait = (n: number): Promise<void> =>
+      new Promise((ok) => {
+        const t = setTimeout(() => {
+          this.timers.delete(t)
+          ok()
+        }, n)
+        this.timers.add(t)
+      })
+    const due = (): boolean => !this.stopping && this.all.includes(s) && !s.archived && archiveDue(s.archiveAfterTurn, s.status, endedAt)
+    await wait(ms)
+    for (const until = Date.now() + 3 * ms; due(); await wait(Math.max(50, ms / 4))) {
+      const reply = await this.cli(s).lastReply(s).catch(() => null)
+      const asked = Date.parse(s.archiveAfterTurn!.at)
+      if ((reply?.at && Date.parse(reply.at) >= asked) || Date.now() >= until) {
+        if (due()) this.archivedBySelf(s)
+        return
+      }
+    }
+  }
+
+  /** The archive the session asked for: the app's Archive (stop the process, set archived), noted as its own. */
+  private archivedBySelf(s: Session): void {
+    // A helper's crew card says why it went without being verified.
+    if (s.parent && !s.verified && !s.archiveReason) s.archiveReason = 'it archived itself'
+    // Set before the archive, so the event that says archived already says by whom (the app's toast).
+    s.archivedBySelf = new Date().toISOString()
+    this.shutGates(s)
+    this.rename(s, undefined, undefined, true)
+    if (s.parent) void this.pump(s.parent)
+  }
+
   crew(lead: Session): string {
     return crewText(lead, this.helpers(lead))
   }
@@ -1120,7 +1200,11 @@ export class Sessions {
 
   private setArchived(s: Session, on: boolean): void {
     s.archived = on
-    if (!on) return
+    s.archiveAfterTurn = null
+    if (!on) {
+      s.archivedBySelf = null
+      return
+    }
     this.kill(s)
     this.notes.delete(s.id)
   }
@@ -1175,6 +1259,7 @@ export class Sessions {
   }
 
   input(s: Session, d: string): void {
+    if (sends(d)) this.cancelSelfArchive(s)
     this.live.get(s.id)?.pty.write(d)
   }
 
@@ -1206,6 +1291,7 @@ export class Sessions {
   }
 
   kill(s: Session): void {
+    this.cancelSelfArchive(s, { k: 'gone' })
     const live = this.live.get(s.id)
     if (!live) return
     live.stopping = true

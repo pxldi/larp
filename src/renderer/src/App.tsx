@@ -152,6 +152,8 @@ export function App() {
   const [, tick] = useState(0)
   const layoutRef = useRef(layout)
   layoutRef.current = layout
+  /** The sessions as the last event left them, to tell a change from a repeat (a session that archived itself). */
+  const known = useRef<Record<string, Session>>({})
   const focusedRef = useRef(focused)
   focusedRef.current = focused
   const area = useRef<HTMLDivElement>(null)
@@ -234,6 +236,7 @@ export function App() {
       document.documentElement.classList.toggle('dark', resolveDark(b.theme))
       retheme()
       const map = Object.fromEntries(b.sessions.map((s) => [s.id, s]))
+      known.current = { ...map }
       setSessions(map)
       setOnline((o) => o ?? b.up)
       // Board, ticket and extension panels join the layout once; after that the layout is mine. Tabs of
@@ -258,13 +261,22 @@ export function App() {
       // The loading screen (intro/Arrival.tsx) waits for this before it lets the blobs fly home.
       dispatchEvent(new Event('wusel:booted'))
     })
-    const offS = window.wusel.onSession((s) =>
+    const offS = window.wusel.onSession((s) => {
+      const was = known.current[s.id]
+      known.current[s.id] = s
+      // It archived itself (archive_self) just now: say so, with a way back. Its pane stays open on the reply.
+      if (was && !was.archived && s.archived && s.archivedBySelf)
+        toast(`${s.name} archived itself`, {
+          duration: 10_000,
+          action: { label: 'Undo', onClick: () => void act('Could not unarchive', () => window.wusel.archive(s.id, false)) }
+        })
       setSessions((m) => {
         if (m[s.id]?.running && !s.running) dropTerm(s.id)
         return { ...m, [s.id]: s }
       })
-    )
+    })
     const offR = window.wusel.onRemoved((id) => {
+      delete known.current[id]
       dropTerm(id)
       setSessions(({ [id]: _, ...rest }) => rest)
       setLayout((l) => L.prune(l, (x) => L.ownerOf(x) !== id))

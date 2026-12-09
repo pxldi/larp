@@ -94,7 +94,9 @@ async function prepare(s: Session, o: AgyOptions, model?: string | null): Promis
   // Keyed by a name of its own, as agy's hooks.json has it.
   const hooks = { wusel: { SessionStart: [hook], Stop: [hook], PreToolUse: [{ matcher: 'update_steps', hooks: [hook] }] } }
   await writeFile(join(addDir, '.agents', 'hooks.json'), JSON.stringify(hooks, null, 1))
-  await writeFile(join(addDir, '.agents', 'mcp_config.json'), JSON.stringify({ mcpServers: o.mcp ? { wusel: o.mcp } : {} }, null, 1))
+  // The session id goes in too: the server names its caller with it (archive_self, ask_lead), whatever agy passes on.
+  const mcp = o.mcp ? { wusel: { ...o.mcp, env: { ...o.mcp.env, WUSEL_SESSION: s.id } } } : {}
+  await writeFile(join(addDir, '.agents', 'mcp_config.json'), JSON.stringify({ mcpServers: mcp }, null, 1))
   const line = join(STATE, `${s.id}.line.json`)
   const settings = {
     statusLine: { type: 'command', command: `'${process.execPath}' --no-warnings '${join(import.meta.dirname, 'agy-line.mts')}' '${line}'` },

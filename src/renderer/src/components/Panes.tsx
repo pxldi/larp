@@ -85,6 +85,7 @@ import {
 import { agyKeysFor, readAgyScreen } from "../../../../shared/agy-screen.mts";
 import { agentOf, AGENT_SHORT, FEATURES } from "../../../../shared/agent-kind.mts";
 import { failedExit } from "../../../../shared/exit.mts";
+import { SELF_ARCHIVED_LINE } from "../../../../shared/self-archive.mts";
 import { AgentTag, AgyModelSwitch, useAgents } from "./AgentBits";
 import {
   focus as focusTerm,
@@ -891,7 +892,9 @@ function ChatPane({
           }
           agent={agent}
           exit={!running && failedExit(s.exit) ? s.exit : null}
+          endNote={s.archived && s.archivedBySelf ? SELF_ARCHIVED_LINE : null}
           foldLastTurn={running && !ask}
+          background={running && !ask && can.runInBackground ? s.id : null}
           tail={
             running &&
             !ask && (
@@ -900,6 +903,7 @@ function ChatPane({
                 word={live.working}
                 busy={busy}
                 onStop={() => key(s.id, "\x1b")}
+                session={can.runInBackground ? s.id : null}
               />
             )
           }

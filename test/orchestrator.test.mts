@@ -139,10 +139,10 @@ test('prompts and launch flags: placeholders filled; the role prompt and notes f
 
 test('mcp: each kind gets its tools; read_session stops at its cap and says what it left out', () => {
   const names = (k: Parameters<typeof toolsFor>[0]) => toolsFor(k).map((t) => t.name)
-  assert.deepEqual(names('plain'), ['sessions', 'start_helper', 'message_helper', 'read_session', 'read_report', 'wait_for_helpers', 'stop_helper'])
+  assert.deepEqual(names('plain'), ['sessions', 'start_helper', 'message_helper', 'read_session', 'read_report', 'wait_for_helpers', 'stop_helper', 'archive_self'])
   assert.ok(names('orchestrator').includes('open_gate') && names('orchestrator').includes('mark_verified'))
   assert.ok(!names('orchestrator').includes('ask_lead'))
-  assert.deepEqual(names('helper'), ['sessions', 'read_session', 'ask_lead'], 'a helper cannot start sessions')
+  assert.deepEqual(names('helper'), ['sessions', 'read_session', 'ask_lead', 'archive_self'], 'a helper cannot start sessions')
   const orchestrated = toolsFor('orchestrator').find((t) => t.name === 'start_helper')!
   assert.ok('after' in orchestrated.inputSchema.properties && 'agent' in orchestrated.inputSchema.properties)
   assert.ok(!('after' in toolsFor('plain').find((t) => t.name === 'start_helper')!.inputSchema.properties))

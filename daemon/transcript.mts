@@ -192,8 +192,17 @@ export function parse(r: Rec, opts: { sidechain?: boolean } = {}): TranscriptIte
     return t ? [{ k: r.type, id: base, at, text: t }, ...usage] : usage
   }
   const out: TranscriptItem[] = []
-  const tur = r.toolUseResult as { task?: { id?: unknown } } | undefined
+  const tur = r.toolUseResult as { task?: { id?: unknown }; backgroundTaskId?: unknown; status?: unknown; agentId?: unknown } | undefined
   const taskId = tur && typeof tur === 'object' && tur.task?.id != null ? String(tur.task.id) : undefined
+  // A command or subagent that now runs in the background: Ctrl+B, run_in_background, or moved by Claude Code.
+  const bg =
+    tur && typeof tur === 'object'
+      ? typeof tur.backgroundTaskId === 'string'
+        ? tur.backgroundTaskId
+        : tur.status === 'async_launched' && typeof tur.agentId === 'string'
+          ? tur.agentId
+          : undefined
+      : undefined
   // A pasted image comes as an image block next to the prompt's text: it belongs to that prompt.
   const pasted = r.type === 'user' ? (c ?? []).map(image).filter((x): x is string => !!x) : []
   ;(c ?? []).forEach((b, i) => {
@@ -224,7 +233,8 @@ export function parse(r: Rec, opts: { sidechain?: boolean } = {}): TranscriptIte
         text: clip(resultText(b.content), MAX_RESULT),
         ...(imgs.length ? { images: imgs } : {}),
         // toolUseResult belongs to the record, so it only names this result when the record has just one.
-        ...(taskId && c?.filter((x) => x.type === 'tool_result').length === 1 ? { taskId } : {})
+        ...(taskId && c?.filter((x) => x.type === 'tool_result').length === 1 ? { taskId } : {}),
+        ...(bg && c?.filter((x) => x.type === 'tool_result').length === 1 ? { bg } : {})
       })
     }
   })
