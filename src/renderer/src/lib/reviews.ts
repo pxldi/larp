@@ -87,8 +87,12 @@ export function withComment(r: Review, c: Omit<ReviewComment, 'n' | 'created' | 
 }
 
 /** Open Changes on a review and scroll to one of its comments (an R chip in the chat). */
-export function openReview(session: string, id: string, n: number): void {
-  const r = reviewsOf(session).find((x) => x.id === id)
+/**
+ * Open a review in Changes, at comment `n` when given. `known` is what a card knows of a review this window
+ * has not loaded yet (review_show's answer), so the card works before the store does.
+ */
+export function openReview(session: string, id: string, n?: number, known?: Pick<Review, 'id' | 'root' | 'range'>): void {
+  const r = reviewsOf(session).find((x) => x.id === id) ?? known
   if (r) showReview(session, r, n)
 }
 
