@@ -51,6 +51,7 @@ import { UsageMeter } from './components/UsageMeter'
 import { accountName, useAccounts } from './lib/accounts'
 import { AgentMark } from './components/AgentBits'
 import { PrIcon } from './components/PrIcon'
+import { useForgeDotsPoller } from './lib/forge'
 import { AGENT_NAMES, agentOf, FEATURES } from '../../../shared/agent-kind.mts'
 import { remoteOf } from '@/lib/transcripts'
 import { NodeView, type PaneActions } from './components/Panes'
@@ -134,6 +135,7 @@ function loadCollapsed(): Set<string> {
 
 export function App() {
   const [sessions, setSessions] = useState<Record<string, Session>>({})
+  useForgeDotsPoller(sessions)
   const [layout, setLayout] = useState<L.Node>(L.load)
   const [focused, setFocused] = useState<string | null>(null)
   const [maximized, setMaximized] = useState<string | null>(null)

@@ -53,7 +53,7 @@ test('an older profile keeps every entry it showed, extension panels included', 
   const s = fakeStore({ 'board-added': '1' })
   migrateNav(s)
   assert.equal(s.getItem(NAV_MARK), 'legacy')
-  assert.deepEqual(shown(s, 0), BUILTIN.map((b) => b.id))
+  assert.deepEqual(shown(s, 0), BUILTIN.filter((b) => !b.late).map((b) => b.id))
   // Main lists the running extensions at boot; a panel that declares itself off for fresh installs still stays.
   adoptPanels(['funk', 'quiet'], s)
   assert.equal(s.getItem(NAV_MARK), 'done')
@@ -113,4 +113,18 @@ test('an entry brings its tabs: one per board when there are several', () => {
   assert.deepEqual(navTabs(n.funk, []), [{ tab: '@funk', label: 'Funk' }])
   // An extension without its own line gets a plain one.
   assert.equal(n.funk.text, 'The Funk panel.')
+})
+
+test('Forge came after the switches: off on a fresh profile and on an older one, until chosen', () => {
+  const fresh = fakeStore()
+  migrateNav(fresh)
+  const old = fakeStore({ 'board-added': '1' })
+  migrateNav(old)
+  for (const s of [fresh, old]) {
+    assert.equal(navOn(byId().forge, { boards: 1 }, s), false)
+    assert.equal(chosen('forge', s), undefined)
+  }
+  setNav('forge', true, old)
+  assert.equal(navOn(byId().forge, { boards: 1 }, old), true)
+  assert.deepEqual(navTabs(byId().forge, []), [{ tab: '@forge', label: 'Forge' }])
 })

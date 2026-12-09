@@ -9,6 +9,7 @@ import {
   SquareArrowOutDownLeft,
   SquareArrowOutUpRight,
   SquareTerminal,
+  Workflow,
   X
 } from 'lucide-react'
 import { useRef } from 'react'
@@ -20,6 +21,7 @@ import { closeTab, setSide, showLauncher, SIDE_MIN, type SideState, type SideTab
 import { BrowserTab } from './Browser'
 import { Changes } from './Changes'
 import { FilesTab } from './Files'
+import { ForgeTab } from './Forge'
 import { ReaderButton } from './Reader'
 import { TasksBadge, TasksTab } from './Tasks'
 import { TerminalTab } from './Terminal'
@@ -53,6 +55,7 @@ export interface SideEntry {
  */
 export const SIDE_TABS: SideEntry[] = [
   { id: 'changes', label: 'Changes', Icon: FileDiff, keys: KEYS.sideChanges, Body: ({ s, state }) => <Changes s={s} state={state} /> },
+  { id: 'forge', label: 'Forge', Icon: Workflow, Body: ({ s }) => <ForgeTab s={s} /> },
   { id: 'browser', label: 'Browser', Icon: Globe, keys: KEYS.sideBrowser, Body: BrowserTab },
   {
     id: 'files',

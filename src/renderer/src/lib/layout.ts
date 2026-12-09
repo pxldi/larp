@@ -17,6 +17,8 @@ export const BOARD = '@board'
 export const TICKET = '@ticket'
 /** The office: every session as a blob at a desk. */
 export const OFFICE = '@office'
+/** The Forge page: open pull and merge requests and review requests across repos. */
+export const FORGE = '@forge'
 export const isTool = (id: string | null | undefined): boolean => !!id && id.startsWith('@')
 /** The board of a tracker other than the first: `@board:<tracker>`. Plain `@board` is the first tracker's. */
 export const BOARD_OF = '@board:'
@@ -35,7 +37,7 @@ export const isTicketTab = (id: string | null | undefined): boolean => !!id && i
  * whether or not an extension runs.
  */
 export const isExtTab = (id: string): boolean =>
-  isTool(id) && id !== BOARD && id !== TICKET && id !== OFFICE && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id)
+  isTool(id) && id !== BOARD && id !== TICKET && id !== OFFICE && id !== FORGE && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id)
 /** A session's side panel popped out into a pane of its own: `@side:<session id>`. */
 export const SIDE = '@side:'
 export const sideTab = (session: string): string => `${SIDE}${session}`

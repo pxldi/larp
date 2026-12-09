@@ -8,6 +8,7 @@ import { getPref, onPrefs, type PrefKey } from '@/lib/prefs'
 import { useOpenCount } from '@/lib/reviews'
 import type { AgentSession, Issue } from '../../../../shared/board'
 import { AgentBadge } from './AgentBadge'
+import { ForgeDot } from '../components/ForgeDot'
 import { IconContext, useBoard } from './context'
 import { epicColor, PriorityIcon, StatusIcon, statusLook, TypeIcon, UserAvatar } from './icons'
 import {
@@ -145,6 +146,7 @@ export const CardView = memo(function CardView({
           </span>
         )}
         <span className="ml-auto flex items-center gap-1.5">
+          {show.agents && agents && agents.length > 0 && <ForgeDot session={agents[0].id} size={6} />}
           {show.agents && agents && agents.length > 0 && (
             <AgentBadge
               session={agents[0]}
