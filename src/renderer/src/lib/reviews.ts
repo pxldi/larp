@@ -1,7 +1,7 @@
 // A session's reviews in the renderer: loaded from main once, changed here and written back through main,
 // which keeps them in wusel's state folder. Changes and the chat's R chips read the same list.
 import { useCallback, useSyncExternalStore } from 'react'
-import { newReviewId, type Review, type ReviewComment } from '../../../../shared/review.mts'
+import { newReviewId, type RangePick, type Review, type ReviewComment, type ReviewRange } from '../../../../shared/review.mts'
 import { setSide } from './sidepanel'
 
 const NONE: Review[] = []
@@ -90,6 +90,36 @@ export function withComment(r: Review, c: Omit<ReviewComment, 'n' | 'created' | 
 export function openReview(session: string, id: string, n: number): void {
   const r = reviewsOf(session).find((x) => x.id === id)
   if (!r) return
-  setSide(session, () => ({ open: true, tab: 'changes', range: r.range.kind === 'worktree' ? null : r.range, step: null, reviewing: true, jump: { review: id, n, at: Date.now() } }))
+  // On the review's own repository, whichever one Changes shows now.
+  setSide(session, () => ({
+    open: true,
+    tab: 'changes',
+    root: r.root || null,
+    range: r.range.kind === 'worktree' ? null : r.range,
+    step: null,
+    reviewing: true,
+    jump: { review: id, n, at: Date.now() }
+  }))
   dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))
+}
+
+/**
+ * Open a session's Changes tab on a repository and a range. `root`: a repository folder (absolute; null or
+ * left out: the session's own folder). `range`: a range Changes handed out, or a pick to resolve first
+ * (`{ kind: 'text', text: 'A..B' }`); left out, the working copy view. Resolves to an error message when the
+ * pick names nothing, else null.
+ */
+export async function openChanges(session: string, opts: { root?: string | null; range?: ReviewRange | RangePick | null; reviewing?: boolean } = {}): Promise<string | null> {
+  const root = opts.root ?? null
+  let range: ReviewRange | null = null
+  const want = opts.range ?? null
+  if (want && 'label' in want) range = want.kind === 'worktree' ? null : want
+  else if (want && want.kind !== 'worktree') {
+    const got = await window.files.resolve(session, want, root).catch((e: Error) => ({ error: e.message }))
+    if ('error' in got) return got.error
+    range = got.range
+  }
+  setSide(session, (s) => ({ open: true, tab: 'changes', root, range, step: null, reviewing: opts.reviewing ?? s.reviewing }))
+  dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))
+  return null
 }

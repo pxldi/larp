@@ -12,6 +12,7 @@ import { linkTickets, TicketContext } from '@/lib/tickets'
 import { FileSession, linkFiles, urlTransform } from '@/lib/filelinks'
 import { useReviews } from '@/lib/reviews'
 import { linkReviews, parseReviewHref } from '../../../../shared/review.mts'
+import { ReviewCardText, useReviewCard } from './ReviewCard'
 import { ReviewChip } from './ReviewChip'
 import { openFile } from '@/lib/sidepanel'
 import { openLink } from '@/lib/browser'
@@ -519,7 +520,11 @@ function PendingImages({ images }: { images: string[] }) {
 }
 
 function UserText({ text, images, all, fresh }: { text: string; images?: string[]; all: string[]; fresh: boolean }) {
-  const long = text.length > 900 || text.split('\n').length > 12
+  const shown = text.replace(/^(\[Image #\d+\]\s*)+/, '')
+  // A review I sent shows as a card; only the text around it counts towards folding.
+  const card = useReviewCard(shown)
+  const rest = card ? `${card.before}\n${card.after}`.trim() : text
+  const long = rest.length > 900 || rest.split('\n').length > 12
   const [open, setOpen] = useState(!long)
   return (
     <div className={['mt-5 ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-surface-2 px-3.5 py-2.5 text-[13px] text-fg first:mt-0', fresh ? 'chat-in' : ''].join(' ')}>
@@ -530,10 +535,15 @@ function UserText({ text, images, all, fresh }: { text: string; images?: string[
           ))}
         </div>
       )}
-      {text && <QuotedText text={text.replace(/^(\[Image #\d+\]\s*)+/, '')} className={['select-text', open ? '' : 'line-clamp-6'].join(' ')} />}
+      {text &&
+        (card ? (
+          <ReviewCardText card={card} className={['select-text', open ? '' : 'line-clamp-6'].join(' ')} />
+        ) : (
+          <QuotedText text={shown} className={['select-text', open ? '' : 'line-clamp-6'].join(' ')} />
+        ))}
       {long && (
         <button onClick={() => setOpen((o) => !o)} className="mt-1 text-[11.5px] text-fg-3 hover:text-fg">
-          {open ? 'Show less' : `Show more (${text.split('\n').length} lines)`}
+          {open ? 'Show less' : `Show more (${rest.split('\n').length} lines)`}
         </button>
       )}
     </div>
