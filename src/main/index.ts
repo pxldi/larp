@@ -36,6 +36,9 @@ import { openBrowser } from './browser'
 import { closePagesOf, hideAllPages, setupPages } from './pages'
 import { checkAgents, claudeDirs, env as setupEnv, roots as setupRoots, setRoots } from './setup.mts'
 import { changes, defaultTextApp, editorCommand, locate, Mentions, readRef, Trees, type Where } from './files.mts'
+import { adapterOf, findRepo, hgWorktree, isNode, rangeChanges, type Repo, resolveRange, revisions } from './vcs.mts'
+import { ReviewStore } from './reviews.mts'
+import type { RangePick, Review } from '../../shared/review.mts'
 
 const DATA = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local/state'), 'wusel')
 const STATE = join(DATA, 'app.json')
@@ -288,10 +291,49 @@ function whereOf(id: string): Where {
   return { roots, cwd: s.cwd ?? s.dir, home: homedir(), mentioned: (abs) => mentions.has(s.id, abs) }
 }
 ipcMain.handle('files:read', (_e, id: string, ref: string) => readRef(whereOf(id), String(ref)))
-ipcMain.handle('files:changes', (_e, id: string) => {
+ipcMain.handle('files:changes', async (_e, id: string) => {
   const s = known.get(String(id))
   if (!s) throw new Error('Unknown session')
-  return changes(s.worktree?.path ?? s.dir)
+  const dir = s.worktree?.path ?? s.dir
+  const repo = await findRepo(dir)
+  return repo?.vcs === 'hg' ? hgWorktree(repo) : changes(dir)
+})
+// ---- Commit ranges and reviews. The repository is always the session's; the renderer names only full hashes
+// main handed out, or text that resolveRange checks before any VCS sees it.
+async function repoOf(id: string): Promise<Repo> {
+  const s = known.get(String(id))
+  if (!s) throw new Error('Unknown session')
+  const repo = await findRepo(s.worktree?.path ?? s.dir)
+  if (!repo) throw new Error('Not a git or Mercurial repository.')
+  return repo
+}
+ipcMain.handle('files:diff', async (_e, id: string, from: unknown, to: unknown) => {
+  if (!isNode(from) || (to !== null && !isNode(to))) throw new Error('Not a commit')
+  return rangeChanges(await repoOf(id), from, to)
+})
+ipcMain.handle('files:revisions', async (_e, id: string) => revisions(await repoOf(id).catch(() => null)))
+ipcMain.handle('files:resolve', async (_e, id: string, pick: RangePick) => {
+  try {
+    return await resolveRange(await repoOf(id), pick)
+  } catch (e) {
+    return { error: (e as Error).message }
+  }
+})
+ipcMain.handle('files:commits', async (_e, id: string, from: unknown, to: unknown) => {
+  if (!isNode(from) || (to !== null && !isNode(to))) throw new Error('Not a commit')
+  const repo = await repoOf(id)
+  return adapterOf(repo).commits(repo, from, to)
+})
+const reviews = new ReviewStore(join(DATA, 'reviews'))
+ipcMain.handle('reviews:list', (_e, session: string) => reviews.list(String(session)))
+ipcMain.handle('reviews:put', async (_e, review: Review) => {
+  if (!known.has(review?.session)) throw new Error('Unknown session')
+  await reviews.put(review)
+  send('reviews', review.session)
+})
+ipcMain.handle('reviews:remove', async (_e, session: string, id: string) => {
+  await reviews.remove(String(session), String(id))
+  send('reviews', String(session))
 })
 // The explorer lists the same folder Changes diffs; main keeps the file list, the renderer asks for folders.
 const trees = new Trees()

@@ -867,10 +867,7 @@ function ChatPane({
           : `## ${k}`;
       })
       .join("\n\n");
-    const said = withQuotes(
-      quotes.map((q) => q.text),
-      typed,
-    );
+    const said = withQuotes(quotes, typed);
     const t = ctx.length
       ? `Context from ${boardName(boards, ctx)}:\n\n${blocks}\n\n---\n\n${said || `Have a look at ${ctx.join(", ")}.`}`
       : said;

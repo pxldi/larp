@@ -4,6 +4,7 @@
 // its header icons and a popped-out copy all follow.
 import { useEffect, useRef, useState } from 'react'
 import type { Session } from '../../../../shared/protocol'
+import type { ReviewRange } from '../../../../shared/review.mts'
 import { getPref, onPrefs, usePref } from './prefs'
 
 /** What the panel can show, one tab each. */
@@ -48,6 +49,14 @@ export interface SideState {
   diff: { path: string; at: number } | null
   /** The browser tab's pages. */
   browser: SideBrowser
+  /** The range Changes shows; null is the working copy against the base branch (the view it always had). */
+  range: ReviewRange | null
+  /** One step of the range: a commit's index, or the commits' count for the uncommitted changes. Null: all. */
+  step: number | null
+  /** Changes is in review mode: comments in the gutter, viewed ticks, the comment list. */
+  reviewing: boolean
+  /** A comment to scroll to, from an R chip in the chat. */
+  jump: { review: string; n: number; at: number } | null
 }
 
 export const SIDE_MIN = 280
@@ -86,7 +95,21 @@ function normal(s: SideState): SideState {
 }
 
 export function getSide(id: string): SideState {
-  const base: SideState = { open: sideDefaults().open, tab: null, tabs: [], width: 480, file: null, recent: [], tree: true, diff: null, browser: { pages: [], active: null } }
+  const base: SideState = {
+    open: sideDefaults().open,
+    tab: null,
+    tabs: [],
+    width: 480,
+    file: null,
+    recent: [],
+    tree: true,
+    diff: null,
+    browser: { pages: [], active: null },
+    range: null,
+    step: null,
+    reviewing: false,
+    jump: null
+  }
   try {
     const raw = localStorage.getItem(KEY(id))
     return normal(raw ? { ...base, ...(JSON.parse(raw) as Partial<SideState>) } : base)

@@ -10,6 +10,9 @@ import remarkGfm from 'remark-gfm'
 import { onReveal, revealTarget } from '@/lib/reveal'
 import { linkTickets, TicketContext } from '@/lib/tickets'
 import { FileSession, linkFiles, urlTransform } from '@/lib/filelinks'
+import { useReviews } from '@/lib/reviews'
+import { linkReviews, parseReviewHref } from '../../../../shared/review.mts'
+import { ReviewChip } from './ReviewChip'
 import { openFile } from '@/lib/sidepanel'
 import { openLink } from '@/lib/browser'
 import { splitLocal } from '../../../../shared/browser.mts'
@@ -31,7 +34,8 @@ import { currentKind } from './WorkingLine'
 import { MessageActions, QuotedText } from './Quotes'
 import { RunInBackground } from './RunInBackground'
 
-const md = { remarkPlugins: [remarkGfm, linkFiles], rehypePlugins: [[rehypeHighlight, { detect: true, ignoreMissing: true }]] as never, urlTransform }
+// Only a fence that names its language is highlighted: guessing turned plain prose into "perl".
+const md = { remarkPlugins: [remarkGfm, linkFiles], rehypePlugins: [[rehypeHighlight, { detect: false, ignoreMissing: true }]] as never, urlTransform }
 /** Text of a rendered node tree (for copying a code block). */
 function textOf(n: React.ReactNode): string {
   if (n == null || typeof n === 'boolean') return ''
@@ -121,6 +125,8 @@ function Printed({ text }: { text: string }) {
 function Link({ href, title, children }: { href?: string; title?: string; children?: React.ReactNode }) {
   const { links } = useContext(TicketContext)
   const session = useContext(FileSession)
+  const rv = session ? parseReviewHref(href) : null
+  if (rv) return <ReviewChip session={session!} review={rv.review} n={rv.n}>{children}</ReviewChip>
   const ticket = keyInHref(href, Object.values(links))
   const file = session ? hrefRef(href) : null
   if (file)
@@ -166,7 +172,8 @@ const link = {
 
 const Text = memo(function Text({ text }: { text: string }) {
   const tickets = useContext(TicketContext)
-  const plugins = useMemo(() => [remarkGfm, linkTickets(tickets), linkFiles], [tickets])
+  const reviews = useReviews(useContext(FileSession))
+  const plugins = useMemo(() => [remarkGfm, linkTickets(tickets), linkReviews(reviews), linkFiles], [tickets, reviews])
   return (
     <div className="chat-md">
       <Markdown remarkPlugins={plugins} rehypePlugins={md.rehypePlugins} urlTransform={urlTransform} components={link}>
