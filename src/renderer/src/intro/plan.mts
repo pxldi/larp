@@ -1,7 +1,7 @@
 // What the hat does on this start, and where it flies to. Kept free of React and the DOM so the
 // tests can run it under node.
 
-export type Arrival = 'intro' | 'loader' | 'none'
+export type Arrival = 'intro' | 'none'
 
 /** localStorage key: 'pending' while the first-start intro has not been finished, 'done' after. */
 export const INTRO_KEY = 'larp.intro'
@@ -9,7 +9,7 @@ export const INTRO_KEY = 'larp.intro'
 export interface StartFacts {
   /** LARP_INTRO=1: play the intro whatever happened before. */
   replay: boolean
-  /** LARP_DEMO: screenshots and trials start fresh every time, so they get the loader, not the intro. */
+  /** LARP_DEMO: screenshots and trials start fresh every time, so they skip the intro. */
   demo: boolean
   /** The page reloaded itself (the daemon came back): nothing to greet, show the app at once. */
   reload: boolean
@@ -18,12 +18,13 @@ export interface StartFacts {
   usedBefore: boolean
 }
 
+// Only the first start plays the hat. Every later start opens straight into the app: the user found the
+// animation on each start in the way.
 export function arrival(f: StartFacts): Arrival {
   if (f.replay) return 'intro'
-  if (f.reload) return 'none'
-  if (f.demo || f.introState === 'done') return 'loader'
+  if (f.reload || f.demo || f.introState === 'done') return 'none'
   if (f.introState === 'pending') return 'intro'
-  return f.usedBefore ? 'loader' : 'intro'
+  return f.usedBefore ? 'none' : 'intro'
 }
 
 export interface Rect {
