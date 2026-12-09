@@ -1561,8 +1561,10 @@ function Tab({
           onClick={() => !justDragged() && a.activate(pane.id, id)}
           className={[
             // One basis and one maximum for every tab: the width comes from the strip, never from the text, so
-            // the active tab is as wide as the others. Size containment keeps the content out of the sizing.
-            "group/tab @container/tab relative flex h-7 max-w-[240px] min-w-[56px] shrink grow-0 basis-[240px] cursor-default items-center gap-1.5 overflow-hidden rounded-lg pr-1 pl-2.5 transition-[background-color,color,opacity] duration-150",
+            // the active tab is as wide as the others. Size containment keeps the content out of the sizing. The
+            // minimum still fits a ticket key; below it the strip scrolls, as tabs cut to a few letters of their
+            // key cannot be told apart.
+            "group/tab @container/tab relative flex h-7 max-w-[240px] min-w-[96px] shrink grow-0 basis-[240px] cursor-default items-center gap-1.5 overflow-hidden rounded-lg pr-1 pl-2.5 transition-[background-color,color,opacity] duration-150",
             drag?.item.id === id ? "opacity-35" : "",
             active
               ? "bg-surface-2 text-fg shadow-[inset_0_0_0_1px_var(--border)]"
@@ -1597,8 +1599,11 @@ function Tab({
               </span>
             )}
           </span>
-          <AccountTag name={accountName(session, accounts)} />
-          <AgentTag agent={agentOf(session)} />
+          {/* A narrow tab gives the room of its account and agent tags to the key. */}
+          <span className="flex shrink-0 items-center gap-1.5 empty:hidden @max-[200px]/tab:hidden">
+            <AccountTag name={accountName(session, accounts)} />
+            <AgentTag agent={agentOf(session)} />
+          </span>
           {agents > 0 && (
             <Hint label={`${agents} subagent${agents > 1 ? "s" : ""} at work`}>
             <span
