@@ -1,7 +1,7 @@
 import { Hint } from '@/components/ui/tooltip'
 import { getPref } from '@/lib/prefs'
 import { diffLines } from 'diff'
-import { ArrowDown, Check, ChevronRight, Circle, Copy, CornerDownRight, FileSymlink, History, ListTodo, Network, X } from 'lucide-react'
+import { ArrowDown, Check, ChevronRight, Circle, Clock, Copy, CornerDownRight, FileSymlink, History, ListTodo, Network, X } from 'lucide-react'
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import Markdown from 'react-markdown'
@@ -499,6 +499,17 @@ function Compacted({ text, at, fresh }: { text: string; at: string; fresh: boole
 
 /** The session as a conversation: prompts, answers as markdown, tool calls as quiet lines. */
 /** One of my prompts; very long ones (pasted logs, specs) start folded. */
+function PendingImages({ images }: { images: string[] }) {
+  if (!images.length) return null
+  return (
+    <div className="mb-2 flex flex-wrap gap-2 opacity-70">
+      {images.map((im) => (
+        <img key={im} src={im} alt="" className="max-h-24 rounded-md border border-line" />
+      ))}
+    </div>
+  )
+}
+
 function UserText({ text, images, all, fresh }: { text: string; images?: string[]; all: string[]; fresh: boolean }) {
   const long = text.length > 900 || text.split('\n').length > 12
   const [open, setOpen] = useState(!long)
@@ -615,6 +626,7 @@ export function ChatView({
   brief,
   working,
   pending,
+  queued,
   starting,
   agent = 'claude',
   nested,
@@ -633,8 +645,10 @@ export function ChatView({
   tasks?: Task[] | null
   /** A subagent's conversation inside its card: tighter. */
   nested?: boolean
-  /** A prompt I just sent that the transcript does not have yet. */
-  pending?: { text: string; images: string[] } | null
+  /** Prompts I just sent that the transcript does not have yet. */
+  pending?: { id: string; text: string; images: string[] }[]
+  /** Messages I sent while Claude works, waiting in its queue: under the working line, above the composer. */
+  queued?: { id: string; text: string; images: string[] }[]
   /** A fresh session whose transcript does not exist yet. */
   starting?: boolean
   /** The CLI the session runs, named while it starts. */
@@ -704,7 +718,7 @@ export function ChatView({
     // Only when the end is really out of view: with less than a screen of chat there is nothing to scroll to,
     // and no scroll event would ever take the button away again.
     else sync(el)
-  }, [list, pending, id, sync])
+  }, [list, pending, queued, id, sync])
   // Pane resized, an image loaded, a tool run opened, the working line came: keep following the end if I was
   // there, else show or hide the button for the new height.
   useEffect(() => {
@@ -765,7 +779,7 @@ export function ChatView({
         >
           <div className="mx-auto max-w-[760px] space-y-3">
             {brief && <Brief text={brief.text} lead={brief.lead} onLead={brief.onLead} />}
-            {list.length === 0 && !pending && !exit && (
+            {list.length === 0 && !pending?.length && !queued?.length && !exit && (
               <p className="flex items-center justify-center gap-2 pt-6 text-[12px] text-fg-3">
                 {starting && <MiniLoader size={12} color="var(--muted)" />}
                 {starting ? `Starting ${AGENT_NAMES[agent]} …` : 'Nothing yet'}
@@ -839,19 +853,31 @@ export function ChatView({
                 </div>
               )
             })}
-            {pending && (
-              <div className="chat-in mt-5 ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-surface-2/60 px-3.5 py-2.5 text-[13px] whitespace-pre-wrap text-fg-3">
-                {pending.images.length > 0 && (
-                  <div className="mb-2 flex flex-wrap gap-2 opacity-70">
-                    {pending.images.map((im) => (
-                      <img key={im} src={im} alt="" className="max-h-24 rounded-md border border-line" />
-                    ))}
+            {pending?.map((p) => (
+              <div key={p.id} className="chat-in mt-5 ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-surface-2/60 px-3.5 py-2.5 text-[13px] whitespace-pre-wrap text-fg-3">
+                <PendingImages images={p.images} />
+                <QuotedText text={p.text} />
+              </div>
+            ))}
+            {tail}
+            {/* Claude has not seen these yet, so they come after its live turn, where Claude Code's terminal shows
+                its queue too: under the spinner, above the input. */}
+            {queued && queued.length > 0 && (
+              <div data-queued className="space-y-1.5">
+                {queued.map((q) => (
+                  <div key={q.id} data-queued-item className="chat-in ml-auto w-fit max-w-[85%]">
+                    <div className="rounded-2xl rounded-br-md border border-dashed border-line-strong bg-surface-2/40 px-3.5 py-2.5 text-[13px] whitespace-pre-wrap text-fg-3">
+                      <PendingImages images={q.images} />
+                      <QuotedText text={q.text.replace(/^(\[Image #\d+\]\s*)+/, '')} className="line-clamp-6" />
+                    </div>
+                    <div className="mt-1 flex items-center justify-end gap-1 pr-1 text-[11px] text-fg-3">
+                      <Clock size={11} aria-hidden />
+                      Queued
+                    </div>
                   </div>
-                )}
-                <QuotedText text={pending.text} />
+                ))}
               </div>
             )}
-            {tail}
             {exit && <ExitReport exit={exit} agent={agent} />}
             {endNote && (
               <div data-end-note className="chat-in flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">

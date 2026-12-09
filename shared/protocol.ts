@@ -191,7 +191,14 @@ export interface StartRequest {
 
 /** One readable piece of a session's transcript (<config dir>/projects/<dir>/<id>.jsonl), already simplified. */
 export type TranscriptItem =
-  | { k: 'user'; id: string; at: string; text: string; images?: string[] }
+  /** `queued`: typed while Claude worked and handed over in the middle of its turn; it starts no turn. */
+  | { k: 'user'; id: string; at: string; text: string; images?: string[]; queued?: boolean }
+  /**
+   * Claude Code's queue of messages typed while it works: `enqueue` when one is typed, `dequeue` when the next one
+   * becomes a prompt (the oldest first), `remove` when one is handed over mid-turn, `popAll` when they all go back
+   * into its input line for editing.
+   */
+  | { k: 'queue'; id: string; at: string; op: 'enqueue' | 'dequeue' | 'remove' | 'popAll'; text?: string }
   | { k: 'assistant'; id: string; at: string; text: string; model?: string }
   | { k: 'tool'; id: string; at: string; name: string; tool: string; summary: string; args: Record<string, unknown> }
   /** `taskId`: the id a TaskCreate call got. `bg`: the background task a command or subagent was handed to. */
