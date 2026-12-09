@@ -634,6 +634,43 @@ body {
 }
 
 
+/* Text of something still running (the working line, a call row): its own colour, with a lighter band passing
+   over it left to right every 2 s. The band is mixed from the text's colour, so hover colours keep it. */
+:root {
+  --shimmer-band: color-mix(in oklab, currentColor 55%, white);
+}
+:root.dark {
+  --shimmer-band: color-mix(in oklab, currentColor 15%, white);
+}
+@keyframes text-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+.shimmer {
+  background-image: linear-gradient(90deg, currentColor 35%, var(--shimmer-band) 50%, currentColor 65%);
+  background-size: 300% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: text-sweep 2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+  }
+}
+:root.reduce-motion .shimmer {
+  animation: none;
+  background-image: none;
+  -webkit-text-fill-color: currentColor;
+}
+
 
 @keyframes pane-in {
   from {
