@@ -66,6 +66,8 @@ export interface Session {
     detail: string | null
     from?: string | null
     blocks?: { at: number; about: boolean } | null
+    /** The command the prompt is about, whole, from the transcript (the screen may hold only its end). */
+    call?: { description: string | null; command: string; agent: string | null } | null
   } | null
   /** Put away: not in the main list (stopped when archived). */
   archived?: boolean

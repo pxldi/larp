@@ -8,7 +8,7 @@ import type { Session, Status } from '../shared/protocol.ts'
 import { readScreen } from '../shared/screen.mts'
 import { hookItems } from '../shared/tasks.mts'
 import type { AgentCli, Role } from './agent-cli.mts'
-import { agentFile, followAgents, runningAgents } from './agents.mts'
+import { agentFile, agentTails, followAgents, runningAgents } from './agents.mts'
 import { STATE } from './state.mts'
 import { claudeParser, lastReply, transcriptPath } from './transcript.mts'
 
@@ -140,6 +140,7 @@ export function claudeCli(o: ClaudeOptions): AgentCli {
     runningAgents: (s) => runningAgents(s.dir, s.id, s.configDir),
     followAgents: (s, onItems) => followAgents(s.dir, s.id, onItems, s.configDir),
     agentFile: (s, agentId) => agentFile(s.dir, s.id, agentId, s.configDir),
+    agentTails: (s) => agentTails(s.dir, s.id, s.configDir),
     readScreen,
     readLine(json, s) {
       const j = (json ?? {}) as ClaudeLine
