@@ -1,0 +1,275 @@
+// What clients (the CLI, jiradash) and the daemon say to each other over the unix socket.
+//
+// HTTP   GET    /sessions                 -> Session[]
+//        POST   /sessions                 StartRequest -> Session (started)
+//        POST   /sessions/:id/resume      {cols?, rows?} -> Session
+//        POST   /sessions/:id/kill        -> {}
+//        POST   /sessions/:id/restart     -> Session   (the CLI again, resumed: settings apply, conversation stays)
+//        GET    /agents                   -> AgentInfo[]   (the CLIs a session can run, and whether they are installed)
+//        GET    /agents/agy/usage         -> AccountUsage | null   (Antigravity's quota from `agy usage`; null: not installed)
+//        GET    /schnipsel-mcp            -> {connection}   (schnipsel's tools for sessions: {url, via} or null)
+//        PUT    /schnipsel-mcp            {url, grant, tokens} | {url, token} -> {connection}
+//        DELETE /schnipsel-mcp            -> {connection: null}   (ends the login)
+//        GET    /schnipsel-mcp/tools      -> {tools}   POST /schnipsel-mcp/call {name, arguments} -> MCP result
+//        GET    /version                  -> {version, startedAt}   (the install it runs from)
+//        GET    /config                   -> DaemonConfig
+//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, delegation?, sharedGates?, approve?} -> DaemonConfig
+//        GET    /accounts?dir=&key=       -> AccountChoice   (the accounts, and the one a start there would get)
+//        POST   /sessions/:id/send        {text} -> {}   (typed in and sent, as at the prompt)
+//        PATCH  /sessions/:id             {name?, key?, archived?, helpers?} -> Session   (helpers: archive its helpers too)
+//        POST   /sessions/:id/archive-helpers  -> Session[]   (its helpers that are done: archived)
+//        GET    /search?q=                -> SearchHit[]   (prompts and answers in all transcripts)
+//        DELETE /sessions/:id[?worktree=1] -> {}   (also removes the session's own worktree, if clean)
+// WS     /sessions/:id/attach?cols&rows   server: terminal output as text frames (first the scrollback)
+//                                         client: JSON ClientFrame
+// WS     /events                          server: JSON DaemonEvent
+// WS     /sessions/:id/transcript         server: JSON TranscriptItem[] batches (first everything so far)
+// WS     /sessions/:id/agents/:agentId/transcript   the same for one subagent
+
+import type { Account } from './accounts.mts'
+import type { AgentKind } from './agent-kind.mts'
+import type { Approval, Delegation, Gate, GateEvent, HelperMode, Kind, RepoRules, SharedGates } from './orchestrator.mts'
+import type { Task } from './tasks.mts'
+
+/** working: Claude is busy. attention: it needs me (permission, question). waiting: turn done, my move. */
+export type Status = 'new' | 'working' | 'attention' | 'waiting'
+
+export interface Session {
+  id: string
+  /** Free label, e.g. a ticket key; several sessions may share one. */
+  key: string | null
+  name: string
+  dir: string
+  prompt: string | null
+  createdAt: string
+  status: Status
+  statusAt: string | null
+  /** A claude process is alive for it (else it can be resumed). */
+  running: boolean
+  /** Remote Control name, when the session can be reached from claude.ai / the Claude app. */
+  remote: string | null
+  /** The git worktree it works in, when it got one for its ticket. */
+  worktree?: Worktree | null
+  /** What it waits for right now (permission, question), read from its screen. */
+  ask?: { title: string | null; question: string | null; detail: string | null } | null
+  /** Put away: not in the main list (stopped when archived). */
+  archived?: boolean
+  /** What Claude Code itself says right now (from its status line): model, effort, context. */
+  live?: { model: string; modelName: string; effort: string | null; context: number; window: number } | null
+  /** Subagents of this session still at work. */
+  agents?: number
+  /** The session that started this one through the wusel MCP server (a lead and its helpers). */
+  parent?: string | null
+  /** Auto-compact window this claude process was started with (tokens), null = Claude Code's default. */
+  compactAt?: number | null
+  /** The start of Claude's last answer, or its recap when that is newer. */
+  last?: { text: string; at: string; recap?: boolean } | null
+  /** Claude's task list, live while the daemon runs the session (null when it keeps none). */
+  tasks?: Task[] | null
+  /** The account (config.json `accounts[].id`) it runs on; missing on sessions from before accounts. */
+  account?: string | null
+  /** That account's config dir, absolute, as the session was started with it; null for ~/.claude. */
+  configDir?: string | null
+  /** The folder Claude works in now (its status line's current dir), when that is not `dir`. */
+  cwd?: string | null
+  /** The git branch of the folder it works in, as of its last turn (null outside git or detached). */
+  branch?: string | null
+  /** The GitHub pull request of that branch, when there is one. */
+  pr?: PullRequest | null
+  /** A helper: when the last answer its lead got a note about was written (so a restart sends no note again). */
+  reported?: string | null
+  /** The CLI it runs; missing on sessions from before agy (all Claude Code). */
+  agent?: AgentKind
+  /** The CLI's own conversation id when it picks it itself (agy, known after the first prompt); else `id` is it. */
+  agentId?: string | null
+  /** What it is for: an orchestrator runs helpers, a helper was started by a lead; missing = plain (or helper with a parent). */
+  kind?: Kind
+  /** An orchestrator: how many of its helpers may run at once (default 3, at most 6). */
+  maxHelpers?: number
+  /** A helper waiting in its lead's queue: no process yet, started when a slot frees and `after` is settled. */
+  queued?: Queued | null
+  /** Its lead checked its report against the source: one line of evidence. */
+  verified?: { at: string; evidence: string } | null
+  /** Archived without being verified: the lead's reason. */
+  archiveReason?: string | null
+  /** A helper's gated commands (see shared/orchestrator.mts). */
+  gates?: Gate[]
+  /** A helper: how its `shared` gates (merges) apply, from its brief, its lead's repository or config.json. */
+  sharedGates?: SharedGates
+  /** A helper: every opening of its gates and whether the command ran, for the crew view. */
+  gateLog?: GateEvent[]
+  /** An orchestrator: whether it hands work to helpers, to subagents or to both. */
+  delegation?: Delegation
+  /** An orchestrator: .wusel/gates.json of the repository it works in, as read when it started. */
+  repoRules?: RepoRules | null
+  /** A helper's question to its lead (ask_lead), until it is answered. */
+  asking?: { id: string; question: string; gate: string | null; at: string; answer?: string | null } | null
+}
+
+export interface Queued {
+  after: string[]
+  model: string | null
+  effort: string | null
+  /** The branch its worktree is cut from (default origin's HEAD). */
+  base: string | null
+  worktree: boolean
+  title?: string | null
+}
+
+export interface PullRequest {
+  number: number
+  url: string
+  state: 'open' | 'draft' | 'merged' | 'closed'
+}
+
+export interface Worktree {
+  path: string
+  branch: string
+  repo: string
+  /** Made for this session. */
+  created: boolean
+}
+
+export interface StartRequest {
+  dir: string
+  /** Account id; default: the parent's, else the one last used in this repo (see pickAccount). */
+  account?: string
+  /** Started by another session (wusel MCP server). */
+  parent?: string
+  /** The CLI to run (default claude; a helper gets its lead's). */
+  agent?: AgentKind
+  /** orchestrator: a lead with the orchestrator prompt and tools (Claude Code only). A start with `parent` is a helper. */
+  kind?: 'plain' | 'orchestrator'
+  /** An orchestrator's helper slots (default 3, at most 6). */
+  maxHelpers?: number
+  /** A helper: start only once these helpers of the same lead are verified or archived. */
+  after?: string[]
+  /** A helper: gated command patterns on top of the defaults. */
+  gates?: unknown
+  /** A helper: how its merge gate applies (see SharedGates); default from .wusel/gates.json, then config.json. */
+  sharedGates?: SharedGates
+  /** An orchestrator: helpers, subagents or both (default from config.json). */
+  delegation?: Delegation
+  /** The branch a new worktree is cut from. */
+  base?: string
+  /** Model (claude: alias like opus; agy: a slug from `agy models`) and effort; claude's default from the daemon
+   * config (opus, medium), agy's its own. */
+  model?: string
+  effort?: string
+  key?: string
+  /** With a key: work in the ticket's own worktree next to the repo (made if missing). */
+  worktree?: boolean
+  /** Ticket title, for the branch name. */
+  title?: string
+  name?: string
+  prompt?: string
+  cols?: number
+  rows?: number
+}
+
+/** One readable piece of a session's transcript (<config dir>/projects/<dir>/<id>.jsonl), already simplified. */
+export type TranscriptItem =
+  | { k: 'user'; id: string; at: string; text: string; images?: string[] }
+  | { k: 'assistant'; id: string; at: string; text: string; model?: string }
+  | { k: 'tool'; id: string; at: string; name: string; tool: string; summary: string; args: Record<string, unknown> }
+  /** `taskId`: the id a TaskCreate call got. */
+  | { k: 'result'; id: string; at: string; ok: boolean; text: string; images?: string[]; taskId?: string }
+  /** Token use of the last API call: how full the context is. */
+  | {
+      k: 'usage'
+      id: string
+      at: string
+      context: number
+      model: string
+      /** The parts of `context`: read from cache, written to cache, uncached input, output. */
+      parts?: { cacheRead: number; cacheWrite: number; input: number; output: number }
+    }
+  /** A turn ended: how long Claude worked ("Crunched for 17s · done 11:45"). */
+  | { k: 'turn'; id: string; at: string; ms: number }
+  /** Claude Code's recap of where things stand, written while I was away. */
+  | { k: 'recap'; id: string; at: string; text: string }
+  /** Remote Control is on: the session on claude.ai / in the Claude app. */
+  | { k: 'remote'; id: string; at: string; url: string }
+  /** What the session has cost so far (API prices). */
+  | { k: 'cost'; id: string; at: string; usd: number }
+  /** A subagent (Agent/Task tool): sent again whenever it changes; the latest with the same id counts. */
+  | {
+      k: 'agent'
+      id: string
+      at: string
+      agentId: string
+      /** The Agent tool call that started it. */
+      toolUseId: string
+      type: string
+      model: string | null
+      description: string
+      background: boolean
+      finished: boolean
+      /** Tool calls so far, and the latest one ("WebFetch https://…"). */
+      tools: number
+      last: string | null
+      startedAt: string | null
+      lastAt: string | null
+    }
+
+export interface SearchHit {
+  session: string
+  /** Transcript item id (TranscriptItem.id). */
+  item: string
+  at: string
+  k: 'user' | 'assistant'
+  snippet: string
+}
+
+/** What the daemon starts claude with (~/.config/wusel/config.json). */
+export interface DaemonConfig {
+  /** Auto-compact window in tokens for new and resumed sessions; null = Claude Code's default. */
+  autoCompactWindow: number | null
+  /** Model and effort new Claude Code sessions start with on an account without its own (Account.model/effort). */
+  model: string
+  effort: string
+  /** The `agy models` slug new Antigravity sessions start with; null: agy's own choice. */
+  agyModel: string | null
+  accounts: Account[]
+  /** The permission mode helpers start in, a new lead's delegation, the merge gate's rule, standing approvals. */
+  helperMode: HelperMode
+  delegation: Delegation
+  sharedGates: SharedGates
+  approve: Record<string, Approval>
+}
+
+export interface AccountChoice {
+  accounts: Account[]
+  /** The account a session started in that folder (for that key) gets when none is named. */
+  suggested: string
+}
+
+/** A CLI sessions can run with, as the daemon finds it. */
+export interface AgentInfo {
+  kind: AgentKind
+  name: string
+  /** The executable is there. */
+  installed: boolean
+  /** Models to pick at start: id as the CLI takes it, name to show. Empty: the CLI's own choice only. */
+  models: { id: string; name: string }[]
+}
+
+export type ClientFrame = { t: 'in'; d: string } | { t: 'resize'; cols: number; rows: number }
+
+export type DaemonEvent =
+  | { type: 'session'; session: Session }
+  | { type: 'removed'; id: string }
+
+/** What wusel sees itself in a helper's worktree and on GitHub (the crew view's "observed" column). */
+export interface HelperFacts {
+  branch: string | null
+  lastCommit: string | null
+  /** Commits behind and ahead of origin's default branch. */
+  behind: number | null
+  ahead: number | null
+  uncommitted: number | null
+  pr: PullRequest | null
+  /** `gh pr checks` in short: how many passed, failed, are pending; the failing ones by name. */
+  checks: { passed: number; failed: number; pending: number; failing: string[] } | null
+  mergeable: string | null
+}

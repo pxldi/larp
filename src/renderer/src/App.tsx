@@ -1,0 +1,1120 @@
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowUpRight,
+  Bot,
+  ChevronRight,
+  Network,
+  Armchair,
+  Columns3,
+  FileText,
+  Columns2,
+  Copy,
+  Eye,
+  FolderX,
+  GitBranch,
+  GitPullRequestArrow,
+  PanelLeft,
+  Pencil,
+  Play,
+  Plus,
+  Rows2,
+  Settings,
+  Power,
+  Trash2
+} from 'lucide-react'
+import { getPref, usePref } from '@/lib/prefs'
+import { animate, AnimatePresence, motion, useMotionValue } from 'motion/react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { toast, Toaster } from 'sonner'
+import { ImageViewer } from './components/ImageViewer'
+import { BoardOverlays } from './board/Panes'
+import { BoardsProvider, useBoards } from './board/store'
+import { enabledPanels, ExtensionOverlays, ExtensionsProvider, extTab, keepTab, useExtensions } from './extensions'
+import type { ThemeMode } from '../../../shared/app'
+import type { Session } from '../../../shared/protocol'
+import { finished, sessionTree } from '../../../shared/subsessions.mts'
+import { NewSession } from './components/NewSession'
+import { Palette } from './components/Palette'
+import { RenameDialog } from './components/RenameDialog'
+import { EndSessionDialog } from './components/EndSessionDialog'
+import { Settings as SettingsDialog } from './settings/Settings'
+import { openSettings } from './settings/store'
+import * as SidePanel from './lib/sidepanel'
+import logo from './assets/wusel.svg'
+import { DragLayer } from './components/DragLayer'
+import { TicketGhost } from './components/TicketGhost'
+import { UsageMeter } from './components/UsageMeter'
+import { accountName, useAccounts } from './lib/accounts'
+import { AgentMark } from './components/AgentBits'
+import { PrIcon } from './components/PrIcon'
+import { AGENT_NAMES, agentOf, FEATURES } from '../../../shared/agent-kind.mts'
+import { remoteOf } from '@/lib/transcripts'
+import { NodeView, type PaneActions } from './components/Panes'
+import { justDragged, pressToDrag, setDropHandler } from '@/lib/drag'
+import { StatusIcon } from './components/StatusIcon'
+import { WindowControls } from './components/WindowControls'
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger
+} from '@/components/ui/context-menu'
+import * as L from '@/lib/layout'
+import { Hint, Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { reveal } from '@/lib/reveal'
+import { type TicketInfo, TicketContext } from '@/lib/tickets'
+import { isTicketKey } from '../../../shared/keys.mts'
+import { toolName } from '../../../shared/tracker-name.mts'
+import { addTicketContext } from '@/lib/ticketctx'
+import { base, COLOR, type Group, groupOf, LABEL, stepOf } from '@/lib/session'
+import { drop as dropTerm, retheme } from '@/lib/terms'
+
+const resolveDark = (m: ThemeMode): boolean =>
+  m === 'dark' || (m === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+const clean = (e: Error): string => e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '')
+/** What "Wrap up ticket" asks of the session: the /ticket skill's finish, with a merge request. */
+const wrapUp = (key: string): string =>
+  `/ticket ${key} finish: commit the changes, push the branch, open a merge request and move the ticket to In Review`
+/** The project most of my tickets are in, as a key prefix ("PROJ-"); empty without tickets. */
+function projectPrefix(t: Record<string, unknown>): string {
+  const n = new Map<string, number>()
+  for (const k of Object.keys(t)) {
+    const p = k.split('-')[0]
+    n.set(p, (n.get(p) ?? 0) + 1)
+  }
+  const best = [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+  return best ? `${best}-` : ''
+}
+
+/** One line under a session in the list: what it waits for, the step it works on, its recap, or how its last answer
+ * began. */
+function subline(s: Session): { text: string; recap?: boolean; progress?: string } | null {
+  if (s.running && s.status === 'attention' && s.ask) {
+    // "Do you want to proceed?" says less than the command it is about.
+    const generic = !s.ask.question || /proceed\?$/.test(s.ask.question)
+    return { text: [s.ask.title, generic ? (s.ask.detail ?? s.ask.question) : s.ask.question].filter(Boolean).join(' · ') }
+  }
+  if (s.running && s.status === 'working') return stepOf(s)
+  return s.last ? { text: s.last.text, recap: s.last.recap } : null
+}
+/** The "New session" item: dragged onto a pane it makes an empty one with the quick start. */
+const NEW = '@new'
+const RANK: Record<Group, number> = { attention: 0, waiting: 1, working: 2, stopped: 3 }
+
+/** The sidebar's width when open; the user drags its right edge between MIN and MAX. */
+const SIDE = { default: 232, min: 200, max: 480, rail: 40 }
+const clampSide = (w: number): number => Math.round(Math.min(SIDE.max, Math.max(SIDE.min, w)))
+function loadSide(): number {
+  const w = Number(localStorage.getItem('sidebar-width'))
+  return w ? clampSide(w) : SIDE.default
+}
+
+/** Leads whose helpers are folded away in the list. */
+function loadCollapsed(): Set<string> {
+  try {
+    const v = JSON.parse(localStorage.getItem('collapsed') ?? '[]') as unknown
+    return new Set(Array.isArray(v) ? v.map(String) : [])
+  } catch {
+    return new Set()
+  }
+}
+
+export function App() {
+  const [sessions, setSessions] = useState<Record<string, Session>>({})
+  const [layout, setLayout] = useState<L.Node>(L.load)
+  const [focused, setFocused] = useState<string | null>(null)
+  const [maximized, setMaximized] = useState<string | null>(null)
+  const [rail, setRail] = useState(() => localStorage.getItem('rail') === '1')
+  const sideW = useRef(loadSide())
+  // A motion value: dragging the edge moves the sidebar without rendering every row on each pointer move.
+  const sideWidth = useMotionValue(rail ? SIDE.rail : sideW.current)
+  const [theme, setTheme] = useState<ThemeMode>('system')
+  const showUsage = usePref('sidebar.usage')
+  const showPr = usePref('sidebar.pr')
+  const agentMarks = usePref('sidebar.agentMarks')
+  const dimStopped = usePref('sidebar.dimStopped')
+  const [online, setOnline] = useState(true)
+  const [creating, setCreating] = useState(false)
+  /** The ticket the New session dialog opened for (its session button); null for a plain new session. */
+  const [startFor, setStartFor] = useState<{ key: string; epic: string | null } | null>(null)
+  const [palette, setPalette] = useState(false)
+  const [renaming, setRenaming] = useState<Session | null>(null)
+  const [showArchived, setShowArchived] = useState(false)
+  const [collapsed, setCollapsed] = useState(loadCollapsed)
+  const [repos, setRepos] = useState<string[]>([])
+  const [tickets, setTickets] = useState<TicketInfo>({ links: {}, tickets: {} })
+  /** Extensions main started (src/main/extensions.ts). */
+  const [extIds, setExtIds] = useState<string[]>([])
+  const [, tick] = useState(0)
+  const layoutRef = useRef(layout)
+  layoutRef.current = layout
+  const focusedRef = useRef(focused)
+  focusedRef.current = focused
+  const area = useRef<HTMLDivElement>(null)
+
+  useEffect(() => L.save(layout), [layout])
+  // Keyboard needs a pane to act on: without a click yet, it is the first one.
+  useEffect(() => {
+    if (!focused || !L.findPane(layout, focused)) setFocused(L.panes(layout)[0]?.id ?? null)
+  }, [layout, focused])
+  useEffect(() => localStorage.setItem('rail', rail ? '1' : '0'), [rail])
+  useEffect(() => {
+    const a = animate(sideWidth, rail ? SIDE.rail : sideW.current, { type: 'spring', stiffness: 420, damping: 40 })
+    return () => a.stop()
+  }, [rail, sideWidth])
+  const setSide = (w: number): void => {
+    sideW.current = clampSide(w)
+    sideWidth.set(sideW.current)
+    localStorage.setItem('sidebar-width', String(sideW.current))
+  }
+  const dragSide = (e: React.PointerEvent): void => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const x0 = e.clientX
+    const w0 = sideW.current
+    const move = (m: PointerEvent): void => {
+      sideW.current = clampSide(w0 + m.clientX - x0)
+      sideWidth.set(sideW.current)
+    }
+    const up = (): void => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      document.body.style.cursor = ''
+      setSide(sideW.current)
+    }
+    document.body.style.cursor = 'col-resize'
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+  useEffect(() => localStorage.setItem('collapsed', JSON.stringify([...collapsed])), [collapsed])
+  const toggleGroup = (id: string): void =>
+    setCollapsed((c) => {
+      const next = new Set(c)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+
+  /** Show a session in the layout (split next to the focused pane when that one is taken). */
+  const show = useCallback((id: string) => {
+    const r = L.open(layoutRef.current, id, focusedRef.current)
+    setLayout(r.root)
+    setFocused(r.pane)
+    setMaximized((m) => (m && m !== r.pane ? null : m))
+  }, [])
+  // A file opened from the chat while the session's panel is popped out: bring that tab to the front.
+  useEffect(() => {
+    const h = (e: Event): void => {
+      const tab = L.sideTab((e as CustomEvent<string>).detail)
+      const p = L.paneOf(layoutRef.current, tab)
+      if (p && p.session !== tab) setLayout((l) => L.setSession(l, p.id, tab))
+    }
+    addEventListener('wusel:side-show', h)
+    return () => removeEventListener('wusel:side-show', h)
+  }, [])
+  // After the setup: the board, when it has one now.
+  useEffect(() => {
+    const onDone = (): void => void window.board.trackers().then((l) => l.trackers.length && show(L.BOARD))
+    addEventListener('wusel:setup-done', onDone)
+    return () => removeEventListener('wusel:setup-done', onDone)
+  }, [show])
+
+  useEffect(() => {
+    void Promise.all([window.wusel.boot(), window.ext.list().catch(() => [])]).then(([b, ext]) => {
+      setExtIds(ext)
+      setTheme(b.theme)
+      document.documentElement.classList.toggle('dark', resolveDark(b.theme))
+      retheme()
+      const map = Object.fromEntries(b.sessions.map((s) => [s.id, s]))
+      setSessions(map)
+      // Board, ticket and extension panels join the layout once; after that the layout is mine. Tabs of
+      // extensions that are off now leave it.
+      setLayout((l) => {
+        let next = L.prune(l, (id) => (L.isSideTab(id) ? L.ownerOf(id) in map : (L.isTool(id) && keepTab(id, ext)) || id in map))
+        try {
+          if (!localStorage.getItem('board-added')) {
+            next = L.withBoard(next, enabledPanels(ext).map((p) => extTab(p.id)))
+            localStorage.setItem('board-added', '1')
+          }
+        } catch {
+          /* ignore */
+        }
+        return next
+      })
+      if (b.focus) show(b.focus)
+      else if (L.panes(layoutRef.current).every((p) => !p.session)) {
+        const first = b.sessions.find((s) => s.running)
+        if (first) show(first.id)
+      }
+      // The loading screen (intro/Arrival.tsx) waits for this before it lets the blobs fly home.
+      dispatchEvent(new Event('wusel:booted'))
+    })
+    const offS = window.wusel.onSession((s) =>
+      setSessions((m) => {
+        if (m[s.id]?.running && !s.running) dropTerm(s.id)
+        return { ...m, [s.id]: s }
+      })
+    )
+    const offR = window.wusel.onRemoved((id) => {
+      dropTerm(id)
+      setSessions(({ [id]: _, ...rest }) => rest)
+      setLayout((l) => L.prune(l, (x) => L.ownerOf(x) !== id))
+    })
+    // After the daemon was away (restart, update), reload: terminals and transcripts re-attach, layout stays.
+    let wasDown = false
+    const offD = window.wusel.onDaemon((up) => {
+      setOnline(up)
+      if (!up) wasDown = true
+      else if (wasDown) location.reload()
+    })
+    const offF = window.wusel.onFocus(show)
+    void window.wusel.repos().then(setRepos)
+    // The settings changed the project folders.
+    const onRoots = (): void => void window.wusel.repos().then(setRepos)
+    addEventListener('wusel:roots', onRoots)
+    // A board removed in the settings takes its tab along.
+    const offB = window.board.onTrackers((l) => {
+      const ids = new Set(l.trackers.slice(1).map((t) => t.id))
+      setLayout((x) => L.prune(x, (id) => !id.startsWith(L.BOARD_OF) || ids.has(id.slice(L.BOARD_OF.length))))
+    })
+    const loadTickets = (): void => void window.wusel.tickets().then(setTickets)
+    loadTickets()
+    const offT = window.wusel.onTickets(loadTickets)
+    const t = setInterval(() => tick((n) => n + 1), 30_000)
+    return () => {
+      offS()
+      offR()
+      offD()
+      offF()
+      offT()
+      offB()
+      removeEventListener('wusel:roots', onRoots)
+      clearInterval(t)
+    }
+  }, [show])
+
+  const changeTheme = useCallback((mode: ThemeMode, at?: { x: number; y: number }) => {
+    const apply = (): void => {
+      setTheme(mode)
+      document.documentElement.classList.toggle('dark', resolveDark(mode))
+      retheme()
+      try {
+        localStorage.setItem('theme', mode)
+      } catch {
+        /* ignore */
+      }
+    }
+    void window.wusel.setTheme(mode)
+    if (resolveDark(mode) === document.documentElement.classList.contains('dark') || !document.startViewTransition) {
+      apply()
+      return
+    }
+    const x = at?.x ?? innerWidth - 60
+    const y = at?.y ?? 20
+    const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
+    const t = document.startViewTransition(() => flushSync(apply))
+    void t.ready.then(() =>
+      document.documentElement.animate(
+        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+        { duration: 480, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', pseudoElement: '::view-transition-new(root)' }
+      )
+    )
+  }, [])
+
+  const title = (s: Session): string | null => (s.key ? (tickets.tickets[s.key]?.summary ?? null) : null)
+  const showBeside = (id: string, side: L.Side): void => {
+    const root = layoutRef.current
+    const target = (focusedRef.current && L.findPane(root, focusedRef.current)) || L.panes(root)[0]
+    const old = L.paneOf(root, id)
+    let r = old ? L.close(root, old.id) : root
+    const t = L.findPane(r, target.id) ?? L.panes(r)[0]
+    if (!t.session) {
+      r = L.setSession(r, t.id, id)
+      setLayout(r)
+      setFocused(t.id)
+      return
+    }
+    const sp = L.split(r, t.id, side, id)
+    setLayout(sp.root)
+    setFocused(sp.pane.id)
+  }
+
+  const act = async (what: string, fn: () => Promise<unknown>): Promise<void> => {
+    try {
+      await fn()
+    } catch (e) {
+      toast.error(what, { description: clean(e as Error) })
+    }
+  }
+
+  const actions: PaneActions = {
+    sessionMenu: (s) => sessionMenu(s),
+    sessions,
+    title,
+    ticketTitle: (k) => tickets.tickets[k]?.summary ?? null,
+    repos,
+    only: layout.t === 'pane' && !layout.session,
+    startIn: async (paneId, req) => {
+      try {
+        const s = await window.wusel.start(req)
+        setSessions((m) => ({ ...m, [s.id]: s }))
+        setLayout((l) => L.setSession(l, paneId, s.id))
+        setFocused(paneId)
+        return s
+      } catch (e) {
+        toast.error('Session not started', { description: clean(e as Error) })
+        return null
+      }
+    },
+    focused,
+    maximized,
+    setFocused,
+    drop: (item, t) => {
+      // Middle: a tab in that pane; a side: a new pane there; the tab bar: a tab at that spot.
+      // Either way the session moves (a session lives in one pane).
+      const cur = layoutRef.current
+      const pane = L.findPane(cur, t.pane)
+      if (!pane) return
+      if (item.id === NEW) {
+        // "New session" dragged somewhere: an empty pane there with the quick start.
+        if (!pane.tabs.length) return setFocused(pane.id)
+        const side = t.kind === 'zone' && t.zone !== 'center' ? t.zone : 'right'
+        const r = L.split(cur, t.pane, side, null)
+        setLayout(r.root)
+        setFocused(r.pane.id)
+        return
+      }
+      let root = cur
+      if (t.kind === 'tab') {
+        const was = pane.tabs.indexOf(item.id)
+        root = L.setSession(cur, t.pane, item.id)
+        root = L.moveTab(root, t.pane, item.id, was >= 0 && was < t.index ? t.index - 1 : t.index)
+      } else if (t.zone === 'center') root = L.setSession(cur, t.pane, item.id)
+      else {
+        // Its own only tab against its own side: nothing to split off.
+        if (pane.tabs.length === 1 && pane.tabs[0] === item.id) return
+        root = L.split(cur, t.pane, t.zone, item.id).root
+      }
+      setLayout(root)
+      setFocused(L.paneOf(root, item.id)?.id ?? null)
+    },
+    activate: (paneId, session) => {
+      setLayout((l) => L.setSession(l, paneId, session))
+      setFocused(paneId)
+    },
+    closeTab: (paneId, session) => setLayout((l) => L.removeTab(l, paneId, session, true)),
+    close: (paneId) => {
+      setLayout((l) => L.close(l, paneId))
+      setMaximized((m) => (m === paneId ? null : m))
+    },
+    toggleMax: (paneId) => setMaximized((m) => (m === paneId ? null : paneId)),
+    resize: (splitId, sizes) => setLayout((l) => L.resize(l, splitId, sizes)),
+    setView: (paneId, view) => setLayout((l) => L.setView(l, paneId, view)),
+    setStrip: (paneId, px) => setLayout((l) => L.setStrip(l, paneId, px)),
+    popOut: (id) => {
+      const cur = layoutRef.current
+      const tab = L.sideTab(id)
+      const there = L.paneOf(cur, tab)
+      if (there) return setLayout(L.setSession(cur, there.id, tab))
+      const home = L.paneOf(cur, id) ?? L.panes(cur)[0]
+      setLayout(L.split(cur, home.id, SidePanel.sideDefaults().side, tab).root)
+      setMaximized(null)
+      SidePanel.setSide(id, () => ({ open: false }))
+    },
+    popIn: (id) => {
+      const tab = L.sideTab(id)
+      setLayout((l) => {
+        const p = L.paneOf(l, tab)
+        return p ? L.removeTab(l, p.id, tab, true) : l
+      })
+      SidePanel.setSide(id, () => ({ open: true }))
+    },
+    isPopped: (id) => !!L.paneOf(layout, L.sideTab(id)),
+    stop: (id) => void act('Could not stop', () => window.wusel.kill(id)),
+    resume: (id) => void act('Could not resume', () => window.wusel.resume(id, 120, 34)),
+    show
+  }
+
+  // Ctrl+N new · Ctrl+B sidebar · Ctrl+Enter maximize · Ctrl+Shift+W close pane · Alt+←→↑↓ move focus
+  useEffect(() => {
+    const h = (e: KeyboardEvent): void => {
+      const k = e.key.toLowerCase()
+      // Side panel views. Matched on e.code: Backquote is a dead key on German layouts, and Shift changes e.key.
+      // This listener runs in the capture phase, so a focused terminal never sees these keys.
+      const view = e.ctrlKey && !e.altKey && !e.metaKey
+        ? e.shiftKey
+          ? ({ KeyD: 'changes', KeyB: 'browser', KeyF: 'files' } as const)[e.code as 'KeyD' | 'KeyB' | 'KeyF']
+          : e.code === 'Backquote'
+            ? ('terminal' as const)
+            : undefined
+        : undefined
+      if (view) {
+        const p = focusedRef.current ? L.findPane(layoutRef.current, focusedRef.current) : null
+        const owner = p?.session && (L.isSideTab(p.session) ? L.ownerOf(p.session) : p.session)
+        if (!owner || L.isTool(owner)) return
+        e.preventDefault()
+        e.stopPropagation()
+        if (view === 'browser') toast('The browser is coming soon')
+        else SidePanel.toggleTab(owner, view)
+        return
+      }
+      if (e.ctrlKey && !e.shiftKey && k === 'k') {
+        e.preventDefault()
+        setPalette((o) => !o)
+      } else if (e.ctrlKey && !e.shiftKey && e.key === ',') {
+        // Not over the loading screen, the intro or the setup.
+        if (document.querySelector('[data-arrival]')) return
+        e.preventDefault()
+        openSettings()
+      } else if (e.ctrlKey && !e.shiftKey && k === 'n') {
+        e.preventDefault()
+        setCreating(true)
+      } else if (e.ctrlKey && !e.shiftKey && k === 'b') {
+        e.preventDefault()
+        setRail((r) => !r)
+      } else if (e.ctrlKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
+        const el = document.querySelectorAll<HTMLElement>('[data-pane]')[Number(e.key) - 1]
+        if (el) {
+          e.preventDefault()
+          setFocused(el.dataset.pane!)
+        }
+      } else if (e.ctrlKey && e.key === 'Tab' && focusedRef.current) {
+        const p = L.findPane(layoutRef.current, focusedRef.current)
+        if (!p || p.tabs.length < 2) return
+        e.preventDefault()
+        const i = p.tabs.indexOf(p.session ?? '')
+        const next = p.tabs[(i + (e.shiftKey ? p.tabs.length - 1 : 1)) % p.tabs.length]
+        setLayout((l) => L.setSession(l, p.id, next))
+      } else if (e.ctrlKey && !e.shiftKey && k === 'w' && focusedRef.current) {
+        const p = L.findPane(layoutRef.current, focusedRef.current)
+        if (!p?.session) return
+        e.preventDefault()
+        setLayout((l) => L.removeTab(l, p.id, p.session!, true))
+      } else if (e.ctrlKey && (e.key === '\\' || e.code === 'Backslash') && focusedRef.current) {
+        e.preventDefault()
+        const r = L.split(layoutRef.current, focusedRef.current, e.shiftKey ? 'bottom' : 'right', null)
+        setLayout(r.root)
+        setFocused(r.pane.id)
+      } else if (e.ctrlKey && e.key === 'Enter' && focusedRef.current && !(getPref('composer.send') === 'ctrl-enter' && (e.target as HTMLElement | null)?.tagName === 'TEXTAREA')) {
+        // With Ctrl+Enter as the send key, a composer keeps it; elsewhere it still maximizes.
+        e.preventDefault()
+        const id = focusedRef.current
+        setMaximized((m) => (m === id ? null : id))
+      } else if (e.ctrlKey && e.shiftKey && k === 'w' && focusedRef.current) {
+        e.preventDefault()
+        setLayout((l) => L.close(l, focusedRef.current!))
+      } else if (e.altKey && e.key.startsWith('Arrow')) {
+        const cur = focusedRef.current && document.querySelector(`[data-pane="${focusedRef.current}"]`)
+        if (!cur) return
+        e.preventDefault()
+        const c = cur.getBoundingClientRect()
+        const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key] ?? [0, 0]
+        let best: { id: string; d: number } | null = null
+        for (const el of document.querySelectorAll<HTMLElement>('[data-pane]')) {
+          if (el === cur) continue
+          const r = el.getBoundingClientRect()
+          const vx = r.left + r.width / 2 - (c.left + c.width / 2)
+          const vy = r.top + r.height / 2 - (c.top + c.height / 2)
+          const along = vx * dx + vy * dy
+          if (along <= 0) continue
+          const d = along + Math.abs(vx * dy + vy * dx) * 2
+          if (!best || d < best.d) best = { id: el.dataset.pane!, d }
+        }
+        if (best) setFocused(best.id)
+      }
+    }
+    window.addEventListener('keydown', h, true)
+    return () => window.removeEventListener('keydown', h, true)
+  }, [])
+
+  const list = useMemo(
+    () =>
+      Object.values(sessions).sort(
+        (a, b) =>
+          RANK[groupOf(a)] - RANK[groupOf(b)] ||
+          Date.parse(b.statusAt ?? b.createdAt) - Date.parse(a.statusAt ?? a.createdAt)
+      ),
+    [sessions]
+  )
+  const shown = new Set(L.panes(layout).flatMap((p) => p.tabs))
+  const needs = list.filter((s) => s.running && s.status === 'attention').length
+  useEffect(() => {
+    document.title = needs ? `(${needs}) wusel` : 'wusel'
+  }, [needs])
+  const max = maximized ? L.findPane(layout, maximized) : undefined
+
+  // Drops from the pointer drag (lib/drag) land here; the handler reads the layout through refs.
+  setDropHandler(actions.drop)
+  // The list: helpers right under their lead (a lead's group folds), archived ones apart.
+  const archived = list.filter((x) => x.archived)
+  // The narrow rail has no fold toggles: every helper shows, so one that needs me cannot hide in a folded group.
+  const folded = rail ? new Set<string>() : collapsed
+  const ordered = sessionTree(
+    list.filter((x) => !x.archived),
+    folded
+  )
+  const archivedTree = sessionTree(archived, folded)
+  const helpersOf = (id: string): Session[] => list.filter((x) => x.parent === id)
+  const focusedNow = focused ? (L.findPane(layout, focused)?.session ?? null) : null
+  const activeSession = focusedNow && !L.isTool(focusedNow) ? focusedNow : null
+  const isTicket = (k: string | null): k is string => isTicketKey(k)
+
+  /** The menu of a session, in the list and on its tab. */
+  // Ending a session stops its process. Mid-turn that loses the turn, so it asks first; the chat box's stop
+  // button is the one for a turn.
+  const [ending, setEnding] = useState<Session | null>(null)
+  const endSession = (s: Session): void => (s.status === 'working' ? setEnding(s) : actions.stop(s.id))
+  const sessionMenu = (s: Session): React.ReactNode => (
+    <>
+          <ContextMenuItem onSelect={() => show(s.id)}>
+            <Eye /> Open
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => showBeside(s.id, 'right')}>
+            <Columns2 /> Open on the right
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => showBeside(s.id, 'bottom')}>
+            <Rows2 /> Open below
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          {s.running ? (
+            <ContextMenuItem onSelect={() => endSession(s)}>
+              <Power /> End session
+            </ContextMenuItem>
+          ) : (
+            <ContextMenuItem onSelect={() => actions.resume(s.id)}>
+              <Play /> Resume
+            </ContextMenuItem>
+          )}
+          <ContextMenuItem onSelect={() => setTimeout(() => setRenaming(s), 0)}>
+            <Pencil /> Rename …
+          </ContextMenuItem>
+          {s.running && isTicket(s.key) && (
+            <ContextMenuItem
+              onSelect={() =>
+                void act('Could not send', async () => {
+                  await window.wusel.say(s.id, wrapUp(s.key!))
+                  toast('Wrap-up sent', { description: `${s.key}: commit, push, merge request, In Review` })
+                })
+              }
+            >
+              <GitPullRequestArrow /> Wrap up ticket
+            </ContextMenuItem>
+          )}
+          <ContextMenuSeparator />
+          {isTicket(s.key) && <OpenInTracker ticket={s.key} />}
+          <ContextMenuItem onSelect={() => window.wusel.copy(s.key ?? s.id)}>
+            <Copy /> Copy {s.key ? 'key' : 'id'}
+          </ContextMenuItem>
+          {(s.branch ?? s.worktree?.branch) && (
+            <ContextMenuItem onSelect={() => window.wusel.copy((s.branch ?? s.worktree?.branch)!)}>
+              <GitBranch /> Copy branch
+            </ContextMenuItem>
+          )}
+          {s.pr && (
+            <ContextMenuItem onSelect={() => window.wusel.openExternal(s.pr!.url)}>
+              <ArrowUpRight /> Open pull request #{s.pr.number}
+            </ContextMenuItem>
+          )}
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            onSelect={() =>
+              void act(s.archived ? 'Could not unarchive' : 'Could not archive', async () => {
+                await window.wusel.archive(s.id, !s.archived)
+                if (!s.archived) setLayout((l) => L.prune(l, (x) => L.ownerOf(x) !== s.id))
+              })
+            }
+          >
+            {s.archived ? <ArchiveRestore /> : <Archive />} {s.archived ? 'Unarchive' : 'Archive'}
+          </ContextMenuItem>
+          {helpersMenu(s)}
+          <ContextMenuItem variant="destructive" onSelect={() => void act('Could not remove', () => window.wusel.remove(s.id))}>
+            <Trash2 /> Remove session
+          </ContextMenuItem>
+          {s.worktree?.created && (
+            <ContextMenuItem
+              variant="destructive"
+              onSelect={() =>
+                void act('Worktree kept', async () => {
+                  await window.wusel.remove(s.id, true)
+                  toast('Session and worktree removed', { description: `${base(s.worktree!.path)} · branch ${s.worktree!.branch} stays` })
+                })
+              }
+            >
+              <FolderX /> Remove with worktree
+            </ContextMenuItem>
+          )}
+    </>
+  )
+
+  /** A lead's menu: put its finished helpers away, or the whole group (back). */
+  const helpersMenu = (s: Session): React.ReactNode => {
+    const hs = helpersOf(s.id)
+    if (!hs.length) return null
+    const done = hs.filter((x) => !x.archived && finished(x))
+    return (
+      <>
+        {!s.archived && done.length > 0 && (
+          <ContextMenuItem
+            onSelect={() =>
+              void act('Could not archive', async () => {
+                const gone = await window.wusel.archiveHelpers(s.id)
+                const ids = new Set(gone.map((x) => x.id))
+                setLayout((l) => L.prune(l, (x) => !ids.has(L.ownerOf(x))))
+              })
+            }
+          >
+            <Archive /> Archive finished helpers
+            <span className="ml-auto pl-3 text-[11px] text-fg-3 tabular-nums">{done.length}</span>
+          </ContextMenuItem>
+        )}
+        <ContextMenuItem
+          onSelect={() =>
+            void act(s.archived ? 'Could not unarchive' : 'Could not archive', async () => {
+              await window.wusel.archive(s.id, !s.archived, true)
+              const ids = new Set([s.id, ...hs.map((x) => x.id)])
+              if (!s.archived) setLayout((l) => L.prune(l, (x) => !ids.has(L.ownerOf(x))))
+            })
+          }
+        >
+          {s.archived ? <ArchiveRestore /> : <Archive />} {s.archived ? 'Unarchive with helpers' : 'Archive with helpers'}
+          <span className="ml-auto pl-3 text-[11px] text-fg-3 tabular-nums">{hs.length + 1}</span>
+        </ContextMenuItem>
+      </>
+    )
+  }
+
+  const accounts = useAccounts()
+  const row = (s: Session, depth: number, helpers: Session[] = [], open = true): React.ReactNode => {
+    const g = groupOf(s)
+    const sub = subline(s)
+    const branch = s.branch ?? s.worktree?.branch ?? null
+    const name = title(s)
+    const account = accountName(s, accounts)
+    const orchestrator = s.kind === 'orchestrator'
+    // The row shows only the title; the rest of what used to fill it is one hover away.
+    const meta = [depth > 0 && branch ? branch : base(s.dir), s.queued ? 'queued' : LABEL[g], orchestrator ? 'orchestrator' : null, AGENT_NAMES[agentOf(s)], account].filter(Boolean).join(' · ')
+    const tooltip = (
+      <div className="flex w-max max-w-[340px] flex-col gap-1 py-0.5 text-left text-[12px] leading-[1.4] text-wrap">
+        <span className="break-words">{[s.key ?? s.name, name].filter(Boolean).join(' ')}</span>
+        <span className="text-[11px] text-background/60">{meta}</span>
+        {sub && (
+          <span className="line-clamp-3 break-words text-background/80">
+            {sub.recap && <span className="text-background/60">Recap · </span>}
+            {sub.progress && <span className="text-background/60">{sub.progress} · </span>}
+            {sub.text}
+          </span>
+        )}
+      </div>
+    )
+    // Folded: the most urgent helper's state stands in for the group, so one that needs me does not disappear.
+    const urgent = !open && helpers.length ? helpers.map(groupOf).sort((a, b) => RANK[a] - RANK[b])[0] : null
+    return (
+      // Not modal: a modal menu that opens a dialog leaves pointer-events: none on <body> (Radix).
+      <ContextMenu key={s.id} modal={false}>
+        <Tooltip delayDuration={200}>
+        <ContextMenuTrigger asChild>
+          <TooltipTrigger asChild>
+          <motion.button
+            layout="position"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onPointerDown={(e) =>
+              pressToDrag(e, { id: s.id, from: L.paneOf(layoutRef.current, s.id)?.id ?? null, label: s.key ?? s.name, color: COLOR[g] })
+            }
+            onClick={() => !justDragged() && show(s.id)}
+            className={[
+              'relative flex w-full flex-col justify-center rounded-lg py-[6px] pr-[13px] text-left outline-none transition-colors hover:bg-surface-2 focus-visible:bg-surface-2',
+              depth && !rail ? 'pl-[31px]' : 'pl-[13px]',
+              activeSession === s.id ? 'bg-surface-2/80 text-fg' : shown.has(s.id) ? 'text-fg' : 'text-fg-2',
+              g === 'stopped' && dimStopped ? 'opacity-55' : ''
+            ].join(' ')}
+          >
+            {depth > 0 && !rail && <span className="absolute top-0 bottom-0 left-[19px] w-px bg-[var(--border)]" />}
+            {/* One line, as in Claude Desktop: dot, title, then small marks. Where it runs and the last answer are in the tooltip. */}
+            <span className="flex w-full min-w-0 items-center gap-2.5">
+              <span className="shrink-0">
+                <StatusIcon group={g} size={12} />
+              </span>
+              {!rail && (
+                <>
+                  {orchestrator && <Network size={12} className="-mx-0.5 shrink-0 text-fg-3" aria-label="Orchestrator" />}
+                  <span className="min-w-0 flex-1 truncate text-[12.5px]">
+                    <span className="font-medium">{s.key ?? s.name}</span>
+                    {s.key && name && <span className="text-fg-2"> {name}</span>}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {s.queued && <span className="text-[10.5px] text-fg-3">queued</span>}
+                    {showPr && s.pr && <PrIcon pr={s.pr} />}
+                    {(s.agents ?? 0) > 0 && (
+                      <Hint label="Subagents at work">
+                        <span className="flex items-center gap-0.5 text-[10.5px] font-medium text-[#c48a10] dark:text-[#e9b02c]">
+                          <Bot size={11} />
+                          {s.agents}
+                        </span>
+                      </Hint>
+                    )}
+                    {helpers.length > 0 && (
+                      <Hint label={open ? 'Fold helpers' : 'Show helpers'}>
+                      <span
+                        role="button"
+                        aria-expanded={open}
+                        aria-label={open ? 'Fold helpers' : 'Show helpers'}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          toggleGroup(s.id)
+                        }}
+                        className="-my-1 flex h-5 items-center gap-1 rounded-md px-1 text-[10.5px] font-medium text-fg-3 tabular-nums transition-colors hover:bg-line-strong hover:text-fg-2"
+                      >
+                        {urgent && urgent !== 'stopped' && <StatusIcon group={urgent} size={10} />}
+                        {helpers.length}
+                        <ChevronRight size={12} className={['transition-transform', open ? 'rotate-90' : ''].join(' ')} />
+                      </span>
+                      </Hint>
+                    )}
+                    {agentMarks && <AgentMark agent={agentOf(s)} />}
+                  </span>
+                </>
+              )}
+            </span>
+          </motion.button>
+          </TooltipTrigger>
+        </ContextMenuTrigger>
+        {/* To the right of the sidebar, so it covers the panes and not the rows below. */}
+        <TooltipContent side="right" align="start" sideOffset={10} className="px-3 py-2">
+          {tooltip}
+        </TooltipContent>
+        </Tooltip>
+        <ContextMenuContent>{sessionMenu(s)}</ContextMenuContent>
+      </ContextMenu>
+    )
+  }
+
+  const focusedTab = focused ? (L.findPane(layout, focused)?.session ?? null) : null
+  const shownTabs = new Set(L.panes(layout).flatMap((p) => (p.session ? [p.session] : [])))
+  // Remote Control for the focused session: the palette is the one place that opens it.
+  const focusedSession = list.find((x) => x.id === focusedTab) ?? null
+  const remote = focusedSession && FEATURES[agentOf(focusedSession)].remoteControl ? remoteOf(focusedSession.id) : null
+
+  return (
+    <TicketContext.Provider value={tickets}>
+    <ExtensionsProvider ids={extIds}>
+    <BoardsProvider
+      sessions={sessions}
+      focusedTab={focusedTab}
+      onShowTicket={(origin) => {
+        // The ticket tab comes forward where it is; without one it opens as a tab where the click came from.
+        const cur = layoutRef.current
+        const where = L.paneOf(cur, L.TICKET)
+        const target = where ?? (origin ? L.findPane(cur, origin) : undefined) ?? L.paneOf(cur, L.BOARD) ?? L.panes(cur)[0]
+        setLayout((l) => L.setSession(l, target.id, L.TICKET))
+      }}
+      onOpenTicketTab={(key, origin) => {
+        const id = `${L.TICKET_TAB}${key}`
+        const cur = layoutRef.current
+        const target =
+          L.paneOf(cur, id) ??
+          (origin ? L.findPane(cur, origin) : undefined) ??
+          L.paneOf(cur, L.TICKET) ??
+          (focusedRef.current ? L.findPane(cur, focusedRef.current) : undefined) ??
+          L.panes(cur)[0]
+        setLayout((l) => L.setSession(l, target.id, id))
+      }}
+      onNewSession={(key, epic) => {
+        setStartFor({ key, epic })
+        setCreating(true)
+      }}
+      onDropTicket={(key, paneId, tracker) => {
+        const pane = L.findPane(layoutRef.current, paneId)
+        if (!pane) return
+        const sid = pane.session && !L.isTool(pane.session) ? pane.session : null
+        if (sid) {
+          addTicketContext(sid, key)
+          return
+        }
+        if (pane.session) return
+        // An empty pane: a session for the ticket, in its worktree, right there.
+        void window.board
+          .claudeDirs(tracker, key, null)
+          .then((d) => {
+            const dir = d.suggested ?? d.recent[0]
+            if (!dir) throw new Error('No repo for this ticket yet; start it from the dialog')
+            return actions.startIn(paneId, { dir, key, prompt: `/ticket ${key}`, worktree: true, title: tickets.tickets[key]?.summary })
+          })
+          .catch((e: Error) => toast.error(`${key}: no session started`, { description: clean(e) }))
+      }}
+      onOpenPage={(url, origin) => {
+        // A Confluence page is a tab next to where its link was (or in the focused pane).
+        const id = `${L.PAGE}${url}`
+        const cur = layoutRef.current
+        const target =
+          L.paneOf(cur, id) ??
+          (origin ? L.findPane(cur, origin) : undefined) ??
+          (focusedRef.current ? L.findPane(cur, focusedRef.current) : undefined) ??
+          L.panes(cur)[0]
+        setLayout((l) => L.setSession(l, target.id, id))
+        setFocused(target.id)
+      }}
+    >
+    <div className="flex h-full flex-col">
+      <header className="drag-region flex h-9 shrink-0 items-center gap-2 pr-2.5 pl-3">
+        <Hint label="Sidebar" keys={['Ctrl', 'B']} side="bottom">
+          <button
+            onClick={() => setRail((r) => !r)}
+            aria-label="Sidebar"
+            className="no-drag grid size-6 place-items-center rounded-md text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
+          >
+            <PanelLeft size={14} />
+          </button>
+        </Hint>
+        <span className="flex items-center gap-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-fg-2">
+          <img src={logo} alt="" className="size-[18px]" draggable={false} />
+          wusel
+        </span>
+        {!online && <span className="text-[11.5px] font-medium text-[#e5484d]">· daemon offline</span>}
+        <div className="no-drag ml-auto flex items-center gap-1.5">
+          <Hint label="Settings" keys={['Ctrl', ',']} side="bottom">
+            <button
+              onClick={() => openSettings()}
+              aria-label="Settings"
+              className="grid size-6 place-items-center rounded-md text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg"
+            >
+              <Settings size={14} />
+            </button>
+          </Hint>
+          <div className="mx-1 h-4 w-px bg-line" />
+          <WindowControls />
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1 gap-1.5 px-1.5 pb-1.5">
+        <div className="relative flex shrink-0">
+        <motion.aside style={{ width: sideWidth }} className="flex shrink-0 flex-col overflow-hidden">
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-1">
+            <BoardNav rail={rail} shown={shown} onShow={show} onNew={() => setCreating(true)} />
+            <AnimatePresence initial={false}>{ordered.map(({ s, depth, helpers, open }) => row(s, depth, helpers, open))}</AnimatePresence>
+            {archived.length > 0 && !rail && (
+              <div className="mt-3">
+                <button
+                  onClick={() => setShowArchived((o) => !o)}
+                  className="flex h-7 w-full items-center gap-1.5 rounded-lg px-[13px] text-[11.5px] font-medium text-fg-3 transition-colors hover:text-fg-2"
+                >
+                  <ChevronRight size={12} className={['transition-transform', showArchived ? 'rotate-90' : ''].join(' ')} />
+                  Archived
+                  <span className="text-fg-3/70 tabular-nums">{archived.length}</span>
+                </button>
+                <AnimatePresence initial={false}>
+                  {showArchived && archivedTree.map(({ s, depth, helpers, open }) => row(s, depth, helpers, open))}
+                </AnimatePresence>
+              </div>
+            )}
+            {!list.length && !rail && (
+              <button
+                onClick={() => setCreating(true)}
+                className="mx-3 mt-2 flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
+              >
+                <Plus size={12} />
+                Start a session
+              </button>
+            )}
+          </div>
+          {showUsage && <UsageMeter rail={rail} />}
+        </motion.aside>
+        {/* The edge sits in the gap to the panes, outside the aside, whose overflow would clip it. */}
+        {!rail && (
+          <Hint label="Drag to resize · double-click to reset" side="right" delay={600}>
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Sidebar width"
+            aria-valuemin={SIDE.min}
+            aria-valuemax={SIDE.max}
+            onPointerDown={dragSide}
+            onDoubleClick={() => setSide(SIDE.default)}
+            className="group absolute inset-y-0 -right-[6.5px] z-10 w-[7px] cursor-col-resize"
+          >
+            <span className="absolute inset-y-2 left-[3px] w-px rounded-full bg-transparent transition-colors group-hover:bg-brand/50 group-active:bg-brand" />
+          </div>
+          </Hint>
+        )}
+        </div>
+
+        <div ref={area} className="relative min-h-0 min-w-0 flex-1">
+          {max ? <NodeView node={max} a={actions} /> : <NodeView node={layout} a={actions} />}
+        </div>
+      </div>
+
+      <Palette
+        open={palette}
+        onOpenChange={setPalette}
+        sessions={list}
+        title={title}
+        hasPane={!!focused}
+        onShow={show}
+        onShowBeside={showBeside}
+        onNew={() => setCreating(true)}
+        onSidebar={() => setRail((r) => !r)}
+        onMaximize={() => focused && setMaximized((m) => (m === focused ? null : focused))}
+        onClosePane={() => focused && setLayout((l) => L.close(l, focused))}
+        session={focusedSession}
+        onEndSession={(s) => endSession(s)}
+        onResume={(id) => actions.resume(id)}
+        onSideView={(v) => focusedSession && SidePanel.showTab(focusedSession.id, v)}
+        onToggleView={() => {
+          const p = focused && L.findPane(layoutRef.current, focused)
+          if (p) setLayout((l) => L.setView(l, p.id, (p.view ?? getPref('pane.view')) === 'chat' ? 'terminal' : 'chat'))
+        }}
+        onTheme={(m) => changeTheme(m)}
+        onRemote={remote ? () => window.wusel.openUrl(remote) : null}
+        onReveal={(session, item) => {
+          show(session)
+          reveal(session, item)
+        }}
+        stopped={list.filter((s) => !s.running).length}
+        onRemoveStopped={() =>
+          void act('Could not remove', async () => {
+            for (const s of list.filter((x) => !x.running)) await window.wusel.remove(s.id)
+          })
+        }
+      />
+
+      <EndSessionDialog session={ending} onClose={() => setEnding(null)} onEnd={(id) => actions.stop(id)} />
+
+      <RenameDialog
+        session={renaming}
+        onClose={() => setRenaming(null)}
+        onSave={(name, key) =>
+          renaming &&
+          void act('Could not rename', async () => {
+            const s = await window.wusel.rename(renaming.id, name, key)
+            setSessions((m) => ({ ...m, [s.id]: s }))
+            setRenaming(null)
+          })
+        }
+      />
+
+      <NewSession
+        open={creating}
+        onOpenChange={(o) => {
+          setCreating(o)
+          if (!o) setStartFor(null)
+        }}
+        ticket={startFor}
+        ticketTitle={(k) => tickets.tickets[k]?.summary ?? null}
+        prefix={projectPrefix(tickets.tickets)}
+        onStart={async (req) => {
+          try {
+            const s = await window.wusel.start(req)
+            setSessions((m) => ({ ...m, [s.id]: s }))
+            setCreating(false)
+            setStartFor(null)
+            // From a ticket's button the session starts in the background: it shows in the sidebar and on the
+            // ticket, and the board or ticket stays in front.
+            if (!startFor) show(s.id)
+            return s
+          } catch (e) {
+            toast.error('Session not started', { description: clean(e as Error) })
+            return null
+          }
+        }}
+      />
+
+      <ImageViewer />
+      <DragLayer />
+      <TicketGhost />
+      <BoardOverlays />
+      <ExtensionOverlays shown={shownTabs} />
+      <Toaster
+        theme={document.documentElement.classList.contains('dark') ? 'dark' : 'light'}
+        position="bottom-center"
+        style={
+          {
+            '--normal-bg': 'var(--surface)',
+            '--normal-border': 'var(--border-strong)',
+            '--normal-text': 'var(--text)',
+            fontFamily: 'var(--font-sans)'
+          } as React.CSSProperties
+        }
+        toastOptions={{ classNames: { toast: 'rounded-xl! shadow-[var(--shadow-lift)]! text-[12.5px]!' } }}
+      />
+    </div>
+    </BoardsProvider>
+    {/* Outside the boards: adding or removing a board rebuilds everything under BoardsProvider. */}
+    <SettingsDialog
+      theme={theme}
+      onTheme={(m) => changeTheme(m)}
+      sidebar={{ width: sideW.current, standard: SIDE.default, rail }}
+      onSidebarReset={() => setSide(SIDE.default)}
+      onRail={setRail}
+    />
+    </ExtensionsProvider>
+    </TicketContext.Provider>
+  )
+}
+
+/** "Open in Jira" (or whichever tracker the key belongs to) in a session's menu. */
+function OpenInTracker({ ticket }: { ticket: string }) {
+  const b = useBoards().boardFor(ticket)
+  if (!b?.tracker.issueUrl) return null
+  return (
+    <ContextMenuItem onSelect={() => void window.board.browser(b.tracker.id, ticket)}>
+      <ArrowUpRight /> Open in {toolName(b.tracker)}
+    </ContextMenuItem>
+  )
+}
+
+/** Boards, ticket and extension panels at the top of the list: a click brings them into view. */
+function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<string>; onShow: (id: string) => void; onNew: () => void }) {
+  const all = useBoards()
+  const x = useExtensions()
+  // One board: "Board", as always. Several: each by its tracker's name.
+  const boards = all.trackers.length > 1 ? all.trackers : [null]
+  const items = [
+    { id: NEW, label: 'New session', icon: <Plus size={14} />, extra: 'drag anywhere', badge: 0 },
+    ...boards.map((t, i) => ({
+      id: t ? L.boardTab(t.id, i === 0) : L.BOARD,
+      label: t ? t.name : 'Board',
+      icon: <Columns3 size={14} />,
+      extra: null,
+      badge: 0
+    })),
+    { id: L.TICKET, label: 'Ticket', icon: <FileText size={14} />, extra: all.ticketBoard?.focusKey ?? null, badge: 0 },
+    { id: L.OFFICE, label: 'Office', icon: <Armchair size={14} />, extra: null, badge: 0 },
+    ...x.panels.map((p) => ({ id: extTab(p.id), label: p.label, icon: <p.Icon size={14} />, extra: null, badge: x.unread[p.id] ?? 0 }))
+  ]
+  return (
+    <div className="mb-2 border-b border-line/70 pb-2">
+      {items.map((it) => (
+        <Hint key={it.id} label={rail ? it.label : null} keys={it.id === NEW ? ['Ctrl', 'N'] : undefined} side="right">
+        <button
+          aria-label={rail ? it.label : undefined}
+          onClick={() => !justDragged() && (it.id === NEW ? onNew() : onShow(it.id))}
+          onPointerDown={(e) => pressToDrag(e, { id: it.id, from: null, label: it.label, color: null })}
+          className={[
+            'flex h-8 w-full items-center gap-2.5 rounded-lg px-[13px] text-left transition-colors hover:bg-surface-2',
+            shown.has(it.id) ? 'text-fg' : 'text-fg-2'
+          ].join(' ')}
+        >
+          <span className="relative shrink-0 text-fg-3">
+            {it.icon}
+            {rail && it.badge > 0 && <span className="absolute -top-1 -right-1 size-2 rounded-full bg-brand" />}
+          </span>
+          {!rail && (
+            <>
+              <span className="text-[12.5px] font-medium">{it.label}</span>
+              {it.badge > 0 && (
+                <span className="ml-auto grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
+                  {it.badge}
+                </span>
+              )}
+            </>
+          )}
+        </button>
+        </Hint>
+      ))}
+    </div>
+  )
+}

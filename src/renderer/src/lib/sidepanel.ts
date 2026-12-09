@@ -1,0 +1,192 @@
+// The side panel next to a session: whether it is open, its tabs and the one shown, how wide, which file the
+// reader shows.
+// Kept per session in localStorage (`side:<id>`); every change goes out as a `wusel:side` event, so the pane,
+// its header icons and a popped-out copy all follow.
+import { useEffect, useRef, useState } from 'react'
+import type { Session } from '../../../../shared/protocol'
+import { getPref, onPrefs, usePref } from './prefs'
+
+/** What the panel can show, one tab each. The browser is listed but not there yet. */
+export type SideTab = 'changes' | 'browser' | 'files' | 'terminal' | 'tasks'
+const TABS: SideTab[] = ['changes', 'browser', 'files', 'terminal', 'tasks']
+
+export interface OpenFile {
+  path: string
+  line: number | null
+  /** Changes on every open, so a second click on the same link scrolls again. */
+  at: number
+}
+
+export interface SideState {
+  open: boolean
+  /** The tab shown; null shows the launcher. */
+  tab: SideTab | null
+  /** The tabs open in the panel's strip, in order. */
+  tabs: SideTab[]
+  width: number
+  file: OpenFile | null
+  /** Files opened before, newest first. */
+  recent: string[]
+  /** The Files tab shows the explorer (true) or the reader (false). */
+  tree: boolean
+  /** The file Changes scrolls to and opens, relative to the session's folder. */
+  diff: { path: string; at: number } | null
+}
+
+export const SIDE_MIN = 280
+const KEY = (id: string): string => `side:${id}`
+
+// ---- Defaults for a session that never had the panel: Settings → Sessions → Side panel.
+
+export interface SideDefaults {
+  /** Which side of the chat the panel opens on. */
+  side: 'right' | 'left'
+  /** Sessions open with the panel shown. */
+  open: boolean
+}
+
+export const sideDefaults = (): SideDefaults => ({ side: getPref('panel.side'), open: getPref('panel.open') })
+
+export function useSideDefaults(): SideDefaults {
+  return { side: usePref('panel.side'), open: usePref('panel.open') }
+}
+
+// ---- Per session
+
+/**
+ * The shown tab is always one of the open tabs: setting `tab` alone opens it too. A state stored before the
+ * panel had tabs (a `tab`, no `tabs`) opens on that tab; one this build does not know is dropped.
+ */
+function normal(s: SideState): SideState {
+  const known = (t: unknown): t is SideTab => TABS.includes(t as SideTab)
+  let tabs = Array.isArray(s.tabs) ? s.tabs.filter(known) : []
+  const tab = known(s.tab) ? s.tab : null
+  if (tab && !tabs.includes(tab)) tabs = [...tabs, tab]
+  return { ...s, tab, tabs }
+}
+
+export function getSide(id: string): SideState {
+  const base: SideState = { open: sideDefaults().open, tab: null, tabs: [], width: 480, file: null, recent: [], tree: true, diff: null }
+  try {
+    const raw = localStorage.getItem(KEY(id))
+    return normal(raw ? { ...base, ...(JSON.parse(raw) as Partial<SideState>) } : base)
+  } catch {
+    return base
+  }
+}
+
+export function setSide(id: string, f: (s: SideState) => Partial<SideState>): void {
+  const cur = getSide(id)
+  const next = normal({ ...cur, ...f(cur) })
+  try {
+    localStorage.setItem(KEY(id), JSON.stringify(next))
+  } catch {
+    /* ignore */
+  }
+  dispatchEvent(new CustomEvent('wusel:side', { detail: id }))
+}
+
+export function useSide(id: string | null | undefined): SideState | null {
+  const [s, setS] = useState(() => (id ? getSide(id) : null))
+  useEffect(() => {
+    setS(id ? getSide(id) : null)
+    if (!id) return
+    const h = (e: Event): void => {
+      const d = (e as CustomEvent<string>).detail
+      if (d === id) setS(getSide(id))
+    }
+    addEventListener('wusel:side', h)
+    const off = onPrefs((k) => k === 'panel.open' && setS(getSide(id)))
+    return () => {
+      removeEventListener('wusel:side', h)
+      off()
+    }
+  }, [id])
+  return s
+}
+
+/** Show a file in the session's reader, scrolled to the line. A popped-out panel is brought to the front. */
+export function openFile(session: string, path: string, line: number | null): void {
+  setSide(session, (s) => ({
+    open: true,
+    tab: 'files',
+    tree: false,
+    file: { path, line, at: Date.now() },
+    recent: [path, ...s.recent.filter((p) => p !== path)].slice(0, 12)
+  }))
+  dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))
+}
+
+/** Open the panel on a tab, or close it when that tab is already showing (the shortcuts). */
+export function toggleTab(session: string, tab: SideTab): void {
+  setSide(session, (s) => (s.open && s.tab === tab ? { open: false } : { open: true, tab }))
+  dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))
+}
+
+/** Show that view in the panel, opening the panel when it is closed (the palette's side panel items). */
+export function showTab(session: string, tab: SideTab): void {
+  setSide(session, () => ({ open: true, tab }))
+  dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))
+}
+
+/** Open or close the panel; with no tab open it shows the launcher. */
+export function togglePanel(session: string): void {
+  setSide(session, (s) => ({ open: !s.open }))
+}
+
+/** The + in the panel's strip: the launcher, with the open tabs left as they are. */
+export function showLauncher(session: string): void {
+  setSide(session, () => ({ tab: null }))
+}
+
+/** Close one tab of the panel; the one next to it shows, or the launcher when it was the last. */
+export function closeTab(session: string, tab: SideTab): void {
+  setSide(session, (s) => {
+    const i = s.tabs.indexOf(tab)
+    const tabs = s.tabs.filter((t) => t !== tab)
+    return { tabs, tab: s.tab === tab ? (tabs[Math.min(i, tabs.length - 1)] ?? null) : s.tab }
+  })
+}
+
+/** Show a changed file's diff in the Changes tab. `path` is relative to the session's folder. */
+export function openDiff(session: string, path: string): void {
+  setSide(session, () => ({ open: true, tab: 'changes', diff: { path, at: Date.now() } }))
+  dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))
+}
+
+/** How often a side panel view refreshes while its session works. */
+export const POLL_MS = 3000
+
+/**
+ * Run `load` now, on every status change of the session, and every POLL_MS while it works. A tick while the
+ * last run is still busy is skipped. Returns whether a run is busy and a function to run it again now. Changes
+ * and the explorer share it, so both follow the session the same way.
+ */
+export function useSessionRefresh(s: Session, load: (live: () => boolean) => Promise<unknown>, deps: unknown[] = []): { busy: boolean; again: () => void } {
+  const [busy, setBusy] = useState(false)
+  const [n, setN] = useState(0)
+  const fn = useRef(load)
+  fn.current = load
+  const working = s.running && (s.status === 'working' || s.status === 'new')
+  useEffect(() => {
+    let live = true
+    let running = false
+    const tick = (): void => {
+      if (running) return
+      running = true
+      setBusy(true)
+      fn.current(() => live).finally(() => {
+        running = false
+        if (live) setBusy(false)
+      })
+    }
+    tick()
+    const t = working ? setInterval(tick, POLL_MS) : undefined
+    return () => {
+      live = false
+      clearInterval(t)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.id, s.status, working, n, ...deps])
+  return { busy, again: () => setN((x) => x + 1) }
+}

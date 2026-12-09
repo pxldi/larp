@@ -1,0 +1,1681 @@
+import { Hint } from "@/components/ui/tooltip";
+import { sendKey, sendKeys, usePref } from "@/lib/prefs";
+import {
+  ArrowUp,
+  Check,
+  ClipboardList,
+  Columns3,
+  FastForward,
+  FilePen,
+  FileText,
+  Hand,
+  Maximize2,
+  MessageSquareText,
+  Network,
+  Minimize2,
+  Play,
+  ShieldOff,
+  Square,
+  X,
+  XCircle,
+  Bot,
+  FolderOpen,
+  PanelRight,
+  PanelLeft,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type {
+  Session,
+  StartRequest,
+  TranscriptItem,
+} from "../../../../shared/protocol";
+import { ChatView } from "./ChatView";
+import { CrewView } from "./CrewView";
+import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
+import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
+import { Armchair } from "lucide-react";
+import { Office } from "../office/Office";
+import { StatusIcon } from "./StatusIcon";
+import { BoardPane, PagePane, TicketPane } from "../board/Panes";
+import { ExtensionPane, useExtensions } from "../extensions";
+import { ConfluenceGlyph, usePageTitle } from "../board/Confluence";
+import { useBoards, useTicketDrag } from "../board/store";
+import { KEY } from "../../../../shared/keys.mts";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "./ui/context-menu";
+import {
+  type DragItem,
+  justDragged,
+  pressToDrag,
+  type Target,
+  useDrag,
+} from "@/lib/drag";
+import {
+  BOARD,
+  isBoardTab,
+  trackerOfBoardTab,
+  isPage,
+  isTicketTab,
+  isTool,
+  isSideTab,
+  ownerOf,
+  type Node,
+  type Pane,
+  PAGE,
+  type Split,
+  TICKET,
+  OFFICE,
+  type View,
+  TICKET_TAB,
+} from "@/lib/layout";
+import { AnimatePresence, motion } from "motion/react";
+import { base, COLOR, groupOf, home, LABEL, stepOf } from "@/lib/session";
+import {
+  type Choice,
+  keysFor,
+  type Prompt,
+  readScreen,
+  type ScreenState,
+} from "../../../../shared/screen.mts";
+import { agyKeysFor, readAgyScreen } from "../../../../shared/agy-screen.mts";
+import { agentOf, AGENT_SHORT, FEATURES } from "../../../../shared/agent-kind.mts";
+import { AgentTag, AgyModelSwitch, useAgents } from "./AgentBits";
+import {
+  focus as focusTerm,
+  key,
+  keys,
+  mount,
+  onDraw,
+  screen,
+  setDragging,
+  submit,
+} from "@/lib/terms";
+import { onTicketContext, ticketContext } from "@/lib/ticketctx";
+import { useTranscript } from "@/lib/transcripts";
+import {
+  fileUrl,
+  PictureStrip,
+  pastedFiles,
+  sendWhenReady,
+  useEarlyPasteGuard,
+  usePictureFiles,
+} from "./Pictures";
+import { firstPrompt, isMiddle } from "@/lib/firstprompt.mts";
+import { ContextMenu as ContextUsage, ModelMenu } from "./ComposerMenus";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
+import { toast } from "sonner";
+import { WorkingLine } from "./WorkingLine";
+import { AccountTag, accountName, useAccounts } from "@/lib/accounts";
+
+export interface PaneActions {
+  sessions: Record<string, Session>;
+  /** Ticket title for a session, from jiradash. */
+  title: (s: Session) => string | null;
+  ticketTitle: (key: string) => string | null;
+  focused: string | null;
+  maximized: string | null;
+  setFocused: (paneId: string) => void;
+  /** A tab or session was dragged onto a pane's side, middle or tab bar. */
+  drop: (item: DragItem, target: Target) => void;
+  activate: (paneId: string, session: string) => void;
+  /** Start a new session right in this pane. */
+  /** Starts a session in that pane; null when it did not start (the user was told). */
+  startIn: (paneId: string, req: StartRequest) => Promise<Session | null>;
+  repos: string[];
+  /** Only one, empty pane: the quick start becomes the welcome screen. */
+  only: boolean;
+  closeTab: (paneId: string, session: string) => void;
+  close: (paneId: string) => void;
+  toggleMax: (paneId: string) => void;
+  resize: (splitId: string, sizes: number[]) => void;
+  setView: (paneId: string, view: View) => void;
+  setStrip: (paneId: string, px: number) => void;
+  /** The session's context menu items (the same as in the list). */
+  sessionMenu: (s: Session) => React.ReactNode;
+  stop: (session: string) => void;
+  resume: (session: string) => void;
+  /** Bring a session into view (as a click in the list does). */
+  show: (session: string) => void;
+  /** Move a session's side panel into a pane of its own, or back next to its chat. */
+  popOut: (session: string) => void;
+  popIn: (session: string) => void;
+  /** Whether the session's side panel is in a pane of its own. */
+  isPopped: (session: string) => boolean;
+}
+
+export function NodeView({ node, a }: { node: Node; a: PaneActions }) {
+  if (node.t === "pane") return <PaneView pane={node} a={a} />;
+  return <SplitView split={node} a={a} />;
+}
+
+function SplitView({ split, a }: { split: Split; a: PaneActions }) {
+  const box = useRef<HTMLDivElement>(null);
+  const row = split.dir === "row";
+  const cells = useRef<(HTMLDivElement | null)[]>([]);
+  // Dragging moves the two neighbours directly in the DOM (smooth); the layout is saved on release.
+  const drag = (i: number) => (e: React.PointerEvent) => {
+    const el = box.current;
+    if (!el) return;
+    e.preventDefault();
+    const rect = el.getBoundingClientRect();
+    const total = row ? rect.width : rect.height;
+    const start = row ? e.clientX : e.clientY;
+    const sizes = [...split.sizes];
+    const pair = sizes[i] + sizes[i + 1];
+    const min = 120 / total;
+    let next = sizes;
+    setDragging(true);
+    const move = (ev: PointerEvent): void => {
+      const d = ((row ? ev.clientX : ev.clientY) - start) / total;
+      const left = Math.min(pair - min, Math.max(min, sizes[i] + d));
+      next = [...sizes];
+      next[i] = left;
+      next[i + 1] = pair - left;
+      const a0 = cells.current[i];
+      const a1 = cells.current[i + 1];
+      if (a0) a0.style.flex = `${next[i]} 1 0`;
+      if (a1) a1.style.flex = `${next[i + 1]} 1 0`;
+    };
+    const up = (): void => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.style.cursor = "";
+      setDragging(false);
+      a.resize(split.id, next);
+    };
+    document.body.style.cursor = row ? "col-resize" : "row-resize";
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  return (
+    <div
+      ref={box}
+      className={[
+        "flex h-full w-full min-h-0 min-w-0",
+        row ? "flex-row" : "flex-col",
+      ].join(" ")}
+    >
+      {split.kids.map((k, i) => (
+        <div key={k.id} className="contents">
+          <div
+            ref={(el) => void (cells.current[i] = el)}
+            className="min-h-0 min-w-0"
+            style={{ flex: `${split.sizes[i]} 1 0` }}
+          >
+            <NodeView node={k} a={a} />
+          </div>
+          {i < split.kids.length - 1 && (
+            <div
+              onPointerDown={drag(i)}
+              className={[
+                "group relative shrink-0",
+                row ? "w-[7px] cursor-col-resize" : "h-[7px] cursor-row-resize",
+              ].join(" ")}
+            >
+              <span
+                className={[
+                  "absolute rounded-full bg-transparent transition-colors group-hover:bg-brand/50 group-active:bg-brand",
+                  row
+                    ? "inset-y-2 left-[3px] w-px"
+                    : "inset-x-2 top-[3px] h-px",
+                ].join(" ")}
+              />
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** How a board tab looks in a tab bar. */
+const TOOL: Record<string, { label: string; icon: React.ReactNode }> = {
+  [BOARD]: { label: "Board", icon: <Columns3 size={12} /> },
+  [TICKET]: { label: "Ticket", icon: <FileText size={12} /> },
+  [OFFICE]: { label: "Office", icon: <Armchair size={12} /> },
+};
+
+/** Tabs slide when one is moved, inserted or closed. */
+const TAB_MOVE = { type: "spring", stiffness: 560, damping: 40 } as const;
+
+function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
+  const tool = isTool(pane.session) ? pane.session : null;
+  const ext = useExtensions().panelOf(tool);
+  const s = pane.session && !tool ? a.sessions[pane.session] : undefined;
+  const ref = useRef<HTMLDivElement>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const focused = a.focused === pane.id;
+  const running = !!s?.running;
+  const orchestrator = s?.kind === "orchestrator";
+  const defaultView = usePref("pane.view");
+  // The crew view belongs to orchestrators; a pane that shows another session in it falls back to chat.
+  const want = pane.view ?? defaultView;
+  const view = want === "crew" && !orchestrator ? "chat" : want;
+  const side = useSide(s?.id);
+  const defaults = useSideDefaults();
+  const popped = !!s && a.isPopped(s.id);
+  const docked = !!s && !!side?.open && !popped;
+  const sideOwner = tool && isSideTab(tool) ? a.sessions[ownerOf(tool)] : undefined;
+  const ctx: SideCtx = {
+    sessions: a.sessions,
+    show: a.show,
+    paneTerminal: view === "terminal",
+    toPaneTerminal: s
+      ? () => {
+          a.setView(pane.id, "terminal");
+          closeSideTab(s.id, "terminal");
+        }
+      : undefined,
+  };
+
+  useEffect(() => {
+    if (!s || !running || !host.current) return;
+    // The chat's hidden host yields the terminal to the side panel's Terminal tab; the terminal view keeps it.
+    return mount(s.id, host.current, view === "chat" ? 0 : 2);
+  }, [s?.id, running, view]);
+  useEffect(() => {
+    if (focused && s && running && view === "terminal") focusTerm(s.id);
+  }, [focused, s?.id, running, view]);
+
+  return (
+    <section
+      ref={ref}
+      data-pane={pane.id}
+      onMouseDown={() => a.setFocused(pane.id)}
+      className={[
+        "group/pane @container/pane pane-in relative flex h-full min-h-0 flex-col overflow-hidden rounded-xl border bg-surface transition-[border-color,box-shadow] duration-200",
+        focused ? "border-line-strong" : "border-line",
+      ].join(" ")}
+    >
+      <header
+        onDoubleClick={() => a.toggleMax(pane.id)}
+        className="relative flex h-9 shrink-0 items-center gap-0.5 px-1.5 select-none"
+      >
+        <div
+          data-tabbar
+          className="flex min-w-0 flex-1 items-center gap-0.5 self-stretch overflow-x-auto [scrollbar-width:none]"
+        >
+          {pane.tabs.map((id) => (
+            <TabFor key={id} id={id} pane={pane} a={a} />
+          ))}
+        </div>
+        <div
+          className={[
+            "absolute top-1 right-1.5 flex items-center gap-0.5 bg-gradient-to-l from-surface from-70% to-transparent pl-6 opacity-0 transition-opacity group-hover/pane:opacity-100",
+            a.only ? "hidden" : "",
+            docked ? "opacity-100" : "",
+          ].join(" ")}
+        >
+          {s && (
+            <Icon
+              label={docked ? "Close side panel" : popped ? "Show side panel" : "Side panel"}
+              on={docked || popped}
+              onClick={() => (popped ? a.popOut(s.id) : togglePanel(s.id))}
+            >
+              {defaults.side === "left" ? <PanelLeft size={12} /> : <PanelRight size={12} />}
+            </Icon>
+          )}
+          {s && orchestrator && (
+            <Icon
+              label={view === "crew" ? "Chat view" : "Crew: its helpers"}
+              onClick={() => a.setView(pane.id, view === "crew" ? "chat" : "crew")}
+            >
+              {view === "crew" ? <MessageSquareText size={12} /> : <Network size={12} />}
+            </Icon>
+          )}
+          {s && view === "terminal" && (
+            <Icon label="Chat view" onClick={() => a.setView(pane.id, "chat")}>
+              <MessageSquareText size={12} />
+            </Icon>
+          )}
+          <Icon
+            label={a.maximized === pane.id ? "Restore" : "Maximize"}
+            onClick={() => a.toggleMax(pane.id)}
+          >
+            {a.maximized === pane.id ? (
+              <Minimize2 size={11} />
+            ) : (
+              <Maximize2 size={11} />
+            )}
+          </Icon>
+          <Icon
+            label="Close pane (sessions keep running)"
+            onClick={() => a.close(pane.id)}
+          >
+            <X size={12} />
+          </Icon>
+        </div>
+      </header>
+      <TicketDropHint pane={pane} s={s} />
+      <div className="flex min-h-0 flex-1">
+      {docked && s && side && defaults.side === "left" && (
+        <DockedPanel s={s} state={side} ctx={ctx} side="left" onPop={() => a.popOut(s.id)} />
+      )}
+      {/* Its own container, so the chat's container queries measure the chat, not chat plus panel. */}
+      <div className="@container/pane relative min-h-0 min-w-0 flex-1">
+        {sideOwner ? (
+          <PoppedPanel s={sideOwner} ctx={{ sessions: a.sessions, show: a.show, paneTerminal: false }} onPopIn={() => a.popIn(sideOwner.id)} />
+        ) : tool && isSideTab(tool) ? (
+          <div className="grid h-full place-items-center text-[12.5px] text-fg-3">That session is gone.</div>
+        ) : tool && isBoardTab(tool) ? (
+          <BoardPane tracker={trackerOfBoardTab(tool)} />
+        ) : tool === TICKET ? (
+          <TicketPane />
+        ) : tool === OFFICE ? (
+          <Office sessions={a.sessions} onOpen={a.show} />
+        ) : ext ? (
+          <ExtensionPane ext={ext} />
+        ) : tool && isTicketTab(tool) ? (
+          <TicketPane fixed={tool.slice(TICKET_TAB.length)} />
+        ) : tool && isPage(tool) ? (
+          <PagePane url={tool.slice(PAGE.length)} />
+        ) : s && view === "crew" ? (
+          <CrewView lead={s} a={a} />
+        ) : s && view === "chat" ? (
+          <ChatPane
+            pane={pane}
+            s={s}
+            running={running}
+            focused={focused}
+            host={host}
+            a={a}
+          />
+        ) : s && running ? (
+          <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" />
+        ) : s ? (
+          <div className="grid h-full place-items-center text-[12.5px] text-fg-3">
+            <button
+              onClick={() => a.resume(s.id)}
+              className="flex items-center gap-1.5 hover:text-fg"
+            >
+              <Play size={12} /> {s.queued ? `Queued · Start ${s.key ?? s.name} now` : `Resume ${s.key ?? s.name}`}
+            </button>
+          </div>
+        ) : (
+          <QuickStart paneId={pane.id} big={a.only} a={a} />
+        )}
+      </div>
+      {docked && s && side && defaults.side === "right" && (
+        <DockedPanel s={s} state={side} ctx={ctx} side="right" onPop={() => a.popOut(s.id)} />
+      )}
+      </div>
+    </section>
+  );
+}
+
+const draftKey = (id: string): string => `wusel.draft.${id}`;
+function loadDraft(id: string): string {
+  try {
+    return localStorage.getItem(draftKey(id)) ?? "";
+  } catch {
+    return "";
+  }
+}
+function saveDraft(id: string, text: string): void {
+  try {
+    if (text) localStorage.setItem(draftKey(id), text);
+    else localStorage.removeItem(draftKey(id));
+  } catch {
+    /* storage off: the draft just is not kept */
+  }
+}
+
+
+/** A prompt of Claude Code's (permission, question, plan, folder trust) as a card with its choices. */
+function PromptCard({
+  p,
+  onPick,
+  typed,
+}: {
+  p: Prompt;
+  onPick: (c: Choice) => void;
+  typed: boolean;
+}) {
+  const other = p.choices.find((c) => c.other);
+  const list = p.choices.filter((c) => !c.other || !typed);
+  return (
+    <div className="mb-2 overflow-hidden rounded-xl border border-[#e5484d]/35 bg-surface shadow-[var(--shadow-lift)]">
+      <div className="border-b border-line/70 bg-[#e5484d]/[0.05] px-3.5 py-2.5">
+        {p.title && (
+          <div className="text-[12px] font-medium text-fg-2">{p.title}</div>
+        )}
+        {p.body.length > 0 && (
+          <pre className="mt-1.5 max-h-48 overflow-y-auto rounded-md bg-surface-2/70 px-2.5 py-1.5 font-mono text-[11.5px] leading-[1.5] whitespace-pre-wrap text-fg-2">
+            {p.body.join("\n")}
+          </pre>
+        )}
+        {p.question && (
+          <div
+            className={[
+              "text-[13px] font-medium text-fg",
+              p.title || p.body.length ? "mt-2" : "",
+            ].join(" ")}
+          >
+            {p.question}
+          </div>
+        )}
+      </div>
+      <div className="flex flex-col p-1.5">
+        {list.map((c) => (
+          <button
+            key={c.i}
+            onClick={() => onPick(c)}
+            className={[
+              "group flex items-baseline gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-surface-2",
+              c.submit ? "mt-1 border-t border-line/70 pt-2" : "",
+            ].join(" ")}
+          >
+            {p.multi && !c.submit ? (
+              <span
+                className={[
+                  "grid size-3.5 shrink-0 translate-y-[2px] place-items-center rounded-[4px] border text-[10px]",
+                  c.checked
+                    ? "border-brand bg-brand text-white"
+                    : "border-line-strong",
+                ].join(" ")}
+              >
+                {c.checked ? "✓" : ""}
+              </span>
+            ) : (
+              <span className="w-3 shrink-0 font-mono text-[11.5px] text-fg-3">
+                {c.submit ? "↵" : (c.n ?? "·")}
+              </span>
+            )}
+            <span className="min-w-0">
+              <span
+                className={[
+                  "text-[12.5px]",
+                  c.submit ? "font-medium text-fg" : "text-fg",
+                ].join(" ")}
+              >
+                {c.other ? "Type an answer below …" : c.label}
+              </span>
+              {c.desc && (
+                <span className="block text-[11.5px] leading-[1.4] text-fg-3">
+                  {c.desc}
+                </span>
+              )}
+            </span>
+          </button>
+        ))}
+        {other && typed && (
+          <button
+            onClick={() => onPick(other)}
+            className="flex items-baseline gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-fg hover:bg-surface-2"
+          >
+            <span className="w-3 shrink-0 font-mono text-[11.5px] text-fg-3">
+              ↵
+            </span>
+            Answer with what you typed
+          </button>
+        )}
+      </div>
+      <div className="flex items-center gap-3 border-t border-line/70 px-3.5 py-1.5 text-[11px] text-fg-3">
+        <span>
+          {p.multi
+            ? "Tick, then send"
+            : other
+              ? "Pick one, or type your own answer"
+              : p.choices.some((c) => c.n)
+                ? "Digits pick, Esc cancels"
+                : "Click to pick, Esc cancels"}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** The conversation, Claude's spinner line, its prompts as cards, and an input box; the terminal stays hidden. */
+function ChatPane({
+  s,
+  running,
+  focused,
+  host,
+  a,
+}: {
+  pane: Pane;
+  s: Session;
+  running: boolean;
+  focused: boolean;
+  host: React.RefObject<HTMLDivElement | null>;
+  a: PaneActions;
+}) {
+  const [live, setLive] = useState<ScreenState>({
+    working: null,
+    mode: null,
+    effort: null,
+    prompt: null,
+  });
+  const [text, setTextRaw] = useState(() => loadDraft(s.id));
+  const setText = (t: string): void => {
+    setTextRaw(t);
+    saveDraft(s.id, t);
+  };
+  useEffect(() => setTextRaw(loadDraft(s.id)), [s.id]);
+  const pictures = usePictureFiles();
+  const atts = pictures.files;
+  const earlyPaste = useEarlyPasteGuard();
+  // Tickets dropped onto this chat, sent along as context with the next message.
+  const [ctx, setCtx] = useState<string[]>([]);
+  const boards = useBoards();
+  useEffect(
+    () =>
+      onTicketContext(s.id, (k) => {
+        setCtx((c) => (c.includes(k) ? c : [...c, k]));
+        input.current?.focus();
+      }),
+    [s.id],
+  );
+  const [dropping, setDropping] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const items = useTranscript(s.id);
+  // The latest of each: context use, cost so far.
+  const history = useMemo(() => {
+    // One point per API call, but not twice for the same call (a message with several blocks).
+    const out: number[] = [];
+    let lastAt = "";
+    for (const it of items)
+      if (it.k === "usage" && it.at !== lastAt) {
+        out.push(it.context);
+        lastAt = it.at;
+      }
+    return out;
+  }, [items]);
+  const { usage, cost } = useMemo(() => {
+    let usage: Extract<TranscriptItem, { k: "usage" }> | null = null;
+    let cost: number | null = null;
+    for (
+      let i = items.length - 1;
+      i >= 0 && (!usage || cost == null);
+      i--
+    ) {
+      const it = items[i];
+      if (it.k === "usage" && !usage) usage = it;
+      else if (it.k === "cost" && cost == null) cost = it.usd;
+    }
+    return { usage, cost };
+  }, [items]);
+  // Slash commands: skills and commands of the user and the repo, plus built-ins.
+  const [cmds, setCmds] = useState<
+    { name: string; description: string; source: string }[] | null
+  >(null);
+  const [pick, setPick] = useState(0);
+  const agent = agentOf(s);
+  const can = FEATURES[agent];
+  const keysForPrompt = agent === "agy" ? agyKeysFor : keysFor;
+  const slash =
+    can.slashCommands && /^\/[\w:-]*$/.test(text)
+      ? text.slice(1).toLowerCase()
+      : null;
+  useEffect(() => {
+    if (slash != null && !cmds)
+      void window.wusel.commands(s.dir, agent).then(setCmds);
+  }, [slash, cmds, s.dir, agent]);
+  const agyModels =
+    useAgents(agent === "agy").find((a) => a.kind === "agy")?.models ?? [];
+  const matches = useMemo(() => {
+    if (slash == null || !cmds) return [];
+    const starts = cmds.filter((c) => c.name.toLowerCase().startsWith(slash));
+    const has = cmds.filter(
+      (c) =>
+        !c.name.toLowerCase().startsWith(slash) &&
+        c.name.toLowerCase().includes(slash),
+    );
+    return [...starts, ...has].slice(0, 8);
+  }, [slash, cmds]);
+  useEffect(() => setPick(0), [slash]);
+  const complete = (name: string): void => {
+    setText(`/${name} `);
+    input.current?.focus();
+  };
+  useEffect(() => {
+    if (!running) return;
+    // The mode line is hidden while a prompt is up: keep the last one seen.
+    const update = (): void =>
+      setLive((prev) => {
+        const next = (agent === "agy" ? readAgyScreen : readScreen)(
+          screen(s.id),
+        );
+        return {
+          ...next,
+          mode: next.mode ?? prev.mode,
+          effort: next.effort ?? prev.effort,
+        };
+      });
+    update();
+    return onDraw(s.id, update);
+  }, [s.id, running, agent]);
+  useEffect(() => {
+    if (focused && running) input.current?.focus();
+  }, [focused, running]);
+
+  const busy = running && (s.status === "working" || !!live.working);
+  // What I just sent, shown greyed until the transcript has it (or after a while, whatever happens).
+  const [pending, setPending] = useState<{
+    text: string;
+    images: string[];
+  } | null>(null);
+  useEffect(() => {
+    if (!pending) return;
+    const t = setTimeout(() => setPending(null), 20_000);
+    return () => clearTimeout(t);
+  }, [pending]);
+  useEffect(() => {
+    if (pending && s.status === "working") setPending(null);
+  }, [s.status, pending]);
+  const ask = running ? live.prompt : null;
+  const other = ask?.choices.find((c) => c.other) ?? null;
+  // Picking a permission mode: Claude Code only cycles them (Shift+Tab), so press it until the footer shows
+  // the one picked. A mode this session does not offer comes round again without being reached.
+  const cycling = useRef(false);
+  const modeTo = async (target: string): Promise<void> => {
+    if (cycling.current) return;
+    cycling.current = true;
+    // A frame drawn without the footer says nothing about the mode: keep the last one read.
+    let last = live.mode ?? "manual";
+    const now = (): string => (last = readScreen(screen(s.id)).mode ?? last);
+    // Shift+Tab in a permission prompt answers it: stop as soon as one is up.
+    const step = async (): Promise<boolean> => {
+      if (readScreen(screen(s.id)).prompt) return false;
+      const before = now();
+      key(s.id, "\x1b[Z");
+      await drawn(s.id, () => now() !== before, 900);
+      return true;
+    };
+    try {
+      const start = now();
+      for (let i = 0; i < 6 && now() !== target; i++) if (!(await step())) return;
+      if (now() !== target) {
+        // Not offered: go round to where it started, so a miss changes nothing.
+        for (let i = 0; i < 6 && now() !== start; i++) if (!(await step())) return;
+        toast(`${MODE[target]?.label ?? target} is not available in this session`);
+      }
+    } finally {
+      cycling.current = false;
+    }
+  };
+
+  const answer = (c: Choice): void => {
+    if (!ask) return;
+    if (c.other) {
+      const t = text.trim();
+      if (!t) {
+        input.current?.focus();
+        return;
+      }
+      void keys(s.id, keysForPrompt(ask, c, t));
+      setText("");
+      return;
+    }
+    void keys(s.id, keysForPrompt(ask, c));
+  };
+
+  const sendButton =
+    busy && !text.trim() && !atts.length ? (
+      <Hint label="Stop" keys={["Esc"]}>
+      <motion.button
+        layoutId={`send-${s.id}`}
+        transition={{ type: "spring", stiffness: 520, damping: 40 }}
+        onClick={() => key(s.id, "\x1b")}
+        aria-label="Stop"
+        className="ml-0.5 grid size-8 place-items-center rounded-xl border border-line-strong text-fg-2 transition-colors hover:bg-surface hover:text-fg"
+      >
+        <Square size={11} fill="currentColor" />
+      </motion.button>
+      </Hint>
+    ) : (
+      <Hint label="Send" keys={sendKeys()}>
+      <motion.button
+        layoutId={`send-${s.id}`}
+        transition={{ type: "spring", stiffness: 520, damping: 40 }}
+        onClick={() => send()}
+        disabled={!text.trim() && !atts.length && !ctx.length}
+        aria-label="Send"
+        className="ml-0.5 grid size-8 place-items-center rounded-xl bg-fg text-[var(--bg)] transition-[opacity,background-color,color] hover:opacity-90 disabled:bg-[var(--border)] disabled:text-fg-3 disabled:opacity-100"
+      >
+        <ArrowUp size={15} strokeWidth={2.4} />
+      </motion.button>
+      </Hint>
+    );
+
+  const send = (): void => {
+    const typed = text.trim();
+    if ((!typed && !atts.length && !ctx.length) || !running) return;
+    const blocks = ctx
+      .map((k) => {
+        const board = boards.boardFor(k);
+        const i =
+          board?.lookup(k) ??
+          (board?.focus?.key === k ? board.focus : undefined);
+        return i && board
+          ? ticketContext(
+              i,
+              board.subsByParent[k] ?? [],
+              board.tracker.issueUrl || null,
+            )
+          : `## ${k}`;
+      })
+      .join("\n\n");
+    const t = ctx.length
+      ? `Context from ${boardName(boards, ctx)}:\n\n${blocks}\n\n---\n\n${typed || `Have a look at ${ctx.join(", ")}.`}`
+      : typed;
+    if (ask) {
+      // While a prompt waits, typing would land in it (a digit could approve something): only free answers.
+      if (other && t) answer(other);
+      return;
+    }
+    void submit(s.id, t, atts);
+    if (!t.startsWith("/"))
+      setPending({
+        text: ctx.length ? `${ctx.join(", ")} · ${typed}` : t,
+        images: atts.map(fileUrl),
+      });
+    setText("");
+    pictures.clear();
+    setCtx([]);
+  };
+
+  const addFiles = async (files: File[]): Promise<void> => {
+    const plain = await pictures.add(files);
+    if (plain.length)
+      setText(
+        `${text}${text && !text.endsWith(" ") ? " " : ""}${plain.join(" ")} `,
+      );
+  };
+
+  return (
+    <div
+      className="absolute inset-0 flex flex-col"
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files") || !running) return;
+        e.preventDefault();
+        setDropping(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as globalThis.Node))
+          setDropping(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        setDropping(false);
+        void addFiles([...e.dataTransfer.files]);
+      }}
+    >
+      <div className="relative min-h-0 flex-1">
+        <ChatView
+          id={s.id}
+          brief={
+            s.parent && s.prompt
+              ? {
+                  text: s.prompt,
+                  lead: a.sessions[s.parent]?.name ?? null,
+                  onLead: a.sessions[s.parent] ? () => a.show(s.parent!) : undefined,
+                }
+              : null
+          }
+          working={busy}
+          tasks={s.tasks}
+          pending={pending}
+          starting={
+            running &&
+            s.status === "new" &&
+            Date.now() - Date.parse(s.createdAt) < 120_000
+          }
+          agent={agent}
+          foldLastTurn={running && !ask}
+          tail={
+            running &&
+            !ask && (
+              <WorkingLine
+                items={items}
+                word={live.working}
+                busy={busy}
+                onStop={() => key(s.id, "\x1b")}
+              />
+            )
+          }
+        />
+        {/* The real Claude Code runs here, invisible; it keeps Remote Control and the rest. The pane's
+            Terminal view shows it. */}
+        <div className="pointer-events-none absolute inset-0 -z-10 opacity-0">
+          <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" />
+        </div>
+        {dropping && (
+          <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-xl border border-dashed border-brand/70 bg-brand/[0.06] text-[12.5px] text-fg-2">
+            Drop to attach
+          </div>
+        )}
+      </div>
+
+      <div className="shrink-0 px-4 pb-2.5">
+        <div className="mx-auto max-w-[760px]">
+          {ask && <PromptCard p={ask} onPick={answer} typed={!!text.trim()} />}
+          {running && matches.length > 0 && (
+            <div className="mb-1.5 overflow-hidden rounded-xl border border-line-strong bg-surface shadow-[var(--shadow-lift)]">
+              {matches.map((c, i) => (
+                <button
+                  key={c.name}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => complete(c.name)}
+                  onMouseEnter={() => setPick(i)}
+                  className={[
+                    "flex w-full items-baseline gap-3 px-3 py-1.5 text-left",
+                    i === pick ? "bg-surface-2" : "",
+                  ].join(" ")}
+                >
+                  <span className="shrink-0 font-mono text-[12.5px] text-fg">
+                    /{c.name}
+                  </span>
+                  <span className="min-w-0 truncate text-[11.5px] text-fg-3">
+                    {c.description}
+                  </span>
+                  <span className="ml-auto shrink-0 text-[10.5px] text-fg-3/70">
+                    {c.source}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          {running ? (
+            <>
+            <div
+              data-composer
+              className="rounded-2xl border border-line bg-surface-2/50 shadow-[0_1px_2px_rgb(0_0_0/0.06)] transition-colors focus-within:border-[var(--ring)]"
+            >
+              {ctx.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 px-3 pt-3">
+                  {ctx.map((k) => (
+                    <span
+                      key={k}
+                      className="flex h-7 max-w-[320px] items-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[12px]"
+                    >
+                      <FileText size={12} className="shrink-0 text-fg-3" />
+                      <span className="shrink-0 font-mono font-medium text-fg">
+                        {k}
+                      </span>
+                      <span className="min-w-0 truncate text-fg-3">
+                        {boards.boardFor(k)?.lookup(k)?.summary ?? ""}
+                      </span>
+                      <button
+                        aria-label="Remove"
+                        onClick={() => setCtx((c) => c.filter((x) => x !== k))}
+                        className="grid size-4 shrink-0 place-items-center rounded text-fg-3 hover:bg-surface-2 hover:text-fg"
+                      >
+                        <X size={10} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <PictureStrip
+                files={atts}
+                onRemove={pictures.remove}
+                className="px-3 pt-3"
+              />
+              {/* One row: the text (it grows with what is typed, never on focus) and send. */}
+              <div className="flex items-end gap-0.5 p-[5px]">
+                <textarea
+                  ref={input}
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  onPaste={(e) => {
+                    if (earlyPaste(e)) return;
+                    const files = pastedFiles(e);
+                    if (!files.length) return;
+                    e.preventDefault();
+                    void addFiles(files);
+                  }}
+                  onKeyDown={(e) => {
+                    if (matches.length) {
+                      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                        e.preventDefault();
+                        setPick(
+                          (p) =>
+                            (p +
+                              (e.key === "ArrowDown"
+                                ? 1
+                                : matches.length - 1)) %
+                            matches.length,
+                        );
+                        return;
+                      }
+                      if (
+                        e.key === "Tab" ||
+                        (e.key === "Enter" &&
+                          !e.shiftKey &&
+                          text !== `/${matches[pick].name}`)
+                      ) {
+                        e.preventDefault();
+                        complete(matches[pick].name);
+                        return;
+                      }
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        setText("");
+                        return;
+                      }
+                    }
+                    if (ask && !text && !other && /^[1-9]$/.test(e.key)) {
+                      const c = ask.choices.find((x) => x.n === e.key);
+                      if (c) {
+                        e.preventDefault();
+                        answer(c);
+                        return;
+                      }
+                    }
+                    if (e.key === "Tab" && e.shiftKey && !ask) {
+                      e.preventDefault();
+                      key(s.id, "\x1b[Z");
+                      return;
+                    }
+                    if (sendKey(e)) {
+                      e.preventDefault();
+                      send();
+                    } else if (e.key === "Escape" && (busy || ask))
+                      key(s.id, "\x1b");
+                  }}
+                  rows={1}
+                  placeholder={
+                    ask
+                      ? other
+                        ? "Your own answer …"
+                        : ask.choices.some((c) => c.n)
+                          ? "Answer above (digits work too) …"
+                          : "Answer above …"
+                      : busy
+                        ? `${AGENT_SHORT[agent]} is working … ${sendKeys().join(" ")} queues the message`
+                        : "Describe a task or ask a question"
+                  }
+                  className="field-sizing-content block max-h-56 min-h-8 w-full min-w-0 flex-1 resize-none bg-transparent px-2.5 py-[6px] text-[13.5px] leading-[1.5] text-fg outline-none placeholder:text-fg-3 select-text focus-visible:outline-none"
+                />
+                <div className="shrink-0">{sendButton}</div>
+              </div>
+            </div>
+            {/* Under the box, always the same: model and effort, the permission mode, the context. */}
+            <div
+              data-composer-status
+              className="mt-1 flex h-7 min-w-0 items-center gap-0.5 px-1"
+            >
+              {agent === "agy" ? (
+                <AgyModelSwitch
+                  quiet
+                  models={agyModels}
+                  name={s.live?.modelName || s.live?.model || null}
+                  effort={s.live?.effort ?? live.effort ?? null}
+                  onModel={(m) => void submit(s.id, `/model ${m}`, [])}
+                  onEffort={(e) =>
+                    void submit(s.id, `/effort ${e}`, [])
+                  }
+                />
+              ) : (
+                <ModelMenu
+                  quiet
+                  model={s.live?.model || usage?.model || null}
+                  modelName={s.live?.modelName || null}
+                  effort={s.live?.effort ?? live.effort}
+                  onModel={(m) => void submit(s.id, `/model ${m}`, [])}
+                  onEffort={(e) =>
+                    void submit(s.id, `/effort ${e}`, [])
+                  }
+                />
+              )}
+              {agent === "claude" && (
+                <ModeMenu mode={live.mode ?? "manual"} onPick={(m) => void modeTo(m)} />
+              )}
+              <div className="ml-auto flex items-center">
+                {usage && can.compact && (
+                  <ContextUsage
+                    usage={usage}
+                    history={history}
+                    cost={can.autoCompact ? cost : null}
+                    compactAt={s.compactAt ?? null}
+                    window={agent === "agy" ? s.live?.window || null : null}
+                    autoCompact={can.autoCompact}
+                    onCompact={() => void submit(s.id, "/compact", [])}
+                    onRestart={() =>
+                      void window.wusel
+                        .restart(s.id)
+                        .then(() =>
+                          toast("Session restarted", {
+                            description:
+                              "New auto-compact window applies; the conversation goes on.",
+                          }),
+                        )
+                        .catch((e: Error) =>
+                          toast.error("Restart failed", {
+                            description: e.message,
+                          }),
+                        )
+                    }
+                  />
+                )}
+              </div>
+            </div>
+            </>
+          ) : (
+            <button
+              onClick={() => a.resume(s.id)}
+              className="flex h-12 w-full items-center justify-center gap-1.5 rounded-2xl border border-line text-[12.5px] text-fg-3 transition-colors hover:border-line-strong hover:text-fg"
+            >
+              <Play size={12} /> Resume
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Claude Code's permission modes, as the composer shows them. */
+const MODE: Record<
+  string,
+  { label: string; icon: React.ReactNode; quiet: string }
+> = {
+  manual: {
+    label: "Ask first",
+    icon: <Hand size={12} />,
+    quiet: "text-fg-3 hover:text-fg-2",
+  },
+  auto: {
+    label: "Auto",
+    icon: <FastForward size={12} />,
+    quiet: "text-brand",
+  },
+  "accept edits": {
+    label: "Accept edits",
+    icon: <FilePen size={12} />,
+    quiet: "text-[#2f9a66] dark:text-[#4cc38a]",
+  },
+  plan: {
+    label: "Plan",
+    icon: <ClipboardList size={12} />,
+    quiet: "text-[#4a78e0] dark:text-[#7f9ff5]",
+  },
+  "bypass permissions": {
+    label: "Bypass",
+    icon: <ShieldOff size={12} />,
+    quiet: "text-[#e5484d]",
+  },
+};
+
+/** Resolves once `ok()` holds after the session's screen redraws, or after `ms`. */
+function drawn(id: string, ok: () => boolean, ms: number): Promise<void> {
+  return new Promise((done) => {
+    let off = (): void => {};
+    const t = setTimeout(finish, ms);
+    function finish(): void {
+      clearTimeout(t);
+      off();
+      done();
+    }
+    off = onDraw(id, () => ok() && finish());
+  });
+}
+
+/** Claude Code's modes in the order Shift+Tab goes through them. */
+const MODE_ORDER = ["manual", "accept edits", "plan", "auto", "bypass permissions"];
+
+/** The permission mode under the box: the current one, quiet; a click lists the others. */
+function ModeMenu({ mode, onPick }: { mode: string; onPick: (m: string) => void }) {
+  const m = MODE[mode] ?? { label: mode, icon: <Hand size={12} />, cls: "" };
+  const all = MODE_ORDER.includes(mode) ? MODE_ORDER : [...MODE_ORDER, mode];
+  return (
+    <DropdownMenu>
+      <Hint label="Permission mode" keys={["Shift", "Tab"]}>
+        <DropdownMenuTrigger
+          aria-label={`Permission mode: ${m.label}`}
+          className={[
+            "flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] whitespace-nowrap transition-colors outline-none hover:bg-surface-2 data-[state=open]:bg-surface-2",
+            m.quiet,
+          ].join(" ")}
+        >
+          {m.icon}
+          <span className="hidden @[380px]/pane:inline">{m.label}</span>
+        </DropdownMenuTrigger>
+      </Hint>
+      <DropdownMenuContent side="top" align="start" className="w-48">
+        {all.map((k) => {
+          const x = MODE[k] ?? { label: k, icon: <Hand size={12} /> };
+          return (
+            <DropdownMenuItem key={k} onSelect={() => k !== mode && onPick(k)}>
+              {x.icon}
+              {x.label}
+              {k === mode && <Check size={12} className="ml-auto text-fg-3" />}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+const TICKET_KEY = KEY;
+
+/** Where dropped tickets come from, for the context block ("Jira"; several trackers: all their names). */
+function boardName(
+  boards: ReturnType<typeof useBoards>,
+  keys: string[],
+): string {
+  const names = [
+    ...new Set(keys.map((k) => boards.boardFor(k)?.tracker.name ?? "Jira")),
+  ];
+  return names.join(" and ");
+}
+
+/** An empty pane: say what Claude should do, pick a repo, go. Or pull in a running session. */
+function QuickStart({
+  paneId,
+  big,
+  a,
+}: {
+  paneId: string;
+  big: boolean;
+  a: PaneActions;
+}) {
+  const [text, setText] = useState("");
+  const [dir, setDir] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const pictures = usePictureFiles();
+  const earlyPaste = useEarlyPasteGuard();
+  const repo = dir ?? a.repos[0] ?? null;
+  const shown = a.repos.slice(0, big ? 6 : 4);
+  // A folder picked with "Choose folder …" shows as a chip of its own.
+  const chips = dir && !shown.includes(dir) ? [dir, ...shown] : shown;
+  const addFiles = async (files: File[]): Promise<void> => {
+    const plain = await pictures.add(files);
+    if (plain.length)
+      setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}${plain.join(" ")} `);
+  };
+  const elsewhere = Object.values(a.sessions)
+    .filter((x) => x.running)
+    .slice(0, 6);
+  const go = async (): Promise<void> => {
+    const t = text.trim();
+    if (!repo || busy) return;
+    setBusy(true);
+    // "PROJ-123" alone starts the ticket workflow; anything else is the first prompt.
+    const key = TICKET_KEY.test(t.toUpperCase()) ? t.toUpperCase() : undefined;
+    const first = firstPrompt(key ? `/ticket ${key}` : t, pictures.files);
+    const s = await a.startIn(paneId, {
+      dir: repo,
+      key,
+      prompt: first.prompt,
+      name: first.name,
+      // A ticket gets its own worktree and branch next to the repo.
+      worktree: !!key,
+      title: key ? (a.ticketTitle(key) ?? undefined) : undefined,
+    });
+    if (s && first.send) void sendWhenReady(s, first.send.text, first.send.images);
+    setBusy(false);
+  };
+  return (
+    <div className="grid h-full place-items-center overflow-y-auto p-6">
+      <div
+        className={["w-full", big ? "max-w-[620px]" : "max-w-[460px]"].join(
+          " ",
+        )}
+      >
+        {big && (
+          <div className="mb-6 text-center">
+            <h2 className="text-[20px] font-semibold tracking-[-0.02em] text-fg">
+              What should Claude do?
+            </h2>
+            <p className="mt-1 text-[12.5px] text-fg-3">
+              A ticket key like PROJ-123 starts the ticket workflow in its own
+              worktree.
+            </p>
+          </div>
+        )}
+        <div
+          className="rounded-2xl border border-line bg-surface-2/60 p-1.5 pl-3.5 transition-colors focus-within:border-[var(--ring)]"
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            if (!e.dataTransfer.files.length) return;
+            e.preventDefault();
+            void addFiles([...e.dataTransfer.files]);
+          }}
+        >
+          <PictureStrip
+            files={pictures.files}
+            onRemove={pictures.remove}
+            className="pt-2 pr-2"
+          />
+          <textarea
+            autoFocus={big}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onPaste={(e) => {
+              if (earlyPaste(e)) return;
+              const files = pastedFiles(e);
+              if (!files.length) return;
+              e.preventDefault();
+              void addFiles(files);
+            }}
+            onKeyDown={(e) => {
+              if (sendKey(e)) {
+                e.preventDefault();
+                void go();
+              }
+            }}
+            rows={big ? 2 : 1}
+            placeholder={
+              big
+                ? "Describe the task, or type a ticket key …"
+                : "New session here: task or ticket key …"
+            }
+            className="field-sizing-content block max-h-40 min-h-[34px] w-full resize-none bg-transparent py-2 text-[13.5px] leading-[1.45] text-fg outline-none placeholder:text-fg-3 select-text"
+          />
+          <div className="flex items-center gap-1.5 pt-1 pb-0.5">
+            <div className="flex min-w-0 flex-1 flex-wrap gap-1">
+              {chips.map((r) => (
+                <Hint key={r} label={r}>
+                <button
+                  key={r}
+                  onClick={() => setDir(r)}
+                  className={[
+                    "rounded-full border px-2 py-0.5 text-[11.5px] transition-colors",
+                    r === repo
+                      ? "border-brand/60 bg-brand-soft text-fg"
+                      : "border-line text-fg-3 hover:text-fg-2",
+                  ].join(" ")}
+                >
+                  {base(r)}
+                </button>
+                </Hint>
+              ))}
+              <button
+                onClick={() =>
+                  void window.wusel.pickDir().then((d) => d && setDir(d))
+                }
+                className="flex items-center gap-1 rounded-full border border-dashed border-line px-2 py-0.5 text-[11.5px] text-fg-3 transition-colors hover:border-line-strong hover:text-fg-2"
+              >
+                <FolderOpen size={11} /> Choose folder …
+              </button>
+            </div>
+            <button
+              onClick={() => void go()}
+              disabled={!repo || busy}
+              className="flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-fg text-[var(--bg)] hover:opacity-90 px-3 text-[12.5px] font-medium transition-opacity disabled:opacity-40"
+            >
+              <Play size={12} /> {busy ? "Starting …" : "Start"}
+            </button>
+          </div>
+        </div>
+        {elsewhere.length > 0 && (
+          <div className="mt-4">
+            <div className="mb-1.5 px-1 text-[12px] text-fg-3">
+              Or open a running one
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {elsewhere.map((x) => (
+                <button
+                  key={x.id}
+                  onClick={() => a.activate(paneId, x.id)}
+                  className="flex items-center gap-2 rounded-lg border border-line px-2.5 py-1 text-[12px] text-fg-2 transition-colors hover:border-line-strong hover:text-fg"
+                >
+                  <StatusIcon group={groupOf(x)} size={10} />
+                  {x.key ?? x.name}
+                  <span className="max-w-[160px] truncate text-fg-3">
+                    {a.title(x) ?? base(x.dir)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** While a board card hovers this pane: what dropping it would do. */
+function TicketDropHint({ pane, s }: { pane: Pane; s: Session | undefined }) {
+  const drag = useTicketDrag();
+  const on = drag.key && drag.pane === pane.id;
+  const what = s
+    ? `Add ${drag.key} to this chat as context`
+    : !pane.session
+      ? `Start a session for ${drag.key}`
+      : null;
+  return (
+    <AnimatePresence>
+      {on && what && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="pointer-events-none absolute inset-1.5 z-30 flex items-start justify-center rounded-xl border border-brand/70 bg-brand/[0.08] pt-16"
+        >
+          <span className="rounded-full border border-brand/40 bg-surface px-3 py-1 text-[12px] font-medium text-fg-2 shadow-[var(--shadow-lift)]">
+            {what}
+          </span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/** What a tab shows for its id: a session, a board pane, or a Confluence page. */
+function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
+  const all = useBoards();
+  const x = useExtensions();
+  const pageTitle = usePageTitle(isPage(id) ? id.slice(PAGE.length) : "");
+  if (isPage(id))
+    return (
+      <Tab
+        id={id}
+        pane={pane}
+        a={a}
+        icon={<ConfluenceGlyph size={12} />}
+        label={pageTitle ?? "Confluence"}
+        wide
+      />
+    );
+  if (isTicketTab(id)) {
+    const key = id.slice(TICKET_TAB.length);
+    return (
+      <Tab
+        id={id}
+        pane={pane}
+        a={a}
+        icon={<FileText size={12} />}
+        label={key}
+        keyLike
+        sub={
+          id === pane.session
+            ? (all.boardFor(key)?.issueFor(key)?.summary ?? null)
+            : null
+        }
+        title={`${key} · ${all.boardFor(key)?.issueFor(key)?.summary ?? ""}`}
+      />
+    );
+  }
+  if (isBoardTab(id)) {
+    // One board: "Board", as always. Several: each by its tracker's name.
+    const t = trackerOfBoardTab(id);
+    const name =
+      all.trackers.length > 1
+        ? ((t ? all.boards[t] : all.primary)?.tracker.name ?? "Board")
+        : "Board";
+    return (
+      <Tab
+        id={id}
+        pane={pane}
+        a={a}
+        icon={TOOL[BOARD].icon}
+        label={name}
+        badge={0}
+      />
+    );
+  }
+  const tool = TOOL[id];
+  if (tool) {
+    const extra = id === TICKET ? (all.ticketBoard?.focusKey ?? null) : null;
+    return (
+      <Tab
+        id={id}
+        pane={pane}
+        a={a}
+        icon={tool.icon}
+        label={tool.label}
+        sub={extra}
+        badge={0}
+      />
+    );
+  }
+  if (isSideTab(id)) {
+    const owner = a.sessions[ownerOf(id)];
+    return (
+      <Tab
+        id={id}
+        pane={pane}
+        a={a}
+        icon={<PanelRight size={12} />}
+        label="Panel"
+        sub={owner ? (owner.key ?? owner.name) : null}
+        title={owner ? `Side panel · ${owner.key ?? owner.name}` : "Side panel"}
+        badge={0}
+      />
+    );
+  }
+  const ext = x.panelOf(id);
+  if (ext)
+    return (
+      <Tab
+        id={id}
+        pane={pane}
+        a={a}
+        icon={<ext.Icon size={12} />}
+        label={ext.label}
+        badge={x.unread[ext.id] ?? 0}
+      />
+    );
+  const t = a.sessions[id];
+  if (!t) return null;
+  const g = groupOf(t);
+  const step = stepOf(t);
+  return (
+    <Tab
+      id={id}
+      pane={pane}
+      a={a}
+      icon={<StatusIcon group={g} size={10} />}
+      label={t.key ?? t.name}
+      keyLike={!!t.key}
+      sub={id === pane.session ? (a.title(t) ?? base(t.dir)) : null}
+      step={step}
+      color={COLOR[g]}
+      agents={t.agents ?? 0}
+      title={`${t.key ?? t.name}${a.title(t) ? ` · ${a.title(t)}` : ""} · ${home(t.dir)} · ${LABEL[g]}${step ? ` · ${step.progress} ${step.text}` : ""}`}
+    />
+  );
+}
+
+/**
+ * One tab, the way editors do it: the close button sits in a slot of its own (no text under it), visible on
+ * the active tab and on hover; middle click closes; dragging moves it.
+ */
+function Tab({
+  id,
+  pane,
+  a,
+  icon,
+  label,
+  sub,
+  step = null,
+  keyLike,
+  badge = 0,
+  agents = 0,
+  color = null,
+  title,
+  wide,
+}: {
+  id: string;
+  pane: Pane;
+  a: PaneActions;
+  icon: React.ReactNode;
+  label: string;
+  sub?: string | null;
+  /** The step the session works on: it takes the place of `sub`. */
+  step?: { text: string; progress: string } | null;
+  keyLike?: boolean;
+  badge?: number;
+  agents?: number;
+  color?: string | null;
+  title?: string;
+  wide?: boolean;
+}) {
+  const drag = useDrag();
+  const active = id === pane.session;
+  const session = a.sessions[id];
+  const accounts = useAccounts();
+  const tagged = !!session && (agentOf(session) !== "claude" || !!accountName(session, accounts));
+  return (
+    <ContextMenu modal={false}>
+      {/* The tab shows its label; the tooltip is only for tabs that have more to say. */}
+      <Hint label={title} side="bottom">
+      <ContextMenuTrigger asChild>
+        <motion.div
+          data-tab
+          layout="position"
+          transition={TAB_MOVE}
+          onPointerDown={(e) =>
+            pressToDrag(e, { id, from: pane.id, label, color })
+          }
+          // The middle button closes on auxclick, after the button is up: closing on the press put the empty
+          // pane's text field under the pointer, and X11 pasted the primary selection into it on release.
+          onMouseDown={(e) => {
+            if (isMiddle(e)) e.preventDefault();
+          }}
+          onAuxClick={(e) => {
+            if (!isMiddle(e)) return;
+            e.preventDefault();
+            a.closeTab(pane.id, id);
+          }}
+          onClick={() => !justDragged() && a.activate(pane.id, id)}
+          className={[
+            "group/tab relative flex h-7 min-w-0 shrink cursor-default items-center gap-1.5 rounded-lg pr-1 pl-2.5 transition-[background-color,color,opacity] duration-150",
+            // An account or agent tag gets its own room, so it does not cut the session's name.
+            wide ? "max-w-[260px]" : tagged ? "max-w-[400px]" : "max-w-[320px]",
+            drag?.item.id === id ? "opacity-35" : "",
+            active
+              ? "bg-surface-2 text-fg shadow-[inset_0_0_0_1px_var(--border)]"
+              : "text-fg-3 hover:bg-surface-2/60 hover:text-fg-2",
+          ].join(" ")}
+        >
+          <span
+            className={[
+              "grid shrink-0 place-items-center",
+              active ? "text-fg-2" : "",
+            ].join(" ")}
+          >
+            {icon}
+          </span>
+          <span
+            className={[
+              "text-[12px] font-medium",
+              keyLike ? "shrink-0 whitespace-nowrap" : "min-w-0 truncate",
+            ].join(" ")}
+          >
+            {label}
+          </span>
+          {step ? (
+            <span className="min-w-0 max-w-[200px] truncate text-[11.5px] text-fg-3">
+              <span className="tabular-nums">{step.progress}</span> {step.text}
+            </span>
+          ) : sub && (
+            <span
+              className={[
+                "min-w-0 truncate text-[11.5px] text-fg-3",
+                keyLike
+                  ? "hidden max-w-[170px] @[520px]/pane:inline"
+                  : "font-mono text-[11px]",
+              ].join(" ")}
+            >
+              {sub}
+            </span>
+          )}
+          <AccountTag name={accountName(session, accounts)} />
+          <AgentTag agent={agentOf(session)} />
+          {agents > 0 && (
+            <Hint label={`${agents} subagent${agents > 1 ? "s" : ""} at work`}>
+            <span
+              className="flex shrink-0 items-center gap-0.5 text-[10.5px] font-medium text-[#c48a10] dark:text-[#e9b02c]"
+            >
+              <Bot size={11} />
+              {agents}
+            </span>
+            </Hint>
+          )}
+          {badge > 0 && (
+            <span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
+              {badge}
+            </span>
+          )}
+          <button
+            aria-label="Close tab"
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              a.closeTab(pane.id, id);
+            }}
+            className={[
+              "grid size-5 shrink-0 place-items-center rounded-md text-fg-3 transition-opacity hover:bg-[var(--border)] hover:text-fg",
+              active ? "opacity-70" : "opacity-0 group-hover/tab:opacity-100",
+            ].join(" ")}
+          >
+            <X size={11} />
+          </button>
+        </motion.div>
+      </ContextMenuTrigger>
+      </Hint>
+      <ContextMenuContent>
+        {session && (
+          <>
+            {a.sessionMenu(session)}
+            <ContextMenuSeparator />
+          </>
+        )}
+        <ContextMenuItem onSelect={() => a.closeTab(pane.id, id)}>
+          <X /> Close tab
+        </ContextMenuItem>
+        {pane.tabs.length > 1 && (
+          <ContextMenuItem
+            onSelect={() =>
+              pane.tabs
+                .filter((t) => t !== id)
+                .forEach((t) => a.closeTab(pane.id, t))
+            }
+          >
+            <XCircle /> Close other tabs
+          </ContextMenuItem>
+        )}
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+function Icon({
+  label,
+  onClick,
+  children,
+  on,
+}: {
+  label: string;
+  onClick: () => void;
+  children: React.ReactNode;
+  on?: boolean;
+}) {
+  return (
+    <Hint label={label}>
+      <button
+        aria-label={label}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
+        className={[
+          "grid size-6 place-items-center rounded-md transition-colors hover:bg-surface-2 hover:text-fg",
+          on ? "bg-surface-2 text-fg" : "text-fg-3",
+        ].join(" ")}
+      >
+        {children}
+      </button>
+    </Hint>
+  );
+}

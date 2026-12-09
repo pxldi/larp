@@ -1,0 +1,1194 @@
+// The sessions the daemon keeps: one agent process (Claude Code or Antigravity CLI) per session in its own pty,
+// its status from what only this process reports (hooks and status line given per process), a scrollback buffer
+// for clients that attach later. What differs between the CLIs is behind AgentCli (agent-cli.mts).
+import { randomUUID } from 'node:crypto'
+import { existsSync, watch, writeFileSync } from 'node:fs'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import headless from '@xterm/headless'
+import * as pty from 'node-pty'
+import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } from '../shared/accounts.mts'
+import { type AgentKind, agentOf, isAgentKind } from '../shared/agent-kind.mts'
+import type { DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem } from '../shared/protocol.ts'
+import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
+import {
+  type Approval,
+  askNote,
+  attentionNote,
+  clampMax,
+  delegationText,
+  compactBrief,
+  crewText,
+  DEFAULT_GATES,
+  type Gate,
+  gatesFor,
+  gateMessage,
+  gateHeldNote,
+  gateOpenedNote,
+  HARD_MAX,
+  holdsSlot,
+  kindOf,
+  isDelegation,
+  isSharedGates,
+  lateAnswer,
+  logGate,
+  markRan,
+  mergeGates,
+  type OrchestratorConfig,
+  ORCHESTRATOR_WINDOW,
+  parseGates,
+  parseOrchestratorConfig,
+  parseRepoRules,
+  type RepoRules,
+  renderPrompt,
+  settled,
+  toStart
+} from '../shared/orchestrator.mts'
+import { commonDir, currentBranch, helperFacts, type HelperFacts, pullRequest } from './git.mts'
+import { TaskList } from '../shared/tasks.mts'
+import type { AgentCli, Launch, Role, Signals } from './agent-cli.mts'
+import { agyCli, type AgyOptions } from './agy-cli.mts'
+import { claudeCli, type ClaudeOptions } from './claude-cli.mts'
+import { CONFIG_DIR, SOCKET, STATE } from './state.mts'
+import { follow, parseLines, readLines } from './transcript.mts'
+import { prepare, remove as removeWorktree } from './worktree.mts'
+
+export { STATE }
+const REGISTRY = join(STATE, 'sessions.json')
+const SCROLLBACK = 500_000
+
+export interface Options extends ClaudeOptions, AgyOptions {
+  /** Model alias and effort for new Claude Code sessions on an account without its own. */
+  model: string
+  effort: string
+  /** The `agy models` slug new Antigravity sessions start with; null: agy's own choice. */
+  agyModel?: string | null
+  /** The accounts in config.json, read at every start so an edit needs no restart. */
+  accounts: () => Promise<Account[]>
+  /** Branch and pull request lookups (tests pass fakes; the default asks git and gh). */
+  git?: {
+    branch: (dir: string) => Promise<string | null>
+    pr: (dir: string, branch: string) => Promise<PullRequest | null>
+    facts?: (dir: string, pr: PullRequest | null) => Promise<HelperFacts>
+  }
+  /** When to look for a helper's answer after its turn ended (ms): the Stop hook can run before the transcript has it. */
+  noteDelays?: number[]
+  /** How long a claude process gets to come up before a note is typed into it (ms). */
+  settleMs?: number
+  /** Helper slots an orchestrator gets when its start does not say (default 3). */
+  maxHelpers?: number
+  /** How soon after a helper goes to `attention` its lead gets a note (ms): the screen is read a moment later. */
+  attentionMs?: number
+  /** The orchestrator part of config.json, read when it is needed so a change in Settings applies at once. */
+  orchestrator?: () => Promise<OrchestratorConfig>
+}
+
+/** The crew's notes folder: orchestrator and helpers hand long material over here. */
+export const crewDir = (leadId: string): string => join(STATE, 'crews', leadId)
+
+/** A repository's own gates, standing approvals and merge rule: .wusel/gates.json in the folder a lead starts in. */
+async function repoRules(dir: string): Promise<RepoRules | null> {
+  const file = join(dir, '.wusel', 'gates.json')
+  try {
+    return parseRepoRules(JSON.parse(await readFile(file, 'utf8')), file.replace(homedir(), '~'))
+  } catch {
+    return null
+  }
+}
+
+/** A role prompt: the user's own copy in ~/.config/wusel/prompts/ replaces the one wusel ships. */
+async function template(kind: 'orchestrator' | 'helper'): Promise<string> {
+  const own = await readFile(join(CONFIG_DIR, 'prompts', `${kind}.md`), 'utf8').catch(() => '')
+  return own.trim() ? own : readFile(join(import.meta.dirname, 'prompts', `${kind}.md`), 'utf8')
+}
+
+const sh = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`
+/** A hook command that runs hook.mts against this daemon. */
+const hookCmd = (cmd: string, id: string): string =>
+  `WUSEL_SOCKET=${sh(SOCKET)} ${sh(process.execPath)} --no-warnings ${sh(join(import.meta.dirname, 'hook.mts'))} ${cmd} ${sh(id)}`
+
+/** A helper's ask_lead call polls this often; one that has not polled for this long gave up (answers are typed in). */
+const ASK_POLL_GRACE = 10_000
+
+const NOTE_DELAYS = [300, 1500, 4000]
+/** Open pull requests are looked at again this often, so a merge shows without a new turn. */
+const PR_POLL = 5 * 60_000
+
+/**
+ * An account's config dir as a session stores it: absolute, or null for ~/.claude. Claude Code keeps its main
+ * config in ~/.claude.json only while CLAUDE_CONFIG_DIR is unset (set, it reads <dir>/.claude.json), so the
+ * default login must run without the variable, even when an account names ~/.claude explicitly.
+ */
+export function sessionConfigDir(a: Account, home = homedir()): string | null {
+  const dir = expandHome(a.configDir, home)
+  return dir === join(home, '.claude') ? null : dir
+}
+
+interface Live {
+  pty: pty.IPty
+  buffer: string
+  listeners: Set<(data: string) => void>
+  /** The same screen the user would see, to tell what the session waits for. */
+  term: InstanceType<typeof headless.Terminal>
+  check?: NodeJS.Timeout
+  /** Stops following the task list. */
+  unfollow: () => void
+  /** Reads new lines of the task hook's file. */
+  readTasks: () => void
+  /** When the process started: a claude that just came up may not take typed input yet. */
+  since: number
+  /** What the process showed that bears on its status (agy). */
+  sig: Signals
+  /** Subagent conversations at work, from the hooks (agy). */
+  children: Set<string>
+}
+
+const SETTLE_MS = 4000
+
+/** A clean environment: nothing of whatever started the daemon (e.g. another Claude Code session). */
+export function sessionEnv(base: NodeJS.ProcessEnv, extra: Record<string, string>, s: Pick<Session, 'id' | 'configDir'>): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [k, v] of Object.entries(base))
+    if (v != null && !/^(CLAUDE|ANTHROPIC_|ELECTRON_)/.test(k) && k !== 'CLAUDECODE' && k !== 'NODE_OPTIONS') env[k] = v
+  Object.assign(env, extra)
+  env.TERM = 'xterm-256color'
+  env.COLORTERM = 'truecolor'
+  // The wusel MCP server inside this session knows whose it is (lead and helpers).
+  env.WUSEL_SESSION = s.id
+  // ask_lead blocks for up to 30 minutes; Claude Code drops a stdio MCP call idle for 30 minutes by default.
+  env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = String(35 * 60_000)
+  // Its account's login, settings and transcripts.
+  if (s.configDir) env.CLAUDE_CONFIG_DIR = s.configDir
+  return env
+}
+
+/** A short title from a prompt: its first line, cut at a word near 48 characters. */
+function title(prompt: string): string {
+  const line = prompt.trim().split('\n')[0].replace(/\s+/g, ' ')
+  if (line.length <= 48) return line
+  const cut = line.slice(0, 48)
+  return `${cut.slice(0, cut.lastIndexOf(' ') > 24 ? cut.lastIndexOf(' ') : 48)}…`
+}
+
+export class Sessions {
+  private all: Session[] = []
+  private live = new Map<string, Live>()
+  private opts: Options
+  private emit: (e: DaemonEvent) => void
+  /** Shutting down: sessions end because of us, so they stay marked running and resume on the next start. */
+  private stopping = false
+  private watcher: ReturnType<typeof watch> | null = null
+  /** Notes for leads that could not take them yet: lead id -> helper id -> note (a newer one replaces it). */
+  private notes = new Map<string, Map<string, string>>()
+  /** Helper id -> the time of the answer its lead was last shown through the MCP server (no note for that one). */
+  private shown = new Map<string, string>()
+  /** Branch and pull request lookups in flight, per session. */
+  private gitBusy = new Set<string>()
+  private timers = new Set<NodeJS.Timeout>()
+  private clis: Record<AgentKind, AgentCli>
+  /** Helper id -> when its ask_lead call last looked for an answer. */
+  private askPolls = new Map<string, number>()
+  /** Repository (git common dir) per folder, for the merge gate. */
+  private repos = new Map<string, string>()
+
+  constructor(opts: Options, emit: (e: DaemonEvent) => void) {
+    this.opts = opts
+    this.emit = emit
+    this.clis = { claude: claudeCli(opts), agy: agyCli(opts) }
+  }
+
+  /** The CLI a session runs with. */
+  cli(s: Session): AgentCli {
+    return this.clis[agentOf(s)]
+  }
+
+  async load(): Promise<void> {
+    await mkdir(STATE, { recursive: true })
+    try {
+      this.all = JSON.parse(await readFile(REGISTRY, 'utf8')) as Session[]
+    } catch {
+      this.all = []
+    }
+    // After a daemon restart nothing runs. Sessions that were running when it stopped continue on their own
+    // (claude --resume), so restarting or updating the daemon does not cost a conversation.
+    const resume = this.all.filter((s) => s.running)
+    this.reconcile(await this.opts.accounts().catch(() => []))
+    for (const s of this.all) {
+      s.running = false
+      s.ask = null
+      if (s.queued) continue
+      s.status = await this.readStatus(s.id)
+      s.last = await this.cli(s).lastReply(s).catch(() => null)
+      // Helpers from before notes: what they said so far is not news to their lead.
+      if (s.parent && s.reported === undefined) s.reported = s.last?.at || null
+    }
+    for (const s of resume) await this.resume(s).catch(() => {})
+    // Queued helpers whose slot freed while the daemon was down.
+    for (const s of this.all) if (kindOf(s) === 'orchestrator' && !s.archived) void this.pump(s.id)
+    // Subagents at work, per running session (for the list and the tabs). Unref'd: the server keeps the
+    // daemon alive, and tests that load sessions can end.
+    const agentsPoll = setInterval(() => {
+      for (const s of this.all) {
+        if (!s.running) continue
+        void this.cli(s).runningAgents(s).then((n) => {
+          if (n == null || n === (s.agents ?? 0)) return
+          s.agents = n
+          this.changed(s)
+        })
+      }
+    }, 2500)
+    agentsPoll.unref()
+    // Branches and pull requests, one session after the other (gh is slow), then open pull requests now and then.
+    void (async () => {
+      for (const s of this.all.filter((x) => !x.archived)) await this.refreshGit(s)
+    })()
+    const prPoll = setInterval(() => {
+      void (async () => {
+        for (const s of this.all.filter((x) => !x.archived && (x.pr?.state === 'open' || x.pr?.state === 'draft'))) await this.refreshGit(s)
+      })()
+    }, PR_POLL)
+    prPoll.unref()
+    this.watcher = watch(STATE, (_ev, file) => {
+      const name = file?.toString() ?? ''
+      const st = name.match(/^(.+)\.status$/)?.[1]
+      const ln = name.match(/^(.+)\.line\.json$/)?.[1]
+      const tk = name.match(/^(.+)\.(?:tasks|hooks)\.jsonl$/)?.[1]
+      if (tk) this.live.get(tk)?.readTasks()
+      const s = this.all.find((x) => x.id === (st ?? ln))
+      if (s && st) void this.refreshStatus(s)
+      if (s && ln) void this.refreshLive(s)
+    })
+  }
+
+  private async readStatus(id: string): Promise<Status> {
+    const t = (await readFile(join(STATE, `${id}.status`), 'utf8').catch(() => '')).trim()
+    return t === 'working' || t === 'attention' || t === 'waiting' ? t : 'new'
+  }
+
+  private async refreshStatus(s: Session): Promise<void> {
+    const st = await this.readStatus(s.id)
+    if (st === s.status) return
+    const was = s.status
+    s.status = st
+    s.statusAt = new Date().toISOString()
+    if (st !== 'working') {
+      s.last = await this.cli(s).lastReply(s).catch(() => s.last ?? null)
+      // The Stop hook can run a moment before the answer reaches the transcript: look once more.
+      setTimeout(() => void this.refreshLast(s), 1500)
+    }
+    this.changed(s)
+    // A helper at work again: a note about its previous turn that its lead has not got yet is old news.
+    if (st === 'working' && s.parent) this.dropNotes(s.parent, s.id)
+    // A helper that waits for the user: its lead learns of it, once its screen says what for.
+    if (st === 'attention' && s.parent) {
+      const t = setTimeout(() => {
+        this.timers.delete(t)
+        if (s.status === 'attention' && s.running && this.all.includes(s)) this.queueNote(s, attentionNote(s, s.ask ?? null), 'attention')
+      }, this.opts.attentionMs ?? 800)
+      this.timers.add(t)
+    }
+    if (st === 'waiting') {
+      if (s.parent) void this.noteLead(s, was === 'working')
+      void this.refreshGit(s)
+    }
+    // A lead back at its prompt takes the notes that waited for it.
+    this.flushNotes(s.id)
+  }
+
+  /**
+   * A helper ended its turn: its lead gets a note with the start of its last answer. Only for an answer newer
+   * than the last one reported, so a resume (which marks the session waiting) or a repeated hook sends nothing.
+   * When a turn really ran (`ended`) and no answer can be read from the transcript at all (none reported
+   * yet either), the note says so: otherwise the lead of a helper whose transcript wusel cannot read waits forever.
+   */
+  private async noteLead(s: Session, ended = false): Promise<void> {
+    const since = s.statusAt
+    let unread = false
+    for (const ms of this.opts.noteDelays ?? NOTE_DELAYS) {
+      await new Promise<void>((ok) => {
+        const t = setTimeout(() => {
+          this.timers.delete(t)
+          ok()
+        }, ms)
+        this.timers.add(t)
+      })
+      if (this.stopping || s.status !== 'waiting' || !this.all.includes(s)) return
+      const reply = await this.cli(s).lastReply(s, REPORT_READ).catch(() => null)
+      unread = !reply?.at
+      if (!reply?.at || (s.reported && Date.parse(reply.at) <= Date.parse(s.reported))) continue
+      s.reported = reply.at
+      this.changed(s)
+      // The lead already read this answer (wait_for_helpers and the like were quicker than the transcript).
+      const shown = this.shown.get(s.id)
+      if (shown && Date.parse(shown) >= Date.parse(reply.at)) return
+      this.queueNote(s, reply.text)
+      return
+    }
+    if (!ended || !unread || s.reported || this.stopping || s.status !== 'waiting' || s.statusAt !== since || !this.all.includes(s)) return
+    const shown = this.shown.get(s.id)
+    if (shown && since && Date.parse(shown) >= Date.parse(since)) return
+    s.reported = new Date().toISOString()
+    this.changed(s)
+    this.queueNote(s, null)
+  }
+
+  /**
+   * Queue a note for the helper's lead. `kind`: a finished turn (`text` is the report), or a note already
+   * written (a question, a wait for the user, a gate the user opened). One note per helper and kind.
+   */
+  private queueNote(s: Session, text: string | null, kind: 'report' | 'attention' | 'ask' | 'gate' = 'report'): void {
+    const lead = s.parent && this.find(s.parent)
+    if (!lead || lead.archived) return
+    const queue = this.notes.get(lead.id) ?? new Map<string, string>()
+    queue.set(kind === 'report' ? s.id : `${s.id}:${kind}`, kind === 'report' ? helperNote(s, text) : text!)
+    this.notes.set(lead.id, queue)
+    this.flushNotes(lead.id)
+  }
+
+  /** Notes about a helper that are old news (it works again): its report, its wait for the user. */
+  private dropNotes(leadId: string, helperId: string): void {
+    const q = this.notes.get(leadId)
+    if (!q) return
+    q.delete(helperId)
+    q.delete(`${helperId}:attention`)
+    if (!q.size) this.notes.delete(leadId)
+  }
+
+  /** Type the notes waiting for a lead into it, all in one message, once it can take them (see canDeliver). */
+  private flushNotes(leadId: string): void {
+    const queue = this.notes.get(leadId)
+    if (!queue?.size) return
+    const lead = this.find(leadId)
+    if (!lead || lead.archived) {
+      this.notes.delete(leadId)
+      return
+    }
+    const live = this.live.get(leadId)
+    if (!canDeliver(lead, !!live)) return
+    const wait = live!.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()
+    if (wait > 0) {
+      const t = setTimeout(() => {
+        this.timers.delete(t)
+        this.flushNotes(leadId)
+      }, wait)
+      this.timers.add(t)
+      return
+    }
+    const text = [...queue.values()].join('\n\n')
+    this.notes.delete(leadId)
+    this.say(lead, text)
+  }
+
+  /** Notes still waiting for a lead (for tests and the API). */
+  pendingNotes(leadId: string): string[] {
+    return [...(this.notes.get(leadId)?.values() ?? [])]
+  }
+
+  /**
+   * The lead read where its helpers stand (wusel MCP: sessions, wait_for_helpers, read_session): notes about
+   * helpers that are done since are no news to it any more. `ids`: only these helpers.
+   */
+  seen(leadId: string, ids?: string[]): void {
+    for (const c of this.all) {
+      if (c.parent !== leadId || (ids && !ids.includes(c.id)) || !finished(c)) continue
+      // A note about this answer that is not queued yet (it waits for the transcript) is not sent either.
+      if (c.last?.at) this.shown.set(c.id, c.last.at)
+      this.notes.get(leadId)?.delete(c.id)
+    }
+    const queue = this.notes.get(leadId)
+    if (queue && !queue.size) this.notes.delete(leadId)
+  }
+
+  /** The branch the session's folder is on and its pull request, when either changed. */
+  async refreshGit(s: Session): Promise<void> {
+    if (this.gitBusy.has(s.id)) return
+    this.gitBusy.add(s.id)
+    try {
+      const git = this.opts.git ?? { branch: currentBranch, pr: pullRequest }
+      // A helper without a worktree of its own may make one and move there: its branch is where it works now.
+      const dir = s.cwd && existsSync(s.cwd) ? s.cwd : s.dir
+      const branch = existsSync(dir) ? await git.branch(dir).catch(() => null) : null
+      const pr = branch ? await git.pr(dir, branch).catch(() => s.pr ?? null) : null
+      if (branch === (s.branch ?? null) && JSON.stringify(pr) === JSON.stringify(s.pr ?? null)) return
+      if (!this.all.includes(s)) return
+      s.branch = branch
+      s.pr = pr
+      this.changed(s)
+    } finally {
+      this.gitBusy.delete(s.id)
+    }
+  }
+
+  private async refreshLast(s: Session): Promise<void> {
+    const last = await this.cli(s).lastReply(s).catch(() => null)
+    if (!last || JSON.stringify(last) === JSON.stringify(s.last ?? null)) return
+    s.last = last
+    this.changed(s)
+  }
+
+  /** Model, effort and context as the CLI's status line last reported them. */
+  private async refreshLive(s: Session): Promise<void> {
+    let json: unknown
+    try {
+      json = JSON.parse(await readFile(join(STATE, `${s.id}.line.json`), 'utf8'))
+    } catch {
+      return // being written
+    }
+    const cli = this.cli(s)
+    const line = cli.readLine(json, s)
+    if (line.cwd !== (s.cwd ?? null)) {
+      s.cwd = line.cwd
+      this.changed(s)
+      void this.refreshGit(s)
+    }
+    if (line.agentId && line.agentId !== s.agentId) this.setAgentId(s, line.agentId)
+    if (line.state !== undefined) this.signal(s, { state: line.state, pending: !!line.pending })
+    if (!line.live || JSON.stringify(line.live) === JSON.stringify(s.live ?? null)) return
+    s.live = line.live
+    this.changed(s)
+  }
+
+  /** The CLI's own conversation id became known (agy picks it with the first prompt): resume and transcript need it. */
+  private setAgentId(s: Session, id: string): void {
+    if (!/^[\w-]+$/.test(id)) return
+    s.agentId = id
+    const live = this.live.get(s.id)
+    if (live) live.sig.started = true
+    this.changed(s)
+  }
+
+  /**
+   * Something the process showed changed (status line state, OSC 9, a prompt on screen, subagents). For a CLI
+   * that derives its status from these (agy), the new status goes to the status file, as Claude Code's hooks do.
+   */
+  private signal(s: Session, patch: Partial<Signals>): void {
+    const live = this.live.get(s.id)
+    const cli = this.cli(s)
+    if (!live || !cli.status) return
+    // An OSC 9 note holds until what it was about is over: the agent moved on, or the prompt left the screen.
+    const moved = (patch.state !== undefined && patch.state !== live.sig.state) || (patch.prompt === false && live.sig.prompt)
+    if (moved && !patch.osc) live.sig.osc = null
+    Object.assign(live.sig, patch)
+    const st = cli.status(live.sig, s.status)
+    if (!st || st === s.status) return
+    void writeFile(join(STATE, `${s.id}.status`), st).then(() => this.refreshStatus(s))
+  }
+
+  /** Read the session's screen (a moment after output settles) for a prompt that waits for me. */
+  private checkScreen(s: Session, live: Live): void {
+    clearTimeout(live.check)
+    live.check = setTimeout(() => {
+      const b = live.term.buffer.active
+      const lines: string[] = []
+      for (let y = 0; y < live.term.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '')
+      const p = this.cli(s).readScreen(lines).prompt
+      const ask = p ? { title: p.title, question: p.question, detail: p.body.find((l) => l.trim())?.trim().slice(0, 160) ?? null } : null
+      this.signal(s, { prompt: !!p })
+      if (JSON.stringify(ask) === JSON.stringify(s.ask ?? null)) return
+      s.ask = ask
+      this.changed(s)
+      if (!ask) this.flushNotes(s.id)
+    }, 250)
+  }
+
+  private changed(s: Session): void {
+    void writeFile(REGISTRY, JSON.stringify(this.all, null, 2))
+    this.emit({ type: 'session', session: s })
+  }
+
+  list(): Session[] {
+    return this.all
+  }
+
+  /**
+   * Sessions whose account id is not in the list (renamed, or from before accounts, which ran on ~/.claude)
+   * belong to the account with their config dir, if there is one. The config dir itself never changes.
+   */
+  reconcile(accounts: Account[]): void {
+    for (const s of this.all) {
+      // Accounts are Claude Code logins; other CLIs run on their own.
+      if (agentOf(s) !== 'claude') continue
+      if (s.account && accounts.some((a) => a.id === s.account)) continue
+      const dir = s.configDir ?? null
+      const id = accounts.find((a) => sessionConfigDir(a) === dir)?.id ?? s.account ?? null
+      if (id === s.account && s.configDir !== undefined) continue
+      s.account = id
+      s.configDir = dir
+      this.changed(s)
+    }
+  }
+
+  find(idOrKey: string): Session | undefined {
+    return this.all.find((s) => s.id === idOrKey) ?? this.all.find((s) => s.key === idOrKey)
+  }
+
+
+  setCompactWindow(tokens: number | null): void {
+    this.opts.autoCompactWindow = tokens
+  }
+
+  setDefaults(model: string, effort: string, agyModel: string | null = null): void {
+    this.opts.model = model
+    this.opts.effort = effort
+    this.opts.agyModel = agyModel
+  }
+
+  /** Stop and resume: new settings apply, the conversation goes on. */
+  async restart(s: Session, cols?: number, rows?: number): Promise<Session> {
+    const live = this.live.get(s.id)
+    if (live) {
+      await new Promise<void>((ok) => {
+        live.pty.onExit(() => ok())
+        live.pty.kill()
+        setTimeout(ok, 4000)
+      })
+    }
+    return this.resume(s, cols, rows)
+  }
+
+  private spawn(s: Session, l: Launch, cols = 120, rows = 34): void {
+    const p = pty.spawn(l.command, l.args, { name: 'xterm-256color', cols, rows, cwd: s.dir, env: sessionEnv(process.env, l.env, s) })
+    const term = new headless.Terminal({ cols, rows, scrollback: 0, allowProposedApi: true })
+    const sig: Signals = { state: null, pending: false, osc: null, prompt: false, children: 0, started: !!s.agentId }
+    const live: Live = { pty: p, buffer: '', listeners: new Set(), term, since: Date.now(), sig, children: new Set(), ...this.followTasks(s) }
+    this.live.set(s.id, live)
+    // agy says through OSC 9 that a tool waits for confirmation or that its turn is over.
+    const cli = this.cli(s)
+    if (cli.osc)
+      term.parser.registerOscHandler(9, (text) => {
+        const osc = cli.osc!(text)
+        if (osc) this.signal(s, { osc })
+        return true
+      })
+    s.running = true
+    p.onData((d) => {
+      live.buffer = (live.buffer + d).slice(-SCROLLBACK)
+      for (const l of live.listeners) l(d)
+      term.write(d)
+      this.checkScreen(s, live)
+    })
+    p.onExit(() => {
+      clearTimeout(live.check)
+      live.unfollow()
+      term.dispose()
+      this.live.delete(s.id)
+      s.ask = null
+      if (this.stopping) return
+      s.running = false
+      this.changed(s)
+      if (s.parent) void this.pump(s.parent)
+    })
+    this.changed(s)
+    // A lead that comes back takes the notes that waited for it (once it is up, see flushNotes).
+    this.flushNotes(s.id)
+  }
+
+  /** The session's transcript path, once there is one (agy names it with its first prompt). Null when stopped first. */
+  private async transcriptOf(s: Session, stopped: () => boolean): Promise<string | null> {
+    for (;;) {
+      const path = this.cli(s).transcriptPath(s)
+      if (path || stopped()) return path
+      await new Promise((ok) => setTimeout(ok, 1000))
+    }
+  }
+
+  /** Follow a session's transcript from the start, also one that does not exist yet. */
+  followTranscript(s: Session, onItems: (items: TranscriptItem[]) => void): () => void {
+    let stop = (): void => {}
+    let stopped = false
+    void this.transcriptOf(s, () => stopped).then((path) => {
+      if (path && !stopped) stop = follow(path, onItems, { parser: this.cli(s).parser() })
+    })
+    return () => {
+      stopped = true
+      stop()
+    }
+  }
+
+  /**
+   * The task list for the tab, the list and the chat, and what else the hooks report. The transcript has the
+   * history but Claude Code writes it in batches; the hook file has each call as it happens. History first, so
+   * a new plan replaces an old one in order.
+   */
+  private followTasks(s: Session): { unfollow: () => void; readTasks: () => void } {
+    const cli = this.cli(s)
+    const tasks = new TaskList()
+    const hookFile = cli.hookFile(s)
+    let hookAt = 0
+    let ready = false
+    let stop = (): void => {}
+    let stopped = false
+    const apply = (): void => {
+      const list = tasks.tasks()
+      if (JSON.stringify(list) === JSON.stringify(s.tasks ?? null)) return
+      s.tasks = list
+      this.changed(s)
+    }
+    let reading: Promise<void> = Promise.resolve()
+    const readTasks = (): void => {
+      if (stopped) return
+      reading = reading.then(async () => {
+        const { lines, next } = await readLines(hookFile, hookAt)
+        hookAt = next
+        if (!lines.length || stopped) return
+        for (const l of lines) {
+          const h = cli.readHook(l)
+          if (h.agentId && !s.agentId) this.setAgentId(s, h.agentId)
+          if (h.child) this.children(s, (c) => c.add(h.child!))
+          if (h.idle) this.children(s, (c) => c.clear())
+          if (h.items?.length) early.push(...h.items)
+        }
+        if (ready) flush()
+      })
+    }
+    // Hook items wait for the transcript's history, so they land after it.
+    const early: TranscriptItem[] = []
+    const flush = (): void => {
+      if (!early.length) return
+      tasks.add(early.splice(0))
+      apply()
+    }
+    void (async () => {
+      const path = await this.transcriptOf(s, () => stopped)
+      if (!path || stopped) return
+      // One parser for history and what follows: agy pairs results with the calls before them.
+      const parser = cli.parser()
+      const { lines, next } = await readLines(path)
+      if (stopped) return
+      tasks.add(parseLines(lines, parser))
+      ready = true
+      readTasks()
+      await reading
+      flush()
+      apply()
+      stop = follow(
+        path,
+        (items) => {
+          tasks.add(items)
+          apply()
+        },
+        { from: next, parser }
+      )
+    })().catch(() => {})
+    // fs.watch can miss events: look now and then as well.
+    const poll = setInterval(readTasks, 2000)
+    return {
+      unfollow: () => {
+        stopped = true
+        clearInterval(poll)
+        stop()
+      },
+      readTasks
+    }
+  }
+
+  /** The subagent conversations of an agy session at work: one started, or the whole tree went idle. */
+  private children(s: Session, change: (c: Set<string>) => void): void {
+    const live = this.live.get(s.id)
+    if (!live) return
+    change(live.children)
+    if (live.children.size !== (s.agents ?? 0)) {
+      s.agents = live.children.size
+      this.changed(s)
+    }
+    this.signal(s, { children: live.children.size })
+  }
+
+  async start(req: StartRequest): Promise<Session> {
+    let dir = resolve(req.dir.replace(/^~(?=\/|$)/, homedir()))
+    if (!existsSync(dir)) throw new Error(`no such directory: ${dir}`)
+    const accounts = await this.opts.accounts()
+    this.reconcile(accounts)
+    if (req.account && !accounts.some((a) => a.id === req.account)) throw new Error(`no account "${req.account}" in config.json`)
+    // Helpers run with their lead's CLI unless they ask for another.
+    const parent = req.parent ? this.find(req.parent) : undefined
+    if (req.parent && !parent) throw new Error(`no session ${req.parent}`)
+    if (parent && kindOf(parent) === 'helper') throw new Error('a helper cannot start helpers of its own')
+    const agent: AgentKind = isAgentKind(req.agent) ? req.agent : parent ? agentOf(parent) : 'claude'
+    const orchestrator = !parent && req.kind === 'orchestrator'
+    if (orchestrator && agent !== 'claude') throw new Error('an orchestrator runs Claude Code')
+    const lead = parent && kindOf(parent) === 'orchestrator' ? parent : null
+    if (lead?.delegation === 'subagents-only')
+      throw new Error(`${lead.name} runs with subagents only: start_helper is off for it. Use the Agent tool, or start a lead with helpers.`)
+    const orch = orchestrator || lead ? await this.orch() : null
+    // A plain lead keeps the old rule: at most six helpers at work, no queue.
+    if (parent && !lead && this.helpers(parent).filter((h) => h.running && !h.archived).length >= HARD_MAX)
+      throw new Error(`already ${HARD_MAX} helpers running; wait for some or stop them first`)
+    const after = lead ? (req.after ?? []).map((x) => this.find(x)).filter((x): x is Session => !!x && x.parent === lead.id).map((x) => x.id) : []
+    const account = agent === 'claude' ? pickAccount(accounts, this.all, { ...req, dir }) : null
+    const id = randomUUID()
+    // A session without a ticket is named after what it was asked to do.
+    const fromPrompt = req.prompt && !req.prompt.startsWith('/') ? title(req.prompt) : null
+    const name = req.name ?? req.key ?? fromPrompt ?? dir.split('/').pop()!
+    // A start that names no model gets its account's default, else config.json's (startDefaults).
+    const fallback = agent === 'claude' ? startDefaults({ model: this.opts.model, effort: this.opts.effort, accounts }, account?.id) : null
+    const model = MODEL.test(req.model ?? '') ? req.model! : (fallback?.model ?? (agent === 'agy' ? (this.opts.agyModel ?? null) : null))
+    const effort = EFFORT.test(req.effort ?? '') ? req.effort! : (fallback?.effort ?? null)
+    const base = typeof req.base === 'string' && /^[\w./-]+$/.test(req.base) ? req.base : null
+    const s: Session = {
+      id,
+      key: req.key ?? null,
+      name,
+      dir,
+      prompt: req.prompt ?? null,
+      createdAt: new Date().toISOString(),
+      status: 'new',
+      statusAt: null,
+      running: false,
+      remote: null,
+      worktree: null,
+      parent: req.parent ?? null,
+      account: account?.id ?? null,
+      configDir: account ? sessionConfigDir(account) : null,
+      ...(agent === 'claude' ? {} : { agent, agentId: null }),
+      ...(orchestrator
+        ? {
+            kind: 'orchestrator' as const,
+            maxHelpers: clampMax(req.maxHelpers ?? this.opts.maxHelpers),
+            delegation: isDelegation(req.delegation) ? req.delegation : orch!.delegation,
+            // Read once: a helper that edits the file later does not change its own lead's rules.
+            repoRules: await repoRules(dir)
+          }
+        : {}),
+      ...(parent ? { kind: 'helper' as const } : {}),
+      ...(lead
+        ? {
+            gates: mergeGates(DEFAULT_GATES, lead.repoRules?.gates ?? [], parseGates(req.gates)).map((g) => ({ ...g, open: null })),
+            // Without one from the brief or the repository, config.json's rule applies when the gate is asked.
+            ...((isSharedGates(req.sharedGates) ? req.sharedGates : lead.repoRules?.sharedGates)
+              ? { sharedGates: isSharedGates(req.sharedGates) ? req.sharedGates : lead.repoRules!.sharedGates }
+              : {})
+          }
+        : {})
+    }
+    const queued = { after, model, effort, base, worktree: !!(req.worktree && req.key), title: req.title ?? null }
+    // An orchestrator's helper waits in the queue for what it comes after, or for a free slot.
+    if (lead && (after.some((x) => !settled(this.find(x)!)) || this.helpers(lead).filter(holdsSlot).length >= clampMax(lead.maxHelpers))) {
+      s.queued = queued
+      this.all.unshift(s)
+      this.changed(s)
+      return s
+    }
+    if (queued.worktree) {
+      s.worktree = await prepare(dir, req.key!, req.title, base)
+      s.dir = s.worktree.path
+    }
+    this.all.unshift(s)
+    await this.launch(s, model, effort, req.cols, req.rows)
+    return s
+  }
+
+  /** The process for a new session, with what its kind adds. */
+  private async launch(s: Session, model: string | null, effort: string | null, cols?: number, rows?: number): Promise<void> {
+    this.spawn(s, await this.cli(s).start(s, { model, effort, role: await this.role(s) }), cols, rows)
+  }
+
+  /**
+   * What an orchestrator or a helper gets on every start and resume: its role prompt (rendered into
+   * <STATE>/<id>.prompt.md), the crew's notes folder, its hooks and an orchestrator's smaller compaction window.
+   */
+  async role(s: Session): Promise<Role | null> {
+    const kind = kindOf(s)
+    if (kind === 'plain') return null
+    const leadId = kind === 'orchestrator' ? s.id : s.parent!
+    const lead = this.find(leadId)
+    const notes = crewDir(leadId)
+    await mkdir(notes, { recursive: true })
+    const rendered = renderPrompt(await template(kind), { max: clampMax(lead?.maxHelpers ?? this.opts.maxHelpers), notes })
+    const text = kind === 'orchestrator' ? `${rendered.trimEnd()}\n\n${delegationText(s.delegation ?? 'helpers+subagents')}\n` : rendered
+    const file = join(STATE, `${s.id}.prompt.md`)
+    await writeFile(file, text)
+    const claude = agentOf(s) === 'claude'
+    const window = this.opts.autoCompactWindow ? Math.min(this.opts.autoCompactWindow, ORCHESTRATOR_WINDOW) : ORCHESTRATOR_WINDOW
+    return {
+      prompt: { file, text },
+      addDirs: [notes],
+      hooks:
+        kind === 'orchestrator'
+          ? { preCompact: hookCmd('compact-brief', s.id), afterCompact: hookCmd('crew', s.id) }
+          : claude && s.gates?.length
+            ? { gate: hookCmd('gate', s.id) }
+            : {},
+      window: kind === 'orchestrator' ? window : null,
+      // Helpers start in config.json's mode (default auto), so none waits at a permission prompt at night.
+      mode: kind === 'helper' ? (await this.orch()).helperMode : null
+    }
+  }
+
+  /** Start the queued helpers of a lead that may run now (a slot is free, what they wait for is settled). */
+  async pump(leadId: string): Promise<void> {
+    const lead = this.find(leadId)
+    if (!lead || lead.archived || kindOf(lead) !== 'orchestrator' || this.stopping) return
+    for (const h of toStart(this.helpers(lead), clampMax(lead.maxHelpers))) await this.startQueued(h).catch(() => {})
+  }
+
+  /** A queued helper's process, now (the queue's turn, or "start now" in the crew view). */
+  async startQueued(s: Session): Promise<Session> {
+    const q = s.queued
+    if (!q) return s
+    s.queued = null
+    try {
+      if (q.worktree && s.key) {
+        s.worktree = await prepare(s.dir, s.key, q.title, q.base)
+        s.dir = s.worktree.path
+      }
+      s.createdAt = new Date().toISOString()
+      await this.launch(s, q.model, q.effort)
+    } catch (e) {
+      s.queued = q
+      this.changed(s)
+      throw e
+    }
+    return s
+  }
+
+  // ---- Orchestrator tools ------------------------------------------------------------------------------
+
+  /** A helper's question to its lead: noted to the lead at once; the helper's ask_lead call polls for the answer. */
+  ask(s: Session, question: string, gate: string | null): string {
+    if (!s.parent) throw new Error('only a helper can ask its lead')
+    const q = question.trim().slice(0, 4000)
+    if (!q) throw new Error('question missing')
+    const g = gate && s.gates?.some((x) => x.name === gate) ? gate : gate ? gate.slice(0, 40) : null
+    const id = randomUUID().slice(0, 8)
+    s.asking = { id, question: q, gate: g, at: new Date().toISOString(), answer: null }
+    this.askPolls.set(s.id, Date.now())
+    this.changed(s)
+    const asking = s.asking
+    void (g ? this.standing(s, g).catch(() => null) : Promise.resolve(null)).then((standing) => {
+      // Answered or withdrawn while the config was read: no note.
+      if (s.asking === asking) this.queueNote(s, askNote(s, q, g, standing), 'ask')
+    })
+    return id
+  }
+
+  /** config.json's orchestrator settings (tests pass their own). */
+  async orch(): Promise<OrchestratorConfig> {
+    return this.opts.orchestrator ? this.opts.orchestrator() : parseOrchestratorConfig({})
+  }
+
+  /**
+   * The standing approval for one of a helper's gates: config.json's, else the one in the lead's repository
+   * file as read when the lead started.
+   */
+  async standing(s: Session, gate: string): Promise<{ rule: Approval; source: string } | null> {
+    const own = (await this.orch()).approve[gate]
+    if (own) return { rule: own, source: 'config.json' }
+    const repo = s.parent ? this.find(s.parent)?.repoRules : null
+    const r = repo?.approve[gate]
+    return r ? { rule: r, source: repo!.file } : null
+  }
+
+  /** The answer to a helper's question, once there is one; the question is done then. */
+  pollAsk(s: Session, id: string): { answer: string | null; gone: boolean } {
+    if (s.asking?.id !== id) return { answer: null, gone: true }
+    this.askPolls.set(s.id, Date.now())
+    const answer = s.asking.answer ?? null
+    if (answer != null) {
+      s.asking = null
+      this.changed(s)
+    }
+    return { answer, gone: false }
+  }
+
+  /** The helper's ask_lead call gave up (timeout): a later answer is typed in. */
+  dropAsk(s: Session, id: string): void {
+    if (s.asking?.id !== id) return
+    s.asking = null
+    this.askPolls.delete(s.id)
+    this.changed(s)
+  }
+
+  /**
+   * The lead writes to its helper. While the helper's ask_lead call waits, the text is that call's result;
+   * otherwise it is typed into the helper: as it is for a message (message_helper), marked as the lead's
+   * answer when it answers a question (answer_helper, or a question whose call gave up).
+   */
+  answer(s: Session, text: string, mode: 'answer' | 'message' = 'answer'): 'tool' | 'typed' {
+    const t = text.trim()
+    if (!t) throw new Error('text missing')
+    const asked = !!s.asking
+    const waiting = asked && s.asking!.answer == null && Date.now() - (this.askPolls.get(s.id) ?? 0) < ASK_POLL_GRACE
+    if (s.parent) this.notes.get(s.parent)?.delete(`${s.id}:ask`)
+    if (waiting) {
+      s.asking!.answer = t
+      this.changed(s)
+      return 'tool'
+    }
+    if (asked) {
+      s.asking = null
+      this.changed(s)
+    }
+    this.say(s, asked || mode === 'answer' ? lateAnswer(t) : t)
+    return 'typed'
+  }
+
+  /** The repository a folder belongs to (its git common dir), so two worktrees of one repo count as one. */
+  private async repoOf(s: Session): Promise<string> {
+    const dir = s.cwd && existsSync(s.cwd) ? s.cwd : s.dir
+    const known = this.repos.get(dir)
+    if (known) return known
+    // The git common dir for every folder: a ticket worktree's `repo` is the main checkout's folder, not its .git,
+    // so mixing the two never matched a worktree helper with one in the main checkout.
+    const repo = (await commonDir(dir).catch(() => null)) ?? (s.worktree ? join(s.worktree.repo, '.git') : dir)
+    this.repos.set(dir, repo)
+    return repo
+  }
+
+  /** The hook asks whether a helper's Bash command may run. An open gate lets one command through, then shuts. */
+  async gate(s: Session, command: string): Promise<{ blocked: boolean; message?: string }> {
+    const gates = s.gates ?? []
+    if (!gates.length || !s.parent) return { blocked: false }
+    const mine = await this.repoOf(s)
+    let shared = false
+    for (const o of this.helpers(this.find(s.parent) ?? s)) {
+      if (o.id === s.id || settled(o) || (!o.running && !o.queued)) continue
+      if ((await this.repoOf(o)) === mine) shared = true
+    }
+    const hit = gatesFor(command, gates, shared, s.sharedGates ?? (await this.orch()).sharedGates)
+    if (!hit.length) return { blocked: false }
+    // One open gate must not carry a second gated step chained to it: every gate it runs into must be open.
+    const shut = hit.find((g) => !g.open)
+    if (shut) return { blocked: true, message: gateMessage(shut) }
+    const at = new Date().toISOString()
+    for (const g of hit) {
+      g.open = null
+      s.gateLog = markRan(s.gateLog, g.name, command, at)
+    }
+    this.changed(s)
+    return { blocked: false }
+  }
+
+  /**
+   * Open a helper's gate once. `by` user: a click on a gate card, so the lead gets a note with the user's
+   * words. A helper whose ask_lead waits for this gate gets its answer.
+   */
+  openGate(s: Session, name: string, words: string, by: 'lead' | 'user'): void {
+    const g = s.gates?.find((x) => x.name === name)
+    if (!g) throw new Error(`${s.name} has no gate "${name}"`)
+    const w = words.trim().slice(0, 300)
+    if (!w) throw new Error("the user's words are missing")
+    this.open(s, g, { by, words: w, at: new Date().toISOString() })
+    if (by === 'user') this.queueNote(s, gateOpenedNote(s, name, w), 'gate')
+    if (s.asking && s.asking.gate === name && s.asking.answer == null) this.answer(s, `The gate "${name}" is open for one run. The user said: "${w}"`)
+  }
+
+  private open(s: Session, g: Gate, open: NonNullable<Gate['open']>): void {
+    g.open = open
+    s.gateLog = logGate(s.gateLog, { gate: g.name, by: open.by, words: open.words, at: open.at, ...(open.rule ? { rule: open.rule } : {}) })
+    this.changed(s)
+  }
+
+  /**
+   * The lead opens a gate under a standing approval (config.json or the repository's gates.json), without the
+   * user's words. "ci-green" holds only while the helper's pull request has checks and all of them passed;
+   * wusel looks itself and says what it found.
+   */
+  async openGateByRule(s: Session, name: string): Promise<{ rule: string; source: string; checked: string }> {
+    const g = s.gates?.find((x) => x.name === name)
+    if (!g) throw new Error(`${s.name} has no gate "${name}"`)
+    const st = await this.standing(s, name)
+    if (!st) throw new Error(`no standing approval covers the gate "${name}"; it needs the user's own words`)
+    let checked = 'no check needed'
+    if (st.rule === 'ci-green') {
+      const f = await this.facts(s)
+      const pr = f.pr ?? s.pr ?? null
+      if (!pr) throw new Error(`"${name}" opens on green CI, and ${s.name} has no pull request`)
+      const c = f.checks
+      if (!c || c.passed + c.failed + c.pending === 0) throw new Error(`"${name}" opens on green CI, and PR #${pr.number} has no CI checks`)
+      if (c.failed) throw new Error(`"${name}" opens on green CI, and PR #${pr.number} has ${c.failed} failing: ${c.failing.join(', ')}`)
+      if (c.pending) throw new Error(`"${name}" opens on green CI, and ${c.pending} checks of PR #${pr.number} are still running`)
+      checked = `PR #${pr.number}: ${c.passed} checks passed`
+    }
+    const rule = `${st.rule} (${st.source})`
+    this.open(s, g, { by: 'rule', words: `${name}: ${rule}; ${checked}`, at: new Date().toISOString(), rule })
+    if (s.asking && s.asking.gate === name && s.asking.answer == null)
+      this.answer(s, `The gate "${name}" is open for one run under the standing approval ${rule}.`)
+    return { rule: st.rule, source: st.source, checked }
+  }
+
+  /** A helper's whole last answer, for read_report. */
+  async report(s: Session): Promise<{ text: string | null; at: string | null; chars: number }> {
+    const r = await this.cli(s).lastReply(s, 1_000_000).catch(() => null)
+    return { text: r?.text ?? null, at: r?.at || null, chars: r?.text.length ?? 0 }
+  }
+
+  /** The user said no on a gate card: the gate stays shut, the helper's question gets that answer, the lead a note. */
+  holdGate(s: Session, name: string, words: string): void {
+    if (!s.gates?.some((x) => x.name === name)) throw new Error(`${s.name} has no gate "${name}"`)
+    const w = words.trim().slice(0, 300) || 'Hold'
+    this.queueNote(s, gateHeldNote(s, name, w), 'gate')
+    if (s.asking && s.asking.gate === name && s.asking.answer == null)
+      this.answer(s, `The user holds the gate "${name}": do not run it. The user said: "${w}"`)
+  }
+
+  /** A gate opened for a step the helper never ran does not stay open once its work is checked or set aside. */
+  private shutGates(s: Session): void {
+    for (const g of s.gates ?? []) g.open = null
+  }
+
+  /** The lead checked the helper's report against the source. A queued helper waiting for this one may start. */
+  verify(s: Session, evidence: string): Session {
+    const e = evidence.trim().replace(/\s+/g, ' ').slice(0, 300)
+    if (!e) throw new Error('evidence missing: one line of what you checked')
+    s.verified = { at: new Date().toISOString(), evidence: e }
+    this.shutGates(s)
+    this.changed(s)
+    if (s.parent) void this.pump(s.parent)
+    return s
+  }
+
+  /** Archive one helper: only once verified, or with `force` and a reason the crew view shows. */
+  archiveHelper(s: Session, force = false, reason = ''): Session {
+    if (!s.verified && !(force && reason.trim())) throw new Error(`${s.name} is not verified; verify it first, or pass force with a reason`)
+    if (!s.verified) s.archiveReason = reason.trim().slice(0, 300)
+    this.shutGates(s)
+    this.setArchived(s, true)
+    this.changed(s)
+    if (s.parent) void this.pump(s.parent)
+    return s
+  }
+
+  crew(lead: Session): string {
+    return crewText(lead, this.helpers(lead))
+  }
+
+  compactBrief(lead: Session): string {
+    return compactBrief(lead, this.helpers(lead))
+  }
+
+  /** What wusel sees of a helper's work right now: branch, commits, PR, checks, uncommitted files. */
+  async facts(s: Session): Promise<HelperFacts> {
+    const dir = s.cwd && existsSync(s.cwd) ? s.cwd : s.dir
+    await this.refreshGit(s)
+    return (this.opts.git?.facts ?? helperFacts)(dir, s.pr ?? null)
+  }
+
+  /** `helpers`: archiving or unarchiving a lead does the same to all its helpers (an archived one is stopped). */
+  rename(s: Session, name: string | undefined, key: string | null | undefined, archived?: boolean, helpers = false): Session {
+    if (name?.trim()) s.name = name.trim().slice(0, 80)
+    if (key !== undefined) s.key = key?.trim() || null
+    if (archived !== undefined) {
+      for (const x of helpers ? [s, ...this.helpers(s)] : [s]) {
+        if (x !== s && x.archived === archived) continue
+        this.setArchived(x, archived)
+        if (x !== s) this.changed(x)
+      }
+    }
+    this.changed(s)
+    return s
+  }
+
+  private setArchived(s: Session, on: boolean): void {
+    s.archived = on
+    if (!on) return
+    this.kill(s)
+    this.notes.delete(s.id)
+  }
+
+  helpers(s: Session): Session[] {
+    return this.all.filter((x) => x.parent === s.id)
+  }
+
+  /** Put away the lead's helpers that are done (stopped, or their turn over); ones at work or waiting for the user stay. */
+  archiveFinished(s: Session): Session[] {
+    const done = this.helpers(s).filter((x) => !x.archived && finished(x))
+    for (const x of done) {
+      this.setArchived(x, true)
+      this.changed(x)
+    }
+    return done
+  }
+
+  /** A stopped session continues where it was (claude --resume <id>). */
+  async resume(s: Session, cols?: number, rows?: number): Promise<Session> {
+    if (this.live.has(s.id)) return s
+    // A queued helper never ran: "resume" starts it now, ahead of the queue.
+    if (s.queued) return this.startQueued(s)
+    // A resumed claude sits at its prompt: my turn, whatever the last status was.
+    await writeFile(join(STATE, `${s.id}.status`), 'waiting')
+    // In memory too: at daemon start the file watcher is not up yet, and a lead marked working would hold its notes.
+    s.status = 'waiting'
+    const cli = this.cli(s)
+    const role = await this.role(s)
+    const back = await cli.resume(s, role)
+    if (back) {
+      this.spawn(s, back, cols, rows)
+      return s
+    }
+    // Nothing to resume (agy stopped before its first prompt made a conversation): start it again.
+    await writeFile(join(STATE, `${s.id}.status`), 'new')
+    s.status = 'new'
+    this.spawn(s, await cli.start(s, { model: null, effort: null, role }), cols, rows)
+    return s
+  }
+
+  /** Follow a session's terminal; returns the scrollback so far and a function to stop following. */
+  attach(s: Session, onData: (d: string) => void): { scrollback: string; detach: () => void } | null {
+    const live = this.live.get(s.id)
+    if (!live) return null
+    live.listeners.add(onData)
+    return { scrollback: live.buffer, detach: () => live.listeners.delete(onData) }
+  }
+
+  input(s: Session, d: string): void {
+    this.live.get(s.id)?.pty.write(d)
+  }
+
+  /** A message typed in and sent, as if at the prompt (multi-line text goes in as a paste). */
+  say(s: Session, text: string): void {
+    const live = this.live.get(s.id)
+    if (!live) throw new Error('session is not running')
+    // A process that just came up drops what is typed into it (seen with agy right after a resume).
+    const wait = live.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()
+    if (wait > 0) {
+      const t = setTimeout(() => {
+        this.timers.delete(t)
+        if (this.live.get(s.id) === live) this.say(s, text)
+      }, wait)
+      this.timers.add(t)
+      return
+    }
+    live.pty.write(text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text)
+    // 80 ms is enough for both CLIs (agy took a 4 KB paste with 20 ms).
+    setTimeout(() => live.pty.write('\r'), 80)
+  }
+
+  resize(s: Session, cols: number, rows: number): void {
+    const live = this.live.get(s.id)
+    if (live && cols > 1 && rows > 1) {
+      live.pty.resize(Math.floor(cols), Math.floor(rows))
+      live.term.resize(Math.floor(cols), Math.floor(rows))
+    }
+  }
+
+  kill(s: Session): void {
+    this.live.get(s.id)?.pty.kill()
+  }
+
+  async remove(s: Session, withWorktree = false): Promise<void> {
+    // The worktree first: if it has uncommitted work, nothing is removed.
+    if (withWorktree && s.worktree?.created) {
+      const others = this.all.some((x) => x.id !== s.id && x.worktree?.path === s.worktree!.path)
+      if (!others) await removeWorktree(s.worktree)
+    }
+    this.kill(s)
+    this.all = this.all.filter((x) => x.id !== s.id)
+    this.notes.delete(s.id)
+    this.shown.delete(s.id)
+    this.askPolls.delete(s.id)
+    if (s.parent) for (const k of ['', ':attention', ':ask', ':gate']) this.notes.get(s.parent)?.delete(`${s.id}${k}`)
+    for (const f of [...this.cli(s).files(s), join(STATE, `${s.id}.prompt.md`)]) await rm(f, { recursive: true, force: true })
+    await writeFile(REGISTRY, JSON.stringify(this.all, null, 2))
+    this.emit({ type: 'removed', id: s.id })
+  }
+
+  stopAll(): void {
+    this.stopping = true
+    this.watcher?.close()
+    for (const t of this.timers) clearTimeout(t)
+    writeFileSync(REGISTRY, JSON.stringify(this.all, null, 2))
+    for (const l of this.live.values()) l.pty.kill()
+  }
+}

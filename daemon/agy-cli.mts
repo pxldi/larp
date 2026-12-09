@@ -1,0 +1,183 @@
+// Antigravity CLI (agy) behind AgentCli. agy picks the conversation id itself with the first prompt, so a
+// session learns it from the status line or the SessionStart hook. Per process it takes settings only through
+// --settings (status line, OSC 9 notifications, trusted folders); hooks and MCP servers it reads from a
+// workspace's .agents/ folder, so each session gets its own folder under wusel's state dir, added with
+// --add-dir. The status comes from the status line (agent_state, tool_confirmation_pending), OSC 9 ("needs tool
+// confirmation", "ready for input"), a prompt on the screen, and the subagents the hooks report.
+import { existsSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { agyModeArgs } from '../shared/orchestrator.mts'
+import type { Session, Status } from '../shared/protocol.ts'
+import { readAgyScreen } from '../shared/agy-screen.mts'
+import type { AgentCli, HookInfo, Role, Signals } from './agent-cli.mts'
+import type { AgyLine } from './agy-line.mts'
+import { followAgyAgents } from './agy-agents.mts'
+import { agyLastReply, agyParser, agyTranscriptPath, isConversationId } from './agy-transcript.mts'
+import { STATE } from './state.mts'
+
+export interface AgyOptions {
+  /** The agy executable (default ~/.local/bin/agy). */
+  agy?: string
+  /** agy's data folder with brain/ and conversations/ (default ~/.gemini/antigravity-cli). */
+  agyData?: string
+  /** Extra arguments for every agy process. */
+  agyArgs?: string[]
+  /** The wusel MCP server, as a stdio server entry; null or missing: none. */
+  mcp?: { command: string; args: string[]; env: Record<string, string> } | null
+}
+
+export const agyPath = (o: AgyOptions): string => o.agy ?? join(homedir(), '.local/bin/agy')
+const dataOf = (o: AgyOptions): string => o.agyData ?? join(homedir(), '.gemini/antigravity-cli')
+
+/** The session's own workspace folder (passed with --add-dir): .agents/hooks.json and .agents/mcp_config.json. */
+export const addDirOf = (id: string): string => join(STATE, 'agy', id)
+
+/** The status from what agy shows; null keeps the one there is. */
+export function agyStatus(sig: Signals, current: Status): Status | null {
+  if (sig.pending || sig.prompt || sig.osc === 'attention') return 'attention'
+  if (sig.state === 'working' || sig.state === 'tool_use') return 'working'
+  const over = sig.osc === 'ready' || (sig.state === 'idle' && sig.started)
+  // A subagent still at work keeps the turn going, even with the lead agent idle.
+  if (sig.children > 0) return over || current === 'working' ? 'working' : null
+  return over ? 'waiting' : null
+}
+
+export function agyOsc(text: string): Signals['osc'] {
+  if (/needs (tool )?confirmation/i.test(text)) return 'attention'
+  if (/ready for input/i.test(text)) return 'ready'
+  return null
+}
+
+type Payload = {
+  hookEventName?: string
+  conversationId?: string
+  rootConversationId?: string
+  fullyIdle?: boolean
+  toolCall?: { id?: string; name?: string; args?: Record<string, unknown> }
+}
+
+export function agyHook(line: string): HookInfo {
+  let p: Payload
+  try {
+    p = JSON.parse(line) as Payload
+  } catch {
+    return {}
+  }
+  const conv = typeof p.conversationId === 'string' ? p.conversationId : ''
+  const root = typeof p.rootConversationId === 'string' ? p.rootConversationId : conv
+  if (!conv) return {}
+  const own = conv === root
+  if (p.hookEventName === 'SessionStart') return own ? { agentId: conv } : { child: conv }
+  // A subagent's own Stop says little: its background command may still run and its answer is still to come.
+  // fullyIdle is about the whole tree, whichever conversation stopped.
+  if (p.hookEventName === 'Stop') return typeof p.fullyIdle === 'boolean' ? { idle: p.fullyIdle } : {}
+  // The task list, live: agy writes the transcript row before its tools run, but the hook is quicker still.
+  if (p.hookEventName === 'PreToolUse' && own && p.toolCall?.name === 'update_steps' && p.toolCall.args)
+    return {
+      items: [{ k: 'tool', id: `hook:${p.toolCall.id ?? ''}`, at: '', name: 'update_steps', tool: 'update_steps', summary: '', args: p.toolCall.args }]
+    }
+  return {}
+}
+
+/**
+ * Writes what one agy process needs: --settings file and the --add-dir folder with hooks and the MCP server.
+ * `model`: the model to come back with on a resume. agy resumes on its global default (settings.json `model`,
+ * which /model in any agy session rewrites), so the one this session last ran goes in its own settings.
+ */
+async function prepare(s: Session, o: AgyOptions, model?: string | null): Promise<{ settings: string; addDir: string }> {
+  const addDir = addDirOf(s.id)
+  await mkdir(join(addDir, '.agents'), { recursive: true })
+  const hookFile = join(STATE, `${s.id}.hooks.jsonl`)
+  const hook = { type: 'command', command: `{ tr -d '\\n'; echo; } >> '${hookFile}'`, timeout: 5 }
+  // Keyed by a name of its own, as agy's hooks.json has it.
+  const hooks = { wusel: { SessionStart: [hook], Stop: [hook], PreToolUse: [{ matcher: 'update_steps', hooks: [hook] }] } }
+  await writeFile(join(addDir, '.agents', 'hooks.json'), JSON.stringify(hooks, null, 1))
+  await writeFile(join(addDir, '.agents', 'mcp_config.json'), JSON.stringify({ mcpServers: o.mcp ? { wusel: o.mcp } : {} }, null, 1))
+  const line = join(STATE, `${s.id}.line.json`)
+  const settings = {
+    statusLine: { type: 'command', command: `'${process.execPath}' --no-warnings '${join(import.meta.dirname, 'agy-line.mts')}' '${line}'` },
+    notifications: true,
+    // The folder the session was started in, and its own: an untrusted folder makes agy run the first prompt
+    // with the hook folder as its only workspace, before the trust question is answered.
+    trustedWorkspaces: [s.dir, addDir],
+    ...(model ? { model } : {})
+  }
+  const file = join(STATE, `${s.id}.agy-settings.json`)
+  await writeFile(file, JSON.stringify(settings))
+  return { settings: file, addDir }
+}
+
+export function agyCli(o: AgyOptions): AgentCli {
+  const path = (s: Session): string | null => (s.agentId ? agyTranscriptPath(dataOf(o), s.agentId) : null)
+  const base = async (s: Session, role?: Role | null, model?: string | null): Promise<string[]> => {
+    const { settings, addDir } = await prepare(s, o, model)
+    return [
+      ...(o.agyArgs ?? []),
+      '--settings',
+      settings,
+      '--add-dir',
+      addDir,
+      ...(role?.addDirs ?? []).flatMap((d) => ['--add-dir', d]),
+      // A helper's permission mode, as close as agy has it (agyModeArgs).
+      ...agyModeArgs(role?.mode)
+    ]
+  }
+  return {
+    kind: 'agy',
+    async start(s, { model, effort, role }) {
+      const args = await base(s, role)
+      if (model) args.push('--model', model)
+      if (effort) args.push('--effort', effort)
+      // agy takes no appended system prompt: a helper's rules go before its brief in the first prompt.
+      const first = role?.prompt && s.prompt ? `${role.prompt.text.trim()}\n\n---\n\n${s.prompt}` : s.prompt
+      if (first) args.push('-i', first)
+      return { command: agyPath(o), args, env: {} }
+    },
+    async resume(s, role) {
+      if (!s.agentId) return null
+      // The status line's model name ("Gemini 4 Hydrogen (Low)") is what agy keeps in settings.json itself.
+      const model = s.live?.modelName || null
+      return { command: agyPath(o), args: [...(await base(s, role, model)), '--conversation', s.agentId], env: {} }
+    },
+    transcriptPath: path,
+    parser: (p) => agyParser({ sidechain: p?.sidechain }),
+    lastReply: (s, raw) => agyLastReply(path(s), raw),
+    // Counted from the hooks (SessionStart and Stop of each subagent conversation).
+    runningAgents: async () => null,
+    followAgents: (s, onItems) => followAgyAgents(dataOf(o), () => s.agentId ?? null, onItems),
+    // Only a subagent of this session: agy lists them in brain/<parent>/.system_generated/subagents/.
+    agentFile: (s, agentId) =>
+      s.agentId && isConversationId(agentId) && existsSync(join(dataOf(o), 'brain', s.agentId, '.system_generated', 'subagents', `${agentId}.json`))
+        ? agyTranscriptPath(dataOf(o), agentId)
+        : null,
+    readScreen: readAgyScreen,
+    readLine(json, s) {
+      const j = (json ?? {}) as Partial<AgyLine>
+      const now = j.workspace?.current_dir ?? null
+      const size = j.context_window?.context_window_size ?? 0
+      const used = j.context_window?.used_percentage ?? 0
+      return {
+        cwd: now && now !== s.dir ? now : null,
+        agentId: j.conversation_id || null,
+        state: j.agent_state ?? null,
+        pending: j.tool_confirmation_pending === true,
+        live: j.model?.id
+          ? {
+              model: j.model.id,
+              modelName: j.model.id,
+              effort: j.model.effort ?? null,
+              context: Math.round((size * used) / 100 / 1000) * 1000,
+              window: size
+            }
+          : null
+      }
+    },
+    hookFile: (s) => join(STATE, `${s.id}.hooks.jsonl`),
+    readHook: agyHook,
+    status: agyStatus,
+    osc: agyOsc,
+    files: (s) => [...['status', 'agy-settings.json', 'hooks.jsonl', 'line.json'].map((f) => join(STATE, `${s.id}.${f}`)), addDirOf(s.id)]
+  }
+}

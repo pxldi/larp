@@ -1,0 +1,101 @@
+// The branch a session's folder is on and that branch's pull request, for the sidebar. Both fail quietly:
+// a folder outside git, a repo that is not on GitHub or a missing `gh` just show nothing.
+import { execFile } from 'node:child_process'
+import type { HelperFacts, PullRequest } from '../shared/protocol.ts'
+
+export type { HelperFacts }
+
+/** `anyExit`: keep the output of a command that exits non-zero on purpose (`gh pr checks` with failing checks). */
+function run(cmd: string, args: string[], cwd: string, timeout: number, anyExit = false): Promise<string | null> {
+  return new Promise((ok) => {
+    execFile(cmd, args, { cwd, timeout, env: { ...process.env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' } }, (err, out) =>
+      ok(err && !(anyExit && out?.trim()) ? null : out.trim())
+    )
+  })
+}
+
+export async function currentBranch(dir: string): Promise<string | null> {
+  return (await run('git', ['symbolic-ref', '--short', '-q', 'HEAD'], dir, 3000)) || null
+}
+
+/** Branches that are the trunk, not work: no pull request lookup for them. */
+export const TRUNK = new Set(['main', 'master', 'develop', 'trunk'])
+
+/** gh's answer as wusel keeps it. */
+export function toPullRequest(j: { number?: number; url?: string; state?: string; isDraft?: boolean }): PullRequest | null {
+  if (typeof j.number !== 'number' || typeof j.url !== 'string') return null
+  const st = (j.state ?? '').toUpperCase()
+  const state = st === 'MERGED' ? 'merged' : st === 'CLOSED' ? 'closed' : j.isDraft ? 'draft' : 'open'
+  return { number: j.number, url: j.url, state }
+}
+
+export async function pullRequest(dir: string, branch: string): Promise<PullRequest | null> {
+  if (TRUNK.has(branch)) return null
+  const out = await run('gh', ['pr', 'view', branch, '--json', 'number,url,state,isDraft'], dir, 10_000)
+  if (!out) return null
+  try {
+    return toPullRequest(JSON.parse(out))
+  } catch {
+    return null
+  }
+}
+
+/** The repository a folder belongs to: its git common dir, the same for every worktree of one repo. */
+export async function commonDir(dir: string): Promise<string | null> {
+  const out = await run('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], dir, 3000)
+  return out || null
+}
+
+/** What wusel observes of a helper's work, as facts an orchestrator checks a report against. */
+
+type Check = { name?: string; state?: string; bucket?: string }
+
+/** gh's checks as counts. `bucket` is gh's own grouping (pass, fail, pending, skipping, cancel). */
+export function summarizeChecks(list: Check[]): HelperFacts['checks'] {
+  const out = { passed: 0, failed: 0, pending: 0, failing: [] as string[] }
+  for (const c of list) {
+    const b = (c.bucket ?? c.state ?? '').toLowerCase()
+    if (b === 'pass' || b === 'success') out.passed++
+    else if (b === 'fail' || b === 'failure' || b === 'error' || b === 'cancel' || b === 'cancelled') {
+      out.failed++
+      if (c.name) out.failing.push(c.name)
+    } else if (b === 'pending' || b === 'queued' || b === 'in_progress') out.pending++
+  }
+  return out
+}
+
+export async function helperFacts(dir: string, pr: PullRequest | null): Promise<HelperFacts> {
+  const branch = await currentBranch(dir)
+  const lastCommit = await run('git', ['log', '-1', '--format=%h %s'], dir, 3000)
+  const trunk = (await run('git', ['rev-parse', '--abbrev-ref', 'origin/HEAD'], dir, 3000)) ?? 'origin/main'
+  const counts = await run('git', ['rev-list', '--left-right', '--count', `${trunk}...HEAD`], dir, 5000)
+  const [behind, ahead] = counts ? counts.split(/\s+/).map(Number) : [null, null]
+  const status = await run('git', ['status', '--porcelain'], dir, 5000)
+  let checks: HelperFacts['checks'] = null
+  let mergeable: string | null = null
+  if (pr) {
+    const c = await run('gh', ['pr', 'checks', String(pr.number), '--json', 'name,state,bucket'], dir, 15_000, true)
+    try {
+      checks = c ? summarizeChecks(JSON.parse(c) as Check[]) : null
+    } catch {
+      checks = null
+    }
+    const m = await run('gh', ['pr', 'view', String(pr.number), '--json', 'mergeable,mergeStateStatus'], dir, 10_000)
+    try {
+      const j = m ? (JSON.parse(m) as { mergeable?: string; mergeStateStatus?: string }) : null
+      mergeable = j ? [j.mergeable, j.mergeStateStatus].filter(Boolean).join(' · ') : null
+    } catch {
+      mergeable = null
+    }
+  }
+  return {
+    branch,
+    lastCommit: lastCommit || null,
+    behind: Number.isFinite(behind) ? behind : null,
+    ahead: Number.isFinite(ahead) ? ahead : null,
+    uncommitted: status == null ? null : status ? status.split('\n').length : 0,
+    pr,
+    checks,
+    mergeable
+  }
+}

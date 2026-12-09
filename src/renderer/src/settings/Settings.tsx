@@ -1,0 +1,542 @@
+// The settings: a dialog with the sections on the left and the chosen one on the right. The look-and-feel
+// sections are in look.tsx; the setup ones reuse the setup steps' bodies, without the blobs and the step
+// buttons. Everything saves as soon as it changes (accounts have a Save, as names are typed). A dialog keeps the sessions in view and closes with Escape, as the
+// palette and New session do.
+import { Bell, Bot, FolderGit2, Info, KanbanSquare, MessageSquareText, Network, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, X } from 'lucide-react'
+import { type ComponentType, type ReactNode, useEffect, useState } from 'react'
+import type { AppInfo } from '../../../../shared/app'
+import type { DaemonConfig } from '../../../../shared/protocol'
+import { type Account, startDefaults } from '../../../../shared/accounts.mts'
+import type { Approval, Delegation, HelperMode, SharedGates } from '../../../../shared/orchestrator.mts'
+import type { TrackerInfo, TrackerList } from '../../../../shared/board'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Hint } from '@/components/ui/tooltip'
+import { COMPACT, ModelMenu, Seg } from '@/components/ComposerMenus'
+import { AgyModelMenu, useAgentList } from '@/components/AgentBits'
+import { reloadAccounts } from '@/lib/accounts'
+import { cn } from '@/lib/utils'
+import { AddBoards } from '../setup/boards'
+import { Badge, BadgeBone, Bone, Btn, Command, errText, ErrorText, Head, Row, RowBone } from '../setup/parts'
+import { remember, remembered } from '../setup/memo'
+import { AccountsList, AgentsBody, ProjectsBody, RESTART_DAEMON, SessionsBody, preloadAgents, useAccountsEditor, useAgentChecks, useFadeIn } from '../setup/step-bodies'
+import { openSetup } from '../setup/store'
+import { closeSettings, type SectionId, useSettingsOpen } from './store'
+import { Board, General, Notifications, Sessions, type SettingsProps, Sidebar } from './look'
+import { Group, Item } from './ui'
+
+export type { SettingsProps }
+
+type Section = { id: SectionId; label: string; Icon: ComponentType<{ size?: number }>; title: string; text: string }
+
+const LOOK: Section[] = [
+  { id: 'general', label: 'General', Icon: SlidersHorizontal, title: 'General', text: 'How wusel looks.' },
+  { id: 'sidebar', label: 'Sidebar', Icon: PanelLeft, title: 'Sidebar', text: 'The list of sessions on the left.' },
+  { id: 'chat', label: 'Sessions', Icon: MessageSquareText, title: 'Sessions', text: 'How a session shows: its chat, the composer and the terminal.' },
+  { id: 'board', label: 'Board', Icon: SquareKanban, title: 'Board', text: 'What the cards and columns show, and how a ticket opens.' },
+  { id: 'notifications', label: 'Notifications', Icon: Bell, title: 'Notifications', text: 'What wusel tells the desktop while you are in another window.' }
+]
+const SETUP: Section[] = [
+  {
+    id: 'agents',
+    label: 'Agents',
+    Icon: Bot,
+    title: 'Agents',
+    text: 'The programs sessions run and whether they are signed in, and what new sessions start with.'
+  },
+  {
+    id: 'orchestrator',
+    label: 'Orchestrator',
+    Icon: Network,
+    title: 'Orchestrator',
+    text: 'How a lead runs its helpers: the mode they start in, what it may hand off, and which gated steps need no answer from you.'
+  },
+  {
+    id: 'accounts',
+    label: 'Accounts',
+    Icon: Users,
+    title: 'Claude Code accounts',
+    text: 'Each login lives in its own config dir. Name the ones sessions may run on; wusel picks the one last used in a repo.'
+  },
+  { id: 'projects', label: 'Projects', Icon: FolderGit2, title: 'Projects', text: 'New sessions offer the git repos in these folders, most recently used first.' },
+  { id: 'boards', label: 'Boards', Icon: KanbanSquare, title: 'Boards', text: 'The schnipsel and Jira boards wusel shows next to the sessions.' },
+  {
+    id: 'sessions',
+    label: 'Session tools',
+    Icon: Plug,
+    title: 'schnipsel in every session',
+    text: "Sessions get schnipsel's tools (cards, comments, moves) through wusel, signed in as you. This is a login of its own, named “wusel sessions” in schnipsel's Connected apps."
+  }
+]
+const ABOUT: Section = { id: 'about', label: 'About', Icon: Info, title: 'About wusel', text: 'This app, the daemon that runs the sessions, and where their files are.' }
+const SECTIONS = [...LOOK, ...SETUP, ABOUT]
+
+export function Settings(p: SettingsProps) {
+  const open = useSettingsOpen()
+  // The last section stays while the dialog fades out.
+  const [section, setSection] = useState<SectionId>('general')
+  useEffect(() => {
+    if (open) setSection(open)
+    if (open) preloadAgents()
+  }, [open])
+  const s = SECTIONS.find((x) => x.id === section)!
+  return (
+    <Dialog open={!!open} onOpenChange={(o) => !o && closeSettings()}>
+      <DialogContent
+        showCloseButton={false}
+        aria-describedby={undefined}
+        data-settings
+        className="h-[min(640px,calc(100vh-4rem))] w-[880px] max-w-[calc(100vw-2rem)] grid-cols-[196px_minmax(0,1fr)] gap-0 overflow-hidden rounded-2xl border-line-strong bg-surface p-0 shadow-[var(--shadow-lift)] sm:max-w-[880px]"
+      >
+        <nav className="flex min-h-0 flex-col gap-0.5 overflow-y-auto border-r border-line bg-surface-2/50 p-2">
+          <DialogTitle className="px-2.5 pt-2.5 pb-3 text-[13px] font-semibold tracking-[-0.01em] text-fg">Settings</DialogTitle>
+          {LOOK.map((x) => (
+            <NavItem key={x.id} s={x} on={x.id === section} pick={setSection} />
+          ))}
+          <div className="mt-3 mb-1 px-2.5 text-[11px] font-medium text-fg-3">Setup</div>
+          {SETUP.map((x) => (
+            <NavItem key={x.id} s={x} on={x.id === section} pick={setSection} />
+          ))}
+          <div className="mt-auto">
+            <NavItem s={ABOUT} on={section === 'about'} pick={setSection} />
+          </div>
+        </nav>
+        <div className="relative flex min-h-0 flex-col">
+          <Hint label="Close" keys={['Esc']} side="bottom">
+            <button
+              onClick={closeSettings}
+              aria-label="Close"
+              className="absolute top-3.5 right-3.5 z-10 grid size-7 place-items-center rounded-md text-fg-3 transition-colors outline-none hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            >
+              <X size={15} />
+            </button>
+          </Hint>
+          {/* A key per section: each starts fresh (its own polls and drafts) when it shows. */}
+          <div key={section} data-settings-body className="min-h-0 flex-1 overflow-y-auto px-7 pt-6 pb-7">
+            <div className="pr-8">
+              <Head title={s.title}>{s.text}</Head>
+            </div>
+            {section === 'general' && <General {...p} />}
+            {section === 'sidebar' && <Sidebar {...p} />}
+            {section === 'chat' && <Sessions />}
+            {section === 'board' && <Board />}
+            {section === 'notifications' && <Notifications />}
+            {section === 'agents' && <Agents />}
+            {section === 'orchestrator' && <Orchestrator />}
+            {section === 'accounts' && <Accounts />}
+            {section === 'projects' && <ProjectsBody all />}
+            {section === 'boards' && <Boards />}
+            {section === 'sessions' && <SessionsBody />}
+            {section === 'about' && <About />}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function NavItem({ s, on, pick }: { s: Section; on: boolean; pick: (id: SectionId) => void }) {
+  return (
+    <button
+      onClick={() => pick(s.id)}
+      data-section={s.id}
+      aria-current={on ? 'page' : undefined}
+      className={cn(
+        'flex h-8 w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[12.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--ring)]',
+        on ? 'bg-surface text-fg shadow-[var(--shadow-card)]' : 'text-fg-2 hover:bg-hover hover:text-fg'
+      )}
+    >
+      <span className={on ? 'text-brand' : 'text-fg-3'}>
+        <s.Icon size={14} />
+      </span>
+      {s.label}
+    </button>
+  )
+}
+
+// ---- Agents
+
+/** A model menu's stand-in while the config or agy's models load: as tall and about as wide as the menu. */
+const MenuBone = () => <span aria-hidden className="skel block h-9 w-[150px] rounded-lg" />
+
+function Agents() {
+  const [cfg, setCfgState] = useState<DaemonConfig | null>(() => remembered<DaemonConfig>('config'))
+  const [error, setError] = useState<string | null>(null)
+  const checks = useAgentChecks()
+  const daemonAgents = useAgentList()
+  const agy = daemonAgents?.find((a) => a.kind === 'agy')
+  // The setup check finds agy in a moment; the daemon's list waits for `agy models`, which takes seconds. Once
+  // the daemon has answered, its list decides: one that cannot run agy gets no menu for it.
+  const agyFound = daemonAgents ? !!agy?.installed : !!checks[0]?.find((a) => a.kind === 'agy')?.found
+  const setCfg = (c: DaemonConfig): void => setCfgState(remember('config', c))
+  useEffect(() => {
+    void window.wusel.config().then(setCfg, (e) => setError(errText(e)))
+  }, [])
+  const change = (c: Partial<DaemonConfig> | { accounts: AccountPatch[] }): void => {
+    setError(null)
+    void window.wusel.setConfig(c as Partial<DaemonConfig>).then(setCfg, (e) => setError(errText(e)))
+  }
+  /** An account's own model and effort, or none (it follows the default again). */
+  const own = (id: string, v: { model: string; effort: string } | null): void => {
+    if (cfg) change({ accounts: cfg.accounts.map((a) => (a.id === id ? { ...a, model: v?.model ?? null, effort: v?.effort ?? null } : a)) })
+  }
+  const several = (cfg?.accounts.length ?? 0) > 1
+  return (
+    <>
+      <AgentsBody checks={checks} />
+      <Group title="New Claude Code sessions" className="mt-4">
+        <Item
+          label="Model and effort"
+          text={several ? 'For accounts without their own (below). New session can pick others for one session.' : 'What a session starts with; New session can pick others for one session.'}
+        >
+          {cfg ? (
+            <ModelMenu model={cfg.model} effort={cfg.effort} onModel={(model) => change({ model })} onEffort={(effort) => change({ effort })} bordered />
+          ) : (
+            <MenuBone />
+          )}
+        </Item>
+        {cfg &&
+          several &&
+          cfg.accounts.map((a) => {
+            const mine = !!(a.model || a.effort)
+            const d = startDefaults(cfg, a.id)
+            return (
+              <Item key={a.id} label={a.name} text={mine ? <>Its own. <ResetLink onClick={() => own(a.id, null)} /></> : 'Same as above.'}>
+                <div className={cn('transition-opacity', !mine && 'opacity-60 hover:opacity-100')}>
+                  <ModelMenu
+                    model={d.model}
+                    effort={d.effort}
+                    onModel={(model) => own(a.id, { ...d, model })}
+                    onEffort={(effort) => own(a.id, { ...d, effort })}
+                    bordered
+                  />
+                </div>
+              </Item>
+            )
+          })}
+        <Item
+          label="Auto-compact at"
+          text={
+            cfg?.autoCompactWindow === null
+              ? "Claude Code's default: on 1M models it compacts near 367k."
+              : 'Compacts shortly before this many tokens. New and resumed sessions use it.'
+          }
+        >
+          <div className="w-[228px]">
+            <Seg options={COMPACT} value={cfg ? cfg.autoCompactWindow : undefined} onChange={(v) => change({ autoCompactWindow: v })} />
+          </div>
+        </Item>
+      </Group>
+      {agyFound && (
+        <Group title="New Antigravity sessions">
+          <Item label="Model" text="Antigravity runs on its own login. Its models carry the effort in their name.">
+            {cfg && agy?.installed ? (
+              <span className="fade-in">
+                <AgyModelMenu models={agy.models} model={cfg.agyModel} onModel={(agyModel) => change({ agyModel })} />
+              </span>
+            ) : (
+              <MenuBone />
+            )}
+          </Item>
+        </Group>
+      )}
+      {error && <div className="mt-2"><ErrorText>{error}</ErrorText></div>}
+    </>
+  )
+}
+
+// ---- Orchestrator
+
+const MODES: { v: HelperMode; label: string }[] = [
+  { v: 'auto', label: 'Auto' },
+  { v: 'acceptEdits', label: 'Accept edits' },
+  { v: 'manual', label: 'Ask' },
+  { v: 'bypassPermissions', label: 'Bypass' }
+]
+const MODE_TEXT: Record<HelperMode, string> = {
+  auto: 'Claude Code’s auto mode approves or blocks each action itself, so no helper waits for a click at night. Gates still stop merges, pushes to main and deploys.',
+  acceptEdits: 'File edits run without asking; commands still ask. A helper can wait at a prompt until you answer.',
+  manual: 'Every edit and command asks, as in a session of your own. Helpers wait for you.',
+  bypassPermissions: 'Nothing asks. Only gates stop a step.',
+  dontAsk: 'Anything not allowed in its settings is refused without asking.',
+  plan: 'Helpers only plan and change nothing.'
+}
+const DELEGATION: { v: Delegation; label: string }[] = [
+  { v: 'helpers+subagents', label: 'Both' },
+  { v: 'subagents-only', label: 'Subagents' },
+  { v: 'helpers-only', label: 'Helpers' }
+]
+const DELEGATION_TEXT: Record<Delegation, string> = {
+  'helpers+subagents': 'Subagents for short pieces the lead needs in its turn (search, read, review); helpers for work that ends in a branch or PR.',
+  'subagents-only': 'No helper sessions: the lead works with Claude Code’s own subagents. wusel refuses start_helper.',
+  'helpers-only': 'The lead is told not to use subagents; everything larger goes to a helper.'
+}
+const SHARED: { v: SharedGates; label: string }[] = [
+  { v: 'when-shared', label: 'When shared' },
+  { v: 'always', label: 'Always' },
+  { v: 'off', label: 'Off' }
+]
+const SHARED_TEXT: Record<SharedGates, string> = {
+  'when-shared': 'A helper asks before it merges while another helper works in the same repository.',
+  always: 'A helper always asks before it merges.',
+  off: 'Merges are not gated. Helpers work in their own worktrees.'
+}
+const APPROVE: { v: Approval | null; label: string }[] = [
+  { v: null, label: 'Ask me' },
+  { v: 'ci-green', label: 'CI green' },
+  { v: 'always', label: 'Always' }
+]
+
+function Orchestrator() {
+  const [cfg, setCfgState] = useState<DaemonConfig | null>(() => remembered<DaemonConfig>('config'))
+  const [error, setError] = useState<string | null>(null)
+  const setCfg = (c: DaemonConfig): void => setCfgState(remember('config', c))
+  useEffect(() => {
+    void window.wusel.config().then(setCfg, (e) => setError(errText(e)))
+  }, [])
+  const change = (c: Record<string, unknown>): void => {
+    setError(null)
+    void window.wusel.setConfig(c as Partial<DaemonConfig>).then(setCfg, (e) => setError(errText(e)))
+  }
+  const mode = cfg?.helperMode
+  const merge = cfg ? (cfg.approve?.merge ?? null) : undefined
+  return (
+    <>
+      <Group title="Helpers">
+        <Item label="Start in" text={mode ? MODE_TEXT[mode] : ' '}>
+          <div data-helper-mode className="w-[340px]">
+            <Seg options={MODES} value={mode} onChange={(helperMode) => change({ helperMode })} />
+          </div>
+        </Item>
+        <Item label="Hands off to" text={cfg?.delegation ? DELEGATION_TEXT[cfg.delegation] : ' '}>
+          <div data-delegation className="w-[300px]">
+            <Seg options={DELEGATION} value={cfg?.delegation} onChange={(delegation) => change({ delegation })} />
+          </div>
+        </Item>
+      </Group>
+      <Group title="Merges">
+        <Item label="Merge gate" text={cfg?.sharedGates ? SHARED_TEXT[cfg.sharedGates] : ' '}>
+          <div data-shared-gates className="w-[300px]">
+            <Seg options={SHARED} value={cfg?.sharedGates} onChange={(sharedGates) => change({ sharedGates })} />
+          </div>
+        </Item>
+        <Item
+          label="Open without asking"
+          text={
+            merge === 'ci-green'
+              ? 'The lead may open a merge gate once the PR’s checks all passed; wusel checks them itself. The crew view shows each one.'
+              : merge === 'always'
+                ? 'The lead may open every merge gate without your words. The crew view shows each one.'
+                : 'The lead opens a merge gate only on your words.'
+          }
+        >
+          <div data-approve-merge className="w-[300px]">
+            <Seg options={APPROVE} value={merge} onChange={(v) => change({ approve: { merge: v } })} />
+          </div>
+        </Item>
+      </Group>
+      <p className="mt-3 text-[11.5px] leading-relaxed text-fg-3">
+        A repository can add gates and approvals of its own in <code className="font-mono text-[11px]">.wusel/gates.json</code>, read when a lead starts there. The mode applies whenever a helper starts or resumes, the hand-off to leads started from now on, the rest at once.
+      </p>
+      {error && <div className="mt-2"><ErrorText>{error}</ErrorText></div>}
+    </>
+  )
+}
+
+/** What the Agents section sends for an account: null clears its own model or effort. */
+type AccountPatch = Omit<Account, 'model' | 'effort'> & { model?: string | null; effort?: string | null }
+
+const ResetLink = ({ onClick }: { onClick: () => void }) => (
+  <button onClick={onClick} className="font-medium text-fg-2 underline-offset-2 hover:text-fg hover:underline">
+    Use the default
+  </button>
+)
+
+// ---- Accounts
+
+function Accounts() {
+  const ed = useAccountsEditor()
+  return (
+    <>
+      <AccountsList ed={ed} />
+      <div className="mt-4 flex items-center gap-2 border-t border-line pt-4">
+        <span className="text-[11.5px] text-fg-3">{ed.dirty ? 'Not saved yet.' : 'Saved in config.json. Running sessions keep their account.'}</span>
+        <div className="ml-auto flex items-center gap-2">
+          {ed.dirty && (
+            <Btn kind="ghost" onClick={ed.reset}>
+              Undo
+            </Btn>
+          )}
+          <Btn kind="primary" disabled={!ed.dirty || ed.busy} onClick={() => void ed.save().then((ok) => void (ok && reloadAccounts()))}>
+            Save
+          </Btn>
+        </div>
+      </div>
+    </>
+  )
+}
+
+// ---- Boards
+
+function Boards() {
+  const [list, setListState] = useState<TrackerList | null>(() => remembered<TrackerList>('trackers'))
+  const fade = useFadeIn(!!list)
+  useEffect(() => {
+    const setList = (l: TrackerList): void => setListState(remember('trackers', l))
+    void window.board.trackers().then(setList)
+    return window.board.onTrackers(setList)
+  }, [])
+  const trackers = list?.trackers ?? []
+  return (
+    <>
+      {list?.error && <ErrorText>{list.error}</ErrorText>}
+      {!list && <RowBone icon name="Garden Shed" line="schnipsel · kanban.example.com" />}
+      {trackers.length > 0 && (
+        <div className={cn('space-y-2', fade)}>
+          {trackers.map((t) => (
+            <BoardRow key={t.id} t={t} />
+          ))}
+        </div>
+      )}
+      {list && !trackers.length && !list.error && (
+        <div className="rounded-xl border border-dashed border-line-strong px-3.5 py-3 text-[12px] text-fg-3">No board yet. Add one below.</div>
+      )}
+      <h3 className="mt-6 mb-2 text-[11.5px] font-medium text-fg-3">Add a board</h3>
+      <AddBoards />
+    </>
+  )
+}
+
+function BoardRow({ t }: { t: TrackerInfo }) {
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const jira = t.kind === 'jira'
+  const where = jira ? 'Jira' : t.kind === 'schnipsel' ? 'schnipsel' : null
+  return (
+    <Row>
+      <div className="flex items-center gap-3">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-fg-2">
+          {jira ? <KanbanSquare size={15} /> : <SquareKanban size={15} />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 text-[13px] font-medium text-fg">
+            {t.name}
+            {t.prefixes.length > 0 && <span className="font-mono text-[11px] font-normal text-fg-3">{t.prefixes.join(' ')}</span>}
+          </div>
+          <div className="truncate font-mono text-[11px] text-fg-3">{[where ?? t.kind, t.site.replace(/^https?:\/\//, '')].filter(Boolean).join(' · ')}</div>
+        </div>
+        {where &&
+          (confirm ? (
+            <div className="flex items-center gap-1.5">
+              <Btn kind="ghost" className="h-7 px-2 text-[11.5px]" onClick={() => setConfirm(false)} disabled={busy}>
+                Cancel
+              </Btn>
+              <Btn
+                kind="danger"
+                className="h-7 px-2.5 text-[11.5px]"
+                autoFocus
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true)
+                  setError(null)
+                  try {
+                    await window.board.remove(t.id)
+                  } catch (e) {
+                    setError(errText(e))
+                    setBusy(false)
+                  }
+                }}
+              >
+                Remove
+              </Btn>
+            </div>
+          ) : (
+            <Btn kind="ghost" className="h-7 px-2 text-[11.5px]" onClick={() => setConfirm(true)}>
+              Remove…
+            </Btn>
+          ))}
+      </div>
+      {confirm && !error && (
+        <p className="mt-2 pl-11 text-[11.5px] leading-relaxed text-fg-3">
+          Its tab closes and wusel forgets its login. The board itself stays in {where}.
+        </p>
+      )}
+      {error && (
+        <div className="mt-2 pl-11">
+          <ErrorText>{error}</ErrorText>
+        </div>
+      )}
+    </Row>
+  )
+}
+
+// ---- About
+
+function About() {
+  const [info, setInfo] = useState<AppInfo | null>(() => remembered<AppInfo>('app-info'))
+  useEffect(() => {
+    void window.wusel.appInfo().then((i) => setInfo(remember('app-info', i)), () => setInfo(null))
+  }, [])
+  const d = info?.daemon
+  const fade = useFadeIn(!!info)
+  /** A value, or a grey stand-in of about its size while the app asks the daemon. */
+  const or = (v: ReactNode, bone: string): ReactNode => (info ? <span className={fade}>{v}</span> : <Bone>{bone}</Bone>)
+  return (
+    <>
+      <Group>
+        <Item label="wusel" text={or(`Electron ${info?.electron}`, 'Electron 45.6.1')}>
+          <span className="font-mono text-[12.5px] text-fg tabular-nums">{or(info?.version, '0.1.0')}</span>
+        </Item>
+        <Item
+          label="Daemon"
+          text={
+            !d
+              ? or(null, 'Runs the sessions, up since 12/8/2026, 10:00:00 PM.')
+              : !d.up
+                ? 'Not running. The app starts it when it starts.'
+                : d.version
+                  ? `Runs the sessions${d.startedAt ? `, up since ${new Date(d.startedAt).toLocaleString()}` : ''}.`
+                  : 'Older than this app. Restart it when no session is busy; sessions come back on their own.'
+          }
+        >
+          {!info && <BadgeBone width={56} />}
+          {d && (
+            <span className={fade}>
+              {d.up ? d.version ? <Badge tone="ok">{d.version}</Badge> : <Badge tone="warn">Restart needed</Badge> : <Badge tone="off">Offline</Badge>}
+            </span>
+          )}
+        </Item>
+        {d?.up && !d.version && (
+          <div className="px-3.5 py-3">
+            <Command text={RESTART_DAEMON} />
+          </div>
+        )}
+        <Item label="Socket" text={<span className="font-mono select-text">{or(d?.socket, '/run/user/1000/wusel.sock')}</span>} />
+        <Item label="Config folder" text={<span className="font-mono select-text">{or(info?.configDir, '/home/you/.config/wusel')}</span>}>
+          <Btn className="h-7 px-2.5 text-[11.5px]" onClick={() => window.wusel.openConfigDir()}>
+            Open
+          </Btn>
+        </Item>
+      </Group>
+      <Group title="Setup">
+        <Item label="Run setup again" text="The first-start steps, one after the other: agents, accounts, projects, boards, sessions.">
+          <Btn
+            className="h-7 px-2.5 text-[11.5px]"
+            onClick={() => {
+              // The dialog lets go of focus first; the setup comes in over the app once it has closed.
+              closeSettings()
+              setTimeout(() => openSetup(), 180)
+            }}
+          >
+            Run setup
+          </Btn>
+        </Item>
+      </Group>
+      <div className="mt-6 flex items-center gap-1">
+        <Btn kind="ghost" className="h-7 px-2 text-[11.5px]" onClick={() => window.wusel.openExternal('https://github.com/pxldi/wusel')}>
+          Source on GitHub
+        </Btn>
+      </div>
+    </>
+  )
+}

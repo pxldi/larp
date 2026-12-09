@@ -1,0 +1,609 @@
+/* The office pane. Poses are CSS animations on SVG parts, keyed off data-pose on each desk, so a pose change
+   is one attribute and nothing re-renders per frame. data-paused (window hidden) stops them all; data-still
+   (reduced motion) leaves every pose as a still picture. */
+
+.office {
+  --o-floor: #eeedf0;
+  --o-tile: rgb(15 16 20 / 0.035);
+  --o-wall: #f3f1ee;
+  --o-wall-line: rgb(15 16 20 / 0.06);
+  --o-sky: linear-gradient(#cfe0f7, #eef3fb);
+  --o-sky-flat: #dce8f8;
+  --o-desk-top: #e7ddd0;
+  --o-desk-front: #d8cab8;
+  --o-desk-edge: rgb(80 60 40 / 0.18);
+  --o-chair: #b9bcc6;
+  --o-chair-dark: #a3a7b2;
+  --o-rug: rgb(194 96 63 / 0.07);
+  --o-rug-edge: rgb(194 96 63 / 0.16);
+  --o-screen: #1b1c20;
+  --o-laptop: #cfd2d9;
+  --o-laptop-edge: #aeb2bc;
+  --o-paper: #ffffff;
+  --o-shadow: rgb(16 17 20 / 0.08);
+  --o-bubble: #ffffff;
+  --o-bubble-edge: rgb(15 16 20 / 0.12);
+  --o-green: #3fae78;
+  --o-yellow: #e9b02c;
+  --o-tick: #c98a12;
+  --o-ink-line: rgb(15 16 20 / 0.45);
+  --o-paper-edge: rgb(15 16 20 / 0.22);
+  --o-blob-y: 0px;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--o-floor);
+}
+:root.dark .office {
+  --o-floor: #111214;
+  --o-tile: rgb(255 255 255 / 0.022);
+  --o-wall: #17181b;
+  --o-wall-line: rgb(255 255 255 / 0.05);
+  --o-sky: linear-gradient(#141c33, #26304d);
+  --o-sky-flat: #26304d;
+  --o-desk-top: #3a332c;
+  --o-desk-front: #2c2722;
+  --o-desk-edge: rgb(0 0 0 / 0.35);
+  --o-chair: #3b3d45;
+  --o-chair-dark: #30323a;
+  --o-rug: rgb(224 138 101 / 0.07);
+  --o-rug-edge: rgb(224 138 101 / 0.14);
+  --o-screen: #0b0c0e;
+  --o-laptop: #4a4d56;
+  --o-laptop-edge: #383a42;
+  --o-paper: #e9e7e2;
+  --o-shadow: rgb(0 0 0 / 0.35);
+  --o-bubble: #24252a;
+  --o-bubble-edge: rgb(255 255 255 / 0.1);
+  --o-tick: #e9b02c;
+  --o-ink-line: rgb(255 255 255 / 0.5);
+  --o-paper-edge: rgb(0 0 0 / 0.4);
+}
+
+/* ── Wall ─────────────────────────────────────────────────────────────── */
+.o-wall {
+  position: relative;
+  flex: none;
+  height: 64px;
+  background: var(--o-wall);
+  border-bottom: 3px solid var(--o-wall-line);
+  display: flex;
+  align-items: flex-end;
+  gap: 22px;
+  padding: 0 22px;
+  overflow: hidden;
+}
+/* A narrow office keeps one window. */
+@container pane (width < 640px) {
+  .o-window + .o-clock + .o-window {
+    display: none;
+  }
+}
+.o-window {
+  flex: 0 1 92px;
+  min-width: 0;
+  height: 40px;
+  margin-bottom: 10px;
+  border-radius: 6px;
+  background: var(--o-sky);
+  box-shadow: inset 0 0 0 3px var(--o-wall), inset 0 0 0 4px var(--o-wall-line);
+  position: relative;
+  overflow: hidden;
+}
+.o-window::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 49%, var(--o-wall) 49%, var(--o-wall) 51%, transparent 51%);
+}
+.o-cloud {
+  position: absolute;
+  top: 9px;
+  width: 22px;
+  height: 7px;
+  border-radius: 99px;
+  background: rgb(255 255 255 / 0.85);
+  animation: o-drift 38s linear infinite;
+}
+:root.dark .o-cloud {
+  width: 2px;
+  height: 2px;
+  background: #fff;
+  box-shadow: 14px 8px 0 #fff, 30px -2px 0 rgb(255 255 255 / 0.6), 52px 12px 0 #fff;
+  animation: o-twinkle 4s ease-in-out infinite;
+}
+.o-clock {
+  width: 34px;
+  height: 34px;
+  margin-bottom: 14px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--o-wall-line), var(--shadow-card);
+  position: relative;
+}
+.o-hand {
+  position: absolute;
+  left: calc(50% - 1px);
+  bottom: 50%;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--text);
+  transform-origin: 50% 100%;
+  transform: rotate(var(--a));
+  animation: o-spin var(--t) linear infinite;
+}
+.o-legend {
+  margin-left: auto;
+  margin-bottom: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 2px;
+  column-gap: 12px;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+/* ── Floor ────────────────────────────────────────────────────────────── */
+.o-floor {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  background-color: var(--o-floor);
+  background-image: linear-gradient(var(--o-tile) 1px, transparent 1px), linear-gradient(90deg, var(--o-tile) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+.o-floor[data-pannable] {
+  cursor: grab;
+}
+.o-floor[data-dragging],
+.o-floor[data-dragging] .o-desk {
+  cursor: grabbing;
+}
+/* Everything on the floor; pan.ts moves it. */
+.o-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 18px;
+  will-change: transform;
+}
+.o-pod {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 18px;
+}
+.o-pod[data-team] {
+  padding: 10px 12px 4px;
+  border-radius: 22px;
+  background: var(--o-rug);
+  box-shadow: inset 0 0 0 1.5px var(--o-rug-edge);
+}
+.o-empty {
+  align-self: center;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* ── A desk ───────────────────────────────────────────────────────────── */
+.o-desk {
+  position: relative;
+  width: var(--desk, 180px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border-radius: 14px;
+  outline: none;
+  cursor: pointer;
+}
+.o-desk:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+.o-desk[data-walking] {
+  z-index: 5;
+}
+.o-scene {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 200 / 170;
+}
+.o-scene > svg,
+.o-blob {
+  position: absolute;
+}
+.o-scene > svg {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.o-blob {
+  left: 25%;
+  top: 0;
+  width: 50%;
+  height: 76.47%;
+  z-index: 1;
+  will-change: transform;
+}
+.o-blob > svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.o-front {
+  z-index: 2;
+}
+.o-blob[data-up] {
+  z-index: 3;
+}
+.o-hands {
+  z-index: 1;
+}
+.o-name {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 18px;
+  color: var(--text-2);
+}
+.o-name span:last-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.o-desk:hover .o-name {
+  color: var(--text);
+}
+.o-desk:hover .o-body-shape {
+  filter: brightness(1.06);
+}
+
+/* SVG parts turn and scale around their own box. */
+.o-mover,
+.o-breathe,
+.o-bob,
+.o-gaze,
+.o-eye,
+.o-arm,
+.o-ping,
+.o-key-l,
+.o-key-r,
+.o-steam,
+.o-scroll,
+.o-globe,
+.o-z,
+.o-chair {
+  transform-box: fill-box;
+}
+
+/* Everything that belongs to one pose is hidden unless the desk is in it. */
+.o-only {
+  display: none;
+}
+.o-desk[data-pose='type'] .o-type,
+.o-desk[data-pose='read'] .o-rest,
+.o-desk[data-pose='web'] .o-rest,
+.o-desk[data-pose='web'] .o-web,
+.o-desk[data-pose='command'] .o-rest,
+.o-desk[data-pose='think'] .o-rest,
+.o-desk[data-pose='think'] .o-think,
+.o-desk[data-pose='hand'] .o-hand-up,
+.o-desk[data-pose='hand'] .o-alert,
+.o-desk[data-pose='ask'] .o-hand-up,
+.o-desk[data-pose='ask'] .o-asking,
+.o-desk[data-pose='sleepy'] .o-sleepy,
+.o-desk[data-pose='turn'] .o-turn,
+.o-desk[data-pose='turn'] .o-rest,
+.o-desk[data-pose='read'] .o-paper,
+.o-desk[data-pose='command'] .o-term,
+.o-desk[data-pose='web'] .o-net,
+.o-desk[data-pose='queued'] .o-queued,
+.o-desk[data-pose='type'] .o-work,
+.o-desk[data-pose='read'] .o-work,
+.o-desk[data-pose='command'] .o-work,
+.o-desk[data-pose='think'] .o-work,
+.o-desk[data-pose='web'] .o-work {
+  display: inline;
+}
+/* Nobody at the desk. */
+.o-desk[data-pose='gone'] .o-blob,
+.o-desk[data-pose='queued'] .o-blob {
+  display: none;
+}
+/* Faded as one layer, so the chair does not show through the desk. On the light floor half opacity washed it
+   out, so there it keeps more of itself and loses its colour instead. */
+.o-desk[data-pose='gone'] .o-scene {
+  opacity: 0.78;
+  filter: grayscale(0.85);
+}
+:root.dark .o-desk[data-pose='gone'] .o-scene {
+  opacity: 0.5;
+  filter: none;
+}
+.o-closed,
+.o-desk[data-pose='gone'] .o-lid {
+  display: none;
+}
+.o-desk[data-pose='gone'] .o-closed {
+  display: inline;
+}
+.o-desk[data-pose='gone'] .o-chair {
+  transform: translate(14px, 4px) rotate(8deg);
+}
+.o-desk[data-pose='queued'] .o-chair {
+  opacity: 0.45;
+}
+/* Away at a helper's desk: no hands on the keyboard, no bubbles. */
+.o-desk[data-walking] .o-hands,
+.o-desk[data-walking] .o-over {
+  display: none;
+}
+.o-desk[data-talking] .o-talk {
+  display: inline;
+}
+.o-desk[data-pose='web'] .o-logo {
+  display: none;
+}
+
+/* The laptop's light on the face: screen white at work, terminal green for a command, yellow when it needs
+   you, none on its turn. */
+.o-desk {
+  --o-light: #eafcff;
+}
+.o-desk[data-pose='command'] {
+  --o-light: var(--o-green);
+}
+.o-desk[data-group='attention'] {
+  --o-light: var(--o-yellow);
+}
+.o-light {
+  opacity: 0;
+  transition: opacity 400ms;
+}
+.o-desk[data-group='working'] .o-light {
+  opacity: 0.9;
+}
+.o-desk[data-group='attention'] .o-light {
+  opacity: 1;
+}
+.o-desk[data-walking] .o-light {
+  opacity: 0;
+}
+
+/* ── Motion ───────────────────────────────────────────────────────────── */
+.o-breathe {
+  transform-origin: 50% 100%;
+  animation: o-breathe 2.8s ease-in-out infinite;
+  animation-delay: var(--d, 0s);
+}
+.o-desk[data-pose='sleepy'] .o-breathe {
+  animation-duration: 4.4s;
+}
+.o-eye {
+  transform-origin: 50% 50%;
+  animation: o-blink 5.2s infinite;
+  animation-delay: var(--d, 0s);
+}
+.o-desk[data-pose='sleepy'] .o-eye {
+  transform: scaleY(0.18);
+  animation: none;
+}
+.o-gaze {
+  transition: transform 300ms cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+.o-desk[data-pose='type'] .o-gaze {
+  transform: translate(0, 2.5px);
+}
+.o-desk[data-pose='command'] .o-gaze {
+  transform: translate(0, 2.5px);
+}
+.o-desk[data-pose='command'] .o-light {
+  animation: o-flicker 1.1s steps(2) infinite;
+}
+.o-desk[data-pose='web'] .o-gaze {
+  transform: translate(-1.5px, 1.5px);
+}
+.o-desk[data-pose='read'] .o-gaze {
+  transform: translate(-3px, 1.5px);
+}
+/* Its turn: looking out of the desk, at the user. */
+.o-desk[data-pose='turn'] .o-gaze {
+  transform: translate(0, 1.5px);
+}
+.o-desk[data-pose='think'] .o-gaze {
+  transform: translate(3px, -3px);
+}
+.o-desk[data-pose='hand'] .o-gaze,
+.o-desk[data-pose='ask'] .o-gaze {
+  transform: translate(2px, -2px);
+}
+.o-desk[data-pose='read'] .o-gaze {
+  animation: o-scan 1.8s ease-in-out infinite;
+}
+.o-desk[data-visited] .o-gaze {
+  transform: translate(4px, -1px);
+}
+.o-desk[data-walking] .o-gaze {
+  transform: translate(-3px, 0);
+}
+.o-desk[data-pose='type'] .o-bob {
+  animation: o-bob 0.34s ease-in-out infinite alternate;
+}
+.o-key-l {
+  animation: o-key 0.26s ease-in-out infinite alternate;
+}
+.o-key-r {
+  animation: o-key 0.26s ease-in-out infinite alternate-reverse;
+}
+.o-scroll {
+  animation: o-scroll 2.6s ease-in-out infinite;
+}
+.o-globe {
+  animation: o-globe 2s linear infinite;
+}
+.o-cursor {
+  animation: o-blinkCursor 1s steps(1) infinite;
+}
+.o-taps {
+  animation: o-taps 0.52s steps(1) infinite;
+}
+.o-taps + .o-taps {
+  animation-delay: 0.26s;
+}
+.o-dot {
+  animation: o-dot 1.4s ease-in-out infinite;
+}
+.o-dot:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.o-dot:nth-child(3) {
+  animation-delay: 0.4s;
+}
+.o-z {
+  animation: o-z 3s ease-in infinite;
+  opacity: 0;
+}
+.o-z:nth-child(2) {
+  animation-delay: 1s;
+}
+.o-z:nth-child(3) {
+  animation-delay: 2s;
+}
+.o-arm {
+  transform-origin: 0% 100%;
+  animation: o-waveArm 0.9s ease-in-out infinite alternate;
+}
+.o-ping {
+  transform-origin: 50% 50%;
+  animation: o-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+.o-steam {
+  animation: o-steam 2.4s ease-out infinite;
+  opacity: 0;
+}
+.o-steam + .o-steam {
+  animation-delay: 1.2s;
+}
+.o-desk[data-visited] .o-breathe {
+  animation: o-nod 0.7s ease-in-out 2;
+}
+.o-walk {
+  transform-origin: 50% 100%;
+  animation: o-hop 0.36s ease-in-out infinite;
+}
+
+@keyframes o-breathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.025, 0.97); }
+}
+@keyframes o-blink {
+  0%, 94%, 100% { transform: scaleY(1); }
+  96% { transform: scaleY(0.1); }
+}
+@keyframes o-scan {
+  0%, 100% { transform: translate(-4px, 1px); }
+  50% { transform: translate(-1.5px, 2.5px); }
+}
+@keyframes o-bob {
+  from { transform: translateY(0); }
+  to { transform: translateY(1.2px); }
+}
+@keyframes o-key {
+  from { transform: translateY(-2.2px); }
+  to { transform: translateY(0.6px); }
+}
+@keyframes o-flicker {
+  50% { opacity: 0.65; }
+}
+@keyframes o-scroll {
+  0%, 70%, 100% { transform: translateY(0); }
+  78%, 92% { transform: translateY(-1.6px); }
+  85% { transform: translateY(0.4px); }
+}
+@keyframes o-globe {
+  0%, 100% { transform: scaleX(1); }
+  50% { transform: scaleX(0.15); }
+}
+@keyframes o-blinkCursor {
+  50% { opacity: 0; }
+}
+@keyframes o-taps {
+  50% { opacity: 0.2; }
+}
+@keyframes o-dot {
+  0%, 100% { opacity: 0.25; }
+  40% { opacity: 1; }
+}
+@keyframes o-z {
+  0% { opacity: 0; transform: translate(0, 4px); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: translate(6px, -10px); }
+}
+@keyframes o-waveArm {
+  from { transform: rotate(-6deg); }
+  to { transform: rotate(8deg); }
+}
+@keyframes o-ping {
+  0% { transform: scale(1); opacity: 0.6; }
+  80%, 100% { transform: scale(1.7); opacity: 0; }
+}
+@keyframes o-steam {
+  0% { opacity: 0; transform: translate(0, 0); }
+  30% { opacity: 0.6; }
+  100% { opacity: 0; transform: translate(2px, -9px); }
+}
+@keyframes o-nod {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  40% { transform: translateY(3px) scale(1.04, 0.94); }
+}
+@keyframes o-hop {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  15% { transform: translateY(0) scale(1.08, 0.9); }
+  50% { transform: translateY(-9%) scale(0.95, 1.06); }
+  85% { transform: translateY(0) scale(1.06, 0.93); }
+}
+@keyframes o-spin {
+  from { transform: rotate(var(--a)); }
+  to { transform: rotate(calc(var(--a) + 360deg)); }
+}
+@keyframes o-drift {
+  from { transform: translateX(-30px); }
+  to { transform: translateX(110px); }
+}
+@keyframes o-twinkle {
+  50% { opacity: 0.4; }
+}
+
+/* Window hidden: nothing moves. Reduced motion: every pose stays a still picture. */
+.office[data-paused] *,
+.office[data-paused] *::after {
+  animation-play-state: paused !important;
+}
+.office[data-still] *,
+.office[data-still] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+.office[data-still] .o-z,
+.office[data-still] .o-steam,
+.office[data-still] .o-dot {
+  opacity: 1;
+}
+.office[data-still] .o-ping {
+  opacity: 0;
+}

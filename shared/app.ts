@@ -1,0 +1,129 @@
+// Between the wusel app's main process and its window.
+import type { AccountUsage } from './accounts.mts'
+import type { AccountChoice, AgentInfo, DaemonConfig, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem } from './protocol.ts'
+
+export type ThemeMode = 'system' | 'light' | 'dark'
+
+export type { AccountUsage } from './accounts.mts'
+
+export interface Boot {
+  theme: ThemeMode
+  sessions: Session[]
+  /** The daemon could not be reached or started. */
+  error: string | null
+  /** Session to show first (app started with --session <id>). */
+  focus: string | null
+}
+
+/** What the settings' About shows: this app, the daemon it talks to, where its files are. */
+export interface AppInfo {
+  version: string
+  electron: string
+  /** up: it answers. version null: it answers but is older than GET /version (restart it). */
+  daemon: { up: boolean; version: string | null; startedAt: string | null; socket: string }
+  configDir: string
+}
+
+/** Desktop notifications: a session needs me, a session's turn ended, others changed my tickets; with sound. */
+export interface NotifyPrefs {
+  attention: boolean
+  waiting: boolean
+  board: boolean
+  sound: boolean
+}
+
+/** What main keeps for the window (app.json): the zoom and the notifications. */
+export interface WindowPrefs {
+  zoom: number
+  notify: NotifyPrefs
+}
+
+/** Whether the window fills the screen, as the maximize button shows it. */
+export interface WindowState {
+  maximized: boolean
+  fullscreen: boolean
+}
+
+export interface AgentApi {
+  boot(): Promise<Boot>
+  start(req: StartRequest): Promise<Session>
+  resume(id: string, cols: number, rows: number): Promise<Session>
+  kill(id: string): Promise<void>
+  /** Restart claude for a session (new settings apply, the conversation stays). */
+  restart(id: string): Promise<Session>
+  config(): Promise<DaemonConfig>
+  setConfig(c: Partial<DaemonConfig>): Promise<DaemonConfig>
+  /** With `worktree`, the session's own worktree goes too (refused while it has uncommitted changes). */
+  remove(id: string, worktree?: boolean): Promise<void>
+  /** Send a message to a running session (no pane needed). */
+  say(id: string, text: string): Promise<void>
+  rename(id: string, name: string, key: string | null): Promise<Session>
+  /** Archive (stops it) or bring back. */
+  /** `helpers`: the same for the session's helpers. */
+  archive(id: string, on: boolean, helpers?: boolean): Promise<Session>
+  /** Archive the session's helpers that are done; returns them. */
+  archiveHelpers(id: string): Promise<Session[]>
+  /** An orchestrator's helper: open one of its gates for one run, with the user's words (the lead gets a note). */
+  openGate(id: string, gate: string, words: string): Promise<Session>
+  /** Keep the gate shut: the helper's question gets that answer, the lead a note. */
+  holdGate(id: string, gate: string, words: string): Promise<Session>
+  /** Start a queued helper now, past its queue. */
+  startNow(id: string): Promise<Session>
+  /** What wusel sees in a helper's worktree and on GitHub (branch, PR, CI). Slow: it runs git and gh. */
+  facts(id: string): Promise<HelperFacts>
+  /** Write to a helper: typed in, or the result of its waiting ask_lead call. */
+  messageHelper(id: string, text: string): Promise<{ delivered: 'tool' | 'typed' }>
+  /** Archive a helper; one that is not verified needs `force` and a reason. */
+  archiveHelper(id: string, force?: boolean, reason?: string): Promise<Session>
+  /** Follow a session's terminal; output arrives through onData. */
+  attach(id: string, cols: number, rows: number): Promise<void>
+  detach(id: string): Promise<void>
+  input(id: string, data: string): void
+  resize(id: string, cols: number, rows: number): void
+  /** Follow a session's transcript; items arrive through onTranscript (first everything so far). */
+  follow(id: string): Promise<void>
+  unfollow(id: string): Promise<void>
+  onTranscript(cb: (id: string, items: TranscriptItem[]) => void): () => void
+  /** Prompts and answers in all sessions that contain `q`. */
+  search(q: string): Promise<SearchHit[]>
+  commands(dir: string, agent?: 'claude' | 'agy'): Promise<{ name: string; description: string; source: 'skill' | 'command' | 'built-in' }[]>
+  /** Ticket titles of all boards by key, and each key prefix's ticket URL (with `{key}`). */
+  tickets(): Promise<{ links: Record<string, string>; tickets: Record<string, { summary: string; status: string }> }>
+  onTickets(cb: () => void): () => void
+  openUrl(url: string): void
+  /** The browser, also for Jira/Confluence (only for explicit "Open in …" buttons). */
+  openExternal(url: string): void
+  copy(text: string): void
+  copyImage(src: string): Promise<void>
+  /** Store a pasted picture as a file; returns its path. */
+  saveImage(bytes: Uint8Array, mime: string): Promise<string>
+  /** Path of a file dropped from the file manager. */
+  pathFor(file: File): string
+  repos(): Promise<string[]>
+  /** Plan usage per account, the last known numbers (fetched in the background every few minutes). */
+  usage(): Promise<AccountUsage[]>
+  onUsage(cb: (u: AccountUsage[]) => void): () => void
+  /** The accounts, and the one a session started in `dir` (for `key`) would get. */
+  accounts(dir?: string | null, key?: string | null): Promise<AccountChoice>
+  /** The CLIs a session can run (Claude Code, Antigravity CLI) and agy's models. */
+  agents(): Promise<AgentInfo[]>
+  pickDir(): Promise<string | null>
+  setTheme(mode: ThemeMode): Promise<void>
+  appInfo(): Promise<AppInfo>
+  windowPrefs(): Promise<WindowPrefs>
+  setWindowPrefs(p: { zoom?: number; notify?: Partial<NotifyPrefs> }): Promise<WindowPrefs>
+  /** Open wusel's config folder in the file manager. */
+  openConfigDir(): void
+  onData(cb: (id: string, data: string) => void): () => void
+  onDetached(cb: (id: string, reason: string) => void): () => void
+  onSession(cb: (s: Session) => void): () => void
+  onRemoved(cb: (id: string) => void): () => void
+  onDaemon(cb: (online: boolean) => void): () => void
+  onFocus(cb: (id: string) => void): () => void
+  /** The title bar's window controls: the window has no frame of its own. */
+  minimize(): void
+  toggleMaximize(): void
+  closeWindow(): void
+  windowState(): Promise<WindowState>
+  onWindowState(cb: (s: WindowState) => void): () => void
+}

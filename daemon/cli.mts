@@ -1,0 +1,152 @@
+// wusel CLI: talk to the daemon over its unix socket.
+import { request } from 'node:http'
+import WebSocket from 'ws'
+import type { DaemonEvent, Session } from '../shared/protocol.ts'
+import { runDaemon, SOCKET } from './daemon.mts'
+import { runMcp } from './mcp.mts'
+
+const DETACH = '\x1d' // Ctrl+]
+
+function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  return new Promise((ok, fail) => {
+    const req = request({ socketPath: SOCKET, method, path, headers: { 'content-type': 'application/json' } }, (res) => {
+      let raw = ''
+      res.on('data', (c) => (raw += c))
+      res.on('end', () => {
+        const data = raw ? JSON.parse(raw) : {}
+        if ((res.statusCode ?? 500) >= 400) fail(new Error(data.error ?? `HTTP ${res.statusCode}`))
+        else ok(data as T)
+      })
+    })
+    req.on('error', (e: NodeJS.ErrnoException) =>
+      fail(e.code === 'ENOENT' || e.code === 'ECONNREFUSED' ? new Error(`daemon not running (${SOCKET})`) : e)
+    )
+    req.end(body ? JSON.stringify(body) : undefined)
+  })
+}
+
+const DOT: Record<Session['status'], string> = {
+  new: '\x1b[90m○\x1b[0m',
+  working: '\x1b[33m●\x1b[0m',
+  attention: '\x1b[31m●\x1b[0m',
+  waiting: '\x1b[32m●\x1b[0m'
+}
+const LABEL: Record<Session['status'], string> = { new: 'new', working: 'working', attention: 'needs you', waiting: 'your turn' }
+
+function ago(iso: string | null): string {
+  if (!iso) return ''
+  const s = (Date.now() - Date.parse(iso)) / 1000
+  return s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`
+}
+
+async function ls(): Promise<void> {
+  const all = await api<Session[]>('GET', '/sessions')
+  if (!all.length) return console.log('no sessions')
+  for (const s of all) {
+    const state = s.running ? `${DOT[s.status]} ${LABEL[s.status].padEnd(9)}` : `\x1b[90m◌ stopped  \x1b[0m`
+    const dir = s.dir.replace(process.env.HOME ?? '', '~')
+    console.log(`${state}  ${(s.key ?? s.name).padEnd(12)} ${ago(s.statusAt ?? s.createdAt).padStart(4)}  ${dir}  \x1b[90m${s.id.slice(0, 8)}\x1b[0m`)
+  }
+}
+
+/** Raw terminal <-> session until Ctrl+] (detach) or the session ends. */
+function attach(target: string): Promise<void> {
+  return new Promise((done) => {
+    const { columns: cols = 120, rows = 34 } = process.stdout
+    const ws = new WebSocket(`ws+unix://${SOCKET}:/sessions/${encodeURIComponent(target)}/attach?cols=${cols}&rows=${rows}`)
+    const stdin = process.stdin
+    const restore = (): void => {
+      if (stdin.isTTY) stdin.setRawMode(false)
+      stdin.pause()
+      process.stdout.off('resize', onResize)
+    }
+    const onResize = (): void =>
+      ws.send(JSON.stringify({ t: 'resize', cols: process.stdout.columns, rows: process.stdout.rows }))
+    ws.on('open', () => {
+      if (stdin.isTTY) stdin.setRawMode(true)
+      stdin.resume()
+      stdin.on('data', (d) => {
+        const s = d.toString('utf8')
+        if (s === DETACH) return ws.close()
+        ws.send(JSON.stringify({ t: 'in', d: s }))
+      })
+      process.stdout.on('resize', onResize)
+    })
+    ws.on('message', (d) => process.stdout.write(d.toString()))
+    ws.on('close', (code, reason) => {
+      restore()
+      process.stdout.write(code === 4004 ? `\nwusel: ${reason}\n` : '\n\x1b[90m[detached]\x1b[0m\n')
+      done()
+    })
+    ws.on('error', (e) => {
+      restore()
+      console.error(`wusel: ${e.message}`)
+      done()
+    })
+  })
+}
+
+async function main(): Promise<void> {
+  const [cmd, ...rest] = process.argv.slice(2)
+  const flag = (name: string): string | undefined => {
+    const i = rest.indexOf(`--${name}`)
+    return i >= 0 ? rest.splice(i, 2)[1] : undefined
+  }
+  switch (cmd) {
+    case undefined:
+    case 'ls':
+      return ls()
+    case 'mcp':
+      process.env.WUSEL_SOCKET ??= SOCKET
+      return runMcp()
+    case 'daemon':
+      return runDaemon()
+    case 'new': {
+      const key = flag('key')
+      const prompt = flag('prompt')
+      const account = flag('account')
+      const dir = rest[0] ?? process.cwd()
+      const { columns: cols, rows } = process.stdout
+      const s = await api<Session>('POST', '/sessions', { dir, key, prompt, account, cols, rows })
+      return attach(s.id)
+    }
+    case 'attach':
+    case 'a': {
+      const s = await api<Session>('GET', `/sessions/${encodeURIComponent(rest[0] ?? '')}`)
+      if (!s.running) await api('POST', `/sessions/${s.id}/resume`, { cols: process.stdout.columns, rows: process.stdout.rows })
+      return attach(s.id)
+    }
+    case 'kill':
+      await api('POST', `/sessions/${encodeURIComponent(rest[0])}/kill`)
+      return
+    case 'rm':
+      await api('DELETE', `/sessions/${encodeURIComponent(rest[0])}`)
+      return
+    case 'watch': {
+      const ws = new WebSocket(`ws+unix://${SOCKET}:/events`)
+      ws.on('message', (d) => {
+        const e = JSON.parse(d.toString()) as DaemonEvent
+        if (e.type === 'session')
+          console.log(`${DOT[e.session.status]} ${e.session.key ?? e.session.name}  ${e.session.running ? LABEL[e.session.status] : 'stopped'}`)
+        else console.log(`removed ${e.id}`)
+      })
+      return
+    }
+    default:
+      console.log(`wusel — Claude Code sessions that keep running
+
+  wusel [ls]                          list sessions
+  wusel new [dir] [--key K] [--prompt P] [--account A]
+                                      start one and attach
+  wusel attach <key|id>               attach (resumes a stopped one); Ctrl+] detaches
+  wusel kill <key|id>                 stop the claude process (resumable)
+  wusel rm <key|id>                   forget a session
+  wusel watch                         follow status changes
+  wusel daemon                        run the daemon (usually via systemd)`)
+  }
+}
+
+main().catch((e: Error) => {
+  console.error(`wusel: ${e.message}`)
+  process.exit(1)
+})

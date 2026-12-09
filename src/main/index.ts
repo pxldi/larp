@@ -1,0 +1,501 @@
+import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  ClipboardItem,
+  dialog,
+  ipcMain,
+  nativeImage,
+  nativeTheme,
+  net,
+  Notification,
+  protocol,
+  shell
+} from 'electron'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { dirname, extname, isAbsolute, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import type WebSocket from 'ws'
+import type { AppInfo, Boot, NotifyPrefs, ThemeMode, WindowPrefs, WindowState } from '../../shared/app'
+import { notifyPrefs, setNotifyPrefs } from './notify-prefs'
+import type { AccountChoice, AgentInfo, DaemonConfig, Session, StartRequest } from '../../shared/protocol'
+import { type AccountUsage, DEFAULT_ACCOUNTS } from '../../shared/accounts.mts'
+import { api, ensureDaemon, followEvents, SOCKET, socket } from './daemon-client'
+import { listAgyCommands, listCommands } from './commands'
+import { pickerStart, recentRepos } from './repos.mts'
+import { demoUsage, UsagePoller } from './usage.mts'
+import { DEMO } from './jira/demo'
+import { boardTickets, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
+import { migrateFromAgentdash } from '../../shared/migrate.mts'
+import { loopbackLogin, revoke } from '../../shared/schnipsel-oauth.mts'
+import type { McpConnection } from '../../shared/setup'
+import { openBrowser } from './browser'
+import { checkAgents, claudeDirs, env as setupEnv, roots as setupRoots, setRoots } from './setup.mts'
+import { changes, defaultTextApp, editorCommand, locate, Mentions, readRef, Trees, type Where } from './files.mts'
+
+const DATA = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local/state'), 'wusel')
+const STATE = join(DATA, 'app.json')
+const BG = { light: '#f6f6f7', dark: '#0c0d0f' }
+
+let win: BrowserWindow | null = null
+let state: { theme: ThemeMode; bounds?: Electron.Rectangle; zoom?: number; notify?: NotifyPrefs } = { theme: 'system' }
+let daemonError: string | null = null
+const attached = new Map<string, WebSocket>()
+const known = new Map<string, Session>()
+
+/** `--session=<id>` (Electron may reorder argv, so the value travels inside the switch). */
+const focusArg = (argv: string[]): string | null =>
+  argv.find((a) => a.startsWith('--session='))?.slice('--session='.length) || null
+let pendingFocus = focusArg(process.argv)
+
+// Data of the app's old name (agentdash) moves over before Electron opens its own (Local Storage …).
+migrateFromAgentdash()
+
+if (!app.requestSingleInstanceLock()) app.quit()
+app.on('second-instance', (_e, argv) => {
+  if (!win) return
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+  const id = focusArg(argv)
+  if (id) win.webContents.send('focus', id)
+})
+
+// Local pictures (paths in Claude's answers) load through adfile:///abs/path.png; only image files.
+protocol.registerSchemesAsPrivileged([{ scheme: 'adfile', privileges: { secure: true, supportFetchAPI: true, stream: true } }])
+const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.avif'])
+const IMAGES = join(DATA, 'images')
+
+if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform-hint', 'auto')
+
+async function saveState(): Promise<void> {
+  await mkdir(DATA, { recursive: true })
+  await writeFile(STATE, JSON.stringify(state))
+}
+
+const send = (channel: string, ...args: unknown[]): void => {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, ...args)
+}
+
+/** Tell me when a session needs me and I'm not looking at the app. */
+function notify(prev: Session | undefined, s: Session): void {
+  if (!s.running || prev?.status === s.status || win?.isFocused() || !Notification.isSupported()) return
+  if (s.status !== 'attention' && s.status !== 'waiting') return
+  if (!notifyPrefs()[s.status]) return
+  const n = new Notification({
+    silent: !notifyPrefs().sound,
+    title: `${s.key ?? s.name} · ${s.status === 'attention' ? 'needs you' : 'your turn'}`,
+    body:
+      (s.status === 'attention' && s.ask
+        ? [s.ask.title, s.ask.question, s.ask.detail].filter(Boolean).join('\n')
+        : s.last?.text) || s.dir.replace(homedir(), '~'),
+    icon: join(__dirname, '../../build/icon.png')
+  })
+  n.on('click', () => {
+    win?.show()
+    win?.focus()
+    send('focus', s.id)
+  })
+  n.show()
+}
+
+function createWindow(): void {
+  const dark = state.theme === 'dark' || (state.theme === 'system' && nativeTheme.shouldUseDarkColors)
+  win = new BrowserWindow({
+    width: state.bounds?.width ?? 1500,
+    height: state.bounds?.height ?? 940,
+    minWidth: 760,
+    minHeight: 480,
+    show: false,
+    frame: false,
+    backgroundColor: dark ? BG.dark : BG.light,
+    title: 'wusel',
+    icon: join(__dirname, '../../build/icon.png'),
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: true,
+      contextIsolation: true,
+      spellcheck: false,
+      zoomFactor: state.zoom ?? 1.2
+    }
+  })
+  win.once('ready-to-show', () => win?.show())
+  win.on('focus', onWindowFocus)
+  win.on('close', () => {
+    if (win) state.bounds = win.getBounds()
+    void saveState()
+  })
+  win.on('closed', () => (win = null))
+  // The title bar draws the maximize button: tell it whenever the window changes how it fills the screen.
+  for (const ev of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen'] as const)
+    win.on(ev as 'maximize', () => win?.webContents.send('win:state', windowState()))
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    // Jira and Confluence of my site never go to the browser; the app shows them.
+    if (!openInApp(url) && /^https?:/.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e) => e.preventDefault())
+  win.webContents.on('did-finish-load', () => win?.webContents.setZoomFactor(state.zoom ?? 1.2))
+  win.webContents.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown' || !input.control) return
+    if (input.key === 'q') win?.close()
+    const z = state.zoom ?? 1.2
+    const next =
+      input.key === '+' || input.key === '=' ? z + 0.1 : input.key === '-' ? z - 0.1 : input.key === '0' ? 1.2 : null
+    if (next != null) {
+      e.preventDefault()
+      state.zoom = Math.round(Math.min(1.8, Math.max(0.8, next)) * 100) / 100
+      win?.webContents.setZoomFactor(state.zoom)
+      void saveState()
+    }
+  })
+  // The renderer cannot read env vars: WUSEL_INTRO=1 replays the first-start intro, demo gets the loader.
+  const query: Record<string, string> = {}
+  if (process.env.WUSEL_INTRO === '1') query.intro = '1'
+  if (DEMO) query.demo = '1'
+  if (process.env.ELECTRON_RENDERER_URL)
+    void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}?${new URLSearchParams(query)}`)
+  else void win.loadFile(join(__dirname, '../renderer/index.html'), { query })
+}
+
+ipcMain.handle('boot', async (): Promise<Boot> => {
+  let sessions: Session[] = []
+  try {
+    sessions = await api<Session[]>('GET', '/sessions')
+    for (const s of sessions) known.set(s.id, s)
+  } catch (e) {
+    daemonError = daemonError ?? (e as Error).message
+  }
+  const focus = pendingFocus
+  pendingFocus = null
+  return { theme: state.theme, sessions, error: sessions.length ? null : daemonError, focus }
+})
+ipcMain.handle('start', (_e, req: StartRequest) => startTicketSession(req))
+ipcMain.handle('resume', (_e, id: string, cols: number, rows: number) =>
+  api<Session>('POST', `/sessions/${encodeURIComponent(id)}/resume`, { cols, rows })
+)
+ipcMain.handle('kill', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/kill`))
+ipcMain.handle('restart', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/restart`))
+ipcMain.handle('config', () => api('GET', '/config'))
+ipcMain.handle('set-config', (_e, c: Record<string, unknown>) => api('PATCH', '/config', c))
+ipcMain.handle('remove', (_e, id: string, worktree: boolean) =>
+  api('DELETE', `/sessions/${encodeURIComponent(id)}${worktree ? '?worktree=1' : ''}`)
+)
+ipcMain.handle('archive', (_e, id: string, on: boolean, helpers: boolean) =>
+  api('PATCH', `/sessions/${encodeURIComponent(id)}`, { archived: !!on, helpers: !!helpers })
+)
+ipcMain.handle('archive-helpers', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/archive-helpers`))
+// Orchestrator crews: the app acts for the user (no x-wusel-caller), so the daemon notes a gate opened here as the user's.
+const sid = (id: string): string => `/sessions/${encodeURIComponent(id)}`
+ipcMain.handle('open-gate', (_e, id: string, gate: string, words: string) => api('POST', `${sid(id)}/open-gate`, { gate, words }))
+ipcMain.handle('hold-gate', (_e, id: string, gate: string, words: string) => api('POST', `${sid(id)}/hold-gate`, { gate, words }))
+ipcMain.handle('start-now', (_e, id: string) => api('POST', `${sid(id)}/start-now`))
+ipcMain.handle('facts', (_e, id: string) => api('GET', `${sid(id)}/facts`))
+ipcMain.handle('message-helper', (_e, id: string, text: string) => api('POST', `${sid(id)}/answer`, { text, mode: 'message' }))
+ipcMain.handle('archive-helper', (_e, id: string, force: boolean, reason: string) =>
+  api('POST', `${sid(id)}/archive-helper`, { force: !!force, reason: String(reason ?? '') })
+)
+ipcMain.handle('say', (_e, id: string, text: string) => api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text }))
+ipcMain.handle('rename', (_e, id: string, name: string, key: string | null) =>
+  api('PATCH', `/sessions/${encodeURIComponent(id)}`, { name, key })
+)
+/** Sizes asked for while the attach socket was still connecting; sent once it is open. */
+const pendingSize = new Map<string, { cols: number; rows: number }>()
+const sendIfOpen = (id: string, frame: unknown): boolean => {
+  const ws = attached.get(id)
+  if (!ws || ws.readyState !== ws.OPEN) return false
+  ws.send(JSON.stringify(frame))
+  return true
+}
+ipcMain.handle('attach', (_e, id: string, cols: number, rows: number) => {
+  attached.get(id)?.close()
+  return new Promise<void>((ok, fail) => {
+    const ws = socket(`/sessions/${encodeURIComponent(id)}/attach?cols=${cols}&rows=${rows}`)
+    attached.set(id, ws)
+    ws.on('open', () => {
+      const size = pendingSize.get(id)
+      pendingSize.delete(id)
+      if (size) ws.send(JSON.stringify({ t: 'resize', ...size }))
+      ok()
+    })
+    ws.on('message', (d) => send('data', id, String(d)))
+    ws.on('close', (_code, reason) => {
+      if (attached.get(id) === ws) attached.delete(id)
+      send('detached', id, String(reason))
+    })
+    ws.on('error', (e) => fail(e))
+  })
+})
+ipcMain.handle('detach', (_e, id: string) => {
+  attached.get(id)?.close()
+  attached.delete(id)
+})
+ipcMain.on('input', (_e, id: string, data: string) => sendIfOpen(id, { t: 'in', d: data }))
+ipcMain.on('resize', (_e, id: string, cols: number, rows: number) => {
+  if (!sendIfOpen(id, { t: 'resize', cols, rows })) pendingSize.set(id, { cols, rows })
+})
+const following = new Map<string, WebSocket>()
+ipcMain.handle('follow', (_e, id: string) => {
+  following.get(id)?.close()
+  // "<session>/agent/<agentId>": one subagent's own transcript.
+  const [sid, , agent] = id.split('/')
+  const ws = socket(
+    agent
+      ? `/sessions/${encodeURIComponent(sid)}/agents/${encodeURIComponent(agent)}/transcript`
+      : `/sessions/${encodeURIComponent(id)}/transcript`
+  )
+  following.set(id, ws)
+  ws.on('message', (d) => {
+    const items = JSON.parse(String(d)) as { k: string; text?: unknown; args?: unknown }[]
+    noteMentions(sid, items)
+    send('transcript', id, items)
+  })
+  ws.on('close', () => following.get(id) === ws && following.delete(id))
+  ws.on('error', () => ws.close())
+})
+ipcMain.handle('unfollow', (_e, id: string) => {
+  following.get(id)?.close()
+  following.delete(id)
+})
+// ---- The side panel's files: reads go through the path checks in files.mts, never straight from the renderer.
+const mentions = new Mentions()
+function noteMentions(id: string, items: { k: string; text?: unknown; args?: unknown }[]): void {
+  const s = known.get(id)
+  if (!s || !Array.isArray(items)) return
+  const bases = [...new Set([s.cwd, s.worktree?.path, s.dir].filter((d): d is string => !!d))]
+  for (const it of items) mentions.note(id, it, bases, homedir())
+}
+function whereOf(id: string): Where {
+  const s = known.get(String(id))
+  if (!s) throw new Error('Unknown session')
+  const roots = [...new Set([s.dir, s.worktree?.path].filter((d): d is string => !!d))]
+  return { roots, cwd: s.cwd ?? s.dir, home: homedir(), mentioned: (abs) => mentions.has(s.id, abs) }
+}
+ipcMain.handle('files:read', (_e, id: string, ref: string) => readRef(whereOf(id), String(ref)))
+ipcMain.handle('files:changes', (_e, id: string) => {
+  const s = known.get(String(id))
+  if (!s) throw new Error('Unknown session')
+  return changes(s.worktree?.path ?? s.dir)
+})
+// The explorer lists the same folder Changes diffs; main keeps the file list, the renderer asks for folders.
+const trees = new Trees()
+function treeRoot(id: string): string {
+  const s = known.get(String(id))
+  if (!s) throw new Error('Unknown session')
+  return s.worktree?.path ?? s.dir
+}
+ipcMain.handle('files:tree', (_e, id: string, dirs: unknown, fresh: unknown) =>
+  trees.tree(String(id), treeRoot(id), Array.isArray(dirs) ? dirs.map(String) : [''], fresh === true)
+)
+ipcMain.handle('files:find', (_e, id: string, query: string, limit: number) => trees.find(String(id), treeRoot(id), String(query), Number(limit) || 500))
+ipcMain.handle('files:open-editor', async (_e, id: string, ref: string, line: number | null) => {
+  const at = await locate(whereOf(id), String(ref))
+  if (!at.ok || !at.real) throw new Error(at.ok ? 'No such file' : 'This file is outside the session’s folder')
+  const cmd = editorCommand(at.real, typeof line === 'number' ? line : null, process.env, await defaultTextApp())
+  if (!cmd) {
+    const err = await shell.openPath(at.real)
+    if (err) throw new Error(err)
+    return
+  }
+  await new Promise<void>((ok, fail) => {
+    const child = spawn(cmd.cmd, cmd.args, { detached: true, stdio: 'ignore' })
+    child.once('error', fail)
+    child.once('spawn', () => {
+      child.unref()
+      ok()
+    })
+  })
+})
+ipcMain.handle('search', (_e, q: string) => api('GET', `/search?q=${encodeURIComponent(String(q))}`))
+ipcMain.handle('repos', () => recentRepos())
+// Usage per account: the last numbers right away, fresh ones through 'usage' when they arrive.
+const USAGE_CACHE = join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'wusel/usage.json')
+const usage = new UsagePoller(
+  {
+    // A daemon from before accounts has none in its config: then there is the one on ~/.claude.
+    accounts: () => api<DaemonConfig>('GET', '/config').then((c) => c.accounts ?? DEFAULT_ACCOUNTS),
+    readText: (p) => readFile(p, 'utf8').catch(() => null),
+    fetch: (url, init) => fetch(url, init),
+    home: homedir(),
+    // An older daemon has no such route: then no Antigravity meter.
+    agy: () => api<AccountUsage | null>('GET', '/agents/agy/usage')
+  },
+  (u) => {
+    send('usage', u)
+    void mkdir(dirname(USAGE_CACHE), { recursive: true }).then(() => writeFile(USAGE_CACHE, JSON.stringify(u)))
+  }
+)
+ipcMain.handle('usage', (): AccountUsage[] => {
+  if (DEMO) return demoUsage()
+  void usage.poll(true)
+  return usage.list()
+})
+ipcMain.handle('accounts', (_e, dir?: string | null, key?: string | null) => {
+  const q = new URLSearchParams()
+  if (dir) q.set('dir', dir)
+  if (key) q.set('key', key)
+  return api<AccountChoice>('GET', `/accounts?${q}`)
+})
+// A daemon from before agy has no /agents: then only Claude Code.
+ipcMain.handle('agents', () =>
+  api<AgentInfo[]>('GET', '/agents').catch((): AgentInfo[] => [{ kind: 'claude', name: 'Claude Code', installed: true, models: [] }])
+)
+ipcMain.handle('tickets', () => boardTickets())
+
+// ---- The setup steps.
+const OLD_DAEMON = 'The running wusel daemon is older than this app. Restart it (systemctl --user restart wusel) when no session is busy, then try again.'
+const mcpApi = <T,>(method: string, body?: unknown): Promise<T> =>
+  api<T>(method, '/schnipsel-mcp', body).catch((e: Error) => {
+    throw new Error(e.message === 'not found' ? OLD_DAEMON : e.message)
+  })
+// The app shows the rows at once and polls for agy's login, which takes seconds to ask.
+ipcMain.handle('setup:agents', (_e, fresh: boolean) => checkAgents(setupEnv(), !!fresh, false))
+ipcMain.handle('setup:claude-dirs', () => claudeDirs(setupEnv()))
+ipcMain.handle('setup:roots', () => setupRoots(setupEnv()))
+ipcMain.handle('setup:set-roots', (_e, list: string[]) => setRoots(setupEnv(), Array.isArray(list) ? list.map(String) : []))
+ipcMain.handle('setup:pick-root', async () => {
+  if (!win) return null
+  const r = await dialog.showOpenDialog(win, { title: 'A folder your repos are in', defaultPath: homedir(), properties: ['openDirectory'] })
+  return r.canceled ? null : (r.filePaths[0] ?? null)
+})
+ipcMain.handle('setup:mcp', () => mcpApi<{ connection: McpConnection | null }>('GET').then((r) => r.connection))
+ipcMain.handle('setup:mcp-login', async (_e, url: string) => {
+  if (DEMO) throw new Error('Not in demo mode')
+  await mcpApi('GET')
+  const { grant, tokens } = await loopbackLogin({ url: String(url), name: 'wusel sessions', open: openBrowser })
+  try {
+    return (await mcpApi<{ connection: McpConnection }>('PUT', { url: grant.url, grant, tokens })).connection
+  } catch (e) {
+    void revoke(grant)
+    throw e
+  }
+})
+ipcMain.handle('setup:mcp-token', async (_e, url: string, token: string) => {
+  if (DEMO) throw new Error('Not in demo mode')
+  return (await mcpApi<{ connection: McpConnection }>('PUT', { url: String(url), token: String(token) })).connection
+})
+ipcMain.handle('setup:mcp-off', () => mcpApi('DELETE'))
+ipcMain.on('open-external', (_e, url: string) => {
+  if (/^https:\/\//.test(url)) void shell.openExternal(url)
+})
+ipcMain.on('open-url', (_e, url: string) => {
+  if (!openInApp(url) && /^https:\/\//.test(url)) void shell.openExternal(url)
+})
+ipcMain.on('copy', (_e, text: string) => clipboard.writeText(String(text)))
+ipcMain.handle('copy-image', async (_e, src: string) => {
+  const img = src.startsWith('data:')
+    ? nativeImage.createFromDataURL(src)
+    : nativeImage.createFromPath(decodeURIComponent(new URL(src).pathname))
+  if (!img.isEmpty())
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })])
+})
+/** A pasted picture goes to a file; Claude Code attaches an image when its path is pasted in. */
+ipcMain.handle('save-image', async (_e, bytes: Uint8Array, mime: string) => {
+  const ext = { 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }[mime] ?? 'png'
+  await mkdir(IMAGES, { recursive: true })
+  const path = join(IMAGES, `${new Date().toISOString().slice(0, 10)}-${randomUUID().slice(0, 8)}.${ext}`)
+  await writeFile(path, Buffer.from(bytes))
+  return path
+})
+ipcMain.handle('commands', (_e, dir: string, agent?: string) => (agent === 'agy' ? listAgyCommands(String(dir)) : listCommands(String(dir))))
+ipcMain.handle('pick-dir', async () => {
+  if (!win) return null
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Folder for the new session',
+    defaultPath: await pickerStart(),
+    properties: ['openDirectory']
+  })
+  return r.canceled ? null : (r.filePaths[0] ?? null)
+})
+// ---- The settings' About.
+const configDir = (): string => join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'wusel')
+ipcMain.handle('app-info', async (): Promise<AppInfo> => {
+  const daemon: AppInfo['daemon'] = { up: false, version: null, startedAt: null, socket: SOCKET }
+  try {
+    Object.assign(daemon, { up: true }, await api<{ version: string; startedAt: string }>('GET', '/version'))
+  } catch (e) {
+    // A daemon from before /version answers "not found"; one that is down does not answer at all.
+    daemon.up = (e as Error).message === 'not found'
+  }
+  return { version: app.getVersion(), electron: process.versions.electron, daemon, configDir: configDir() }
+})
+ipcMain.on('open-config-dir', () => void shell.openPath(configDir()))
+const windowPrefs = (): WindowPrefs => ({ zoom: state.zoom ?? 1.2, notify: notifyPrefs() })
+ipcMain.handle('window-prefs', () => windowPrefs())
+ipcMain.handle('set-window-prefs', async (_e, p: { zoom?: unknown; notify?: Partial<NotifyPrefs> }) => {
+  if (typeof p?.zoom === 'number' && Number.isFinite(p.zoom)) {
+    state.zoom = Math.round(Math.min(1.8, Math.max(0.8, p.zoom)) * 100) / 100
+    win?.webContents.setZoomFactor(state.zoom)
+  }
+  if (p?.notify) state.notify = setNotifyPrefs(p.notify)
+  await saveState()
+  return windowPrefs()
+})
+// Window controls for the frameless window. The maximize button also leaves full screen (F11).
+function windowState(): WindowState {
+  return { maximized: !!win?.isMaximized(), fullscreen: !!win?.isFullScreen() }
+}
+ipcMain.on('win:minimize', () => win?.minimize())
+ipcMain.on('win:toggle-maximize', () => {
+  if (!win) return
+  if (win.isFullScreen()) win.setFullScreen(false)
+  else if (win.isMaximized()) win.unmaximize()
+  else win.maximize()
+})
+ipcMain.on('win:close', () => win?.close())
+ipcMain.handle('win:state', () => windowState())
+
+ipcMain.handle('set-theme', async (_e, mode: ThemeMode) => {
+  state.theme = mode
+  nativeTheme.themeSource = mode
+  await saveState()
+})
+
+app.whenReady().then(async () => {
+  try {
+    state = { ...state, ...(JSON.parse(await readFile(STATE, 'utf8')) as typeof state) }
+  } catch {
+    /* first start */
+  }
+  nativeTheme.themeSource = state.theme
+  setNotifyPrefs(state.notify)
+  protocol.handle('adfile', (req) => {
+    const path = decodeURIComponent(new URL(req.url).pathname)
+    if (!isAbsolute(path) || !IMAGE_EXT.has(extname(path).toLowerCase())) return new Response(null, { status: 404 })
+    return net.fetch(pathToFileURL(path).toString())
+  })
+  try {
+    await ensureDaemon(app.getAppPath())
+  } catch (e) {
+    daemonError = (e as Error).message
+  }
+  await setupBoard(() => win, join(__dirname, '../../build/icon.png'), () => send('tickets'))
+  createWindow()
+  if (!DEMO) {
+    usage.seed(await readFile(USAGE_CACHE, 'utf8').then((t) => JSON.parse(t) as AccountUsage[]).catch(() => []))
+    usage.start()
+  }
+  followEvents(
+    (e) => {
+      if (e.type === 'session') {
+        notify(known.get(e.session.id), e.session)
+        known.set(e.session.id, e.session)
+        send('session', e.session)
+      } else {
+        known.delete(e.id)
+        mentions.forget(e.id)
+        trees.forget(e.id)
+        send('removed', e.id)
+      }
+    },
+    (up) => send('daemon', up)
+  )
+})
+
+app.on('window-all-closed', () => {
+  stopBoard()
+  app.quit()
+})

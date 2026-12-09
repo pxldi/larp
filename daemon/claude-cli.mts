@@ -1,0 +1,162 @@
+// Claude Code behind AgentCli: wusel picks the session id (--session-id), hooks given with --settings write the
+// status file, the status line keeps a copy of Claude Code's JSON, and the transcript is
+// <config dir>/projects/<dir>/<id>.jsonl.
+import { readFile, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import type { Session, Status } from '../shared/protocol.ts'
+import { readScreen } from '../shared/screen.mts'
+import { hookItems } from '../shared/tasks.mts'
+import type { AgentCli, Role } from './agent-cli.mts'
+import { agentFile, followAgents, runningAgents } from './agents.mts'
+import { STATE } from './state.mts'
+import { claudeParser, lastReply, transcriptPath } from './transcript.mts'
+
+/** The daemon options Claude Code sessions start with (read at every start, so a config change applies). */
+export interface ClaudeOptions {
+  claude: string
+  remoteControl: boolean
+  /** Extra arguments for every claude process (e.g. --model). */
+  args: string[]
+  /** Extra environment for every claude process. */
+  env?: Record<string, string>
+  /** Auto-compact window (tokens) for every claude process; null = Claude Code's default. */
+  autoCompactWindow: number | null
+}
+
+const HOME_CLAUDE = join(homedir(), '.claude')
+
+/** The status line command from the user's own Claude settings of that config dir (wusel chains it). */
+async function userStatusLine(configDir: string | null | undefined): Promise<string | null> {
+  try {
+    const j = JSON.parse(await readFile(join(configDir ?? HOME_CLAUDE, 'settings.json'), 'utf8')) as { statusLine?: { type?: string; command?: string } }
+    return j.statusLine?.type === 'command' && j.statusLine.command ? j.statusLine.command : null
+  } catch {
+    return null
+  }
+}
+
+/** Hooks for exactly this claude process: they write its status into a file the daemon watches. */
+async function settings(s: Session, o: ClaudeOptions, role?: Role | null): Promise<string> {
+  const id = s.id
+  const file = join(STATE, `${id}.status`)
+  const set = (st: Status) => [{ hooks: [{ type: 'command', command: `printf ${st} > '${file}'` }] }]
+  const path = join(STATE, `${id}.settings.json`)
+  // Notification fires for permission prompts and questions, but also when a session just sits idle
+  // ("Claude is waiting for your input"); only the former need me.
+  const notify = [
+    {
+      hooks: [
+        {
+          type: 'command',
+          command: `if grep -qi 'waiting for your input'; then printf waiting > '${file}'; else printf attention > '${file}'; fi`
+        }
+      ]
+    }
+  ]
+  // The status line: Claude Code hands it model, effort and context as JSON on every update. Keep a copy
+  // for wusel, then run the user's own status line on it, so the terminal looks as always.
+  const line = join(STATE, `${id}.line.json`)
+  const own = await userStatusLine(s.configDir)
+  const statusLine = {
+    type: 'command',
+    command: `cat > '${line}.tmp' && mv '${line}.tmp' '${line}'${own ? `; ${own} < '${line}'` : ''}`
+  }
+  // Only this process: Claude Code reads autoCompactWindow from --settings, nothing goes to my own settings.
+  const window = role?.window ?? o.autoCompactWindow
+  const compact = window ? { autoCompactWindow: window } : {}
+  // Claude Code writes the transcript in batches, so the task list comes live from this hook (one JSON line per call).
+  const tasks = join(STATE, `${id}.tasks.jsonl`)
+  const taskHook = {
+    matcher: 'TaskCreate|TaskUpdate|TodoWrite',
+    hooks: [{ type: 'command', command: `{ tr -d '\\n'; echo; } >> '${tasks}'` }]
+  }
+  const cmd = (command: string) => [{ hooks: [{ type: 'command', command }] }]
+  const r = role?.hooks ?? {}
+  const hooks = {
+    UserPromptSubmit: set('working'),
+    // A helper's gated commands: the hook asks the daemon and exits 2 (blocked, message to Claude) while the gate is shut.
+    PreToolUse: [...set('working'), ...(r.gate ? [{ matcher: 'Bash', hooks: [{ type: 'command', command: r.gate, timeout: 15 }] }] : [])],
+    PostToolUse: [...set('working'), taskHook],
+    Notification: notify,
+    Stop: set('waiting'),
+    // An orchestrator's compaction keeps the user's approvals and the plan; afterwards the roster comes back.
+    ...(r.preCompact ? { PreCompact: cmd(r.preCompact) } : {}),
+    ...(r.afterCompact ? { SessionStart: [{ matcher: 'compact', hooks: [{ type: 'command', command: r.afterCompact }] }] } : {})
+  }
+  await writeFile(path, JSON.stringify({ hooks, statusLine, ...compact }))
+  return path
+}
+
+type ClaudeLine = {
+  model?: { id?: string; display_name?: string }
+  effort?: { level?: string }
+  context_window?: { context_window_size?: number; current_usage?: Record<string, number> | null }
+  workspace?: { current_dir?: string }
+  cwd?: string
+}
+
+/**
+ * The role's prompt file, folders and permission mode. On resume too: after a compaction Claude Code renders the
+ * prompt from these flags, and a resumed helper must not fall back to the account's default mode. They come
+ * after config.json's `args`, so a helper's mode wins over a --permission-mode there.
+ */
+export function roleArgs(role: Role | null | undefined): string[] {
+  if (!role) return []
+  return [
+    ...(role.prompt ? ['--append-system-prompt-file', role.prompt.file] : []),
+    ...role.addDirs.flatMap((d) => ['--add-dir', d]),
+    ...(role.mode ? ['--permission-mode', role.mode] : [])
+  ]
+}
+
+export function claudeCli(o: ClaudeOptions): AgentCli {
+  const remoteArgs = (s: Session): string[] => {
+    if (!o.remoteControl) return []
+    s.remote = s.name
+    return ['--remote-control', s.name]
+  }
+  const path = (s: Session): string => transcriptPath(s.dir, s.id, s.configDir)
+  return {
+    kind: 'claude',
+    async start(s, { model, effort, role }) {
+      s.compactAt = role?.window ?? o.autoCompactWindow
+      const args = ['--session-id', s.id, '--name', s.name]
+      if (model) args.push('--model', model)
+      if (effort) args.push('--effort', effort)
+      args.push('--settings', await settings(s, o, role), ...remoteArgs(s), ...roleArgs(role))
+      if (s.prompt) args.push(s.prompt)
+      return { command: o.claude, args: [...o.args, ...args], env: o.env ?? {} }
+    },
+    async resume(s, role) {
+      s.compactAt = role?.window ?? o.autoCompactWindow
+      const args = ['--resume', s.id, '--name', s.name, '--settings', await settings(s, o, role), ...remoteArgs(s), ...roleArgs(role)]
+      return { command: o.claude, args: [...o.args, ...args], env: o.env ?? {} }
+    },
+    transcriptPath: path,
+    parser: (opts) => claudeParser(opts),
+    lastReply: (s, raw) => lastReply(path(s), raw),
+    runningAgents: (s) => runningAgents(s.dir, s.id, s.configDir),
+    followAgents: (s, onItems) => followAgents(s.dir, s.id, onItems, s.configDir),
+    agentFile: (s, agentId) => agentFile(s.dir, s.id, agentId, s.configDir),
+    readScreen,
+    readLine(json, s) {
+      const j = (json ?? {}) as ClaudeLine
+      const now = j.workspace?.current_dir ?? j.cwd ?? null
+      const u = j.context_window?.current_usage ?? {}
+      return {
+        cwd: now && now !== s.dir ? now : null,
+        live: {
+          model: j.model?.id ?? '',
+          modelName: j.model?.display_name ?? '',
+          effort: j.effort?.level ?? null,
+          context: Math.round(((u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)) / 1000) * 1000,
+          window: j.context_window?.context_window_size ?? 0
+        }
+      }
+    },
+    hookFile: (s) => join(STATE, `${s.id}.tasks.jsonl`),
+    readHook: (line) => ({ items: hookItems(line) }),
+    files: (s) => [`${s.id}.status`, `${s.id}.settings.json`, `${s.id}.tasks.jsonl`].map((f) => join(STATE, f))
+  }
+}

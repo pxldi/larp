@@ -1,0 +1,715 @@
+import { Hint } from '@/components/ui/tooltip'
+import { getPref } from '@/lib/prefs'
+import { diffLines } from 'diff'
+import { ArrowDown, Check, ChevronRight, Circle, CircleDashed, Copy, CornerDownRight, FileSymlink, History, ListTodo, Network, X } from 'lucide-react'
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import Markdown from 'react-markdown'
+import rehypeHighlight from 'rehype-highlight'
+import remarkGfm from 'remark-gfm'
+import { onReveal, revealTarget } from '@/lib/reveal'
+import { linkTickets, TicketContext } from '@/lib/tickets'
+import { FileSession, linkFiles, urlTransform } from '@/lib/filelinks'
+import { openFile } from '@/lib/sidepanel'
+import { hrefRef } from '../../../../shared/files.mts'
+import { type AgentKind, AGENT_NAMES } from '../../../../shared/agent-kind.mts'
+import { keyInHref } from '../../../../shared/keys.mts'
+import type { Task } from '../../../../shared/tasks.mts'
+import { chatRows, endedTurn, endOutOfView, lineStats, statsText, summarize, type CallData, type LineStats } from '../../../../shared/chat.mts'
+import { isHelperNote, withoutBrief } from '../../../../shared/subsessions.mts'
+import { toolPhrase } from '../../../../shared/tool-phrases.mts'
+import { useTranscript } from '@/lib/transcripts'
+import { AgentCard } from './AgentCard'
+import { openImage, Thumb } from './ImageViewer'
+import { MiniLoader } from './Activity'
+
+const md = { remarkPlugins: [remarkGfm, linkFiles], rehypePlugins: [[rehypeHighlight, { detect: true, ignoreMissing: true }]] as never, urlTransform }
+/** Text of a rendered node tree (for copying a code block). */
+function textOf(n: React.ReactNode): string {
+  if (n == null || typeof n === 'boolean') return ''
+  if (typeof n === 'string' || typeof n === 'number') return String(n)
+  if (Array.isArray(n)) return n.map(textOf).join('')
+  if (typeof n === 'object' && 'props' in n) return textOf((n as { props: { children?: React.ReactNode } }).props.children)
+  return ''
+}
+
+/** A code block: language on top, copy on hover, lines wrap instead of scrolling sideways. Markdown shows
+ * rendered by default, with a switch to its source. */
+function CodeBlock({ children }: { children?: React.ReactNode }) {
+  const [copied, setCopied] = useState(false)
+  const code = Array.isArray(children) ? children[0] : children
+  const cls = (code as { props?: { className?: string } } | undefined)?.props?.className ?? ''
+  const lang = cls.match(/language-([\w+#-]+)/)?.[1]
+  const isMd = lang === 'markdown' || lang === 'md'
+  const [preview, setPreview] = useState(true)
+  const source = textOf(children).replace(/\n$/, '')
+  return (
+    <div className="group/code relative">
+      <div className="flex h-8 items-center justify-between rounded-t-lg border border-b-0 border-line bg-surface-2 px-2 pl-3 text-[11px] text-fg-3">
+        <span className="font-mono">{lang ?? 'text'}</span>
+        <span className="flex items-center gap-1.5">
+          <button
+            onClick={() => {
+              window.wusel.copy(source)
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1200)
+            }}
+            className="flex items-center gap-1 px-1 opacity-0 transition-opacity group-hover/code:opacity-100 hover:text-fg"
+          >
+            {copied ? <Check size={11} /> : <Copy size={11} />}
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+          {isMd && (
+            <span className="flex rounded-md bg-[var(--border)] p-px">
+              {(['Preview', 'Code'] as const).map((m) => {
+                const on = (m === 'Preview') === preview
+                return (
+                  <button
+                    key={m}
+                    onClick={() => setPreview(m === 'Preview')}
+                    className={['h-[22px] rounded-[5px] px-2 text-[11px] font-medium transition-colors', on ? 'bg-surface text-fg shadow-[0_1px_2px_rgb(0_0_0/0.15)]' : 'text-fg-3 hover:text-fg-2'].join(' ')}
+                  >
+                    {m}
+                  </button>
+                )
+              })}
+            </span>
+          )}
+        </span>
+      </div>
+      {isMd && preview ? (
+        <div className="chat-md rounded-b-lg border border-line px-4 py-3">
+          <Markdown {...md} components={{ ...link, pre: ({ children: c }) => <pre>{c}</pre> }}>
+            {source}
+          </Markdown>
+        </div>
+      ) : (
+        <pre className="!mt-0 rounded-t-none">{children}</pre>
+      )}
+    </div>
+  )
+}
+
+/** A link in an answer; links to a ticket of a tracker look like one. */
+function Link({ href, title, children }: { href?: string; title?: string; children?: React.ReactNode }) {
+  const { links } = useContext(TicketContext)
+  const session = useContext(FileSession)
+  const ticket = keyInHref(href, Object.values(links))
+  const file = session ? hrefRef(href) : null
+  if (file)
+    return (
+      <a
+        href="#"
+        className="file-link"
+        onClick={(e) => {
+          e.preventDefault()
+          openFile(session!, file.path, file.line)
+        }}
+      >
+        {children}
+      </a>
+    )
+  return (
+    <Hint label={title}>
+      <a href={href} target="_blank" rel="noreferrer" className={ticket ? 'ticket-link' : undefined}>
+        {children}
+      </a>
+    </Hint>
+  )
+}
+
+const link = {
+  a: Link,
+  pre: CodeBlock,
+  img: ({ src, alt }: { src?: string | Blob; alt?: string }) => {
+    const raw = typeof src === 'string' ? src : ''
+    const url = raw.startsWith('/') ? `adfile://${encodeURI(raw)}` : raw.startsWith('file://') ? raw.replace(/^file:/, 'adfile:') : raw
+    return url ? <Thumb src={url} all={[url]} className="my-2 inline-block" /> : <span>{alt}</span>
+  }
+}
+
+const Text = memo(function Text({ text }: { text: string }) {
+  const tickets = useContext(TicketContext)
+  const plugins = useMemo(() => [remarkGfm, linkTickets(tickets), linkFiles], [tickets])
+  return (
+    <div className="chat-md">
+      <Markdown remarkPlugins={plugins} rehypePlugins={md.rehypePlugins} urlTransform={urlTransform} components={link}>
+        {text}
+      </Markdown>
+    </div>
+  )
+})
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+
+/** Line diff of an edit: removed lines red, added green, a little context around them. */
+function Diff({ before, after }: { before: string; after: string }) {
+  const parts = diffLines(before, after)
+  return (
+    <pre className="chat-pre chat-diff">
+      {parts.map((p, i) => {
+        const lines = p.value.replace(/\n$/, '').split('\n')
+        const kind = p.added ? 'add' : p.removed ? 'del' : 'ctx'
+        const shown = kind === 'ctx' && lines.length > 6 ? [...lines.slice(0, 2), '⋯', ...lines.slice(-2)] : lines
+        return shown.map((l, k) => (
+          <span key={`${i}-${k}`} className={`dl dl-${kind}`}>
+            {kind === 'add' ? '+ ' : kind === 'del' ? '- ' : '  '}
+            {l}
+            {'\n'}
+          </span>
+        ))
+      })}
+    </pre>
+  )
+}
+
+function Detail({ c }: { c: CallData }) {
+  const res = c.result && (
+    <pre className={['chat-pre', c.result.ok ? '' : 'text-[#e5484d]'].join(' ')}>{c.result.text || '(no output)'}</pre>
+  )
+  if (c.tool === 'Edit') return <Diff before={str(c.args.old_string)} after={str(c.args.new_string)} />
+  if (c.tool === 'MultiEdit' && Array.isArray(c.args.edits))
+    return (
+      <>
+        {(c.args.edits as Record<string, unknown>[]).map((e, i) => (
+          <Diff key={i} before={str(e.old_string)} after={str(e.new_string)} />
+        ))}
+      </>
+    )
+  if (c.tool === 'Write') return <Diff before="" after={str(c.args.content)} />
+  if (c.tool === 'Bash')
+    return (
+      <>
+        <pre className="chat-pre text-fg">
+          <span className="text-fg-3">$ </span>
+          {str(c.args.command)}
+        </pre>
+        {res}
+      </>
+    )
+  return (
+    <>
+      <pre className="chat-pre">{JSON.stringify(c.args, null, 2)}</pre>
+      {res}
+    </>
+  )
+}
+
+/** The answers in an AskUserQuestion result: …"Which color?"="Blue"… -> Blue */
+function answers(text: string): string | null {
+  const all = [...text.matchAll(/"[^"]*"="([^"]*)"/g)].map((m) => m[1])
+  return all.length ? all.join(' · ') : null
+}
+
+function Call({ c, live }: { c: CallData; live: boolean }) {
+  const [open, setOpen] = useState(false)
+  // No result yet: running while Claude works, otherwise waiting (for a permission, or it was cut off).
+  const state = c.result ? (c.result.ok ? 'ok' : 'err') : live ? 'run' : 'wait'
+  const answer = c.tool === 'AskUserQuestion' && c.result?.ok ? answers(c.result.text) : null
+  const st = useMemo(() => lineStats(c), [c])
+  return (
+    <div>
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="group flex w-full min-w-0 items-center gap-2 rounded-md py-[3px] text-left text-[12px] text-fg-3 transition-colors hover:text-fg-2"
+      >
+        <span className="grid size-3.5 shrink-0 place-items-center">
+          {state === 'run' ? (
+            <MiniLoader size={12} color="#e9b02c" />
+          ) : state === 'err' ? (
+            <X size={12} className="text-[#e5484d]" />
+          ) : state === 'wait' ? (
+            <Circle size={9} className="opacity-60" />
+          ) : (
+            <Check size={12} className="opacity-60" />
+          )}
+        </span>
+        <span className="shrink-0 font-medium text-fg-2">{toolPhrase(c.tool, c.args)}</span>
+        {answer ? (
+          <span className="min-w-0 truncate text-fg-2">→ {answer}</span>
+        ) : (
+          // A skill's name is in the phrase already.
+          c.tool !== 'Skill' && <span className="min-w-0 truncate font-mono text-[11.5px]">{c.summary}</span>
+        )}
+        {st && <Stats s={st} />}
+        <OpenInPanel c={c} />
+        <ChevronRight size={12} className={['ml-auto shrink-0 opacity-0 transition group-hover:opacity-60', open ? 'rotate-90' : ''].join(' ')} />
+      </button>
+      {c.result?.images && (
+        <div className="mt-1 mb-2 ml-5 flex flex-wrap gap-2">
+          {c.result.images.map((im, i) => (
+            <Thumb key={i} src={im} all={c.result!.images!} className="max-w-[320px]" />
+          ))}
+        </div>
+      )}
+      {open && (
+        <div className="mt-1 mb-2 ml-5 space-y-1.5">
+          <Detail c={c} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** A tool call on a file (Read, Edit, Write): opens that file in the side panel, at the line a Read started. */
+function OpenInPanel({ c }: { c: CallData }) {
+  const session = useContext(FileSession)
+  const path = str(c.args.file_path ?? c.args.notebook_path)
+  if (!session || !path) return null
+  const line = typeof c.args.offset === 'number' && c.args.offset > 0 ? c.args.offset : null
+  return (
+    <Hint label="Open in the side panel">
+      <span
+        role="button"
+        aria-label="Open in the side panel"
+        onClick={(e) => {
+          e.stopPropagation()
+          openFile(session, path, line)
+        }}
+        className="grid size-5 shrink-0 place-items-center rounded text-fg-3 opacity-0 transition-opacity group-hover:opacity-70 hover:!opacity-100 hover:text-fg"
+      >
+        <FileSymlink size={11} />
+      </span>
+    </Hint>
+  )
+}
+
+/** Lines added in green, removed in red. */
+function Stats({ s }: { s: LineStats }) {
+  return (
+    <span className="inline-flex shrink-0 gap-1 font-mono text-[11px]">
+      {statsText(s)
+        .split(' ')
+        .map((x) => (
+          <span key={x} className={x.startsWith('+') ? 'text-[var(--ok-text)]' : 'text-[var(--bad-text)]'}>
+            {x}
+          </span>
+        ))}
+    </span>
+  )
+}
+
+/** Opening something stops the chat from following the end, so the opened part stays where I clicked. */
+const Hold = createContext<() => void>(() => {})
+
+/** A run of tool calls as one line: what kinds ran, how many failed, the images; the calls behind the chevron. */
+function ToolRun({ calls, live }: { calls: CallData[]; live: boolean }) {
+  const [open, setOpen] = useState(() => getPref('chat.toolsOpen'))
+  const hold = useContext(Hold)
+  const sum = useMemo(() => summarize(calls), [calls])
+  const toggle = (): void => {
+    if (!open) hold()
+    setOpen((o) => !o)
+  }
+  const thumbs = sum.images.slice(0, 4)
+  return (
+    <div>
+      <div className="group flex min-w-0 items-center gap-2 py-[3px] text-[12.5px] text-fg-3">
+        <button onClick={toggle} aria-expanded={open} className="min-w-0 truncate text-left transition-colors group-hover:text-fg-2">
+          {sum.phrases.map((p, i) => (
+            <span key={i}>
+              {i > 0 && ', '}
+              {p.text}
+              {p.stats && (
+                <>
+                  {' '}
+                  <Stats s={p.stats} />
+                </>
+              )}
+            </span>
+          ))}
+          {sum.more > 0 && `, and ${sum.more} more action${sum.more === 1 ? '' : 's'}`}
+          {sum.failed > 0 && (
+            <>
+              , <span className="text-[#e5484d]">{sum.failed} failed</span>
+            </>
+          )}
+        </button>
+        {thumbs.length > 0 && (
+          <span className="flex shrink-0 items-center gap-1">
+            {thumbs.map((im, i) => (
+              <button key={i} onClick={() => openImage(sum.images, i)} className="overflow-hidden rounded-[4px] border border-line transition-colors hover:border-line-strong">
+                <img src={im} alt="" draggable={false} className="block h-5 w-auto max-w-10 object-cover" />
+              </button>
+            ))}
+            {sum.images.length > thumbs.length && <span className="text-[11px]">+{sum.images.length - thumbs.length}</span>}
+          </span>
+        )}
+        <button onClick={toggle} tabIndex={-1} aria-hidden className="shrink-0 transition-colors group-hover:text-fg-2">
+          <ChevronRight size={13} className={['transition-transform', open ? 'rotate-90' : ''].join(' ')} />
+        </button>
+      </div>
+      {open && (
+        <div className="mt-0.5 mb-1.5 ml-1 border-l border-line pl-3">
+          {calls.map((c) => (
+            <Call key={c.id} c={c} live={live} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Claude's task list, under the newest message of the turn that made it; it stays there when the turn ends. */
+function PlanCard({ tasks, spin }: { tasks: Task[]; spin: boolean }) {
+  const done = tasks.filter((t) => t.status === 'completed').length
+  return (
+    <div className="rounded-xl border border-line bg-surface px-3.5 py-2.5">
+      <div className="mb-1.5 flex items-center gap-2 text-[12px] text-fg-3">
+        <ListTodo size={13} />
+        <span className="font-medium text-fg-2">
+          {done}/{tasks.length}
+        </span>
+        {done === tasks.length && <span>all done</span>}
+      </div>
+      <ul className="space-y-1">
+        {tasks.map((t, i) => (
+          <li key={i} className="flex items-start gap-2.5 text-[12.5px] leading-[1.45]">
+            <span className="mt-[2px] grid size-3.5 shrink-0 place-items-center">
+              {t.status === 'completed' ? (
+                <Check size={13} className="text-[#3fae78]" />
+              ) : t.status === 'in_progress' ? (
+                spin ? (
+                  <MiniLoader size={12} color="#e9b02c" />
+                ) : (
+                  <Circle size={11} className="text-[#e9b02c]" />
+                )
+              ) : (
+                <CircleDashed size={12} className="text-fg-3" />
+              )}
+            </span>
+            <span className={t.status === 'completed' ? 'text-fg-3' : t.status === 'in_progress' ? 'text-fg' : 'text-fg-2'}>{t.content}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+const clock = (iso: string): string =>
+  iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''
+
+export function duration(ms: number): string {
+  const s = Math.round(ms / 1000)
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
+}
+
+/** The end of an earlier turn: how long Claude worked and when it was done. The latest one is the working line's. */
+function Turn({ ms, at }: { ms: number; at: string }) {
+  return (
+    <div className="flex items-center gap-1.5 pt-0.5 text-[11.5px] text-fg-3">
+      <Check size={12} className="opacity-70" />
+      <span>
+        Worked for {duration(ms)}
+        {at && <span className="text-fg-3/80"> · done {clock(at)}</span>}
+      </span>
+    </div>
+  )
+}
+
+/** Claude Code's recap of where things stand (written while I was away). */
+function Recap({ text, at, fresh }: { text: string; at: string; fresh: boolean }) {
+  return (
+    <div className={['rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5', fresh ? 'chat-in' : ''].join(' ')}>
+      <div className="mb-1 flex items-center gap-1.5 text-[11.5px] font-medium text-fg-2">
+        <History size={12} className="text-fg-3" />
+        Recap
+        <span className="font-normal text-fg-3">· {clock(at)}</span>
+      </div>
+      <div className="text-[13px] leading-[1.55] text-fg">{text}</div>
+    </div>
+  )
+}
+
+/** The session as a conversation: prompts, answers as markdown, tool calls as quiet lines. */
+/** One of my prompts; very long ones (pasted logs, specs) start folded. */
+function UserText({ text, images, all, fresh }: { text: string; images?: string[]; all: string[]; fresh: boolean }) {
+  const long = text.length > 900 || text.split('\n').length > 12
+  const [open, setOpen] = useState(!long)
+  return (
+    <div className={['mt-5 ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-surface-2 px-3.5 py-2.5 text-[13px] text-fg first:mt-0', fresh ? 'chat-in' : ''].join(' ')}>
+      {images && images.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-2">
+          {images.map((im, i) => (
+            <Thumb key={i} src={im} all={all} className="max-w-[260px]" />
+          ))}
+        </div>
+      )}
+      {text && <div className={['whitespace-pre-wrap', open ? '' : 'line-clamp-6'].join(' ')}>{text.replace(/^(\[Image #\d+\]\s*)+/, '')}</div>}
+      {long && (
+        <button onClick={() => setOpen((o) => !o)} className="mt-1 text-[11.5px] text-fg-3 hover:text-fg">
+          {open ? 'Show less' : `Show more (${text.split('\n').length} lines)`}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** A helper's brief, at the top of its chat: what its lead asked of it. */
+function Brief({ text, lead, onLead }: { text: string; lead: string | null; onLead?: () => void }) {
+  const long = text.length > 600 || text.split('\n').length > 8
+  const [open, setOpen] = useState(!long)
+  return (
+    <div className="rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5 text-[12.5px]">
+      <div className="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-medium text-fg-3">
+        <CornerDownRight size={12} />
+        Brief
+        {lead && (
+          <>
+            <span>from</span>
+            {onLead ? (
+              <button onClick={onLead} className="truncate text-fg-2 underline-offset-2 hover:text-fg hover:underline">
+                {lead}
+              </button>
+            ) : (
+              <span className="truncate text-fg-2">{lead}</span>
+            )}
+          </>
+        )}
+      </div>
+      <div className={['whitespace-pre-wrap text-fg-2', open ? '' : 'line-clamp-5'].join(' ')}>{text.trim()}</div>
+      {long && (
+        <button onClick={() => setOpen((o) => !o)} className="mt-1 text-[11.5px] text-fg-3 hover:text-fg">
+          {open ? 'Show less' : `Show all (${text.split('\n').length} lines)`}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** A note wusel typed into a lead when one of its helpers ended a turn: shown as what it is, not as my prompt. */
+function HelperNote({ text, fresh }: { text: string; fresh: boolean }) {
+  return (
+    <div className={['mt-5 flex gap-2.5 rounded-xl border border-dashed border-line-strong px-3.5 py-2.5 text-[12.5px] first:mt-0', fresh ? 'chat-in' : ''].join(' ')}>
+      <Network size={13} className="mt-[3px] shrink-0 text-fg-3" />
+      <div className="min-w-0 space-y-2 whitespace-pre-wrap text-fg-2">
+        {text.split(/\n\n(?=\[wusel\] )/).map((n, i) => {
+          const [head, ...quote] = n.replace(/^\[wusel\] /, '').split('\n')
+          return (
+            <div key={i}>
+              <div className="text-fg-3">{head.replace(/ \([0-9a-f-]{8,}\)/, '').replace(/ Its last answer, quoted below,.*$/, '')}</div>
+              {quote.length > 0 && <div className="mt-1 border-l-2 border-line-strong pl-2.5">{quote.map((l) => l.replace(/^> ?/, '')).join('\n')}</div>}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+export function ChatView({
+  id,
+  brief,
+  working,
+  pending,
+  starting,
+  agent = 'claude',
+  nested,
+  tasks,
+  tail,
+  foldLastTurn = false
+}: {
+  id: string
+  /** A helper's brief from its lead, shown at the top (its own first prompt row then goes). */
+  brief?: { text: string; lead: string | null; onLead?: () => void } | null
+  working: boolean
+  /** The task list as the daemon keeps it (live); without it, the one in the transcript. */
+  tasks?: Task[] | null
+  /** A subagent's conversation inside its card: tighter. */
+  nested?: boolean
+  /** A prompt I just sent that the transcript does not have yet. */
+  pending?: { text: string; images: string[] } | null
+  /** A fresh session whose transcript does not exist yet. */
+  starting?: boolean
+  /** The CLI the session runs, named while it starts. */
+  agent?: AgentKind
+  /** What Claude is doing right now: the last line of the chat. */
+  tail?: React.ReactNode
+  /** The tail draws the turn the transcript ends with (its done tick), so that row is left out here. */
+  foldLastTurn?: boolean
+}) {
+  const all = useTranscript(id)
+  const briefText = brief?.text
+  const items = useMemo(() => withoutBrief(all, briefText), [all, briefText])
+  const { rows: list, images, agents, turnStart } = useMemo(() => chatRows(items, tasks), [items, tasks])
+  const folded = useMemo(() => (foldLastTurn ? (endedTurn(items)?.id ?? null) : null), [foldLastTurn, items])
+  const box = useRef<HTMLDivElement>(null)
+  const atBottom = useRef(true)
+  // Rows that were there when the pane opened appear at once; later ones fade in. By id, since the plan moves.
+  // The same view can switch to another session (a tab in the pane): that one counts as just opened.
+  const initial = useRef<Set<string> | null>(null)
+  const initialFor = useRef(id)
+  if (initialFor.current !== id) {
+    initialFor.current = id
+    initial.current = null
+  }
+  if (initial.current == null && list.length) initial.current = new Set(list.map((r) => r.id))
+  const fresh = (rid: string): boolean => initial.current != null && !initial.current.has(rid)
+  const [below, setBelow] = useState(false)
+  const hold = useMemo(
+    () => () => {
+      atBottom.current = false
+      // Scroll anchoring would otherwise keep a row below the opened part in place and push the clicked line up.
+      const el = box.current
+      if (!el) return
+      el.style.overflowAnchor = 'none'
+      requestAnimationFrame(() => requestAnimationFrame(() => (el.style.overflowAnchor = '')))
+    },
+    []
+  )
+
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    if (atBottom.current) el.scrollTop = el.scrollHeight
+    // Only when the end is really out of view: with less than a screen of chat there is nothing to scroll to,
+    // and no scroll event would ever take the button away again.
+    else setBelow(endOutOfView(el.scrollHeight, el.scrollTop, el.clientHeight))
+  }, [list, pending])
+  // Pane resized, an image loaded, a block got highlighted: keep following the end if I was there.
+  useEffect(() => {
+    const el = box.current
+    const inner = el?.firstElementChild
+    if (!el || !inner) return
+    const ro = new ResizeObserver(() => {
+      if (atBottom.current) el.scrollTop = el.scrollHeight
+      else if (!endOutOfView(el.scrollHeight, el.scrollTop, el.clientHeight)) {
+        // The chat shrank or the pane grew until the end is in view: following it again.
+        atBottom.current = true
+        setBelow(false)
+      }
+    })
+    ro.observe(el)
+    ro.observe(inner)
+    return () => ro.disconnect()
+  }, [])
+
+  // A search hit in this session: scroll to it (once the transcript has it) and flash it.
+  const [seek, setSeek] = useState(() => revealTarget())
+  useEffect(() => onReveal(() => setSeek(revealTarget())), [])
+  useEffect(() => {
+    if (!seek || seek.session !== id) return
+    const el = box.current?.querySelector(`[data-row="${CSS.escape(seek.item)}"]`)
+    if (!el) return
+    atBottom.current = false
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    el.classList.remove('chat-flash')
+    void (el as HTMLElement).offsetWidth
+    el.classList.add('chat-flash')
+    setSeek(null)
+  }, [seek, id, list])
+
+  return (
+    <FileSession.Provider value={id.split('/')[0]}>
+    <Hold.Provider value={hold}>
+      <div className={nested ? 'relative' : 'relative h-full min-h-0'}>
+        <div
+          ref={box}
+          onScroll={(e) => {
+            const el = e.currentTarget
+            atBottom.current = !endOutOfView(el.scrollHeight, el.scrollTop, el.clientHeight)
+            if (atBottom.current) setBelow(false)
+          }}
+          className={['chat-scroll overflow-y-auto', nested ? 'max-h-[380px] px-3.5 pt-2.5 pb-5 text-[0.96em]' : 'h-full px-5 pt-3 pb-8'].join(' ')}
+        >
+          <div className="mx-auto max-w-[760px] space-y-3">
+            {brief && <Brief text={brief.text} lead={brief.lead} onLead={brief.onLead} />}
+            {list.length === 0 && !pending && (
+              <p className="flex items-center justify-center gap-2 pt-6 text-[12px] text-fg-3">
+                {starting && <MiniLoader size={12} color="var(--muted)" />}
+                {starting ? `Starting ${AGENT_NAMES[agent]} …` : 'Nothing yet'}
+              </p>
+            )}
+            {list.map((r, i) => {
+              // Calls of the turn Claude is still in may be running; older ones without a result were cut off.
+              const live = working && i > turnStart
+              return r.k === 'user' && isHelperNote(r.text) ? (
+                <div key={r.id} data-row={r.id} className="rounded-md">
+                  <HelperNote text={r.text} fresh={fresh(r.id)} />
+                </div>
+              ) : r.k === 'user' ? (
+                <div key={r.id} data-row={r.id} className="rounded-md">
+                  <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} />
+                </div>
+              ) : r.k === 'note' ? (
+                <div key={r.id} className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
+                  <span className="h-px flex-1 bg-[var(--border)]" />
+                  {r.text}
+                  <span className="h-px flex-1 bg-[var(--border)]" />
+                </div>
+              ) : r.k === 'turn' ? (
+                r.id === folded ? null : <Turn key={r.id} ms={r.ms} at={r.at} />
+              ) : r.k === 'recap' ? (
+                <div key={r.id} data-row={r.id}>
+                  <Recap text={r.text} at={r.at} fresh={fresh(r.id)} />
+                </div>
+              ) : r.k === 'assistant' ? (
+                <div
+                  key={r.id}
+                  data-row={r.id}
+                  className={['rounded-md', fresh(r.id) ? 'chat-reveal' : ''].join(' ')}
+                  // The transcript has whole messages only, so a new one is revealed top to bottom, faster when short.
+                  style={{ '--reveal-dur': `${Math.min(2.4, Math.max(0.5, r.text.length / 900))}s` } as React.CSSProperties}
+                >
+                  <Text text={r.text} />
+                </div>
+              ) : r.k === 'plan' ? (
+                <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+                  <PlanCard tasks={r.tasks} spin={r.live && working} />
+                </div>
+              ) : r.k === 'ask' ? (
+                <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+                  <Call c={r.call} live={live} />
+                </div>
+              ) : r.k === 'agents' ? (
+                <div key={r.id} className={['grid gap-2', r.calls.length > 1 ? '@[640px]/pane:grid-cols-2' : '', fresh(r.id) ? 'chat-in' : ''].join(' ')}>
+                  {r.calls.map((c) => (
+                    <AgentCard
+                      key={c.id}
+                      sid={id.split('/')[0]}
+                      desc={str(c.args.description)}
+                      type={str(c.args.subagent_type) || 'general-purpose'}
+                      info={agents.get(c.id)}
+                      result={c.result}
+                      launched={c.launched}
+                      live={live}
+                      renderTranscript={(k) => <ChatView id={k} working={false} nested />}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+                  <ToolRun calls={r.calls} live={live} />
+                </div>
+              )
+            })}
+            {pending && (
+              <div className="chat-in mt-5 ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-surface-2/60 px-3.5 py-2.5 text-[13px] whitespace-pre-wrap text-fg-3">
+                {pending.images.length > 0 && (
+                  <div className="mb-2 flex flex-wrap gap-2 opacity-70">
+                    {pending.images.map((im) => (
+                      <img key={im} src={im} alt="" className="max-h-24 rounded-md border border-line" />
+                    ))}
+                  </div>
+                )}
+                {pending.text}
+              </div>
+            )}
+            {tail}
+          </div>
+        </div>
+        {below && (
+          <button
+            onClick={() => box.current?.scrollTo({ top: box.current.scrollHeight, behavior: 'smooth' })}
+            className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-line-strong bg-surface px-2.5 py-1 text-[11.5px] text-fg-2 shadow-[var(--shadow-lift)]"
+          >
+            <ArrowDown size={12} /> Latest
+          </button>
+        )}
+      </div>
+    </Hold.Provider>
+    </FileSession.Provider>
+  )
+}

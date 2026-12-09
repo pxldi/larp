@@ -1,0 +1,492 @@
+// wusel daemon: HTTP + WebSocket on a unix socket (owner-only), see protocol.ts.
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { WebSocketServer, type WebSocket } from 'ws'
+import type { ClientFrame, DaemonConfig, DaemonEvent, StartRequest } from '../shared/protocol.ts'
+import { Sessions, STATE } from './sessions.mts'
+import { SOCKET } from './state.mts'
+import { DELEGATIONS, HELPER_MODES, isApproval, isDelegation, isHelperMode, isSharedGates, kindOf, parseApprovals, parseOrchestratorConfig, SHARED_GATES } from '../shared/orchestrator.mts'
+import { parseAccounts, pickAccount } from '../shared/accounts.mts'
+import { migrateFromAgentdash } from '../shared/migrate.mts'
+import { agentInfo, agyUsage } from './agent-info.mts'
+import { search } from './search.mts'
+import { follow } from './transcript.mts'
+import { SchnipselMcp } from './schnipsel-mcp.mts'
+
+export { SOCKET }
+
+/** The version of the install this daemon runs from, and when it started (the settings' About shows both). */
+const VERSION: string = await readFile(new URL('../package.json', import.meta.url), 'utf8').then(
+  (t) => String((JSON.parse(t) as { version?: unknown }).version ?? 'unknown'),
+  () => 'unknown'
+)
+const STARTED = new Date().toISOString()
+
+interface Config {
+  /** Give every session the wusel MCP server (lead and helpers). Default true. */
+  mcp?: boolean
+  claude?: string
+  /** The Antigravity CLI executable (default ~/.local/bin/agy). */
+  agy?: string
+  /** Extra arguments for every agy process. */
+  agyArgs?: string[]
+  remoteControl?: boolean
+  args?: string[]
+  /** Tokens, or "auto" for Claude Code's own default. Default 250000. */
+  autoCompactWindow?: number | 'auto'
+  /** Model alias and effort new sessions start with (default opus, medium). */
+  model?: string
+  effort?: string
+  /** The `agy models` slug new Antigravity sessions start with; missing or null: agy's own choice. */
+  agyModel?: string | null
+  /** Ask sessions to keep a task list (shown in the app): true (default), false, or your own instruction. */
+  taskList?: boolean | string
+  /** The logins sessions can run on (see shared/accounts.mts); missing = one account for ~/.claude. */
+  accounts?: unknown
+  /** Helpers an orchestrator runs at once unless its start says otherwise (default 3, at most 6). */
+  maxHelpers?: number
+  /** The permission mode helpers start in (Claude Code's --permission-mode; default auto). */
+  helperMode?: string
+  /** A new lead's delegation: helpers+subagents (default), subagents-only or helpers-only. */
+  delegation?: string
+  /** How the merge gate applies: when-shared (default), off or always. */
+  sharedGates?: string
+  /** Standing approvals by gate name: "ci-green" or "always" (e.g. {"merge": "ci-green"}). */
+  approve?: Record<string, string>
+}
+
+const CONFIG = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'wusel/config.json')
+const DEFAULT_COMPACT = 250_000
+
+async function config(): Promise<Config> {
+  try {
+    return JSON.parse(await readFile(CONFIG, 'utf8')) as Config
+  } catch {
+    return {}
+  }
+}
+
+const compactOf = (c: Config): number | null =>
+  c.autoCompactWindow === 'auto' ? null : typeof c.autoCompactWindow === 'number' && c.autoCompactWindow >= 100_000 ? c.autoCompactWindow : DEFAULT_COMPACT
+
+const TASK_LIST =
+  'Task list: for any request that takes more than one step, call TaskCreate once for every step before you start the work, ' +
+  'then TaskUpdate each task to in_progress when you begin it and to completed when you finish it. The user follows your ' +
+  'progress in this list. Skip it only for a single-step request or a question.'
+
+/** The accounts in the config; a broken list falls back to the default, so sessions still start. */
+async function accounts(): Promise<ReturnType<typeof parseAccounts>> {
+  const c = await config()
+  try {
+    return parseAccounts(c.accounts)
+  } catch (e) {
+    console.error(`wusel: config.json accounts: ${(e as Error).message}`)
+    return parseAccounts(undefined)
+  }
+}
+
+const agyModelOf = (c: Config): string | null => (typeof c.agyModel === 'string' && /^[\w[\].-]+$/.test(c.agyModel) ? c.agyModel : null)
+
+/** GET and PATCH /config answer with this (shared/protocol.ts DaemonConfig). */
+const configView = async (c: Config): Promise<DaemonConfig> => ({
+  autoCompactWindow: compactOf(c),
+  model: c.model ?? 'opus',
+  effort: c.effort ?? 'medium',
+  agyModel: agyModelOf(c),
+  accounts: await accounts(),
+  ...parseOrchestratorConfig(c as Record<string, unknown>)
+})
+
+const taskListOn = (c: Config): boolean => c.taskList !== false
+
+/** --append-system-prompt for the claude processes: the task list wusel shows. Claude Code records the system prompt once
+ * per conversation, so a change reaches new sessions only. */
+function taskListArgs(c: Config): string[] {
+  if (!taskListOn(c) || (Array.isArray(c.args) && c.args.includes('--append-system-prompt'))) return []
+  return ['--append-system-prompt', typeof c.taskList === 'string' && c.taskList.trim() ? c.taskList.trim() : TASK_LIST]
+}
+
+/** The wusel MCP server as a stdio server entry, the same for every CLI. */
+const mcpServer = (): { command: string; args: string[]; env: Record<string, string> } => ({
+  command: process.execPath,
+  args: ['--no-warnings', join(import.meta.dirname, 'cli.mts'), 'mcp'],
+  env: { WUSEL_SOCKET: SOCKET }
+})
+
+/** --mcp-config for the claude processes: the wusel MCP server, only for them (nothing global). */
+async function mcpArgs(): Promise<string[]> {
+  const file = join(STATE, 'mcp.json')
+  await mkdir(STATE, { recursive: true })
+  await writeFile(file, JSON.stringify({ mcpServers: { wusel: mcpServer() } }, null, 2))
+  return ['--mcp-config', file]
+}
+
+export async function runDaemon(): Promise<void> {
+  migrateFromAgentdash()
+  const cfg = await config()
+  const events = new Set<WebSocket>()
+  const emit = (e: DaemonEvent): void => {
+    const msg = JSON.stringify(e)
+    for (const ws of events) ws.send(msg)
+  }
+  const sessions = new Sessions(
+    {
+      claude: cfg.claude ?? join(homedir(), '.local/bin/claude'),
+      remoteControl: cfg.remoteControl ?? true,
+      args: [
+        ...(Array.isArray(cfg.args) ? cfg.args.map(String) : []),
+        ...(cfg.mcp === false ? [] : await mcpArgs()),
+        ...taskListArgs(cfg)
+      ],
+      // Claude Code 2.1.332 offers TaskCreate/TaskUpdate to most models only with this set.
+      env: taskListOn(cfg) ? { CLAUDE_CODE_ENABLE_TODO_TOOLS: '1' } : {},
+      autoCompactWindow: compactOf(cfg),
+      model: cfg.model ?? 'opus',
+      effort: cfg.effort ?? 'medium',
+      agyModel: agyModelOf(cfg),
+      accounts,
+      agy: cfg.agy,
+      agyArgs: Array.isArray(cfg.agyArgs) ? cfg.agyArgs.map(String) : [],
+      mcp: cfg.mcp === false ? null : mcpServer(),
+      maxHelpers: typeof cfg.maxHelpers === 'number' ? cfg.maxHelpers : undefined,
+      orchestrator: async () => parseOrchestratorConfig((await config()) as Record<string, unknown>)
+    },
+    emit
+  )
+  await sessions.load()
+  const schnipselMcp = new SchnipselMcp()
+
+  const body = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    return raw ? (JSON.parse(raw) as Record<string, unknown>) : {}
+  }
+  const send = (res: ServerResponse, code: number, data: unknown): void => {
+    res.writeHead(code, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(data))
+  }
+
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? '/', 'http://wusel')
+      const parts = url.pathname.split('/').filter(Boolean)
+      if (parts[0] === 'version' && req.method === 'GET') return send(res, 200, { version: VERSION, startedAt: STARTED })
+      if (parts[0] === 'config') {
+        if (req.method === 'PATCH') {
+          const b = await body(req)
+          const next = await config()
+          if (typeof b.model === 'string' && /^[\w[\]-]+$/.test(b.model)) next.model = b.model
+          if (typeof b.effort === 'string' && /^(low|medium|high|xhigh|max)$/.test(b.effort)) next.effort = b.effort
+          if ('accounts' in b) {
+            try {
+              // An account sent without model or effort (the Accounts form) keeps the ones it had; null clears them.
+              const before = await accounts()
+              const raw = Array.isArray(b.accounts) ? (b.accounts as Record<string, unknown>[]) : []
+              next.accounts = parseAccounts(b.accounts).map((a, n) => {
+                const was = before.find((x) => x.id === a.id)
+                const keep = (k: 'model' | 'effort'): { [x: string]: string } =>
+                  raw[n] && !(k in raw[n]) && was?.[k] ? { [k]: was[k]! } : {}
+                return { ...a, ...keep('model'), ...keep('effort') }
+              })
+            } catch (e) {
+              return send(res, 400, { error: (e as Error).message })
+            }
+          }
+          if ('agyModel' in b) {
+            if (b.agyModel !== null && (typeof b.agyModel !== 'string' || !/^[\w[\].-]+$/.test(b.agyModel)))
+              return send(res, 400, { error: 'agyModel: a slug from `agy models`, or null' })
+            next.agyModel = b.agyModel
+          }
+          if ('autoCompactWindow' in b) {
+            const v = b.autoCompactWindow
+            if (v !== null && (typeof v !== 'number' || v < 100_000)) return send(res, 400, { error: 'autoCompactWindow: tokens >= 100000, or null' })
+            next.autoCompactWindow = v === null ? 'auto' : v
+          }
+          if ('helperMode' in b) {
+            if (!isHelperMode(b.helperMode)) return send(res, 400, { error: `helperMode: one of ${HELPER_MODES.join(', ')}` })
+            next.helperMode = b.helperMode
+          }
+          if ('delegation' in b) {
+            if (!isDelegation(b.delegation)) return send(res, 400, { error: `delegation: one of ${DELEGATIONS.join(', ')}` })
+            next.delegation = b.delegation
+          }
+          if ('sharedGates' in b) {
+            if (!isSharedGates(b.sharedGates)) return send(res, 400, { error: `sharedGates: one of ${SHARED_GATES.join(', ')}` })
+            next.sharedGates = b.sharedGates
+          }
+          if ('approve' in b) {
+            // Gate name -> "ci-green" | "always"; null removes that gate's approval.
+            const patch = (b.approve ?? {}) as Record<string, unknown>
+            if (typeof patch !== 'object' || Array.isArray(patch)) return send(res, 400, { error: 'approve: {gate: "ci-green" | "always" | null}' })
+            const approve: Record<string, string> = { ...parseApprovals(next.approve) }
+            for (const [k, v] of Object.entries(patch)) {
+              if (v === null) delete approve[k]
+              else if (isApproval(v)) approve[k] = v
+              else return send(res, 400, { error: `approve.${k}: "ci-green", "always" or null` })
+            }
+            next.approve = approve
+          }
+          await mkdir(dirname(CONFIG), { recursive: true })
+          await writeFile(CONFIG, JSON.stringify(next, null, 2))
+          sessions.setCompactWindow(compactOf(next))
+          sessions.setDefaults(next.model ?? 'opus', next.effort ?? 'medium', agyModelOf(next))
+          return send(res, 200, await configView(next))
+        }
+        return send(res, 200, await configView(await config()))
+      }
+      if (parts[0] === 'accounts' && req.method === 'GET') {
+        const list = await accounts()
+        sessions.reconcile(list)
+        const raw = url.searchParams.get('dir')
+        const dir = raw ? resolve(raw.replace(/^~(?=\/|$)/, homedir())) : ''
+        const key = url.searchParams.get('key')
+        return send(res, 200, { accounts: list, suggested: pickAccount(list, sessions.list(), { dir, key }).id })
+      }
+      if (parts[0] === 'search' && req.method === 'GET')
+        return send(res, 200, await search(sessions.list(), url.searchParams.get('q') ?? '', (s) => sessions.cli(s)))
+      if (parts[0] === 'agents' && parts[1] === 'agy' && parts[2] === 'usage' && req.method === 'GET') return send(res, 200, await agyUsage(cfg.agy))
+      if (parts[0] === 'agents' && req.method === 'GET') return send(res, 200, await agentInfo(cfg.agy))
+      if (parts[0] === 'schnipsel-mcp') {
+        if (parts[1] === 'tools' && req.method === 'GET') return send(res, 200, { tools: await schnipselMcp.tools() })
+        if (parts[1] === 'call' && req.method === 'POST') {
+          const b = await body(req)
+          return send(res, 200, await schnipselMcp.call(String(b.name ?? ''), b.arguments))
+        }
+        if (parts.length === 1 && req.method === 'GET') return send(res, 200, { connection: await schnipselMcp.status() })
+        if (parts.length === 1 && req.method === 'PUT') {
+          try {
+            return send(res, 200, { connection: await schnipselMcp.set(await body(req)) })
+          } catch (e) {
+            return send(res, 400, { error: (e as Error).message })
+          }
+        }
+        if (parts.length === 1 && req.method === 'DELETE') {
+          await schnipselMcp.off()
+          return send(res, 200, { connection: null })
+        }
+      }
+      if (parts[0] !== 'sessions') return send(res, 404, { error: 'not found' })
+      // The wusel MCP server says which session asks: a lead that reads its helpers has seen their news.
+      const viewer = req.headers['x-wusel-session']
+      const lead = typeof viewer === 'string' && viewer ? viewer : null
+      if (parts.length === 1 && req.method === 'GET') {
+        // ?only=a,b: the lead looks at these helpers only (wait_for_helpers).
+        const only = url.searchParams.get('only')
+        if (lead) sessions.seen(lead, only ? only.split(',').map((x) => sessions.find(x)?.id ?? x) : undefined)
+        return send(res, 200, sessions.list())
+      }
+      if (parts.length === 1 && req.method === 'POST') {
+        try {
+          return send(res, 201, await sessions.start((await body(req)) as unknown as StartRequest))
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message })
+        }
+      }
+      const s = sessions.find(decodeURIComponent(parts[1]))
+      if (!s) return send(res, 404, { error: 'no such session' })
+      if (parts.length === 2 && req.method === 'GET') {
+        if (lead && s.parent === lead) sessions.seen(lead, [s.id])
+        return send(res, 200, s)
+      }
+      if (parts.length === 2 && req.method === 'PATCH') {
+        const b = await body(req)
+        return send(
+          res,
+          200,
+          sessions.rename(
+            s,
+            typeof b.name === 'string' ? b.name : undefined,
+            'key' in b ? (b.key as string | null) : undefined,
+            typeof b.archived === 'boolean' ? b.archived : undefined,
+            b.helpers === true
+          )
+        )
+      }
+      if (parts.length === 2 && req.method === 'DELETE') {
+        await sessions.remove(s, url.searchParams.get('worktree') === '1')
+        return send(res, 200, {})
+      }
+      if (parts[2] === 'resume' && req.method === 'POST') {
+        const b = await body(req)
+        return send(res, 200, await sessions.resume(s, Number(b.cols) || undefined, Number(b.rows) || undefined))
+      }
+      if (parts[2] === 'send' && req.method === 'POST') {
+        const b = await body(req)
+        if (typeof b.text !== 'string' || !b.text.trim()) return send(res, 400, { error: 'text missing' })
+        sessions.say(s, b.text)
+        return send(res, 200, {})
+      }
+      if (parts[2] === 'archive-helpers' && req.method === 'POST') return send(res, 200, sessions.archiveFinished(s))
+      // Orchestrator tools. The MCP server names its session in x-wusel-caller; a call without it comes from
+      // the app, which acts for the user.
+      const callerHeader = req.headers['x-wusel-caller']
+      const caller = typeof callerHeader === 'string' && callerHeader ? sessions.find(callerHeader) : undefined
+      const fromApp = typeof callerHeader !== 'string'
+      /** The caller is this helper's lead (an orchestrator, when `orchestrator`); the app may act for the user. */
+      const leadOk = (orchestrator: boolean): boolean =>
+        fromApp || (!!caller && s.parent === caller.id && (!orchestrator || kindOf(caller) === 'orchestrator'))
+      const refuse = (): void => send(res, 403, { error: `${s.key ?? s.name} is not one of this session's helpers` })
+      try {
+        if (parts[2] === 'ask' && parts.length === 3 && req.method === 'POST') {
+          if (!caller || caller.id !== s.id) return send(res, 403, { error: 'only the helper itself can ask its lead' })
+          const b = await body(req)
+          return send(res, 200, { id: sessions.ask(s, String(b.question ?? ''), typeof b.gate === 'string' && b.gate ? b.gate : null) })
+        }
+        if (parts[2] === 'ask' && parts[3] && req.method === 'GET') return send(res, 200, sessions.pollAsk(s, decodeURIComponent(parts[3])))
+        if (parts[2] === 'ask' && parts[3] && req.method === 'DELETE') {
+          sessions.dropAsk(s, decodeURIComponent(parts[3]))
+          return send(res, 200, {})
+        }
+        if (parts[2] === 'answer' && req.method === 'POST') {
+          if (!leadOk(false)) return refuse()
+          const b = await body(req)
+          return send(res, 200, { delivered: sessions.answer(s, String(b.text ?? ''), b.mode === 'message' ? 'message' : 'answer') })
+        }
+        if (parts[2] === 'gate' && req.method === 'POST') return send(res, 200, await sessions.gate(s, String((await body(req)).command ?? '')))
+        if (parts[2] === 'open-gate' && req.method === 'POST') {
+          if (!leadOk(true)) return refuse()
+          const b = await body(req)
+          // A standing approval opens the gate without the user's words; wusel checks its condition itself.
+          if (b.rule === true) return send(res, 200, { ...(await sessions.openGateByRule(s, String(b.gate ?? ''))), session: s })
+          sessions.openGate(s, String(b.gate ?? ''), String(b.words ?? ''), fromApp ? 'user' : 'lead')
+          return send(res, 200, s)
+        }
+        if (parts[2] === 'report' && req.method === 'GET') {
+          if (!leadOk(false)) return refuse()
+          return send(res, 200, await sessions.report(s))
+        }
+        if (parts[2] === 'hold-gate' && req.method === 'POST') {
+          if (!fromApp) return send(res, 403, { error: 'only the user holds a gate' })
+          const b = await body(req)
+          sessions.holdGate(s, String(b.gate ?? ''), String(b.words ?? ''))
+          return send(res, 200, s)
+        }
+        if (parts[2] === 'verify' && req.method === 'POST') {
+          if (!leadOk(true)) return refuse()
+          return send(res, 200, sessions.verify(s, String((await body(req)).evidence ?? '')))
+        }
+        if (parts[2] === 'archive-helper' && req.method === 'POST') {
+          if (!leadOk(true)) return refuse()
+          const b = await body(req)
+          return send(res, 200, sessions.archiveHelper(s, b.force === true, String(b.reason ?? '')))
+        }
+        if (parts[2] === 'start-now' && req.method === 'POST') {
+          if (!leadOk(true)) return refuse()
+          return send(res, 200, await sessions.startQueued(s))
+        }
+        if (parts[2] === 'facts' && req.method === 'GET') {
+          if (!leadOk(true)) return refuse()
+          return send(res, 200, await sessions.facts(s))
+        }
+        if ((parts[2] === 'crew' || parts[2] === 'compact-brief') && req.method === 'GET') {
+          if (kindOf(s) !== 'orchestrator') return send(res, 400, { error: `${s.name} is not an orchestrator` })
+          return send(res, 200, { text: parts[2] === 'crew' ? sessions.crew(s) : sessions.compactBrief(s) })
+        }
+      } catch (e) {
+        return send(res, 400, { error: (e as Error).message })
+      }
+      if (parts[2] === 'transcript' && req.method === 'GET') {
+        if (lead && s.parent === lead) sessions.seen(lead, [s.id])
+        const n = Math.min(200, Math.max(1, Number(url.searchParams.get('last')) || 20))
+        const all: unknown[] = []
+        await new Promise<void>((ok) => {
+          const path = sessions.cli(s).transcriptPath(s)
+          const stop = path ? follow(path, (items) => all.push(...items), { parser: sessions.cli(s).parser() }) : () => {}
+          setTimeout(() => {
+            stop()
+            ok()
+          }, 300)
+        })
+        const shown = (all as { k: string }[]).filter((x) => ['user', 'assistant', 'tool', 'result'].includes(x.k))
+        return send(res, 200, shown.slice(-n))
+      }
+      if (parts[2] === 'restart' && req.method === 'POST') {
+        const b = await body(req)
+        return send(res, 200, await sessions.restart(s, Number(b.cols) || undefined, Number(b.rows) || undefined))
+      }
+      if (parts[2] === 'kill' && req.method === 'POST') {
+        sessions.kill(s)
+        return send(res, 200, {})
+      }
+      send(res, 404, { error: 'not found' })
+    } catch (e) {
+      send(res, 400, { error: (e as Error).message })
+    }
+  })
+
+  const wss = new WebSocketServer({ noServer: true })
+  server.on('upgrade', (req, socket, head) => {
+    const url = new URL(req.url ?? '/', 'http://wusel')
+    const parts = url.pathname.split('/').filter(Boolean)
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      if (parts[0] === 'events') {
+        events.add(ws)
+        ws.on('close', () => events.delete(ws))
+        return
+      }
+      if (parts[0] === 'sessions' && parts[2] === 'transcript') {
+        const t = sessions.find(decodeURIComponent(parts[1]))
+        if (!t) {
+          ws.close(4004, 'no such session')
+          return
+        }
+        const out = (items: unknown[]): void => ws.send(JSON.stringify(items))
+        const stop = sessions.followTranscript(t, out)
+        const stopAgents = sessions.cli(t).followAgents(t, out)
+        ws.on('close', () => {
+          stop()
+          stopAgents()
+        })
+        return
+      }
+      if (parts[0] === 'sessions' && parts[2] === 'agents' && parts[4] === 'transcript') {
+        const t = sessions.find(decodeURIComponent(parts[1]))
+        if (!t) {
+          ws.close(4004, 'no such session')
+          return
+        }
+        const cli = sessions.cli(t)
+        const file = cli.agentFile(t, decodeURIComponent(parts[3]))
+        const stop = file ? follow(file, (items) => ws.send(JSON.stringify(items)), { parser: cli.parser({ sidechain: true }) }) : () => {}
+        ws.on('close', stop)
+        return
+      }
+      const s = parts[0] === 'sessions' && parts[2] === 'attach' ? sessions.find(decodeURIComponent(parts[1])) : undefined
+      const att = s && sessions.attach(s, (d) => ws.send(d))
+      if (!s || !att) {
+        ws.close(4004, s ? 'not running' : 'no such session')
+        return
+      }
+      const cols = Number(url.searchParams.get('cols'))
+      const rows = Number(url.searchParams.get('rows'))
+      if (cols && rows) sessions.resize(s, cols, rows)
+      if (att.scrollback) ws.send(att.scrollback)
+      ws.on('message', (raw) => {
+        try {
+          const f = JSON.parse(String(raw)) as ClientFrame
+          if (f.t === 'in') sessions.input(s, f.d)
+          else if (f.t === 'resize') sessions.resize(s, f.cols, f.rows)
+        } catch {
+          /* ignore garbage */
+        }
+      })
+      ws.on('close', att.detach)
+    })
+  })
+
+  await mkdir(dirname(SOCKET), { recursive: true })
+  await rm(SOCKET, { force: true })
+  server.listen(SOCKET, () => void chmod(SOCKET, 0o600))
+  console.log(`wusel: listening on ${SOCKET}`)
+  const stop = (): void => {
+    sessions.stopAll()
+    server.close()
+    process.exit(0)
+  }
+  process.on('SIGTERM', stop)
+  process.on('SIGINT', stop)
+}
+
+if (import.meta.main) void runDaemon()

@@ -1,0 +1,19 @@
+import type { SetupApi } from '../../../shared/setup'
+import type { BoardApi } from '../../../shared/board'
+import type { ExtApi } from '../../../shared/extensions.mts'
+import type { JiraApi } from '../../../shared/jira'
+import type { AgentApi } from '../../../shared/app'
+import type { FilesApi } from '../../../shared/files.mts'
+
+declare global {
+  interface Window {
+    wusel: AgentApi
+    board: BoardApi
+    setup: SetupApi
+    jira: JiraApi
+    ext: ExtApi
+    files: FilesApi
+  }
+}
+
+export {}

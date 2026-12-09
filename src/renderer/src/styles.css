@@ -1,0 +1,949 @@
+@import 'tailwindcss';
+/* Extension panels live outside the renderer's root; Tailwind only scans there when told. */
+@source '../../extensions';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #f6f6f7;
+  --surface: #ffffff;
+  --surface-2: #efeff1;
+  --surface-hover: #fafafb;
+  --border: rgb(15 16 20 / 0.075);
+  --border-strong: rgb(15 16 20 / 0.14);
+  --text: #16171b;
+  --text-2: #4c4f57;
+  /* 4.8:1 on white, 4.4:1 on --bg: the small muted labels stay readable. --text-2 stays well apart at 8.2:1. */
+  --muted: #6f727b;
+  --accent: #c2603f;
+  --accent-soft: rgb(194 96 63 / 0.1);
+  --amber: #c98a12;
+  --blue: #5577e0;
+  /* Status colours for text: the bar and dot colours are too light to read on white. */
+  --ok-text: #1f7a4f;
+  --warn-text: #9a6500;
+  --bad-text: #d13438;
+  --ring: rgb(194 96 63 / 0.45);
+  --hover: #f0f0f3;
+  --glow: rgb(217 119 87 / 0.07);
+  --shadow-card: 0 1px 1px rgb(16 17 20 / 0.03), 0 1px 3px rgb(16 17 20 / 0.04);
+  --shadow-hover: 0 2px 4px rgb(16 17 20 / 0.04), 0 6px 16px -6px rgb(16 17 20 / 0.12);
+  --shadow-lift: 0 22px 44px -12px rgb(16 17 20 / 0.28), 0 8px 16px -8px rgb(16 17 20 / 0.14);
+  --backdrop: rgb(20 21 26 / 0.18);
+  color-scheme: light;
+}
+
+:root.dark {
+  --bg: #0c0d0f;
+  --surface: #17181b;
+  --surface-2: #121315;
+  --surface-hover: #1c1d21;
+  --border: rgb(255 255 255 / 0.06);
+  --border-strong: rgb(255 255 255 / 0.12);
+  --text: #ececef;
+  --text-2: #b2b4bb;
+  --muted: #72757d;
+  --accent: #e08a65;
+  --accent-soft: rgb(224 138 101 / 0.13);
+  --amber: #e9b02c;
+  --blue: #7f9ff5;
+  --ok-text: #3fae78;
+  --warn-text: #d49a1c;
+  --bad-text: #e5484d;
+  --ring: rgb(224 138 101 / 0.5);
+  --hover: #222328;
+  --glow: rgb(224 138 101 / 0.08);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-hover: 0 4px 14px -4px rgb(0 0 0 / 0.55);
+  --shadow-lift: 0 28px 56px -12px rgb(0 0 0 / 0.75), 0 10px 20px -8px rgb(0 0 0 / 0.5);
+  --backdrop: rgb(0 0 0 / 0.45);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-hover: var(--surface-hover);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-fg: var(--text);
+  --color-fg-2: var(--text-2);
+  --color-fg-3: var(--muted);
+  --color-brand: var(--accent);
+  --color-brand-soft: var(--accent-soft);
+
+  /* shadcn/ui tokens, mapped onto ours */
+  --color-background: var(--bg);
+  --color-foreground: var(--text);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--text);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--text);
+  --color-muted: var(--surface-2);
+  --color-muted-foreground: var(--muted);
+  --color-accent: var(--hover);
+  --color-accent-foreground: var(--text);
+  --color-primary: var(--accent);
+  --color-primary-foreground: #fff;
+  --color-secondary: var(--surface-2);
+  --color-secondary-foreground: var(--text);
+  --color-destructive: #e5484d;
+  --color-border: var(--border);
+  --color-input: var(--border-strong);
+  --color-ring: var(--ring);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(1200px 520px at 18% -180px, var(--glow), transparent 70%),
+    radial-gradient(900px 480px at 85% -220px, var(--glow), transparent 70%),
+    var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-feature-settings: 'ss01', 'ss03';
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  overflow: hidden;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+.drag-region {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* The soft brand glow behind the intro and the setup. A faint glow spans only a few colour levels, so a linear
+   fall-off shows each level as a ring and the ellipse's end as an edge. The stops follow a smoothstep curve (no edge),
+   and .grain dithers the levels so no ring is left. The shape comes from --glow-shape. */
+.glow-field {
+  background: radial-gradient(
+    var(--glow-shape, 75% 65% at 50% 40%),
+    var(--glow) 0%,
+    color-mix(in srgb, var(--glow) 97%, transparent) 10%,
+    color-mix(in srgb, var(--glow) 90%, transparent) 20%,
+    color-mix(in srgb, var(--glow) 78%, transparent) 30%,
+    color-mix(in srgb, var(--glow) 65%, transparent) 40%,
+    color-mix(in srgb, var(--glow) 50%, transparent) 50%,
+    color-mix(in srgb, var(--glow) 35%, transparent) 60%,
+    color-mix(in srgb, var(--glow) 22%, transparent) 70%,
+    color-mix(in srgb, var(--glow) 10%, transparent) 80%,
+    color-mix(in srgb, var(--glow) 3%, transparent) 90%,
+    transparent 100%
+  );
+}
+/* Fine noise, about two colour levels deep: light specks on dark, dark specks on light. */
+.grain::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 3 -1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.018;
+}
+:root:not(.dark) .grain::after {
+  filter: invert(1);
+  opacity: 0.016;
+}
+
+/* The setup's card: lifted off the glow, with a hairline of light along its top edge in the dark. */
+.setup-card {
+  box-shadow: var(--shadow-lift);
+}
+:root.dark .setup-card {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), var(--shadow-lift);
+}
+
+/* Scrollbars: thin and quiet, a little bolder under the pointer, clear while dragged. */
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--text) 16%, transparent);
+  border-radius: 99px;
+  border: 3.5px solid transparent;
+  background-clip: content-box;
+  min-height: 36px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in oklab, var(--text) 30%, transparent);
+  border-width: 2.5px;
+}
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--accent);
+  border-width: 2.5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-track:hover {
+  background: color-mix(in oklab, var(--text) 4%, transparent);
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Text fields show focus on their own (a ring on the surrounding box), not with this outline. */
+:focus-visible:not(textarea, input) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Theme switch: circular reveal from the toggle */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-hover) 37%, var(--surface-2) 63%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease infinite;
+}
+
+@keyframes pending-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* Terminal */
+.agent-term .xterm {
+  height: 100%;
+  padding-left: 6px;
+}
+.agent-term .xterm-viewport {
+  background: transparent !important;
+}
+.agent-term {
+  height: 100%;
+  width: 100%;
+}
+
+/* Chat */
+.chat-md {
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: var(--text);
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.chat-md > * + * {
+  margin-top: 0.6em;
+}
+.chat-md h1,
+.chat-md h2,
+.chat-md h3,
+.chat-md h4 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-top: 1.1em;
+}
+.chat-md h1 {
+  font-size: 17px;
+}
+.chat-md h2 {
+  font-size: 15.5px;
+}
+.chat-md h3,
+.chat-md h4 {
+  font-size: 14px;
+}
+.chat-md ul,
+.chat-md ol {
+  padding-left: 1.3em;
+}
+.chat-md ul {
+  list-style: disc;
+}
+.chat-md ol {
+  list-style: decimal;
+}
+.chat-md li + li {
+  margin-top: 0.2em;
+}
+.chat-md a {
+  color: var(--accent);
+}
+.chat-md a:hover {
+  text-decoration: underline;
+}
+.chat-md code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.chat-md pre {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--surface-2) 70%, var(--surface));
+  border: 1px solid var(--border);
+  /* Long lines wrap; nobody wants to scroll a chat sideways. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.chat-md pre code {
+  white-space: inherit;
+}
+.chat-md pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.chat-md table {
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.chat-md th,
+.chat-md td {
+  border: 1px solid var(--border-strong);
+  padding: 4px 8px;
+  text-align: left;
+}
+.chat-md th {
+  background: var(--surface-2);
+}
+.chat-md blockquote {
+  border-left: 3px solid var(--border-strong);
+  padding-left: 10px;
+  color: var(--text-2);
+}
+.chat-md strong {
+  font-weight: 600;
+}
+.chat-pre {
+  max-height: 280px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  user-select: text;
+  color: var(--text-2);
+}
+
+/* Diffs in tool calls */
+.chat-diff {
+  padding: 6px 0;
+  white-space: pre;
+}
+.chat-diff .dl {
+  display: block;
+  padding: 0 10px;
+}
+.chat-diff .dl-add {
+  background: color-mix(in oklab, #3fae78 14%, transparent);
+  color: var(--text);
+}
+.chat-diff .dl-del {
+  background: color-mix(in oklab, #e5484d 13%, transparent);
+  color: var(--text-2);
+}
+.chat-diff .dl-ctx {
+  color: var(--muted);
+}
+
+/* Code highlighting (highlight.js classes), in our palette */
+:is(.chat-md, .reader-code) .hljs-keyword,
+:is(.chat-md, .reader-code) .hljs-selector-tag,
+:is(.chat-md, .reader-code) .hljs-built_in {
+  color: #8b6cf0;
+}
+:is(.chat-md, .reader-code) .hljs-string,
+:is(.chat-md, .reader-code) .hljs-attr,
+:is(.chat-md, .reader-code) .hljs-template-tag {
+  color: #3fae78;
+}
+:is(.chat-md, .reader-code) .hljs-number,
+:is(.chat-md, .reader-code) .hljs-literal {
+  color: #e0962f;
+}
+:is(.chat-md, .reader-code) .hljs-comment,
+:is(.chat-md, .reader-code) .hljs-quote {
+  color: var(--muted);
+  font-style: italic;
+}
+:is(.chat-md, .reader-code) .hljs-title,
+:is(.chat-md, .reader-code) .hljs-function,
+:is(.chat-md, .reader-code) .hljs-section {
+  color: #5e8cf0;
+}
+:is(.chat-md, .reader-code) .hljs-type,
+:is(.chat-md, .reader-code) .hljs-class,
+:is(.chat-md, .reader-code) .hljs-variable {
+  color: #2fb5c4;
+}
+:is(.chat-md, .reader-code) .hljs-meta,
+:is(.chat-md, .reader-code) .hljs-symbol {
+  color: #e9b02c;
+}
+:is(.chat-md, .reader-code) .hljs-deletion {
+  color: #e5484d;
+}
+:is(.chat-md, .reader-code) .hljs-addition {
+  color: #3fae78;
+}
+
+/* File paths in the chat: links that open the side panel's reader */
+.chat-md a.file-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--accent) 45%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.chat-md a.file-link:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
+}
+
+/* The side panel's reader: fixed-height lines (the view windows them), numbers in a gutter */
+.reader-code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  user-select: text;
+}
+.reader-code .rl {
+  display: flex;
+  line-height: 19px;
+  white-space: pre;
+}
+.reader-code .rl-n {
+  flex: none;
+  position: sticky;
+  left: 0;
+  padding-right: 12px;
+  text-align: right;
+  color: var(--muted);
+  background: var(--surface);
+  user-select: none;
+  opacity: 0.75;
+}
+.reader-code .rl-t {
+  padding-right: 16px;
+}
+.reader-code .rl-hit,
+.reader-code .rl-hit .rl-n {
+  background: var(--accent-soft);
+}
+.reader-code .rl-hit .rl-n {
+  color: var(--accent);
+  opacity: 1;
+}
+.reader-image {
+  background-color: var(--surface-2);
+  background-image:
+    linear-gradient(45deg, var(--border) 25%, transparent 25%, transparent 75%, var(--border) 75%),
+    linear-gradient(45deg, var(--border) 25%, transparent 25%, transparent 75%, var(--border) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+}
+
+/* The side panel's Changes: a diff per file with old and new line numbers */
+/* The explorer's list takes focus for its keys; the row under the cursor shows it, not a ring round the list. */
+[data-explorer-list]:focus-visible {
+  outline: none;
+}
+[data-explorer-list]:focus-visible [aria-selected='true'] {
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.side-diff {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 18px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  user-select: text;
+}
+.side-diff .sd {
+  display: flex;
+  min-width: max-content;
+  white-space: pre;
+}
+.side-diff .sd-n {
+  flex: none;
+  width: 4.5ch;
+  padding-right: 6px;
+  text-align: right;
+  color: var(--muted);
+  opacity: 0.7;
+  user-select: none;
+}
+.side-diff .sd-t {
+  padding: 0 12px 0 4px;
+  color: var(--text-2);
+}
+.side-diff .sd-sign {
+  display: inline-block;
+  width: 1.5ch;
+  color: var(--muted);
+  user-select: none;
+}
+.side-diff .sd-add {
+  background: color-mix(in oklab, #3fae78 14%, transparent);
+}
+.side-diff .sd-add .sd-t {
+  color: var(--text);
+}
+.side-diff .sd-del {
+  background: color-mix(in oklab, #e5484d 13%, transparent);
+}
+.side-diff .sd-hunk {
+  color: var(--muted);
+  background: color-mix(in oklab, var(--blue) 7%, transparent);
+}
+.side-diff .sd-hunk .sd-t {
+  color: var(--muted);
+}
+
+@keyframes chat-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.chat-in {
+  animation: chat-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* A new answer fades in from the top down, like it is being written: a soft edge moves over it. */
+@property --reveal-y {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: calc(100% + 90px);
+}
+@keyframes chat-reveal {
+  from {
+    --reveal-y: 0%;
+  }
+  to {
+    --reveal-y: calc(100% + 90px);
+  }
+}
+.chat-reveal {
+  mask-image: linear-gradient(to bottom, #000 calc(var(--reveal-y) - 90px), transparent var(--reveal-y));
+  animation: chat-reveal var(--reveal-dur, 1s) cubic-bezier(0.3, 0, 0.3, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-reveal {
+    animation: none;
+    mask-image: none;
+  }
+}
+
+:root.reduce-motion .chat-reveal {
+  animation: none;
+  mask-image: none;
+}
+:root.reduce-motion .status-breathe {
+  animation: none;
+}
+
+/* A working session's dot outside the session (StatusIcon): it fades and swells a little, slowly. */
+@keyframes status-breathe {
+  50% {
+    opacity: 0.4;
+    transform: scale(0.8);
+  }
+}
+.status-breathe {
+  animation: status-breathe 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .status-breathe {
+    animation: none;
+  }
+}
+
+
+
+@keyframes pane-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+.pane-in {
+  animation: pane-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* The conversation fades out towards the input instead of being cut off. */
+.chat-scroll {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+
+/* A search hit the chat scrolled to. */
+@keyframes chat-flash {
+  0%,
+  35% {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 6px var(--accent-soft);
+  }
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+.chat-flash {
+  animation: chat-flash 1.8s ease-out;
+}
+
+/* Ticket keys in answers: links to Jira, quieter than ordinary links. */
+.chat-md a.ticket-link {
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  font-weight: 500;
+  text-decoration: none;
+  border-bottom: 1px dotted var(--muted);
+  transition: color 0.15s, border-color 0.15s;
+}
+.chat-md a.ticket-link:hover {
+  color: var(--accent);
+  border-bottom: 1px solid var(--accent);
+}
+
+/* ---- Board (formerly jiradash): ticket descriptions, comments, Confluence pages ---- */
+/* Jira description */
+.prose-jira {
+  user-select: text;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text-2);
+}
+.prose-jira > * + * {
+  margin-top: 0.7em;
+}
+.prose-jira h1,
+.prose-jira h2,
+.prose-jira h3,
+.prose-jira h4 {
+  color: var(--text);
+  font-weight: 600;
+  margin-top: 1.3em;
+  font-size: 14px;
+}
+.prose-jira h1 {
+  font-size: 16px;
+}
+.prose-jira ul,
+.prose-jira ol {
+  padding-left: 1.3em;
+}
+.prose-jira ul {
+  list-style: disc;
+}
+.prose-jira ol {
+  list-style: decimal;
+}
+.prose-jira li + li {
+  margin-top: 0.25em;
+}
+.prose-jira {
+  overflow-wrap: anywhere;
+}
+.prose-jira a {
+  color: var(--accent);
+  text-decoration: none;
+}
+.prose-jira a:hover {
+  text-decoration: underline;
+}
+.prose-jira code,
+.prose-jira pre {
+  font-family: ui-monospace, 'JetBrains Mono', monospace;
+  font-size: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.prose-jira code {
+  padding: 1px 5px;
+}
+.prose-jira pre {
+  padding: 10px 12px;
+  overflow-x: auto;
+}
+.prose-jira pre code {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+.prose-jira table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.prose-jira th,
+.prose-jira td {
+  border: 1px solid var(--border-strong);
+  padding: 5px 8px;
+  text-align: left;
+}
+.prose-jira .eyebrow {
+  margin-top: 1.6em;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.prose-jira .eyebrow:first-child {
+  margin-top: 0;
+}
+.prose-jira .eyebrow + * {
+  margin-top: 0.35em;
+}
+.prose-jira .img-ph {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0;
+  padding: 3px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.prose-jira .img-ph::before {
+  content: '';
+  width: 12px;
+  height: 10px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+}
+/* Pictures in ticket HTML that main loads through the tracker (sanitize() leaves them as img[data-att]). */
+.prose-jira .tk-img {
+  display: inline-block;
+  max-width: 100%;
+  max-height: 320px;
+  min-height: 64px;
+  margin: 4px 4px 4px 0;
+  vertical-align: top;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  cursor: zoom-in;
+  transition: border-color 0.15s;
+}
+.prose-jira .tk-img:hover {
+  border-color: var(--border-strong);
+}
+.prose-jira .tk-img:not([src]) {
+  width: 120px;
+  height: 80px;
+  color: transparent;
+}
+.prose-jira .tk-img.tk-img-broken {
+  width: auto;
+  height: auto;
+  min-height: 0;
+  padding: 3px 10px;
+  border-style: dashed;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: default;
+}
+.prose-confluence {
+  font-size: 14px;
+  line-height: 1.7;
+}
+.prose-confluence h1 {
+  font-size: 20px;
+  margin-top: 1.8em;
+  letter-spacing: -0.02em;
+}
+.prose-confluence h2 {
+  font-size: 16.5px;
+  margin-top: 1.6em;
+}
+.prose-confluence h3 {
+  font-size: 14.5px;
+}
+.prose-confluence h1,
+.prose-confluence h2,
+.prose-confluence h3 {
+  scroll-margin-top: 16px;
+}
+.prose-confluence .cf-img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1em auto;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #fff;
+}
+.prose-confluence .cf-emoticon {
+  display: inline-block;
+  width: 1.1em;
+  height: 1.1em;
+  vertical-align: -0.15em;
+}
+.prose-confluence table {
+  font-size: 13px;
+}
+.prose-confluence th {
+  background: var(--surface-2);
+}
+.prose-comment {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.prose-jira blockquote {
+  border-left: 3px solid var(--border-strong);
+  padding-left: 12px;
+}
+
+/* While a tab or session is dragged: no text selection, a grabbing hand everywhere. */
+body.dragging-tab,
+body.dragging-tab * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+/* ---- One look for every menu and popover (context menus, dropdowns, composer menus) ---- */
+[data-slot='context-menu-content'],
+[data-slot='context-menu-sub-content'],
+[data-slot='dropdown-menu-content'],
+[data-slot='dropdown-menu-sub-content'],
+.ad-pop {
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.08),
+    0 14px 36px -10px rgb(0 0 0 / 0.38);
+}
+[data-slot='context-menu-content'],
+[data-slot='context-menu-sub-content'],
+[data-slot='dropdown-menu-content'],
+[data-slot='dropdown-menu-sub-content'] {
+  min-width: 210px;
+  padding: 5px;
+}
+[data-slot='context-menu-item'],
+[data-slot='context-menu-sub-trigger'],
+[data-slot='dropdown-menu-item'],
+[data-slot='dropdown-menu-sub-trigger'] {
+  height: 32px;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--text);
+  transition: background-color 0.1s;
+}
+[data-slot='context-menu-item'] svg,
+[data-slot='context-menu-sub-trigger'] svg,
+[data-slot='dropdown-menu-item'] svg,
+[data-slot='dropdown-menu-sub-trigger'] svg {
+  width: 15px;
+  height: 15px;
+}
+[data-slot='context-menu-item'][data-highlighted],
+[data-slot='context-menu-sub-trigger'][data-highlighted],
+[data-slot='context-menu-sub-trigger'][data-state='open'],
+[data-slot='dropdown-menu-item'][data-highlighted],
+[data-slot='dropdown-menu-sub-trigger'][data-highlighted],
+[data-slot='dropdown-menu-sub-trigger'][data-state='open'] {
+  background: var(--surface-2);
+  color: var(--text);
+}
+[data-slot='context-menu-item'][data-variant='destructive'],
+[data-slot='dropdown-menu-item'][data-variant='destructive'] {
+  color: #e5484d;
+}
+[data-slot='context-menu-item'][data-variant='destructive'] svg,
+[data-slot='dropdown-menu-item'][data-variant='destructive'] svg {
+  color: #e5484d;
+}
+[data-slot='context-menu-item'][data-variant='destructive'][data-highlighted],
+[data-slot='dropdown-menu-item'][data-variant='destructive'][data-highlighted] {
+  background: rgb(229 72 77 / 0.1);
+}
+[data-slot='context-menu-separator'],
+[data-slot='dropdown-menu-separator'] {
+  margin: 5px 6px;
+  background: var(--border);
+}
+[data-slot='context-menu-label'],
+[data-slot='dropdown-menu-label'] {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+[data-slot='context-menu-shortcut'],
+[data-slot='dropdown-menu-shortcut'] {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+/* Stand-ins for rows that are still loading (setup and settings), and the soft fade the real rows come in with,
+   so nothing pops in or shifts. */
+@keyframes skel {
+  50% {
+    opacity: 0.55;
+  }
+}
+.skel {
+  background: color-mix(in srgb, var(--muted) 16%, transparent);
+  color: transparent;
+  border-radius: 4px;
+  user-select: none;
+  animation: skel 1.6s ease-in-out infinite;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.fade-in {
+  animation: fade-in 0.24s ease-out both;
+}
+:root.reduce-motion .skel,
+:root.reduce-motion .fade-in {
+  animation: none;
+}

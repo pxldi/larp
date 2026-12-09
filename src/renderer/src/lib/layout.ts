@@ -1,0 +1,232 @@
+// The pane layout as a tree of splits, like tmux or editor groups: any pane can be split to any side,
+// splits nest freely, sizes are fractions. All operations are pure.
+
+export type Dir = 'row' | 'col'
+export type Side = 'left' | 'right' | 'top' | 'bottom'
+/** crew: an orchestrator's helpers, next to its chat. */
+export type View = 'chat' | 'terminal' | 'crew'
+/** A pane holds sessions as tabs; `session` is the one shown. */
+export type Pane = { t: 'pane'; id: string; session: string | null; tabs: string[]; view?: View; strip?: number }
+export type Split = { t: 'split'; id: string; dir: Dir; kids: Node[]; sizes: number[] }
+export type Node = Pane | Split
+
+const uid = (): string => Math.random().toString(36).slice(2, 10)
+
+/** Tabs that are not sessions: the board's panes. */
+export const BOARD = '@board'
+export const TICKET = '@ticket'
+/** The office: every session as a blob at a desk. */
+export const OFFICE = '@office'
+export const isTool = (id: string | null | undefined): boolean => !!id && id.startsWith('@')
+/** The board of a tracker other than the first: `@board:<tracker>`. Plain `@board` is the first tracker's. */
+export const BOARD_OF = '@board:'
+export const boardTab = (tracker: string, first: boolean): string => (first ? BOARD : `${BOARD_OF}${tracker}`)
+export const isBoardTab = (id: string | null | undefined): boolean => id === BOARD || (!!id && id.startsWith(BOARD_OF))
+/** The tracker a board tab shows; null for the plain `@board` (the first tracker). */
+export const trackerOfBoardTab = (id: string): string | null => (id.startsWith(BOARD_OF) ? id.slice(BOARD_OF.length) : null)
+/** A Confluence page as a tab: `@cf:<url>`. */
+export const PAGE = '@cf:'
+export const isPage = (id: string | null | undefined): boolean => !!id && id.startsWith(PAGE)
+/** One ticket in a tab of its own (middle click): `@t:PROJ-123`. The plain ticket tab follows the selection. */
+export const TICKET_TAB = '@t:'
+export const isTicketTab = (id: string | null | undefined): boolean => !!id && id.startsWith(TICKET_TAB)
+/**
+ * A tab an optional extension owns: `@<id>`. Every other tool tab is the app's own, and a saved layout keeps it
+ * whether or not an extension runs.
+ */
+export const isExtTab = (id: string): boolean =>
+  isTool(id) && id !== BOARD && id !== TICKET && id !== OFFICE && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id)
+/** A session's side panel popped out into a pane of its own: `@side:<session id>`. */
+export const SIDE = '@side:'
+export const sideTab = (session: string): string => `${SIDE}${session}`
+export const isSideTab = (id: string | null | undefined): boolean => !!id && id.startsWith(SIDE)
+/** The session a tab belongs to: the session itself, or the one whose popped-out panel it is. */
+export const ownerOf = (id: string): string => (isSideTab(id) ? id.slice(SIDE.length) : id)
+
+/**
+ * Board and ticket join an existing layout once: board over ticket on the left, the sessions in the middle,
+ * extension panels (`extras`, as tabs of one pane) on the right.
+ */
+export function withBoard(root: Node, extras: string[] = []): Node {
+  if (panes(root).some((p) => p.tabs.some(isTool))) return root
+  const left: Split = { t: 'split', id: uid(), dir: 'col', kids: [newPane(BOARD), newPane(TICKET)], sizes: [0.55, 0.45] }
+  const sessions = panes(root).some((p) => p.tabs.length) ? root : newPane()
+  if (!extras.length) return normalize({ t: 'split', id: uid(), dir: 'row', kids: [left, sessions], sizes: [0.55, 0.45] })
+  const right: Pane = { t: 'pane', id: uid(), session: extras[0], tabs: [...extras] }
+  return normalize({ t: 'split', id: uid(), dir: 'row', kids: [left, sessions, right], sizes: [0.5, 0.32, 0.18] })
+}
+export const newPane = (session: string | null = null): Pane => ({
+  t: 'pane',
+  id: uid(),
+  session,
+  tabs: session ? [session] : []
+})
+
+export function panes(n: Node): Pane[] {
+  return n.t === 'pane' ? [n] : n.kids.flatMap(panes)
+}
+
+export function findPane(n: Node, id: string): Pane | undefined {
+  return panes(n).find((p) => p.id === id)
+}
+
+export function paneOf(n: Node, session: string): Pane | undefined {
+  return panes(n).find((p) => p.tabs.includes(session))
+}
+
+function normalize(n: Node): Node {
+  if (n.t === 'pane') return n
+  const kids: Node[] = []
+  const sizes: number[] = []
+  n.kids.forEach((k, i) => {
+    const c = normalize(k)
+    // Flatten a split into its parent when both go the same way.
+    if (c.t === 'split' && c.dir === n.dir) {
+      c.kids.forEach((kk, j) => {
+        kids.push(kk)
+        sizes.push(n.sizes[i] * c.sizes[j])
+      })
+    } else {
+      kids.push(c)
+      sizes.push(n.sizes[i])
+    }
+  })
+  if (kids.length === 1) return kids[0]
+  const sum = sizes.reduce((a, b) => a + b, 0) || 1
+  return { ...n, kids, sizes: sizes.map((s) => s / sum) }
+}
+
+function replace(n: Node, id: string, f: (n: Node) => Node | null): Node | null {
+  if (n.id === id) return f(n)
+  if (n.t === 'pane') return n
+  const kids: Node[] = []
+  const sizes: number[] = []
+  n.kids.forEach((k, i) => {
+    const r = replace(k, id, f)
+    if (r) {
+      kids.push(r)
+      sizes.push(n.sizes[i])
+    }
+  })
+  if (!kids.length) return null
+  return { ...n, kids, sizes }
+}
+
+export function setView(root: Node, paneId: string, view: View): Node {
+  return replace(root, paneId, (p) => ({ ...(p as Pane), view }))!
+}
+
+export function setStrip(root: Node, paneId: string, strip: number): Node {
+  return replace(root, paneId, (p) => ({ ...(p as Pane), strip }))!
+}
+
+/** Show `session` in a pane: add it as a tab (taking it out of any other pane) and make it active. */
+export function setSession(root: Node, paneId: string, session: string | null): Node {
+  let r = root
+  if (session) {
+    const other = paneOf(r, session)
+    if (other && other.id !== paneId) r = removeTab(r, other.id, session, true)
+  }
+  return replace(r, paneId, (n) => {
+    const p = n as Pane
+    const tabs = session && !p.tabs.includes(session) ? [...p.tabs, session] : p.tabs
+    return { ...p, tabs, session }
+  })!
+}
+
+/** Close a tab; the neighbour becomes active. An emptied pane closes when `dropEmpty` and it is not the last. */
+export function removeTab(root: Node, paneId: string, session: string, dropEmpty = false): Node {
+  const p = findPane(root, paneId)
+  if (!p) return root
+  const i = p.tabs.indexOf(session)
+  const tabs = p.tabs.filter((t) => t !== session)
+  if (!tabs.length && dropEmpty && root.t === 'split') return close(root, paneId)
+  const active = p.session === session ? (tabs[Math.min(i, tabs.length - 1)] ?? null) : p.session
+  return replace(root, paneId, () => ({ ...p, tabs, session: active }))!
+}
+
+/** Reorder tabs inside a pane. */
+export function moveTab(root: Node, paneId: string, session: string, to: number): Node {
+  return replace(root, paneId, (n) => {
+    const p = n as Pane
+    const tabs = p.tabs.filter((t) => t !== session)
+    tabs.splice(Math.max(0, Math.min(to, tabs.length)), 0, session)
+    return { ...p, tabs }
+  })!
+}
+
+/** Split `paneId` and put `session` on `side` of it; returns the new tree and the new pane. */
+export function split(root: Node, paneId: string, side: Side, session: string | null): { root: Node; pane: Pane } {
+  const fresh = newPane(session)
+  // A session lives in one pane: splitting it out of another moves it.
+  if (session) {
+    const other = paneOf(root, session)
+    if (other) root = removeTab(root, other.id, session, other.id !== paneId)
+    if (!findPane(root, paneId)) paneId = panes(root)[0].id
+  }
+  const dir: Dir = side === 'left' || side === 'right' ? 'row' : 'col'
+  const before = side === 'left' || side === 'top'
+  const next = replace(root, paneId, (p) => ({
+    t: 'split',
+    id: uid(),
+    dir,
+    kids: before ? [fresh, p] : [p, fresh],
+    sizes: [0.5, 0.5]
+  }))!
+  return { root: normalize(next), pane: fresh }
+}
+
+/** Remove a pane; the last pane is never removed, it just becomes empty. */
+export function close(root: Node, paneId: string): Node {
+  if (root.t === 'pane') return root.id === paneId ? { ...root, session: null, tabs: [] } : root
+  return normalize(replace(root, paneId, () => null) ?? newPane())
+}
+
+export function resize(root: Node, splitId: string, sizes: number[]): Node {
+  return replace(root, splitId, (s) => ({ ...(s as Split), sizes }))!
+}
+
+/** Drop sessions that no longer exist; panes that showed them close. */
+export function prune(root: Node, exists: (session: string) => boolean): Node {
+  let r = root
+  for (const p of panes(root)) for (const t of p.tabs) if (!exists(t)) r = removeTab(r, p.id, t, true)
+  return r
+}
+
+/** Show a session: activate its tab where it already is, else open it as a tab in the focused pane. */
+export function open(root: Node, session: string, focused: string | null): { root: Node; pane: string } {
+  const shown = paneOf(root, session)
+  if (shown) return { root: setSession(root, shown.id, session), pane: shown.id }
+  const here = focused ? findPane(root, focused) : undefined
+  // A session goes where sessions are, not into the board's panes; board panes go where I am.
+  const forSessions = (p: Pane): boolean => !p.tabs.some(isTool)
+  if (isTool(session) || (here && forSessions(here))) {
+    const target = here ?? panes(root)[0]
+    return { root: setSession(root, target.id, session), pane: target.id }
+  }
+  const other = panes(root).find((p) => forSessions(p) && p.tabs.length) ?? panes(root).find(forSessions)
+  if (other) return { root: setSession(root, other.id, session), pane: other.id }
+  const r = split(root, (here ?? panes(root)[0]).id, 'right', session)
+  return { root: r.root, pane: r.pane.id }
+}
+
+export function load(): Node {
+  try {
+    const n = JSON.parse(localStorage.getItem('layout') ?? 'null') as Node | null
+    // Layouts from before tabs: a pane's one session becomes its only tab.
+    const fix = (x: Node): Node =>
+      x.t === 'pane' ? { ...x, tabs: x.tabs ?? (x.session ? [x.session] : []) } : { ...x, kids: x.kids.map(fix) }
+    if (n && (n.t === 'pane' || n.t === 'split')) return fix(n)
+  } catch {
+    /* ignore */
+  }
+  return newPane()
+}
+
+export function save(n: Node): void {
+  try {
+    localStorage.setItem('layout', JSON.stringify(n))
+  } catch {
+    /* ignore */
+  }
+}

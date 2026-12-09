@@ -1,0 +1,185 @@
+// Plan usage per account for the meters in the sidebar, fetched from Anthropic's OAuth usage endpoint with
+// each account's own login. Claude Code keeps that login in <config dir>/.credentials.json and renews it
+// itself while a session runs; wusel only reads the file (renewing would rotate the refresh token under
+// Claude Code's feet), so an account whose token ran out shows "Sign-in expired" until a session renews it.
+// The token goes to api.anthropic.com and nowhere else: not into logs, errors or the cache file.
+// Antigravity's quota comes from the daemon (it runs `agy usage`) and is shown as one more meter, last.
+import { join } from 'node:path'
+import { type Account, type AccountUsage, expandHome, mapUsage } from '../../shared/accounts.mts'
+
+export const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage'
+/** How often each account is asked; the endpoint answers 429 when asked too often. */
+export const POLL_MS = 5 * 60_000
+/** A refresh asked for sooner than this after the last one reuses the numbers it has. */
+const MIN_GAP_MS = 60_000
+
+export interface UsageDeps {
+  accounts: () => Promise<Account[]>
+  /** A file's text, or null when it is missing. */
+  readText: (path: string) => Promise<string | null>
+  fetch: (url: string, init: RequestInit) => Promise<Pick<Response, 'ok' | 'status' | 'json'>>
+  home: string
+  now?: () => number
+  /** Antigravity's meter; null when agy is not installed (or the daemon is older and has no such route). */
+  agy?: () => Promise<AccountUsage | null>
+}
+
+type Oauth = { accessToken?: string; expiresAt?: number }
+
+export class UsagePoller {
+  private deps: UsageDeps
+  private onChange: (u: AccountUsage[]) => void
+  private known: Account[] = []
+  private byId = new Map<string, AccountUsage>()
+  private fetchedAt = new Map<string, number>()
+  /** No request for this account before then (after a 429). */
+  private notBefore = new Map<string, number>()
+  private running: Promise<AccountUsage[]> | null = null
+  private agy: AccountUsage | null = null
+  private agyAt = -Infinity
+
+  constructor(deps: UsageDeps, onChange: (u: AccountUsage[]) => void) {
+    this.deps = deps
+    this.onChange = onChange
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now()
+  }
+
+  /** The meters in account order. */
+  list(): AccountUsage[] {
+    const claude = this.known.length
+      ? this.known.map((a) => this.byId.get(a.id) ?? { account: pick(a), windows: [], problem: null, updatedAt: null })
+      : [...this.byId.values()]
+    return this.agy ? [...claude, this.agy] : claude
+  }
+
+  /** Numbers from an earlier run (the cache file), shown until the first answer. */
+  seed(cached: AccountUsage[]): void {
+    for (const u of cached) {
+      if (u?.account?.provider === 'agy') this.agy ??= u
+      else if (u?.account?.id && !this.byId.has(u.account.id)) this.byId.set(u.account.id, u)
+    }
+  }
+
+  /** Ask every account that is due; with `force`, every account not asked within the last minute. */
+  poll(force = false): Promise<AccountUsage[]> {
+    this.running ??= this.run(force).finally(() => (this.running = null))
+    return this.running
+  }
+
+  private async run(force: boolean): Promise<AccountUsage[]> {
+    try {
+      this.known = await this.deps.accounts()
+    } catch {
+      /* the daemon is away: keep the accounts we had */
+    }
+    const before = JSON.stringify(this.list())
+    const now = this.now()
+    await Promise.all(
+      this.known.map(async (a) => {
+        const at = this.fetchedAt.get(a.id) ?? 0
+        if (now - at < (force ? MIN_GAP_MS : POLL_MS - 5_000)) return
+        if (now < (this.notBefore.get(a.id) ?? 0)) return
+        this.fetchedAt.set(a.id, now)
+        this.byId.set(a.id, await this.fetchOne(a))
+      })
+    )
+    if (this.deps.agy && now - this.agyAt >= (force ? MIN_GAP_MS : POLL_MS - 5_000)) {
+      this.agyAt = now
+      // A failed ask keeps the meter there is; null means agy is gone.
+      this.agy = await this.deps.agy().catch(() => this.agy)
+    }
+    const after = this.list()
+    if (JSON.stringify(after) !== before) this.onChange(after)
+    return after
+  }
+
+  private async fetchOne(a: Account): Promise<AccountUsage> {
+    const prev = this.byId.get(a.id)
+    const base = { account: pick(a), hint: null }
+    const dir = expandHome(a.configDir, this.deps.home)
+    const login = `CLAUDE_CONFIG_DIR=${a.configDir} claude /login`
+    let oauth: Oauth | null = null
+    try {
+      const raw = await this.deps.readText(join(dir, '.credentials.json'))
+      oauth = raw ? ((JSON.parse(raw) as { claudeAiOauth?: Oauth }).claudeAiOauth ?? null) : null
+    } catch {
+      oauth = null
+    }
+    if (!oauth?.accessToken)
+      return { ...base, windows: [], problem: 'Not signed in', hint: `No Claude Code login in ${a.configDir}. Run: ${login}`, updatedAt: null }
+    if (typeof oauth.expiresAt === 'number' && oauth.expiresAt <= this.now())
+      return {
+        ...base,
+        windows: [],
+        problem: 'Sign-in expired',
+        hint: `Claude Code renews it while a session runs on ${a.name}; or run: ${login}`,
+        updatedAt: prev?.updatedAt ?? null
+      }
+    let status = 0
+    try {
+      const res = await this.deps.fetch(USAGE_URL, {
+        headers: { Authorization: `Bearer ${oauth.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20', Accept: 'application/json', 'User-Agent': 'wusel' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(10_000)
+      })
+      status = res.status
+      if (res.ok) return { ...base, windows: mapUsage(await res.json()), problem: null, updatedAt: new Date(this.now()).toISOString() }
+    } catch {
+      /* offline, timeout, bad JSON: status stays 0 */
+    }
+    if (status === 401 || status === 403)
+      return { ...base, windows: [], problem: 'Sign-in expired', hint: `Anthropic refused the login. Run: ${login}`, updatedAt: prev?.updatedAt ?? null }
+    if (status === 429) this.notBefore.set(a.id, this.now() + 2 * POLL_MS)
+    // Keep the last numbers; say something only when there are none.
+    if (prev?.windows.length) return { ...prev, account: pick(a) }
+    return { ...base, windows: [], problem: status ? `Usage not available (HTTP ${status})` : 'Usage not available (offline)', updatedAt: null }
+  }
+
+  /** Poll now and then every POLL_MS; returns a function that stops it. */
+  start(): () => void {
+    void this.poll()
+    const t = setInterval(() => void this.poll(), POLL_MS)
+    return () => clearInterval(t)
+  }
+}
+
+const pick = (a: Account): AccountUsage['account'] => ({ id: a.id, name: a.name, provider: a.provider })
+
+/** Meters for WUSEL_DEMO screenshots: two made-up accounts, no network. */
+export function demoUsage(now = Date.now()): AccountUsage[] {
+  const at = new Date(now).toISOString()
+  return [
+    {
+      account: { id: 'default', name: 'Personal', provider: 'claude' },
+      windows: [
+        { label: 'Week', pct: 41, resetsAt: new Date(now + 4 * 86_400_000).toISOString() },
+        { label: 'Week · Fable', pct: 18, resetsAt: new Date(now + 4 * 86_400_000).toISOString() }
+      ],
+      problem: null,
+      updatedAt: at
+    },
+    {
+      account: { id: 'team', name: 'Team', provider: 'claude' },
+      windows: [
+        { label: '5h', pct: 63, resetsAt: new Date(now + 2.6 * 3_600_000).toISOString() },
+        { label: 'Week', pct: 27, resetsAt: new Date(now + 6 * 86_400_000).toISOString() }
+      ],
+      problem: null,
+      updatedAt: at
+    },
+    {
+      account: { id: 'agy', name: 'Antigravity', provider: 'agy' },
+      windows: [
+        { label: '5h · Gemini', pct: 22, resetsAt: new Date(now + 3.1 * 3_600_000).toISOString() },
+        { label: 'Week · Gemini', pct: 35, resetsAt: new Date(now + 5 * 86_400_000).toISOString() },
+        { label: '5h · Claude & GPT', pct: 4, resetsAt: new Date(now + 1.4 * 3_600_000).toISOString() },
+        { label: 'Week · Claude & GPT', pct: 9, resetsAt: new Date(now + 6 * 86_400_000).toISOString() }
+      ],
+      problem: null,
+      updatedAt: at
+    }
+  ]
+}

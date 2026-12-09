@@ -1,0 +1,277 @@
+// The session chat as rows: runs of tool calls folded into one line, subagents as cards, the plan under the
+// newest message of its turn. Pure, so the rules can be tested without a renderer.
+import { diffLines } from 'diff'
+import type { TranscriptItem } from './protocol.ts'
+import { TaskList, type Task } from './tasks.mts'
+import { toolPhraseInline } from './tool-phrases.mts'
+
+export type CallData = {
+  id: string
+  name: string
+  tool: string
+  summary: string
+  args: Record<string, unknown>
+  result?: { ok: boolean; text: string; images?: string[] }
+  /** A background agent's launch receipt came back: it runs until it reports back. */
+  launched?: boolean
+}
+
+export type AgentInfo = Extract<TranscriptItem, { k: 'agent' }>
+
+export type Row =
+  | { k: 'user'; id: string; text: string; images?: string[] }
+  | { k: 'assistant'; id: string; text: string }
+  /** A run of tool calls between two texts, shown folded as one line. */
+  | { k: 'tools'; id: string; calls: CallData[] }
+  /** Subagents started next to each other: cards, side by side. */
+  | { k: 'agents'; id: string; calls: CallData[] }
+  /** A question Claude asked me: its own line, so the answer stays visible. */
+  | { k: 'ask'; id: string; call: CallData }
+  | { k: 'turn'; id: string; at: string; ms: number }
+  | { k: 'note'; id: string; text: string }
+  | { k: 'recap'; id: string; at: string; text: string }
+  /** The task list as it stood when the turn ended; `live` for the latest turn. */
+  | { k: 'plan'; id: string; tasks: Task[]; live: boolean }
+
+const TASK_TOOLS = /^(TodoWrite|TaskCreate|TaskUpdate)$/
+const isAgent = (tool: string): boolean => tool === 'Agent' || tool === 'Task'
+const sameTasks = (a: Task[] | null, b: Task[] | null): boolean => JSON.stringify(a ?? []) === JSON.stringify(b ?? [])
+
+/**
+ * Transcript items as chat rows. `live` is the task list the daemon keeps from hooks: the transcript is written in
+ * batches, so for the latest turn it can be ahead of what the items say.
+ */
+export function chatRows(
+  items: TranscriptItem[],
+  live?: Task[] | null
+): { rows: Row[]; images: string[]; agents: Map<string, AgentInfo>; turnStart: number } {
+  const out: Row[] = []
+  const images: string[] = []
+  const agents = new Map<string, AgentInfo>()
+  const tasks = new TaskList()
+  const calls = new Map<string, CallData>()
+  // The turn being built: where its prompt row is, and whether it touched the task list.
+  let start = -1
+  let startId = 'start'
+  let touched = false
+
+  const lastText = (): number => {
+    for (let i = out.length - 1; i > start; i--) if (out[i].k === 'assistant') return i
+    return start
+  }
+  const flush = (isLast: boolean): void => {
+    let list = tasks.tasks()
+    if (isLast && live?.length) {
+      // A list the transcript has not caught up with yet belongs to this turn too.
+      if (!touched && !sameTasks(live, list)) touched = true
+      if (touched) list = live
+    }
+    if (!touched || !list?.length) return
+    out.splice(lastText() + 1, 0, { k: 'plan', id: `plan-${startId}`, tasks: list, live: isLast })
+  }
+
+  for (const it of items) {
+    if (it.k === 'tool' && TASK_TOOLS.test(it.tool)) {
+      tasks.add([it])
+      touched = true
+      continue
+    }
+    if (it.k === 'result') tasks.add([it])
+    if (it.k === 'tool') {
+      const call: CallData = { id: it.id, name: it.name, tool: it.tool, summary: it.summary, args: it.args }
+      calls.set(it.id, call)
+      const last = out[out.length - 1]
+      if (it.tool === 'AskUserQuestion') out.push({ k: 'ask', id: it.id, call })
+      else if (isAgent(it.tool)) {
+        if (last?.k === 'agents') last.calls.push(call)
+        else out.push({ k: 'agents', id: `a-${it.id}`, calls: [call] })
+      } else if (last?.k === 'tools') last.calls.push(call)
+      else out.push({ k: 'tools', id: `g-${it.id}`, calls: [call] })
+    } else if (it.k === 'result') {
+      const c = calls.get(it.id)
+      // A background agent's launch receipt is not its result; that comes later as a notification.
+      if (c && isAgent(c.tool) && /^Async agent launched/.test(it.text)) c.launched = true
+      else if (c) c.result = { ok: it.ok, text: it.text, images: it.images }
+      if (it.images) images.push(...it.images)
+    } else if (it.k === 'user' && it.text.trimStart().startsWith('<task-notification>')) {
+      // A background agent reporting back: a quiet line, its result belongs to its card.
+      const sum = it.text.match(/<summary>([\s\S]*?)<\/summary>/)?.[1]?.trim()
+      const tool = it.text.match(/<tool-use-id>([^<]+)<\/tool-use-id>/)?.[1]
+      const res = it.text.match(/<result>([\s\S]*?)<\/result>/)?.[1]?.trim()
+      const call = tool ? calls.get(tool) : undefined
+      if (call && res != null) call.result = { ok: !/<status>failed/.test(it.text), text: res }
+      out.push({ k: 'note', id: it.id, text: sum ?? 'A background agent reported back' })
+    } else if (it.k === 'user' && /^\/compact\s*$/.test(it.text)) {
+      // agy keeps the command as a prompt row; the summary after it is not shown.
+      out.push({ k: 'note', id: it.id, text: 'Conversation compacted' })
+    } else if (it.k === 'user' && /^\/(model|effort|fast|autocompact)\b/.test(it.text)) {
+      // Settings typed through the composer menus: a quiet note, not a prompt.
+      const [cmd, arg] = it.text.slice(1).split(/\s+/)
+      const what = cmd === 'model' ? 'Model' : cmd === 'effort' ? 'Effort' : cmd === 'fast' ? 'Fast mode' : 'Auto-compact'
+      out.push({ k: 'note', id: it.id, text: arg ? `${what} → ${arg}` : what })
+    } else if (it.k === 'user') {
+      flush(false)
+      touched = false
+      start = out.length
+      startId = it.id
+      out.push({ k: 'user', id: it.id, text: it.text, images: it.images })
+      if (it.images) images.push(...it.images)
+    } else if (it.k === 'assistant') out.push({ k: 'assistant', id: it.id, text: it.text })
+    else if (it.k === 'turn' || it.k === 'recap') out.push(it)
+    else if (it.k === 'agent') agents.set(it.toolUseId, it)
+  }
+  flush(true)
+  let turnStart = 0
+  for (let i = out.length - 1; i >= 0; i--)
+    if (out[i].k === 'user') {
+      turnStart = i
+      break
+    }
+  return { rows: out, images, agents, turnStart }
+}
+
+/**
+ * How a subagent's card shows it. Its result ends it; else its own transcript's meta says whether it finished.
+ * Without meta, a background agent runs until it reports back and a foreground one while its parent works.
+ */
+export function agentState(call: Pick<CallData, 'result' | 'launched'>, info: AgentInfo | undefined, live: boolean): 'run' | 'done' | 'error' {
+  if (call.result) return call.result.ok ? 'done' : 'error'
+  if (info) return info.finished ? 'done' : 'run'
+  return call.launched || live ? 'run' : 'done'
+}
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+const base = (p: unknown): string => str(p).split('/').pop() || str(p)
+/** Lines of a text; a trailing newline ends the last line, it does not start another. */
+const lineCount = (s: string): number => (s ? s.replace(/\n$/, '').split('\n').length : 0)
+
+export type LineStats = { add: number; del: number }
+
+/** Lines added and removed by an edit or write; null for any other call. */
+export function lineStats(c: Pick<CallData, 'tool' | 'args'>): LineStats | null {
+  const count = (a: string, b: string): LineStats => {
+    const s = { add: 0, del: 0 }
+    // Without this a last line lacking its newline counts as changed on both sides.
+    const nl = (x: string): string => (x && !x.endsWith('\n') ? `${x}\n` : x)
+    for (const p of diffLines(nl(a), nl(b))) {
+      if (p.added) s.add += lineCount(p.value)
+      else if (p.removed) s.del += lineCount(p.value)
+    }
+    return s
+  }
+  if (c.tool === 'Edit') return count(str(c.args.old_string), str(c.args.new_string))
+  if (c.tool === 'MultiEdit' && Array.isArray(c.args.edits)) {
+    const s = { add: 0, del: 0 }
+    for (const e of c.args.edits as Record<string, unknown>[]) {
+      const x = count(str(e.old_string), str(e.new_string))
+      s.add += x.add
+      s.del += x.del
+    }
+    return s
+  }
+  if (c.tool === 'Write') return { add: lineCount(str(c.args.content)), del: 0 }
+  return null
+}
+
+/** "+12 −3"; a side that is zero is left out, unless both are. */
+export function statsText(s: LineStats): string {
+  const parts = [s.add || !s.del ? `+${s.add}` : '', s.del ? `−${s.del}` : ''].filter(Boolean)
+  return parts.join(' ')
+}
+
+/** One phrase of a run's summary; `stats` for edits, shown coloured. */
+export type Phrase = { text: string; stats?: LineStats; calls: number }
+
+export type RunSummary = { phrases: Phrase[]; more: number; failed: number; images: string[] }
+
+type Kind = 'command' | 'read' | 'search' | 'edit' | 'websearch' | 'fetch' | 'tools' | `skill:${string}` | `other:${string}`
+
+function kind(c: CallData): Kind {
+  if (/^(Bash|BashOutput|KillShell|Monitor)$/.test(c.tool)) return 'command'
+  if (/^(Read|NotebookRead)$/.test(c.tool)) return 'read'
+  if (/^(Grep|Glob|LS)$/.test(c.tool)) return 'search'
+  if (/^(Edit|MultiEdit|Write|NotebookEdit)$/.test(c.tool)) return 'edit'
+  if (c.tool === 'WebSearch') return 'websearch'
+  if (c.tool === 'WebFetch') return 'fetch'
+  if (c.tool === 'ToolSearch') return 'tools'
+  if (c.tool === 'Skill') return `skill:${str(c.args.skill) || 'a'}`
+  return `other:${toolPhraseInline(c.tool, c.args)}`
+}
+
+const times = (n: number): string => (n === 1 ? '' : n === 2 ? ' twice' : ` ${n} times`)
+const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
+
+/** How many phrases a summary line names before it says "and N more". */
+export const SHOWN = 3
+
+/** What a run of calls did, in a few phrases: "Ran 5 commands, read 3 files, edited server.ts +302 −12". */
+export function summarize(calls: CallData[]): RunSummary {
+  const groups = new Map<Kind, CallData[]>()
+  for (const c of calls) {
+    const k = kind(c)
+    groups.set(k, [...(groups.get(k) ?? []), c])
+  }
+  const phrases: Phrase[] = []
+  for (const [k, cs] of groups) {
+    const n = cs.length
+    if (k === 'command') phrases.push({ text: `ran ${plural(n, 'command')}`, calls: n })
+    else if (k === 'read') {
+      const files = new Set(cs.map((c) => str(c.args.file_path ?? c.args.notebook_path)))
+      phrases.push({ text: files.size === 1 ? `read ${base([...files][0]) || 'a file'}` : `read ${plural(files.size, 'file')}`, calls: n })
+    } else if (k === 'search') phrases.push({ text: `searched the code${times(n)}`, calls: n })
+    else if (k === 'edit') {
+      const files = new Set(cs.map((c) => str(c.args.file_path ?? c.args.notebook_path)))
+      const stats = { add: 0, del: 0 }
+      let any = false
+      for (const c of cs) {
+        const s = lineStats(c)
+        if (!s) continue
+        any = true
+        stats.add += s.add
+        stats.del += s.del
+      }
+      const verb = cs.every((c) => c.tool === 'Write') ? 'wrote' : 'edited'
+      const what = files.size === 1 ? base([...files][0]) || 'a file' : plural(files.size, 'file')
+      phrases.push({ text: `${verb} ${what}`, stats: any ? stats : undefined, calls: n })
+    } else if (k === 'websearch') phrases.push({ text: `searched the web${times(n)}`, calls: n })
+    else if (k === 'fetch') phrases.push({ text: n === 1 ? 'read a web page' : `read ${n} web pages`, calls: n })
+    else if (k === 'tools') phrases.push({ text: 'loaded tools', calls: n })
+    else if (k.startsWith('skill:')) phrases.push({ text: `used the ${k.slice(6)} skill`, calls: n })
+    else phrases.push({ text: `${k.slice(6)}${times(n)}`, calls: n })
+  }
+  const shown = phrases.length > SHOWN + 1 ? phrases.slice(0, SHOWN) : phrases
+  const more = phrases.slice(shown.length).reduce((a, p) => a + p.calls, 0)
+  if (shown[0]) shown[0] = { ...shown[0], text: shown[0].text[0].toUpperCase() + shown[0].text.slice(1) }
+  return {
+    phrases: shown,
+    more,
+    failed: calls.filter((c) => c.result && !c.result.ok).length,
+    images: calls.flatMap((c) => c.result?.images ?? [])
+  }
+}
+
+/** The summary as plain text, as a screen reader or a test reads it. */
+export function summaryText(s: RunSummary): string {
+  const parts = s.phrases.map((p) => (p.stats ? `${p.text} ${statsText(p.stats)}` : p.text))
+  if (s.more) parts.push(`and ${plural(s.more, 'more action')}`)
+  if (s.failed) parts.push(`${s.failed} failed`)
+  return parts.join(', ')
+}
+
+/**
+ * The turn the transcript ends with, if it ends with one: its finished line is drawn by the working line at the
+ * end of the chat, so the done tick stays where the dots were and turns back into them when work starts again.
+ * Items that draw no row of their own (usage, cost, remote, subagent updates, recaps) do not count.
+ */
+export function endedTurn(items: TranscriptItem[]): Extract<TranscriptItem, { k: 'turn' }> | null {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]
+    if (it.k === 'turn') return it
+    if (it.k === 'user' || it.k === 'assistant' || it.k === 'tool' || it.k === 'result') return null
+  }
+  return null
+}
+
+/** Whether the end of a scrolled box is out of view by more than `slack` pixels (the Latest button). */
+export const endOutOfView = (scrollHeight: number, scrollTop: number, clientHeight: number, slack = 40): boolean =>
+  scrollHeight - scrollTop - clientHeight >= slack

@@ -1,0 +1,247 @@
+import { Hint } from '@/components/ui/tooltip'
+import { Armchair, Columns2, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, Play, Plus, Power, Rows2, Settings, Smartphone, SquareTerminal, Sun, Trash2, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { agentOf, AGENT_SHORT } from '../../../../shared/agent-kind.mts'
+import type { SearchHit, Session } from '../../../../shared/protocol'
+import { StatusIcon } from './StatusIcon'
+import {
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandShortcut
+} from '@/components/ui/command'
+import { base, groupOf } from '@/lib/session'
+import { openSettings } from '../settings/store'
+import { useBoards } from '../board/store'
+import { OFFICE } from '@/lib/layout'
+import type { SideTab } from '@/lib/sidepanel'
+import { SIDE_TABS } from './side/SidePanel'
+
+export interface PaletteProps {
+  open: boolean
+  onOpenChange: (o: boolean) => void
+  sessions: Session[]
+  title: (s: Session) => string | null
+  hasPane: boolean
+  onShow: (id: string) => void
+  onShowBeside: (id: string, side: 'right' | 'bottom') => void
+  onNew: () => void
+  onSidebar: () => void
+  onMaximize: () => void
+  onClosePane: () => void
+  onToggleView: () => void
+  /** The focused pane's session, to end or resume it. */
+  session: Session | null
+  onEndSession: (s: Session) => void
+  onResume: (id: string) => void
+  /** Show one of the focused session's side panel views. */
+  onSideView: (v: SideTab) => void
+  onTheme: (m: 'light' | 'dark' | 'system') => void
+  /** Opens the focused session on claude.ai or in the Claude app, when it has a Remote Control link. */
+  onRemote: (() => void) | null
+  stopped: number
+  onRemoveStopped: () => void
+  /** Open a session at one of its messages (a search hit). */
+  onReveal: (session: string, item: string) => void
+}
+
+/** Ctrl+K: jump to a session or run an action, by typing. */
+export function Palette(p: PaletteProps) {
+  // The demo never writes trackers.json.
+  const demo = useBoards().trackers.some((t) => t.kind === 'demo')
+  const run = (f: () => void) => () => {
+    p.onOpenChange(false)
+    f()
+  }
+  // Typing three letters or more also searches what was said in all sessions.
+  const [q, setQ] = useState('')
+  const [hits, setHits] = useState<SearchHit[]>([])
+  useEffect(() => {
+    if (!p.open) setQ('')
+  }, [p.open])
+  useEffect(() => {
+    const t = q.trim()
+    if (t.length < 3) {
+      setHits([])
+      return
+    }
+    let alive = true
+    const timer = setTimeout(() => void window.wusel.search(t).then((h) => alive && setHits(h)), 180)
+    return () => {
+      alive = false
+      clearTimeout(timer)
+    }
+  }, [q])
+  const byId = new Map(p.sessions.map((s) => [s.id, s]))
+  return (
+    <CommandDialog
+      open={p.open}
+      onOpenChange={p.onOpenChange}
+      title="Commands"
+      description="Find a session or run a command"
+      className="top-[16%] max-w-[620px] translate-y-0 rounded-2xl border-line-strong"
+    >
+      <CommandInput value={q} onValueChange={setQ} placeholder="Session, command, or words from a conversation …" />
+      <CommandList>
+        {!hits.length && <CommandEmpty>{q.trim().length >= 3 ? 'Nothing found, not in conversations either.' : 'Nothing found.'}</CommandEmpty>}
+        <CommandGroup heading="Sessions">
+          {p.sessions.map((s) => (
+            <CommandItem key={s.id} className="group" value={`${s.key ?? s.name} ${p.title(s) ?? ''} ${base(s.dir)}`} onSelect={run(() => p.onShow(s.id))}>
+              <StatusIcon group={groupOf(s)} size={12} />
+              <span className={['font-medium whitespace-nowrap', s.key ? 'shrink-0' : 'min-w-0 truncate'].join(' ')}>
+                {s.key ?? s.name}
+              </span>
+              <span className="min-w-0 shrink-[3] truncate text-fg-3">{p.title(s) ?? base(s.dir)}</span>
+              <span className="ml-auto flex gap-0.5 opacity-0 group-data-[selected=true]:opacity-100">
+                <Hint label="Open on the right">
+                <button
+                  aria-label="Open on the right"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    run(() => p.onShowBeside(s.id, 'right'))()
+                  }}
+                  className="grid size-6 place-items-center rounded hover:bg-surface"
+                >
+                  <Columns2 className="size-3" />
+                </button>
+                </Hint>
+                <Hint label="Open below">
+                <button
+                  aria-label="Open below"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    run(() => p.onShowBeside(s.id, 'bottom'))()
+                  }}
+                  className="grid size-6 place-items-center rounded hover:bg-surface"
+                >
+                  <Rows2 className="size-3" />
+                </button>
+                </Hint>
+              </span>
+            </CommandItem>
+          ))}
+        </CommandGroup>
+        {hits.length > 0 && (
+          <CommandGroup heading="In conversations" forceMount>
+            {hits.map((h) => {
+              const s = byId.get(h.session)
+              if (!s) return null
+              return (
+                <CommandItem
+                  key={`${h.session}:${h.item}`}
+                  forceMount
+                  value={`hit ${h.session} ${h.item}`}
+                  onSelect={run(() => p.onReveal(h.session, h.item))}
+                  className="items-start"
+                >
+                  <MessageSquareText className="mt-0.5" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline gap-2 text-[11.5px] text-fg-3">
+                      <span className="font-medium text-fg-2">{s.key ?? s.name}</span>
+                      {h.k === 'user' ? 'you' : AGENT_SHORT[agentOf(s)]}
+                    </span>
+                    <span className="line-clamp-2 text-[12.5px] leading-[1.45] text-fg">
+                      <Mark text={h.snippet} q={q.trim()} />
+                    </span>
+                  </span>
+                </CommandItem>
+              )
+            })}
+          </CommandGroup>
+        )}
+        <CommandGroup heading="Actions">
+          <CommandItem onSelect={run(p.onNew)}>
+            <Plus /> New session <CommandShortcut>Ctrl N</CommandShortcut>
+          </CommandItem>
+          <CommandItem value="office desks blobs who is doing what" onSelect={run(() => p.onShow(OFFICE))}>
+            <Armchair /> Office
+          </CommandItem>
+          <CommandItem onSelect={run(p.onSidebar)}>
+            <PanelLeft /> Toggle sidebar <CommandShortcut>Ctrl B</CommandShortcut>
+          </CommandItem>
+          <CommandItem value="settings preferences setup agents accounts projects boards" onSelect={run(() => openSettings())}>
+            <Settings /> Settings… <CommandShortcut>Ctrl ,</CommandShortcut>
+          </CommandItem>
+          {!demo && (
+            <CommandItem value="add board jira schnipsel tracker" onSelect={run(() => openSettings('boards'))}>
+              <KanbanSquare /> Add a board…
+            </CommandItem>
+          )}
+          {p.stopped > 0 && (
+            <CommandItem value="remove stopped sessions clean up" onSelect={run(p.onRemoveStopped)}>
+              <Trash2 /> Remove {p.stopped} stopped session{p.stopped > 1 ? 's' : ''}
+            </CommandItem>
+          )}
+          {p.hasPane && (
+            <>
+              <CommandItem onSelect={run(p.onMaximize)}>
+                <Maximize2 /> Maximize / restore pane <CommandShortcut>Ctrl ↵</CommandShortcut>
+              </CommandItem>
+              <CommandItem onSelect={run(p.onToggleView)}>
+                <SquareTerminal /> Chat / terminal view
+              </CommandItem>
+              {p.session &&
+                SIDE_TABS.filter((t) => !t.soon).map((t) => (
+                  <CommandItem key={t.id} value={`side panel ${t.label}`} onSelect={run(() => p.onSideView(t.id))}>
+                    <t.Icon /> Side panel: {t.label}
+                    {t.keys && <CommandShortcut>{t.keys.join(' ').replace('Shift', '⇧')}</CommandShortcut>}
+                  </CommandItem>
+                ))}
+              {p.onRemote && (
+                <CommandItem value="remote control open in the claude app claude.ai phone" onSelect={run(p.onRemote)}>
+                  <Smartphone /> Open in the Claude app (Remote Control)
+                </CommandItem>
+              )}
+              {p.session?.running && (
+                <CommandItem value="end session stop kill process" onSelect={run(() => p.onEndSession(p.session!))}>
+                  <Power /> End session
+                </CommandItem>
+              )}
+              {p.session && !p.session.running && (
+                <CommandItem value="resume session start" onSelect={run(() => p.onResume(p.session!.id))}>
+                  <Play /> Resume session
+                </CommandItem>
+              )}
+              <CommandItem onSelect={run(p.onClosePane)}>
+                <X /> Close pane <CommandShortcut>Ctrl ⇧ W</CommandShortcut>
+              </CommandItem>
+            </>
+          )}
+        </CommandGroup>
+        <CommandGroup heading="Theme">
+          <CommandItem value="theme light" onSelect={run(() => p.onTheme('light'))}>
+            <Sun /> Light
+          </CommandItem>
+          <CommandItem value="theme dark" onSelect={run(() => p.onTheme('dark'))}>
+            <Moon /> Dark
+          </CommandItem>
+          <CommandItem value="theme system" onSelect={run(() => p.onTheme('system'))}>
+            <Monitor /> System
+          </CommandItem>
+        </CommandGroup>
+      </CommandList>
+    </CommandDialog>
+  )
+}
+
+/** The snippet with the searched words highlighted. */
+function Mark({ text, q }: { text: string; q: string }) {
+  if (!q) return <>{text}</>
+  const parts = text.split(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'ig'))
+  return (
+    <>
+      {parts.map((x, i) =>
+        x.toLowerCase() === q.toLowerCase() ? (
+          <mark key={i} className="rounded-[3px] bg-brand-soft px-0.5 text-fg">
+            {x}
+          </mark>
+        ) : (
+          x
+        )
+      )}
+    </>
+  )
+}

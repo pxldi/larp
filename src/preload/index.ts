@@ -1,0 +1,168 @@
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { AccountUsage, AgentApi, WindowState } from '../../shared/app'
+import type { Activity, BoardApi, Snapshot, TrackerList } from '../../shared/board'
+import type { CursorMessage } from '../../shared/cursors.mts'
+import { EXT_NAME, type ExtApi } from '../../shared/extensions.mts'
+import type { JiraApi } from '../../shared/jira'
+import type { SetupApi } from '../../shared/setup'
+import type { FilesApi } from '../../shared/files.mts'
+import type { Session, TranscriptItem } from '../../shared/protocol'
+
+const on =
+  <A extends unknown[]>(channel: string) =>
+  (cb: (...args: A) => void): (() => void) => {
+    const h = (_: unknown, ...args: unknown[]): void => cb(...(args as A))
+    ipcRenderer.on(channel, h)
+    return () => ipcRenderer.off(channel, h)
+  }
+
+const api: AgentApi = {
+  boot: () => ipcRenderer.invoke('boot'),
+  start: (req) => ipcRenderer.invoke('start', req),
+  resume: (id, cols, rows) => ipcRenderer.invoke('resume', id, cols, rows),
+  kill: (id) => ipcRenderer.invoke('kill', id),
+  restart: (id) => ipcRenderer.invoke('restart', id),
+  config: () => ipcRenderer.invoke('config'),
+  setConfig: (c) => ipcRenderer.invoke('set-config', c),
+  remove: (id, worktree) => ipcRenderer.invoke('remove', id, !!worktree),
+  say: (id, text) => ipcRenderer.invoke('say', id, text),
+  rename: (id, name, key) => ipcRenderer.invoke('rename', id, name, key),
+  archive: (id, on, helpers) => ipcRenderer.invoke('archive', id, on, !!helpers),
+  archiveHelpers: (id) => ipcRenderer.invoke('archive-helpers', id),
+  openGate: (id, gate, words) => ipcRenderer.invoke('open-gate', id, gate, words),
+  holdGate: (id, gate, words) => ipcRenderer.invoke('hold-gate', id, gate, words),
+  startNow: (id) => ipcRenderer.invoke('start-now', id),
+  facts: (id) => ipcRenderer.invoke('facts', id),
+  messageHelper: (id, text) => ipcRenderer.invoke('message-helper', id, text),
+  archiveHelper: (id, force, reason) => ipcRenderer.invoke('archive-helper', id, !!force, reason ?? ''),
+  attach: (id, cols, rows) => ipcRenderer.invoke('attach', id, cols, rows),
+  detach: (id) => ipcRenderer.invoke('detach', id),
+  input: (id, data) => ipcRenderer.send('input', id, data),
+  resize: (id, cols, rows) => ipcRenderer.send('resize', id, cols, rows),
+  follow: (id) => ipcRenderer.invoke('follow', id),
+  unfollow: (id) => ipcRenderer.invoke('unfollow', id),
+  onTranscript: on<[string, TranscriptItem[]]>('transcript'),
+  search: (q) => ipcRenderer.invoke('search', q),
+  repos: () => ipcRenderer.invoke('repos'),
+  usage: () => ipcRenderer.invoke('usage'),
+  onUsage: on<[AccountUsage[]]>('usage'),
+  accounts: (dir, key) => ipcRenderer.invoke('accounts', dir ?? null, key ?? null),
+  agents: () => ipcRenderer.invoke('agents'),
+  tickets: () => ipcRenderer.invoke('tickets'),
+  onTickets: on<[]>('tickets'),
+  openUrl: (url) => ipcRenderer.send('open-url', url),
+  openExternal: (url) => ipcRenderer.send('open-external', url),
+  copy: (text) => ipcRenderer.send('copy', text),
+  copyImage: (src) => ipcRenderer.invoke('copy-image', src),
+  saveImage: (bytes, mime) => ipcRenderer.invoke('save-image', bytes, mime),
+  pathFor: (file) => webUtils.getPathForFile(file),
+  commands: (dir, agent) => ipcRenderer.invoke('commands', dir, agent),
+  pickDir: () => ipcRenderer.invoke('pick-dir'),
+  setTheme: (mode) => ipcRenderer.invoke('set-theme', mode),
+  appInfo: () => ipcRenderer.invoke('app-info'),
+  windowPrefs: () => ipcRenderer.invoke('window-prefs'),
+  setWindowPrefs: (p) => ipcRenderer.invoke('set-window-prefs', p),
+  openConfigDir: () => ipcRenderer.send('open-config-dir'),
+  onData: on<[string, string]>('data'),
+  onDetached: on<[string, string]>('detached'),
+  onSession: on<[Session]>('session'),
+  onRemoved: on<[string]>('removed'),
+  onDaemon: on<[boolean]>('daemon'),
+  onFocus: on<[string]>('focus'),
+  minimize: () => ipcRenderer.send('win:minimize'),
+  toggleMaximize: () => ipcRenderer.send('win:toggle-maximize'),
+  closeWindow: () => ipcRenderer.send('win:close'),
+  windowState: () => ipcRenderer.invoke('win:state'),
+  onWindowState: on<[WindowState]>('win:state')
+}
+
+contextBridge.exposeInMainWorld('wusel', api)
+
+// The board, for every tracker (channels `board:*` in main), and the Jira-only parts (`jira:*`).
+const board: BoardApi = {
+  trackers: () => ipcRenderer.invoke('board:trackers'),
+  onTrackers: on<[TrackerList]>('board:trackers'),
+  boot: (tracker) => ipcRenderer.invoke('board:boot', tracker),
+  refresh: (tracker) => ipcRenderer.invoke('board:refresh', tracker),
+  transition: (tracker, key, statusId) => ipcRenderer.invoke('board:transition', tracker, key, statusId),
+  comments: (tracker, key) => ipcRenderer.invoke('board:comments', tracker, key),
+  issue: (tracker, key) => ipcRenderer.invoke('board:issue', tracker, key),
+  addComment: (tracker, key, text) => ipcRenderer.invoke('board:add-comment', tracker, key, text),
+  createSubtask: (tracker, parentKey, summary) => ipcRenderer.invoke('board:create-subtask', tracker, parentKey, summary),
+  assignable: (tracker, key, query) => ipcRenderer.invoke('board:assignable', tracker, key, query),
+  assign: (tracker, key, accountId) => ipcRenderer.invoke('board:assign', tracker, key, accountId),
+  browser: (tracker, key) => ipcRenderer.invoke('board:browser', tracker, key),
+  open: (key) => ipcRenderer.invoke('board:open', key),
+  onSnapshot: on<[string, Snapshot]>('board:snapshot'),
+  onRefreshing: on<[string, boolean]>('board:refreshing'),
+  onActivity: on<[string, Activity[]]>('board:activity'),
+  onSelect: on<[string]>('board:select'),
+  agentSessions: () => ipcRenderer.invoke('board:agent-sessions'),
+  agentOpen: (id) => ipcRenderer.invoke('board:agent-open', id),
+  onAgentSession: on<[Session]>('session'),
+  onAgentRemoved: on<[string]>('removed'),
+  claudeDirs: (tracker, key, epic) => ipcRenderer.invoke('board:claude-dirs', tracker, key, epic),
+  startClaude: (tracker, key, epic, dir, account) => ipcRenderer.invoke('board:claude-start', tracker, key, epic, dir, account ?? null),
+  claudeUsed: (key, epic, dir) => ipcRenderer.invoke('board:claude-used', key, epic, dir),
+  pickDir: () => ipcRenderer.invoke('board:pick-dir'),
+  checklists: (tracker, key) => ipcRenderer.invoke('board:checklists', tracker, key),
+  checkItem: (tracker, key, itemId, done) => ipcRenderer.invoke('board:check-item', tracker, key, itemId, done),
+  archive: (tracker, key) => ipcRenderer.invoke('board:archive', tracker, key),
+  attachments: (tracker, key) => ipcRenderer.invoke('board:attachments', tracker, key),
+  attachmentImage: (tracker, key, id, thumb) => ipcRenderer.invoke('board:attachment-image', tracker, key, id, thumb),
+  openAttachment: (tracker, key, id) => ipcRenderer.invoke('board:open-attachment', tracker, key, id),
+  saveAttachment: (tracker, key, id) => ipcRenderer.invoke('board:save-attachment', tracker, key, id),
+  schnipselProbe: (url, token) => ipcRenderer.invoke('board:schnipsel-probe', url, token),
+  schnipselAdd: (req) => ipcRenderer.invoke('board:schnipsel-add', req),
+  schnipselLogin: (url) => ipcRenderer.invoke('board:schnipsel-login', url),
+  schnipselCancelLogin: () => ipcRenderer.invoke('board:schnipsel-cancel-login'),
+  jiraProbe: (site, email, token) => ipcRenderer.invoke('board:jira-probe', site, email, token),
+  jiraAdd: (req) => ipcRenderer.invoke('board:jira-add', req),
+  remove: (tracker) => ipcRenderer.invoke('board:remove', tracker),
+  // Fire and forget: a pointer goes out about 20 times a second and needs no answer.
+  cursorShow: (tracker, on) => ipcRenderer.send('board:cursor-show', tracker, on),
+  cursorSend: (tracker, frame) => ipcRenderer.send('board:cursor-send', tracker, frame),
+  onCursor: on<[string, CursorMessage | null]>('board:cursor')
+}
+contextBridge.exposeInMainWorld('board', board)
+
+const setup: SetupApi = {
+  agents: (fresh) => ipcRenderer.invoke('setup:agents', !!fresh),
+  claudeDirs: () => ipcRenderer.invoke('setup:claude-dirs'),
+  roots: () => ipcRenderer.invoke('setup:roots'),
+  setRoots: (list) => ipcRenderer.invoke('setup:set-roots', list),
+  pickRoot: () => ipcRenderer.invoke('setup:pick-root'),
+  mcp: () => ipcRenderer.invoke('setup:mcp'),
+  mcpLogin: (url) => ipcRenderer.invoke('setup:mcp-login', url),
+  mcpToken: (url, token) => ipcRenderer.invoke('setup:mcp-token', url, token),
+  mcpOff: () => ipcRenderer.invoke('setup:mcp-off')
+}
+contextBridge.exposeInMainWorld('setup', setup)
+
+const jira: JiraApi = {
+  confluence: (tracker, url) => ipcRenderer.invoke('jira:confluence', tracker, url),
+  onPage: on<[string]>('jira:page')
+}
+contextBridge.exposeInMainWorld('jira', jira)
+
+// The side panel's files; main checks every path against the session's folder and its chat.
+const files: FilesApi = {
+  read: (session, ref) => ipcRenderer.invoke('files:read', session, ref),
+  changes: (session) => ipcRenderer.invoke('files:changes', session),
+  tree: (session, dirs, fresh) => ipcRenderer.invoke('files:tree', session, dirs, fresh),
+  find: (session, query, limit) => ipcRenderer.invoke('files:find', session, query, limit),
+  openInEditor: (session, ref, line) => ipcRenderer.invoke('files:open-editor', session, ref, line)
+}
+contextBridge.exposeInMainWorld('files', files)
+
+// Extensions reach only their own `ext:<id>:<channel>` channels, never the app's.
+const extChannel = (id: string, channel: string): string => {
+  if (!EXT_NAME.test(id) || !EXT_NAME.test(channel)) throw new Error(`Bad extension channel ${id}:${channel}`)
+  return `ext:${id}:${channel}`
+}
+const ext: ExtApi = {
+  list: () => ipcRenderer.invoke('ext:list'),
+  invoke: (id, channel, ...args) => ipcRenderer.invoke(extChannel(id, channel), ...args),
+  on: (id, channel, cb) => on(extChannel(id, channel))(cb as (...args: unknown[]) => void)
+}
+contextBridge.exposeInMainWorld('ext', ext)
