@@ -4,7 +4,7 @@ import { Hint } from '@/components/ui/tooltip'
 import { useEffect, useState } from 'react'
 import type { AccountUsage } from '../../../../shared/app'
 
-const tone = (p: number): string => (p >= 80 ? '#e5484d' : p >= 50 ? '#d49a1c' : '#3fae78')
+const tone = (p: number): string => (p >= 80 ? 'var(--bad)' : p >= 50 ? 'var(--warn)' : 'var(--ok)')
 /** The same steps for the percentage as text, darker in light mode. */
 const textTone = (p: number): string => (p >= 80 ? 'var(--bad-text)' : p >= 50 ? 'var(--warn-text)' : 'var(--ok-text)')
 

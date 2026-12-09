@@ -3,10 +3,10 @@ import { Hint } from '@/components/ui/tooltip'
 import type { PullRequest } from '../../../../shared/protocol'
 
 export const PR_LOOK: Record<PullRequest['state'], { Icon: typeof GitPullRequest; color: string; label: string }> = {
-  open: { Icon: GitPullRequest, color: '#3fae78', label: 'open' },
+  open: { Icon: GitPullRequest, color: 'var(--ok)', label: 'open' },
   draft: { Icon: GitPullRequestDraft, color: 'var(--muted)', label: 'draft' },
   merged: { Icon: GitMerge, color: '#8e6ad8', label: 'merged' },
-  closed: { Icon: GitPullRequestClosed, color: '#e5484d', label: 'closed' }
+  closed: { Icon: GitPullRequestClosed, color: 'var(--bad)', label: 'closed' }
 }
 
 /** A session's pull request: its state as icon and colour; a click opens it in the browser. */

@@ -450,8 +450,8 @@ function PromptCard({
   const other = p.choices.find((c) => c.other);
   const list = p.choices.filter((c) => !c.other || !typed);
   return (
-    <div className="mb-2 overflow-hidden rounded-xl border border-[#e5484d]/35 bg-surface shadow-[var(--shadow-lift)]">
-      <div className="border-b border-line/70 bg-[#e5484d]/[0.05] px-3.5 py-2.5">
+    <div className="mb-2 overflow-hidden rounded-xl border border-[var(--bad)]/35 bg-surface shadow-[var(--shadow-lift)]">
+      <div className="border-b border-line/70 bg-[var(--bad)]/[0.05] px-3.5 py-2.5">
         {p.title && (
           <div className="text-[12px] font-medium text-fg-2">{p.title}</div>
         )}
@@ -1101,17 +1101,17 @@ const MODE: Record<
   "accept edits": {
     label: "Accept edits",
     icon: <FilePen size={12} />,
-    quiet: "text-[#2f9a66] dark:text-[#4cc38a]",
+    quiet: "text-[var(--ok-text)]",
   },
   plan: {
     label: "Plan",
     icon: <ClipboardList size={12} />,
-    quiet: "text-[#4a78e0] dark:text-[#7f9ff5]",
+    quiet: "text-[var(--blue)]",
   },
   "bypass permissions": {
     label: "Bypass",
     icon: <ShieldOff size={12} />,
-    quiet: "text-[#e5484d]",
+    quiet: "text-[var(--bad-text)]",
   },
 };
 
@@ -1613,7 +1613,7 @@ function Tab({
           {agents > 0 && (
             <Hint label={`${agents} subagent${agents > 1 ? "s" : ""} at work`}>
             <span
-              className="flex shrink-0 items-center gap-0.5 text-[10.5px] font-medium text-[#c48a10] dark:text-[#e9b02c]"
+              className="flex shrink-0 items-center gap-0.5 text-[10.5px] font-medium text-[var(--warn-text)]"
             >
               <Bot size={11} />
               {agents}

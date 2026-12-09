@@ -488,7 +488,7 @@ function Checklists({ tracker, issueKey, version }: { tracker: string; issueKey:
                     <span
                       className={[
                         'grid size-4 shrink-0 place-items-center rounded-[5px] border transition-colors',
-                        i.done ? 'border-[#3fae78] bg-[#3fae78] text-white' : 'border-line-strong'
+                        i.done ? 'border-[var(--ok)] bg-[var(--ok)] text-white' : 'border-line-strong'
                       ].join(' ')}
                     >
                       {i.done && <Check size={11} strokeWidth={3} />}

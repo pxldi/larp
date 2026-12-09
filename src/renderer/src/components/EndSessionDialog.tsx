@@ -30,7 +30,7 @@ export function EndSessionDialog({
               if (session) onEnd(session.id)
               onClose()
             }}
-            className="h-8 rounded-lg bg-[#e5484d] px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90"
+            className="h-8 rounded-lg bg-[var(--bad)] px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90"
           >
             End session
           </button>

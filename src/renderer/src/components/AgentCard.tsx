@@ -55,14 +55,14 @@ export function AgentCard({
     <div
       className={[
         'overflow-hidden rounded-xl border bg-surface transition-colors',
-        running ? 'border-[#e9b02c]/40' : 'border-line'
+        running ? 'border-[var(--warn)]/40' : 'border-line'
       ].join(' ')}
     >
       <button onClick={() => setOpen((o) => !o)} className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left hover:bg-surface-2/50">
         <span
           className={[
             'mt-0.5 grid size-6 shrink-0 place-items-center rounded-lg',
-            running ? 'bg-[#e9b02c]/12 text-[#c48a10] dark:text-[#e9b02c]' : 'bg-surface-2 text-fg-3'
+            running ? 'bg-[var(--warn)]/12 text-[var(--warn-text)]' : 'bg-surface-2 text-fg-3'
           ].join(' ')}
         >
           <Bot size={13} />
@@ -71,9 +71,9 @@ export function AgentCard({
           <span className="flex items-center gap-2">
             <span className="min-w-0 truncate text-[12.5px] font-medium text-fg">{desc || 'Subagent'}</span>
             <span className="ml-auto flex shrink-0 items-center gap-1.5 text-[11px] text-fg-3 tabular-nums">
-              {state === 'run' && <MiniLoader size={12} color="#e9b02c" />}
-              {state === 'done' && <Check size={12} className="text-[#3fae78]" />}
-              {state === 'error' && <X size={12} className="text-[#e5484d]" />}
+              {state === 'run' && <MiniLoader size={12} color="var(--warn)" />}
+              {state === 'done' && <Check size={12} className="text-[var(--ok)]" />}
+              {state === 'error' && <X size={12} className="text-[var(--bad)]" />}
               {took}
             </span>
           </span>

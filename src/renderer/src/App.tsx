@@ -753,7 +753,7 @@ export function App() {
                     {showPr && s.pr && <PrIcon pr={s.pr} />}
                     {(s.agents ?? 0) > 0 && (
                       <Hint label="Subagents at work">
-                        <span className="flex items-center gap-0.5 text-[10.5px] font-medium text-[#c48a10] dark:text-[#e9b02c]">
+                        <span className="flex items-center gap-0.5 text-[10.5px] font-medium text-[var(--warn-text)]">
                           <Bot size={11} />
                           {s.agents}
                         </span>

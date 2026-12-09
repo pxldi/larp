@@ -15,9 +15,9 @@ export function statusLook(name: string, category?: StatusCategory): StatusLook 
   if (n.includes('propos') || n.includes('backlog')) return { kind: 'proposed', color: '#9a9ea7' }
   if (n.includes('hold') || n.includes('block')) return { kind: 'hold', color: '#e0962f' }
   if (n.includes('review')) return { kind: 'review', color: '#8b6cf0' }
-  if (n.includes('progress')) return { kind: 'progress', color: '#e9b02c' }
-  if (n.includes('done') || category === 'done') return { kind: 'done', color: '#3fae78' }
-  if (category === 'indeterminate') return { kind: 'progress', color: '#e9b02c' }
+  if (n.includes('progress')) return { kind: 'progress', color: 'var(--warn)' }
+  if (n.includes('done') || category === 'done') return { kind: 'done', color: 'var(--ok)' }
+  if (category === 'indeterminate') return { kind: 'progress', color: 'var(--warn)' }
   return { kind: 'planned', color: '#8d93a5' }
 }
 

@@ -150,7 +150,7 @@ function HelperRow({ h, section, a }: { h: Session; section: Section; a: PaneAct
       data-crew-row={h.id}
       className={[
         'rounded-lg border bg-surface px-3 py-2 transition-colors',
-        mismatch ? 'border-[#e5484d]/60' : 'border-line',
+        mismatch ? 'border-[var(--bad)]/60' : 'border-line',
         section === 'archived' ? 'opacity-60' : ''
       ].join(' ')}
     >
@@ -187,7 +187,7 @@ function HelperRow({ h, section, a }: { h: Session; section: Section; a: PaneAct
       )}
       {section === 'needs' && h.status === 'attention' && (
         <p className="mt-1 flex items-center gap-1.5 text-[12px] text-fg-2">
-          <CircleAlert size={12} className="text-[#e9b02c]" />
+          <CircleAlert size={12} className="text-[var(--warn)]" />
           {h.ask?.title ?? 'Waits for a permission prompt'}. Open its pane to answer it.
         </p>
       )}
@@ -196,7 +196,7 @@ function HelperRow({ h, section, a }: { h: Session; section: Section; a: PaneAct
         <div className="mt-2 grid grid-cols-2 gap-3 border-t border-line pt-2 text-[11.5px]">
           <div>
             <div className="mb-0.5 text-fg-3">Observed by wusel</div>
-            <div className={mismatch ? 'text-[#e5484d]' : 'text-fg-2'}>
+            <div className={mismatch ? 'text-[var(--bad-text)]' : 'text-fg-2'}>
               {pr ? `PR #${pr.number} ${pr.state}` : 'No pull request'}
               {facts?.checks ? ` · CI ${checksText(facts.checks)}` : ''}
               {mismatch ? ' · the report says merged' : ''}
@@ -232,7 +232,7 @@ function HelperRow({ h, section, a }: { h: Session; section: Section; a: PaneAct
             Archive
           </Act>
         )}
-        {err && <span className="ml-1 truncate text-[11.5px] text-[#e5484d]">{err}</span>}
+        {err && <span className="ml-1 truncate text-[11.5px] text-[var(--bad-text)]">{err}</span>}
       </div>
       {writing && (
         <Inline
@@ -277,7 +277,7 @@ const checksText = (c: NonNullable<HelperFacts['checks']>): string =>
   c.failed ? `${c.failed} failing (${c.failing.join(', ')})` : c.pending ? `${c.pending} pending` : `${c.passed} passed`
 
 function Checks({ c }: { c: NonNullable<HelperFacts['checks']> }) {
-  const colour = c.failed ? '#e5484d' : c.pending ? '#e9b02c' : '#3fae78'
+  const colour = c.failed ? 'var(--bad)' : c.pending ? 'var(--warn)' : 'var(--ok)'
   const Icon = c.failed ? X : c.pending ? CircleAlert : Check
   return (
     <Hint label={`CI: ${checksText(c)}`}>
@@ -299,16 +299,16 @@ function GateLog({ h }: { h: Session }) {
     <ul data-gate-log className="mt-1.5 space-y-0.5 border-t border-line pt-1.5 text-[11.5px] text-fg-3">
       {unlogged.map((g) => (
         <li key={g.name} className="flex min-w-0 items-center gap-1.5">
-          <KeyRound size={11} className="shrink-0 text-[#e9b02c]" />
+          <KeyRound size={11} className="shrink-0 text-[var(--warn)]" />
           <span className="font-medium text-fg-2">{g.name}</span> open for one run, by {openerText(g.open!)}
         </li>
       ))}
       {log.map((e) => (
         <li key={`${e.gate}-${e.at}`} className="flex min-w-0 items-center gap-1.5">
           {e.by === 'rule' ? (
-            <ShieldCheck size={11} className="shrink-0 text-[#3fae78]" />
+            <ShieldCheck size={11} className="shrink-0 text-[var(--ok)]" />
           ) : (
-            <KeyRound size={11} className="shrink-0 text-[#e9b02c]" />
+            <KeyRound size={11} className="shrink-0 text-[var(--warn)]" />
           )}
           <span className="shrink-0 font-medium text-fg-2">{e.gate}</span>
           <span className="min-w-0 truncate">
@@ -338,9 +338,9 @@ function GateCard({ h, gate, question, run }: { h: Session; gate: string; questi
   const [words, setWords] = useState('')
   const g = h.gates?.find((x) => x.name === gate)
   return (
-    <div data-gate-card className="mt-2 rounded-lg border border-[#e9b02c]/50 bg-[#e9b02c]/[0.06] px-3 py-2">
+    <div data-gate-card className="mt-2 rounded-lg border border-[var(--warn)]/50 bg-[var(--warn)]/[0.06] px-3 py-2">
       <div className="flex items-center gap-1.5 text-[12px] font-medium">
-        <ShieldAlert size={12} className="text-[#c48a10] dark:text-[#e9b02c]" />
+        <ShieldAlert size={12} className="text-[var(--warn-text)]" />
         {h.key ?? h.name} asks to run the gated step “{gate}”
       </div>
       <p className="mt-1 text-[12px] text-fg-2">{question}</p>

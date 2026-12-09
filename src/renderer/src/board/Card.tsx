@@ -41,7 +41,7 @@ export function ProgressPie({ done, total, size = 12 }: { done: number; total: n
   const r = 4.25
   const c = 2 * Math.PI * r
   const f = total ? done / total : 0
-  const color = f === 1 ? '#3fae78' : 'var(--accent)'
+  const color = f === 1 ? 'var(--ok)' : 'var(--accent)'
   return (
     <svg width={size} height={size} viewBox="0 0 12 12" className="-rotate-90">
       <circle cx="6" cy="6" r={r} fill="none" stroke="var(--border-strong)" strokeWidth="1.5" />
@@ -203,7 +203,7 @@ export const CardView = memo(function CardView({
               className={[
                 'inline-flex items-center gap-1 text-[11px] font-medium tabular-nums',
                 progress ? '' : 'ml-auto',
-                checklist.done === checklist.total ? 'text-[#3fae78]' : 'text-fg-3'
+                checklist.done === checklist.total ? 'text-[var(--ok-text)]' : 'text-fg-3'
               ].join(' ')}
             >
               <ListChecks size={12} />

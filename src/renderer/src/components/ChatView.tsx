@@ -164,7 +164,7 @@ function Diff({ before, after }: { before: string; after: string }) {
 
 function Detail({ c }: { c: CallData }) {
   const res = c.result && (
-    <pre className={['chat-pre', c.result.ok ? '' : 'text-[#e5484d]'].join(' ')}>{c.result.text || '(no output)'}</pre>
+    <pre className={['chat-pre', c.result.ok ? '' : 'text-[var(--bad-text)]'].join(' ')}>{c.result.text || '(no output)'}</pre>
   )
   if (c.tool === 'Edit') return <Diff before={str(c.args.old_string)} after={str(c.args.new_string)} />
   if (c.tool === 'MultiEdit' && Array.isArray(c.args.edits))
@@ -214,9 +214,9 @@ function Call({ c, live }: { c: CallData; live: boolean }) {
       >
         <span className="grid size-3.5 shrink-0 place-items-center">
           {state === 'run' ? (
-            <MiniLoader size={12} color="#e9b02c" />
+            <MiniLoader size={12} color="var(--warn)" />
           ) : state === 'err' ? (
-            <X size={12} className="text-[#e5484d]" />
+            <X size={12} className="text-[var(--bad)]" />
           ) : state === 'wait' ? (
             <Circle size={9} className="opacity-60" />
           ) : (
@@ -320,7 +320,7 @@ function ToolRun({ calls, live }: { calls: CallData[]; live: boolean }) {
           {sum.more > 0 && `, and ${sum.more} more action${sum.more === 1 ? '' : 's'}`}
           {sum.failed > 0 && (
             <>
-              , <span className="text-[#e5484d]">{sum.failed} failed</span>
+              , <span className="text-[var(--bad-text)]">{sum.failed} failed</span>
             </>
           )}
         </button>
@@ -366,12 +366,12 @@ function PlanCard({ tasks, spin }: { tasks: Task[]; spin: boolean }) {
           <li key={i} className="flex items-start gap-2.5 text-[12.5px] leading-[1.45]">
             <span className="mt-[2px] grid size-3.5 shrink-0 place-items-center">
               {t.status === 'completed' ? (
-                <Check size={13} className="text-[#3fae78]" />
+                <Check size={13} className="text-[var(--ok)]" />
               ) : t.status === 'in_progress' ? (
                 spin ? (
-                  <MiniLoader size={12} color="#e9b02c" />
+                  <MiniLoader size={12} color="var(--warn)" />
                 ) : (
-                  <Circle size={11} className="text-[#e9b02c]" />
+                  <Circle size={11} className="text-[var(--warn)]" />
                 )
               ) : (
                 <CircleDashed size={12} className="text-fg-3" />

@@ -57,7 +57,7 @@ export function PaneHeader({ icon, title, children }: { icon: ReactNode; title: 
   )
 }
 
-const SEG = { done: '#3fae78', active: '#e9b02c', todo: 'var(--border-strong)' }
+const SEG = { done: 'var(--ok)', active: 'var(--warn)', todo: 'var(--border-strong)' }
 
 interface Props {
   sprint: Sprint | null

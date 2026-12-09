@@ -32,7 +32,7 @@ export function WindowControls() {
         </button>
       </Hint>
       <Hint label="Close" side="bottom">
-        <button aria-label="Close" onClick={() => window.wusel.closeWindow()} className={`${BUTTON} hover:bg-[#e5484d] hover:text-white`}>
+        <button aria-label="Close" onClick={() => window.wusel.closeWindow()} className={`${BUTTON} hover:bg-[var(--bad)] hover:text-white`}>
           <X size={14} />
         </button>
       </Hint>

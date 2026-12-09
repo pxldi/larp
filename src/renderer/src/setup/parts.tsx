@@ -91,7 +91,7 @@ export function Command({ text }: { text: string }) {
         }}
         className="flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-fg-2 transition-colors hover:bg-hover hover:text-fg"
       >
-        {copied ? <Check size={13} className="text-[#30a46c]" /> : <Copy size={13} />}
+        {copied ? <Check size={13} className="text-[var(--ok)]" /> : <Copy size={13} />}
         {copied ? 'Copied' : 'Copy'}
       </button>
     </div>
@@ -105,7 +105,7 @@ export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
     <span
       className={cn(
         'inline-flex h-[22px] shrink-0 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium ring-1 ring-inset',
-        tone === 'ok' && 'bg-[#30a46c]/10 text-[#2b9a64] ring-[#30a46c]/20 dark:text-[#4cc38a] dark:ring-[#4cc38a]/20',
+        tone === 'ok' && 'bg-[var(--ok)]/10 text-[var(--ok-text)] ring-[var(--ok)]/20',
         tone === 'warn' && 'bg-[var(--amber)]/10 text-[var(--amber)] ring-[var(--amber)]/22',
         tone === 'off' && 'bg-surface-2 text-fg-3 ring-line',
         tone === 'busy' && 'bg-brand-soft text-brand ring-brand/20'
@@ -212,7 +212,7 @@ export function Btn({
         kind === 'primary' && 'bg-brand text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.16),0_1px_2px_rgb(0_0_0/0.2)] hover:bg-brand/90',
         kind === 'secondary' && 'border border-line-strong bg-surface text-fg shadow-[var(--shadow-card)] hover:bg-hover',
         kind === 'ghost' && 'text-fg-2 hover:bg-hover hover:text-fg',
-        kind === 'danger' && 'bg-[#e5484d] text-white shadow-[0_1px_2px_rgb(0_0_0/0.2)] hover:bg-[#e5484d]/90',
+        kind === 'danger' && 'bg-[var(--bad)] text-white shadow-[0_1px_2px_rgb(0_0_0/0.2)] hover:bg-[var(--bad)]/90',
         className
       )}
     >
@@ -222,7 +222,7 @@ export function Btn({
 }
 
 export function ErrorText({ children }: { children: ReactNode }) {
-  return <p className="text-[12px] leading-relaxed break-words text-[#e5484d] select-text">{children}</p>
+  return <p className="text-[12px] leading-relaxed break-words text-[var(--bad-text)] select-text">{children}</p>
 }
 
 /** Title and one line under it, at the top of a step. */

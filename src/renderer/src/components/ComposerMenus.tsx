@@ -77,7 +77,7 @@ export function ContextMenu({
   const model = size ?? windowOf(usage.model)
   const limit = autoCompact ? Math.min(model, compactAt ?? (model >= 1_000_000 ? 400_000 : model)) : model
   const f = Math.min(1, usage.context / limit)
-  const color = f > 0.8 ? '#e5484d' : f > 0.6 ? '#e9b02c' : 'var(--text-2)'
+  const color = f > 0.8 ? 'var(--bad)' : f > 0.6 ? 'var(--warn)' : 'var(--text-2)'
   const r = 6
   const c = 2 * Math.PI * r
   const [cfg, setCfg] = useState<number | null | undefined>(undefined)
@@ -91,7 +91,7 @@ export function ContextMenu({
         { label: 'Cached', v: p.cacheRead, c: 'var(--muted)' },
         { label: 'Written to cache', v: p.cacheWrite, c: '#5e8cf0' },
         { label: 'New input', v: p.input, c: 'var(--accent)' },
-        { label: 'Output', v: p.output, c: '#3fae78' }
+        { label: 'Output', v: p.output, c: 'var(--ok)' }
       ]
     : []
   const pending = cfg !== undefined && cfg !== compactAt
@@ -219,7 +219,7 @@ export const EFFORT: { v: string; label: string; note: string; color: string }[]
   { v: 'medium', label: 'medium', note: 'Balanced', color: '#5e8cf0' },
   { v: 'high', label: 'high', note: 'Thinks more before acting', color: '#d49a1c' },
   { v: 'xhigh', label: 'xhigh', note: 'Thinks a lot', color: '#e0762f' },
-  { v: 'max', label: 'max', note: 'Deepest; this session only', color: '#e5484d' }
+  { v: 'max', label: 'max', note: 'Deepest; this session only', color: 'var(--bad)' }
 ]
 export const effortColor = (e: string | null): string => EFFORT.find((x) => x.v === e)?.color ?? 'var(--muted)'
 

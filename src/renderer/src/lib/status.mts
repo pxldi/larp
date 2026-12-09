@@ -3,9 +3,9 @@
 
 export type Group = 'attention' | 'waiting' | 'working' | 'stopped'
 
-export const GREEN = '#3fae78'
-export const YELLOW = '#e9b02c'
-export const RED = '#e5484d'
+export const GREEN = 'var(--ok)'
+export const YELLOW = 'var(--warn)'
+export const RED = 'var(--bad)'
 
 export const COLOR: Record<Group, string> = {
   attention: YELLOW,

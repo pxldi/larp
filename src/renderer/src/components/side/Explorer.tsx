@@ -17,7 +17,7 @@ const HITS_MAX = 500
 
 const MARK: Record<Mark, { letter: string; cls: string; label: string }> = {
   ...STATUS,
-  untracked: { letter: 'U', cls: 'text-[#3fae78]', label: 'Untracked' }
+  untracked: { letter: 'U', cls: 'text-[var(--ok-text)]', label: 'Untracked' }
 }
 
 type Row = (TreeRow & { at?: undefined }) | { path: string; name: string; dir: false; depth: 0; open: false; loading: false; at: number[] }
