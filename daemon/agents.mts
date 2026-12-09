@@ -5,6 +5,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { open, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { AgentCalls } from '../shared/pending.mts'
 import type { TranscriptItem } from '../shared/protocol.ts'
 import { activity } from '../shared/tool-phrases.mts'
 import { parse, transcriptPath } from './transcript.mts'
@@ -155,4 +156,45 @@ export function followAgents(
     stopped = true
     clearInterval(poll)
   }
+}
+
+/**
+ * The items at the end of each unfinished subagent's transcript, to find the call one of them asks permission
+ * for. The tail is enough: Claude Code writes the call just before it asks.
+ */
+export async function agentTails(dir: string, id: string, configDir?: string | null, bytes = 256 * 1024): Promise<AgentCalls[]> {
+  const d = agentsDir(dir, id, configDir)
+  if (!existsSync(d)) return []
+  const out: AgentCalls[] = []
+  for (const f of readdirSync(d)) {
+    if (!f.endsWith('.meta.json')) continue
+    try {
+      const meta = JSON.parse(await readFile(join(d, f), 'utf8')) as Meta
+      if (meta.finished) continue
+      const log = join(d, f.replace(/\.meta\.json$/, '.jsonl'))
+      if (!existsSync(log)) continue
+      const size = statSync(log).size
+      const from = Math.max(0, size - bytes)
+      const fh = await open(log, 'r')
+      const buf = Buffer.alloc(size - from)
+      try {
+        await fh.read(buf, 0, buf.length, from)
+      } finally {
+        await fh.close()
+      }
+      const lines = buf.toString('utf8').split('\n')
+      if (from > 0) lines.shift() // starts mid-line
+      const items = lines.flatMap((l) => {
+        try {
+          return parse(JSON.parse(l), { sidechain: true })
+        } catch {
+          return []
+        }
+      })
+      out.push({ type: meta.agentType ?? 'agent', items })
+    } catch {
+      /* being written */
+    }
+  }
+  return out
 }

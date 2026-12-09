@@ -14,6 +14,8 @@ import type { DaemonEvent, PullRequest, Session, StartRequest, Status, Transcrip
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
 import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
+import { type AgentCalls, callDetail, matchCall } from '../shared/pending.mts'
+import { deadline, type Prompt, promptDetail } from '../shared/screen.mts'
 import {
   type Approval,
   askNote,
@@ -142,6 +144,10 @@ interface Live {
   unfollow: () => void
   /** Reads new lines of the task hook's file. */
   readTasks: () => void
+  /** Tool calls of the main transcript that have no result yet, to show the one a prompt is about. */
+  calls: () => TranscriptItem[]
+  /** The subagents' calls, read again for each prompt (`key`) and, while none fits it, a few times more. */
+  side?: { key: string; agents: AgentCalls[]; tries: number; loading: boolean }
   /** When the process started: a claude that just came up may not take typed input yet. */
   since: number
   /** What the process showed that bears on its status (agy). */
@@ -495,13 +501,59 @@ export class Sessions {
       const lines: string[] = []
       for (let y = 0; y < live.term.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '')
       const p = this.cli(s).readScreen(lines).prompt
-      const ask = p ? { title: p.title, question: p.question, detail: p.body.find((l) => l.trim())?.trim().slice(0, 160) ?? null } : null
+      let call = p ? matchCall(p, live.calls()) : null
+      // An agent's call is in its own transcript; a prompt cut at the top no longer says it is from an agent.
+      if (p && (p.title === 'Bash command' || p.title === 'Permission') && (p.from || !call)) {
+        call = matchCall(p, live.calls(), this.agentCalls(s, live, p))
+        if (!call) this.agentCallsAgain(s, live)
+      }
+      const ask = p
+        ? {
+            title: p.title,
+            question: p.question,
+            detail: call ? callDetail(call) : promptDetail(p),
+            // A prompt cut at the top has lost the row that names its agent; the call's transcript still does.
+            from: p.from ?? (call?.agent ? `the ${call.agent} agent` : null),
+            blocks: deadline(p, s.ask?.blocks),
+            call
+          }
+        : null
       this.signal(s, { prompt: !!p })
       if (JSON.stringify(ask) === JSON.stringify(s.ask ?? null)) return
       s.ask = ask
       this.changed(s)
       if (!ask) this.flushNotes(s.id)
     }, 250)
+  }
+
+  /**
+   * The subagents' calls for a prompt, read once per prompt; a read on the way checks the screen again when done.
+   * Until then the last read stands: a redraw half seen must not take the call off the card.
+   */
+  private agentCalls(s: Session, live: Live, p: Prompt): AgentCalls[] {
+    const key = JSON.stringify([p.title, p.from, p.body])
+    live.side ??= { key: '', agents: [], tries: 0, loading: false }
+    if (live.side.key !== key) {
+      live.side.key = key
+      live.side.tries = 0
+      this.agentCallsAgain(s, live)
+    }
+    return live.side.agents
+  }
+
+  /** Read the subagents' transcripts again: a call can reach the file after its prompt reaches the screen. */
+  private agentCallsAgain(s: Session, live: Live): void {
+    const side = live.side
+    const read = this.cli(s).agentTails
+    if (!side || !read || side.loading || side.tries >= 4) return
+    side.loading = true
+    void (async () => {
+      if (side.tries) await new Promise((ok) => setTimeout(ok, 1000))
+      side.agents = await read(s).catch(() => side.agents)
+      side.tries++
+      side.loading = false
+      if (live.side === side && this.live.get(s.id) === live) this.checkScreen(s, live)
+    })()
   }
 
   private changed(s: Session): void {
@@ -649,9 +701,24 @@ export class Sessions {
    * history but Claude Code writes it in batches; the hook file has each call as it happens. History first, so
    * a new plan replaces an old one in order.
    */
-  private followTasks(s: Session): { unfollow: () => void; readTasks: () => void } {
+  private followTasks(s: Session): Pick<Live, 'unfollow' | 'readTasks' | 'calls'> {
     const cli = this.cli(s)
     const tasks = new TaskList()
+    // Tool calls without a result: a permission prompt is about one of them.
+    const calls = new Map<string, TranscriptItem>()
+    const track = (items: TranscriptItem[]): void => {
+      let tool = false
+      for (const i of items)
+        if (i.k === 'tool') {
+          calls.set(i.id, i)
+          tool = true
+        } else if (i.k === 'result') calls.delete(i.id)
+        // A call left without a result when its turn ended (interrupted, killed) waits for nothing.
+        else if (i.k === 'turn') calls.clear()
+      // The call can reach the transcript after its prompt reached the screen.
+      const live = this.live.get(s.id)
+      if (tool && ready && live && s.ask) this.checkScreen(s, live)
+    }
     const hookFile = cli.hookFile(s)
     let hookAt = 0
     let ready = false
@@ -694,7 +761,9 @@ export class Sessions {
       const parser = cli.parser()
       const { lines, next } = await readLines(path)
       if (stopped) return
-      tasks.add(parseLines(lines, parser))
+      const history = parseLines(lines, parser)
+      tasks.add(history)
+      track(history)
       ready = true
       readTasks()
       await reading
@@ -704,6 +773,7 @@ export class Sessions {
         path,
         (items) => {
           tasks.add(items)
+          track(items)
           apply()
         },
         { from: next, parser }
@@ -717,7 +787,8 @@ export class Sessions {
         clearInterval(poll)
         stop()
       },
-      readTasks
+      readTasks,
+      calls: () => [...calls.values()]
     }
   }
 
