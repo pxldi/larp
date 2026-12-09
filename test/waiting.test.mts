@@ -129,6 +129,28 @@ test("the agent's report ends the wait, and the turn it starts is no wait", () =
   assert.equal(waitingAgents(items(prompt, ...launch, reply, turnEnd(4, 't1'), handback, answer, turnEnd(62, 't2'), notification), now), 0)
 })
 
+test('two agents: the first reports back, Claude goes on waiting for the second', () => {
+  const second = [
+    line({
+      type: 'assistant',
+      uuid: 'm9',
+      timestamp: at(2),
+      message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_second', name: 'Agent', input: { description: 'Check the docs', run_in_background: 'true' } }] }
+    }),
+    line({
+      type: 'user',
+      uuid: 'u9',
+      timestamp: at(3),
+      message: { role: 'user', content: [{ tool_use_id: 'toolu_second', type: 'tool_result', content: [{ type: 'text', text: 'Async agent launched successfully.' }] }] },
+      toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'a0000000000000002' }
+    })
+  ]
+  const start = [prompt, ...launch, ...second, reply, turnEnd(4, 't1')]
+  assert.equal(waitingAgents(items(...start), now), 2)
+  // 2.1.340 writes the first one's notification after the end of the turn its report started.
+  assert.equal(waitingAgents(items(...start, handback, answer, turnEnd(62, 't2'), notification), now), 1)
+})
+
 test('an agent whose transcript says it finished is not waited for, even without a notification', () => {
   assert.equal(waitingAgents([...items(prompt, ...launch, reply, turnEnd(4, 't1')), agentItem(true)], now), 0)
 })

@@ -15,6 +15,7 @@ process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 const { transcriptPath } = await import('../daemon/transcript.mts')
+const { agentsDir } = await import('../daemon/agents.mts')
 assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
 const fake = join(tmp, 'claude')
 writeFileSync(fake, `#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat >> "$FAKE_DIR/$WUSEL_SESSION.in"\n`)
@@ -112,6 +113,27 @@ test('daemon: archive_self waits for the end of the turn, then archives and stop
   assert.equal(s.archived, false)
   assert.equal(s.archivedBySelf, null)
   assert.throws(() => a.archiveSelf(s), /not running/)
+})
+
+test('daemon: a turn that ends with a background agent at work is not archived until the turn of its report ends', async () => {
+  const a = await daemon()
+  const s = await a.start({ dir: repo, prompt: 'check the build' })
+  await turn(a, s.id)
+  // The agent Claude left running: its meta (not finished) and a transcript written just now.
+  const d = agentsDir(repo, s.id, account.configDir)
+  mkdirSync(d, { recursive: true })
+  const meta = { agentType: 'general-purpose', description: 'Check the build', toolUseId: 'toolu_1', requestShape: 'background' }
+  writeFileSync(join(d, 'agent-a1.meta.json'), JSON.stringify(meta))
+  writeFileSync(join(d, 'agent-a1.jsonl'), '{}\n')
+  status(s.id, 'waiting')
+  await sleep(GRACE * 6)
+  assert.ok(!s.archived && s.running, 'the agent still works')
+  // It reports back: a turn of its own, and that turn's end archives.
+  writeFileSync(join(d, 'agent-a1.meta.json'), JSON.stringify({ ...meta, finished: true }))
+  status(s.id, 'working')
+  await until('working', () => s.status === 'working')
+  status(s.id, 'waiting')
+  await until('archived', () => !!s.archived)
 })
 
 test('daemon: a message from the user before the turn ends calls the archive off', async () => {
