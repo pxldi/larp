@@ -25,12 +25,12 @@ function send(session: string): void {
 
 export function RunInBackground({ session, tool, at, className = '' }: { session: string; tool: string; at?: string; className?: string }) {
   const sentAt = useSyncExternalStore(subscribe, () => sent.get(session) ?? null)
-  // From when the transcript says the call was made; a call it has no time for counts from when it showed here.
-  const [seen] = useState(() => Date.now())
+  // This mounts when the call shows as running, so a call that waited on a permission prompt counts from the answer.
+  const [shownAt] = useState(() => Date.now())
   const parsed = at ? Date.parse(at) : NaN
-  const startedAt = Number.isFinite(parsed) ? Math.min(parsed, seen) : seen
+  const startedAt = Number.isFinite(parsed) ? Math.min(parsed, shownAt) : shownAt
   const [now, setNow] = useState(() => Date.now())
-  const show = bgControl({ tool, startedAt, now, sentAt })
+  const show = bgControl({ tool, startedAt, shownAt, now, sentAt })
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 500)
     return () => clearInterval(t)

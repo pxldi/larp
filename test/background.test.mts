@@ -81,15 +81,22 @@ test('a chat call carries the time it was made', () => {
 
 test('the button shows after the delay, only for commands and agents, and waits once sent', () => {
   const t0 = 1_000_000
-  assert.equal(bgControl({ tool: 'Bash', startedAt: t0, now: t0 + BG_DELAY - 1, sentAt: null }), 'none')
-  assert.equal(bgControl({ tool: 'Bash', startedAt: t0, now: t0 + BG_DELAY, sentAt: null }), 'button')
-  assert.equal(bgControl({ tool: 'Agent', startedAt: t0, now: t0 + 5000, sentAt: null }), 'button')
-  assert.equal(bgControl({ tool: 'Read', startedAt: t0, now: t0 + 60_000, sentAt: null }), 'none')
+  const at = (o: { tool?: string; startedAt?: number; shownAt?: number; now: number; sentAt?: number | null }) =>
+    bgControl({ tool: o.tool ?? 'Bash', startedAt: o.startedAt ?? t0, shownAt: o.shownAt ?? t0, now: o.now, sentAt: o.sentAt ?? null })
+  assert.equal(at({ now: t0 + BG_DELAY - 1 }), 'none')
+  assert.equal(at({ now: t0 + BG_DELAY }), 'button')
+  assert.equal(at({ tool: 'Agent', now: t0 + 5000 }), 'button')
+  assert.equal(at({ tool: 'Read', now: t0 + 60_000 }), 'none')
+  // A call that waited 20 s on a permission prompt: the delay starts when it shows as running again.
+  assert.equal(at({ shownAt: t0 + 20_000, now: t0 + 21_000 }), 'none')
+  assert.equal(at({ shownAt: t0 + 20_000, now: t0 + 20_000 + BG_DELAY }), 'button')
   // Sent: every call that was running then waits for the transcript.
   const sentAt = t0 + 4000
-  assert.equal(bgControl({ tool: 'Bash', startedAt: t0, now: sentAt + 1000, sentAt }), 'sent')
+  assert.equal(at({ now: sentAt + 1000, sentAt }), 'sent')
+  // A row that first shows after the click (a tool run opened later) still knows its call was moved.
+  assert.equal(at({ shownAt: sentAt + 500, now: sentAt + 600, sentAt }), 'sent')
   // A call that started after the key went is not affected by it.
-  assert.equal(bgControl({ tool: 'Bash', startedAt: sentAt + 10, now: sentAt + 5000, sentAt }), 'button')
+  assert.equal(at({ startedAt: sentAt + 10, shownAt: sentAt + 10, now: sentAt + 5000, sentAt }), 'button')
   // The transcript never showed the move: the button comes back.
-  assert.equal(bgControl({ tool: 'Bash', startedAt: t0, now: sentAt + BG_WAIT, sentAt }), 'button')
+  assert.equal(at({ now: sentAt + BG_WAIT, sentAt }), 'button')
 })

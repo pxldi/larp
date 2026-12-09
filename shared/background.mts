@@ -41,13 +41,15 @@ export function backgroundId(result: { id: string; text: string; bg?: string }, 
 }
 
 /**
- * What the "Run in background" control of a running call shows. `sentAt` is when Ctrl+B last went to the session:
- * it moves every foreground call there, so a call that was running then shows as on its way until it ends.
+ * What the "Run in background" control of a running call shows. `startedAt` is when the call was made, `shownAt`
+ * when it last showed as running here: a call that waited on a permission prompt counts its delay from the answer.
+ * `sentAt` is when Ctrl+B last went to the session: it moves every foreground call there, so a call that was
+ * running then shows as on its way until it ends.
  */
-export function bgControl(o: { tool: string; startedAt: number; now: number; sentAt: number | null }): 'none' | 'button' | 'sent' {
+export function bgControl(o: { tool: string; startedAt: number; shownAt: number; now: number; sentAt: number | null }): 'none' | 'button' | 'sent' {
   if (!canBackground(o.tool)) return 'none'
   if (o.sentAt != null && o.now - o.sentAt < BG_WAIT && o.startedAt <= o.sentAt) return 'sent'
-  return o.now - o.startedAt >= BG_DELAY ? 'button' : 'none'
+  return o.now - Math.max(o.startedAt, o.shownAt) >= BG_DELAY ? 'button' : 'none'
 }
 
 type Tool = Extract<TranscriptItem, { k: 'tool' }>
