@@ -8,8 +8,8 @@ import type { ReviewRange } from '../../../../shared/review.mts'
 import { getPref, onPrefs, usePref } from './prefs'
 
 /** What the panel can show, one tab each. */
-export type SideTab = 'changes' | 'browser' | 'files' | 'terminal' | 'tasks'
-const TABS: SideTab[] = ['changes', 'browser', 'files', 'terminal', 'tasks']
+export type SideTab = 'changes' | 'browser' | 'files' | 'terminal' | 'tasks' | 'forge'
+const TABS: SideTab[] = ['changes', 'browser', 'files', 'terminal', 'tasks', 'forge']
 
 export interface OpenFile {
   path: string

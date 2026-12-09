@@ -53,7 +53,7 @@ test('an older profile keeps every entry it showed, extension panels included', 
   const s = fakeStore({ 'board-added': '1' })
   migrateNav(s)
   assert.equal(s.getItem(NAV_MARK), 'legacy')
-  assert.deepEqual(shown(s, 0), BUILTIN.map((b) => b.id))
+  assert.deepEqual(shown(s, 0), BUILTIN.filter((b) => !b.late).map((b) => b.id))
   // Main lists the running extensions at boot; a panel that declares itself off for fresh installs still stays.
   adoptPanels(['funk', 'quiet'], s)
   assert.equal(s.getItem(NAV_MARK), 'done')
@@ -115,6 +115,20 @@ test('an entry brings its tabs: one per board when there are several', () => {
   assert.equal(n.funk.text, 'The Funk panel.')
 })
 
+test('Forge came after the switches: off on a fresh profile and on an older one, until chosen', () => {
+  const fresh = fakeStore()
+  migrateNav(fresh)
+  const old = fakeStore({ 'board-added': '1' })
+  migrateNav(old)
+  for (const s of [fresh, old]) {
+    assert.equal(navOn(byId().forge, { boards: 1 }, s), false)
+    assert.equal(chosen('forge', s), undefined)
+  }
+  setNav('forge', true, old)
+  assert.equal(navOn(byId().forge, { boards: 1 }, old), true)
+  assert.deepEqual(navTabs(byId().forge, []), [{ tab: '@forge', label: 'Forge' }])
+})
+
 test('web apps: an entry each after the panels, off until switched on, also on an older profile', async () => {
   const { PRESETS } = await import('../shared/webapps.mts')
   const { appNav, appNavId } = await import('../src/renderer/src/lib/webapp-nav.mts')
@@ -122,7 +136,7 @@ test('web apps: an entry each after the panels, off until switched on, also on a
   const apps = appNav([...PRESETS, { ...PRESETS[0], id: 'cal', name: 'Calendar', url: 'https://calendar.example.com/', preset: false, group: null }])
   assert.deepEqual(
     navItems([funk], apps).map((n) => n.id),
-    ['board', 'ticket', 'office', 'funk', 'app:outlook-mail', 'app:outlook-calendar', 'app:teams', 'app:cal']
+    ['board', 'ticket', 'office', 'forge', 'funk', 'app:outlook-mail', 'app:outlook-calendar', 'app:teams', 'app:cal']
   )
   const n = Object.fromEntries(navItems([], apps).map((x) => [x.id, x]))
   assert.equal(n['app:teams'].label, 'Teams')

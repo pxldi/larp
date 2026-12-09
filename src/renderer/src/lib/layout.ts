@@ -17,6 +17,8 @@ export const BOARD = '@board'
 export const TICKET = '@ticket'
 /** The office: every session as a blob at a desk. */
 export const OFFICE = '@office'
+/** The Forge page: open pull and merge requests and review requests across repos. */
+export const FORGE = '@forge'
 export const isTool = (id: string | null | undefined): boolean => !!id && id.startsWith('@')
 /** The board of a tracker other than the first: `@board:<tracker>`. Plain `@board` is the first tracker's. */
 export const BOARD_OF = '@board:'
@@ -35,7 +37,7 @@ export const isTicketTab = (id: string | null | undefined): boolean => !!id && i
  * whether or not an extension runs.
  */
 export const isExtTab = (id: string): boolean =>
-  isTool(id) && id !== BOARD && id !== TICKET && id !== OFFICE && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id) && !isAppTab(id)
+  isTool(id) && id !== BOARD && id !== TICKET && id !== OFFICE && id !== FORGE && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id) && !isAppTab(id)
 /** A pinned web app (Settings → Web apps): `@app:<id>`. */
 export const APP = '@app:'
 export const appTab = (id: string): string => `${APP}${id}`

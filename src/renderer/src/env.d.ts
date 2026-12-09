@@ -1,4 +1,5 @@
 import type { SetupApi } from '../../../shared/setup'
+import type { ForgeApi } from '../../../shared/forge.mts'
 import type { BoardApi } from '../../../shared/board'
 import type { ExtApi } from '../../../shared/extensions.mts'
 import type { JiraApi } from '../../../shared/jira'
@@ -11,6 +12,7 @@ import type { WebAppsApi } from '../../../shared/webapps.mts'
 declare global {
   interface Window {
     wusel: AgentApi
+    forge: ForgeApi
     board: BoardApi
     setup: SetupApi
     jira: JiraApi
