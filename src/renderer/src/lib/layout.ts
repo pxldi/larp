@@ -145,6 +145,33 @@ export function openNext(root: Node, paneId: string, session: string): Node {
   return setSession(root, paneId, session, findPane(root, paneId)?.session)
 }
 
+/** The tab `by` places from the active one (wrapping around) becomes active. */
+export function stepTab(root: Node, paneId: string, by: number): Node {
+  const p = findPane(root, paneId)
+  if (!p || p.tabs.length < 2) return root
+  const i = Math.max(0, p.tabs.indexOf(p.session ?? ''))
+  const n = p.tabs.length
+  return setSession(root, paneId, p.tabs[(((i + by) % n) + n) % n])
+}
+
+/** Move the active tab one place left (-1) or right (1); at either end it stays. */
+export function shiftTab(root: Node, paneId: string, by: -1 | 1): Node {
+  const p = findPane(root, paneId)
+  const i = p?.session ? p.tabs.indexOf(p.session) : -1
+  if (!p || i < 0 || i + by < 0 || i + by >= p.tabs.length) return root
+  return moveTab(root, paneId, p.session!, i + by)
+}
+
+/**
+ * Move the active tab of `from` into `to`, right after the tab active there, and make it active. A pane the
+ * move empties closes, as when its last tab is dragged away.
+ */
+export function tabToPane(root: Node, from: string, to: string): Node {
+  const p = findPane(root, from)
+  if (!p?.session || from === to || !findPane(root, to)) return root
+  return openNext(root, to, p.session)
+}
+
 /** Close a tab; the neighbour becomes active. An emptied pane closes when `dropEmpty` and it is not the last. */
 export function removeTab(root: Node, paneId: string, session: string, dropEmpty = false): Node {
   const p = findPane(root, paneId)

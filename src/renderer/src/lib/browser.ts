@@ -47,7 +47,7 @@ function listen(): void {
   })
   window.pages.onKey((_id, k) => {
     // Replay it for the app's own shortcut handlers, which listen on the window.
-    dispatchEvent(new KeyboardEvent('keydown', { code: k.code, key: k.key, ctrlKey: k.ctrl, shiftKey: k.shift, bubbles: true, cancelable: true }))
+    dispatchEvent(new KeyboardEvent('keydown', { code: k.code, key: k.key, ctrlKey: k.ctrl, shiftKey: k.shift, altKey: !!k.alt, bubbles: true, cancelable: true }))
   })
   window.pages.onAddress((id) => dispatchEvent(new CustomEvent('wusel:page-address', { detail: id })))
   // Main closes a removed session's pages itself.

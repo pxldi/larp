@@ -2,13 +2,14 @@
 // Boards), the same way the setup store does for the onboarding.
 import { useSyncExternalStore } from 'react'
 
-/** The look-and-feel sections first (general … notifications), then the setup ones (agents … sessions), then about. */
+/** The look-and-feel sections first (general … keyboard shortcuts), then the setup ones (agents … sessions), then about. */
 export type SectionId =
   | 'general'
   | 'sidebar'
   | 'chat'
   | 'board'
   | 'notifications'
+  | 'keys'
   | 'agents'
   | 'orchestrator'
   | 'accounts'

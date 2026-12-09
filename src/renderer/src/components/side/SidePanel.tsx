@@ -15,6 +15,7 @@ import { useRef } from 'react'
 import { Hint } from '@/components/ui/tooltip'
 import type { Session } from '../../../../../shared/protocol'
 import { setDragging } from '@/lib/terms'
+import { KEYS } from '@/lib/shortcuts'
 import { closeTab, setSide, showLauncher, SIDE_MIN, type SideState, type SideTab, useSide } from '@/lib/sidepanel'
 import { BrowserTab } from './Browser'
 import { Changes } from './Changes'
@@ -49,16 +50,16 @@ export interface SideEntry {
  * a new one plugs in here.
  */
 export const SIDE_TABS: SideEntry[] = [
-  { id: 'changes', label: 'Changes', Icon: FileDiff, keys: ['Ctrl', 'Shift', 'D'], Body: ({ s, state }) => <Changes s={s} focus={state.diff} /> },
-  { id: 'browser', label: 'Browser', Icon: Globe, keys: ['Ctrl', 'Shift', 'B'], Body: BrowserTab },
+  { id: 'changes', label: 'Changes', Icon: FileDiff, keys: KEYS.sideChanges, Body: ({ s, state }) => <Changes s={s} focus={state.diff} /> },
+  { id: 'browser', label: 'Browser', Icon: Globe, keys: KEYS.sideBrowser, Body: BrowserTab },
   {
     id: 'files',
     label: 'Files',
     Icon: FileText,
-    keys: ['Ctrl', 'Shift', 'F'],
+    keys: KEYS.sideFiles,
     Body: FilesTab
   },
-  { id: 'terminal', label: 'Terminal', Icon: SquareTerminal, keys: ['Ctrl', '`'], Body: TerminalTab },
+  { id: 'terminal', label: 'Terminal', Icon: SquareTerminal, keys: KEYS.sideTerminal, Body: TerminalTab },
   { id: 'tasks', label: 'Background tasks', Icon: Activity, Body: TasksTab }
 ]
 

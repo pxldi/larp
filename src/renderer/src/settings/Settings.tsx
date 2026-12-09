@@ -2,7 +2,7 @@
 // sections are in look.tsx; the setup ones reuse the setup steps' bodies, without the blobs and the step
 // buttons. Everything saves as soon as it changes (accounts have a Save, as names are typed). A dialog keeps the sessions in view and closes with Escape, as the
 // palette and New session do.
-import { Bell, Bot, FolderGit2, Info, KanbanSquare, MessageSquareText, Network, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, X } from 'lucide-react'
+import { Bell, Bot, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, Network, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, X } from 'lucide-react'
 import { type ComponentType, type ReactNode, useEffect, useState } from 'react'
 import type { AppInfo } from '../../../../shared/app'
 import type { DaemonConfig } from '../../../../shared/protocol'
@@ -23,6 +23,7 @@ import { openSetup } from '../setup/store'
 import { closeSettings, type SectionId, useSettingsOpen } from './store'
 import { Board, General, Notifications, Sessions, type SettingsProps, Sidebar } from './look'
 import { Group, Item } from './ui'
+import { Shortcuts } from './keys'
 
 export type { SettingsProps }
 
@@ -33,7 +34,8 @@ const LOOK: Section[] = [
   { id: 'sidebar', label: 'Sidebar', Icon: PanelLeft, title: 'Sidebar', text: 'The list of sessions on the left.' },
   { id: 'chat', label: 'Sessions', Icon: MessageSquareText, title: 'Sessions', text: 'How a session shows: its chat, the composer and the terminal.' },
   { id: 'board', label: 'Board', Icon: SquareKanban, title: 'Board', text: 'What the cards and columns show, and how a ticket opens.' },
-  { id: 'notifications', label: 'Notifications', Icon: Bell, title: 'Notifications', text: 'What wusel tells the desktop while you are in another window.' }
+  { id: 'notifications', label: 'Notifications', Icon: Bell, title: 'Notifications', text: 'What wusel tells the desktop while you are in another window.' },
+  { id: 'keys', label: 'Keyboard shortcuts', Icon: Keyboard, title: 'Keyboard shortcuts', text: 'Every key wusel answers to.' }
 ]
 const SETUP: Section[] = [
   {
@@ -120,6 +122,7 @@ export function Settings(p: SettingsProps) {
             {section === 'chat' && <Sessions />}
             {section === 'board' && <Board />}
             {section === 'notifications' && <Notifications />}
+            {section === 'keys' && <Shortcuts />}
             {section === 'agents' && <Agents />}
             {section === 'orchestrator' && <Orchestrator />}
             {section === 'accounts' && <Accounts />}

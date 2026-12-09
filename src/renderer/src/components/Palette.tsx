@@ -1,5 +1,6 @@
 import { Hint } from '@/components/ui/tooltip'
 import { Armchair, Columns2, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, Play, Plus, Power, Rows2, Settings, Smartphone, SquareTerminal, Sun, Trash2, X } from 'lucide-react'
+import { KEYS, keyText } from '@/lib/shortcuts'
 import { useEffect, useState } from 'react'
 import { agentOf, AGENT_SHORT } from '../../../../shared/agent-kind.mts'
 import type { SearchHit, Session } from '../../../../shared/protocol'
@@ -32,6 +33,9 @@ export interface PaletteProps {
   onSidebar: () => void
   onMaximize: () => void
   onClosePane: () => void
+  onSplit: (side: 'right' | 'bottom') => void
+  /** Close the focused pane's current tab; null when it has none. */
+  onCloseTab: (() => void) | null
   onToggleView: () => void
   /** The focused pane's session, to end or resume it. */
   session: Session | null
@@ -154,16 +158,16 @@ export function Palette(p: PaletteProps) {
         )}
         <CommandGroup heading="Actions">
           <CommandItem onSelect={run(p.onNew)}>
-            <Plus /> New session <CommandShortcut>Ctrl N</CommandShortcut>
+            <Plus /> New session <CommandShortcut>{keyText(KEYS.newSession)}</CommandShortcut>
           </CommandItem>
           <CommandItem value="office desks blobs who is doing what" onSelect={run(() => p.onShow(OFFICE))}>
             <Armchair /> Office
           </CommandItem>
           <CommandItem onSelect={run(p.onSidebar)}>
-            <PanelLeft /> Toggle sidebar <CommandShortcut>Ctrl B</CommandShortcut>
+            <PanelLeft /> Toggle sidebar <CommandShortcut>{keyText(KEYS.sidebar)}</CommandShortcut>
           </CommandItem>
           <CommandItem value="settings preferences setup agents accounts projects boards" onSelect={run(() => openSettings())}>
-            <Settings /> Settings… <CommandShortcut>Ctrl ,</CommandShortcut>
+            <Settings /> Settings… <CommandShortcut>{keyText(KEYS.settings)}</CommandShortcut>
           </CommandItem>
           {!demo && (
             <CommandItem value="add board jira schnipsel tracker" onSelect={run(() => openSettings('boards'))}>
@@ -178,7 +182,13 @@ export function Palette(p: PaletteProps) {
           {p.hasPane && (
             <>
               <CommandItem onSelect={run(p.onMaximize)}>
-                <Maximize2 /> Maximize / restore pane <CommandShortcut>Ctrl ↵</CommandShortcut>
+                <Maximize2 /> Maximize / restore pane <CommandShortcut>{keyText(KEYS.maximize)}</CommandShortcut>
+              </CommandItem>
+              <CommandItem value="split right new pane" onSelect={run(() => p.onSplit('right'))}>
+                <Columns2 /> Split right <CommandShortcut>{keyText(KEYS.splitRight)}</CommandShortcut>
+              </CommandItem>
+              <CommandItem value="split below down new pane" onSelect={run(() => p.onSplit('bottom'))}>
+                <Rows2 /> Split below <CommandShortcut>{keyText(KEYS.splitDown)}</CommandShortcut>
               </CommandItem>
               <CommandItem onSelect={run(p.onToggleView)}>
                 <SquareTerminal /> Chat / terminal view
@@ -187,7 +197,7 @@ export function Palette(p: PaletteProps) {
                 SIDE_TABS.filter((t) => !t.soon).map((t) => (
                   <CommandItem key={t.id} value={`side panel ${t.label}`} onSelect={run(() => p.onSideView(t.id))}>
                     <t.Icon /> Side panel: {t.label}
-                    {t.keys && <CommandShortcut>{t.keys.join(' ').replace('Shift', '⇧')}</CommandShortcut>}
+                    {t.keys && <CommandShortcut>{keyText(t.keys)}</CommandShortcut>}
                   </CommandItem>
                 ))}
               {p.onRemote && (
@@ -205,8 +215,13 @@ export function Palette(p: PaletteProps) {
                   <Play /> Resume session
                 </CommandItem>
               )}
+              {p.onCloseTab && (
+                <CommandItem value="close tab" onSelect={run(p.onCloseTab)}>
+                  <X /> Close tab <CommandShortcut>{keyText(KEYS.closeTab)}</CommandShortcut>
+                </CommandItem>
+              )}
               <CommandItem onSelect={run(p.onClosePane)}>
-                <X /> Close pane <CommandShortcut>Ctrl ⇧ W</CommandShortcut>
+                <X /> Close pane <CommandShortcut>{keyText(KEYS.closePane)}</CommandShortcut>
               </CommandItem>
             </>
           )}
