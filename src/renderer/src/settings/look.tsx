@@ -5,10 +5,12 @@ import type { NotifyPrefs, ThemeMode, WindowPrefs } from '../../../../shared/app
 import type { Issue } from '../../../../shared/board'
 import { Seg } from '@/components/ComposerMenus'
 import { resetPrefs } from '@/lib/prefs'
+import { resetNav } from '@/lib/nav.mts'
 import { CardView } from '../board/Card'
 import { IconContext } from '../board/context'
 import { Btn } from '../setup/parts'
 import { DONE_DEFAULT, DONE_DEFAULT_EVENT } from './store'
+import { NavSwitches } from './nav'
 import { Group, Item, PrefSeg, PrefSwitch, Switch } from './ui'
 
 /** What the App lends the settings: the theme and the sidebar live there. */
@@ -83,6 +85,7 @@ export function General({ theme, onTheme }: SettingsProps) {
                 autoFocus
                 onClick={() => {
                   resetPrefs()
+                  resetNav()
                   try {
                     localStorage.removeItem(DONE_DEFAULT)
                   } catch {
@@ -113,6 +116,9 @@ export function Sidebar({ sidebar, onSidebarReset, onRail }: SettingsProps) {
   const [rail, setRail] = useState(sidebar.rail)
   return (
     <>
+      <Group title="Entries" text="What shows at the top, above your sessions. A hidden one still opens from the palette (Ctrl K).">
+        <NavSwitches />
+      </Group>
       <Group title="Size">
         <Item label="Width" text={`${width} px. Drag the sidebar's right edge to change it.`}>
           <Btn

@@ -2,7 +2,7 @@
 // localStorage `wusel.setup` is 'done' once the person finished or skipped it, so it opens by itself only once.
 import { useSyncExternalStore } from 'react'
 
-export type StepId = 'agents' | 'accounts' | 'projects' | 'boards' | 'sessions' | 'done'
+export type StepId = 'agents' | 'accounts' | 'projects' | 'boards' | 'sessions' | 'sidebar' | 'done'
 
 export const STEPS: { id: StepId; label: string }[] = [
   { id: 'agents', label: 'Agents' },
@@ -10,6 +10,7 @@ export const STEPS: { id: StepId; label: string }[] = [
   { id: 'projects', label: 'Projects' },
   { id: 'boards', label: 'Boards' },
   { id: 'sessions', label: 'Sessions' },
+  { id: 'sidebar', label: 'Sidebar' },
   { id: 'done', label: 'Done' }
 ]
 

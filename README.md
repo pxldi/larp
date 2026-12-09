@@ -73,6 +73,11 @@ running a command, on the web, thinking, a raised hand when it needs you, awake 
 asleep when idle. A lead and its helpers share a corner, and the lead walks over to a helper when it
 messages one.
 
+**A short sidebar.** Under New session the sidebar lists Board, Ticket, Office and extension panels.
+Each one can be switched off in Settings → Sidebar or in the setup's Sidebar step; New session cannot.
+A switched-off view still opens from the palette (Ctrl K). A new install starts with Board (once a
+board is set up) and Office; an install from before keeps every entry it showed.
+
 ![The office](docs/screenshots/office.png)
 
 **Antigravity CLI as a second agent.** When `agy` is installed, New Session asks which agent to run.
@@ -210,7 +215,9 @@ checklist items, and a session started from a card adds the session and its bran
 
 `extensions` turns on optional panels, one section each; without a section an extension does not run
 (every extension is on in the demo). wusel ships with none. Extensions live in `src/extensions/<id>/` and are listed once in
-`src/main/extensions.ts` and once in `src/renderer/src/extensions.tsx`.
+`src/main/extensions.ts` and once in `src/renderer/src/extensions.tsx`. A panel's sidebar entry gets a
+switch in Settings → Sidebar and in the setup; its `PANELS` line can add `text` (the line under the
+switch) and `nav: false` (off until the person switches it on).
 
 `WUSEL_JIRA_READONLY=1` refuses every write to a tracker (status, comments, sub-tasks, assignee): use
 it for trying things against a real board.

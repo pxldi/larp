@@ -1,5 +1,5 @@
 import { Hint } from '@/components/ui/tooltip'
-import { Armchair, Columns2, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, Play, Plus, Power, Rows2, Settings, Smartphone, SquareTerminal, Sun, Trash2, X } from 'lucide-react'
+import { Columns2, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, Play, Plus, Power, Rows2, Settings, Smartphone, SquareTerminal, Sun, Trash2, X } from 'lucide-react'
 import { KEYS, keyText } from '@/lib/shortcuts'
 import { useEffect, useState } from 'react'
 import { agentOf, AGENT_SHORT } from '../../../../shared/agent-kind.mts'
@@ -17,7 +17,8 @@ import {
 import { base, groupOf } from '@/lib/session'
 import { openSettings } from '../settings/store'
 import { useBoards } from '../board/store'
-import { OFFICE } from '@/lib/layout'
+import { navItems, navTabs } from '@/lib/nav.mts'
+import { useExtensions } from '../extensions'
 import type { SideTab } from '@/lib/sidepanel'
 import { SIDE_TABS } from './side/SidePanel'
 
@@ -52,10 +53,19 @@ export interface PaletteProps {
   onReveal: (session: string, item: string) => void
 }
 
+/** More words a view is found by. */
+const SEARCH: Record<string, string> = {
+  board: 'board kanban tickets columns',
+  ticket: 'ticket issue details',
+  office: 'office desks blobs who is doing what'
+}
+
 /** Ctrl+K: jump to a session or run an action, by typing. */
 export function Palette(p: PaletteProps) {
+  const all = useBoards()
+  const x = useExtensions()
   // The demo never writes trackers.json.
-  const demo = useBoards().trackers.some((t) => t.kind === 'demo')
+  const demo = all.trackers.some((t) => t.kind === 'demo')
   const run = (f: () => void) => () => {
     p.onOpenChange(false)
     f()
@@ -160,9 +170,14 @@ export function Palette(p: PaletteProps) {
           <CommandItem onSelect={run(p.onNew)}>
             <Plus /> New session <CommandShortcut>{keyText(KEYS.newSession)}</CommandShortcut>
           </CommandItem>
-          <CommandItem value="office desks blobs who is doing what" onSelect={run(() => p.onShow(OFFICE))}>
-            <Armchair /> Office
-          </CommandItem>
+          {/* Every view, also those switched off in the sidebar: here they stay reachable. */}
+          {navItems(x.panels).flatMap((n) =>
+            navTabs(n, all.trackers).map(({ tab, label }) => (
+              <CommandItem key={tab} value={`${label} ${SEARCH[n.id] ?? ''} view`} onSelect={run(() => p.onShow(tab))}>
+                <n.Icon /> {label}
+              </CommandItem>
+            ))
+          )}
           <CommandItem onSelect={run(p.onSidebar)}>
             <PanelLeft /> Toggle sidebar <CommandShortcut>{keyText(KEYS.sidebar)}</CommandShortcut>
           </CommandItem>
