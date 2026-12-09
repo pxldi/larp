@@ -216,10 +216,3 @@ export function stepsLine(steps: Step[], todos: Task[] | null): string {
   if (todos?.length) parts.push(`${todos.filter((t) => t.status === 'completed').length} of ${plural(todos.length, 'todo')} done`)
   return parts.join(' · ')
 }
-
-/**
- * What the Stop button types into the session. Claude Code stops a background task on the model's own call. Only
- * the id goes in: the text is typed key by key, and a title's `@` or `/` could open the CLI's completion.
- */
-export const stopMessage = (b: Pick<BgItem, 'kind' | 'task'>): string =>
-  `Stop the background ${b.kind === 'agent' ? 'subagent' : 'command'} ${String(b.task).replace(/[^\w-]/g, '')}. This message asks for nothing else.`

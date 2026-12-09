@@ -8,7 +8,6 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
-  Square,
   SquareTerminal,
   Trash2,
   Users,
@@ -16,11 +15,8 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Session } from '../../../../../shared/protocol'
-import { agentOf } from '../../../../../shared/agent-kind.mts'
-import { agentSteps, type BgItem, bgItems, clock, elapsed, groupBg, type Step, stepsLine, stopMessage } from '../../../../../shared/bg-panel.mts'
-import { readScreen } from '../../../../../shared/screen.mts'
+import { agentSteps, type BgItem, bgItems, clock, elapsed, groupBg, type Step, stepsLine } from '../../../../../shared/bg-panel.mts'
 import { groupOf, LABEL } from '@/lib/session'
-import { onDraw, screen, submit } from '@/lib/terms'
 import { useTranscript } from '@/lib/transcripts'
 import { Hint } from '@/components/ui/tooltip'
 import { MiniLoader } from '../Activity'
@@ -60,10 +56,6 @@ function useCleared(sid: string): Set<string> {
   )
 }
 
-// Stops asked for, by session and call: the button waits for the transcript instead of asking twice.
-const asked = new Map<string, number>()
-const STOP_WAIT = 60_000
-
 /** The session's background items, recomputed when its transcript changes. */
 function useBg(sid: string): BgItem[] {
   const items = useTranscript(sid)
@@ -80,22 +72,6 @@ function useNow(on: boolean): number {
     return () => clearInterval(t)
   }, [on])
   return now
-}
-
-/** Whether Claude Code shows a prompt that waits for an answer. Typed text would land in it. */
-function usePromptUp(sid: string, on: boolean): boolean {
-  const [up, setUp] = useState(true)
-  useEffect(() => {
-    if (!on) return
-    // No terminal here means no screen to check, so it counts as up.
-    const read = (): void => {
-      const lines = screen(sid)
-      setUp(!lines.length || !!readScreen(lines).prompt)
-    }
-    read()
-    return onDraw(sid, read)
-  }, [sid, on])
-  return up
 }
 
 /** The tab's count: what runs right now. */
@@ -207,64 +183,23 @@ function OpenAgent({ sid, b }: { sid: string; b: BgItem }) {
   )
 }
 
-function StopButton({ s, b, promptUp }: { s: Session; b: BgItem; promptUp: boolean }) {
-  const key = `${s.id}:${b.id}`
-  const [, redraw] = useState(0)
-  const at = asked.get(key)
-  const pending = at != null && Date.now() - at < STOP_WAIT
-  useEffect(() => {
-    if (!pending) return
-    const t = setTimeout(() => redraw((n) => n + 1), STOP_WAIT - (Date.now() - (at ?? 0)))
-    return () => clearTimeout(t)
-  }, [pending, at])
-  const label = pending ? 'Asked Claude to stop it' : promptUp ? 'Answer the prompt in the session first' : 'Ask Claude to stop it'
-  return (
-    // The tooltip sits on a wrapper: a disabled button gets no pointer events, and the hint says why it is off.
-    <Hint label={label}>
-      <span data-bg-stop-wrap className="grid shrink-0">
-        <button
-          data-bg-stop
-          aria-label={label}
-          disabled={pending || promptUp}
-          onClick={(e) => {
-            e.stopPropagation()
-            // Checked again on the click: the screen may have changed since the last draw.
-            const lines = screen(s.id)
-            if (!lines.length || readScreen(lines).prompt) return
-            asked.set(key, Date.now())
-            redraw((n) => n + 1)
-            void submit(s.id, stopMessage(b), [])
-          }}
-          className="grid size-6 place-items-center rounded-md text-fg-3 transition-colors hover:bg-surface-2 hover:text-[var(--bad)] disabled:pointer-events-none disabled:opacity-50"
-        >
-          {pending ? <MiniLoader size={10} color="var(--muted)" /> : <Square size={10} fill="currentColor" />}
-        </button>
-      </span>
-    </Hint>
-  )
-}
-
 function RunningCard({
   s,
   b,
   now,
   open,
-  onToggle,
-  canStop,
-  promptUp
+  onToggle
 }: {
   s: Session
   b: BgItem
   now: number
   open: boolean
   onToggle: () => void
-  canStop: boolean
-  promptUp: boolean
 }) {
   const ms = elapsed(b, now)
   return (
     <div data-bg-card={b.id} className="overflow-hidden rounded-lg border border-[var(--warn)]/35 bg-surface">
-      <div className="flex items-center gap-1.5 py-1 pr-1 pl-1.5">
+      <div className="flex items-center gap-1.5 py-1 pr-2.5 pl-1.5">
         <button onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-0.5 pl-0.5 text-left">
           <ChevronRight size={12} className={['shrink-0 text-fg-3 transition-transform', open ? 'rotate-90' : ''].join(' ')} />
           <span className="shrink-0 text-[var(--warn-text)]">
@@ -275,7 +210,6 @@ function RunningCard({
         <span data-bg-clock className="shrink-0 text-[11px] text-fg-3 tabular-nums">
           {ms != null ? clock(ms) : ''}
         </span>
-        {canStop && b.task && b.background ? <StopButton s={s} b={b} promptUp={promptUp} /> : <span className="w-1" />}
       </div>
       {b.kind === 'agent' ? <AgentBody sid={s.id} b={b} open={open} onToggle={onToggle} /> : <CommandBody b={b} open={open} />}
     </div>
@@ -345,8 +279,6 @@ export function TasksTab({ s, ctx }: { s: Session; ctx: SideCtx }) {
   const now = useNow(running.length > 0)
   const [open, setOpen] = useState<Set<string>>(() => new Set())
   const [showFinished, setShowFinished] = useState(false)
-  const canStop = s.running && agentOf(s) === 'claude'
-  const promptUp = usePromptUp(s.id, canStop && running.some((b) => b.task && b.background))
   const toggle = (id: string): void =>
     setOpen((o) => {
       const n = new Set(o)
@@ -401,8 +333,6 @@ export function TasksTab({ s, ctx }: { s: Session; ctx: SideCtx }) {
                     now={now}
                     open={open.has(b.id)}
                     onToggle={() => toggle(b.id)}
-                    canStop={canStop}
-                    promptUp={promptUp}
                   />
                 ))}
               </div>

@@ -2,7 +2,7 @@
 // subagent's own calls.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { agentSteps, bgItems, clock, elapsed, groupBg, notice, outcome, stepsLine, stopMessage } from '../shared/bg-panel.mts'
+import { agentSteps, bgItems, clock, elapsed, groupBg, notice, outcome, stepsLine } from '../shared/bg-panel.mts'
 import type { TranscriptItem } from '../shared/protocol.ts'
 
 const NOW = Date.parse('2026-12-09T12:00:00Z')
@@ -179,12 +179,6 @@ test("a subagent's calls in plain words, with the running one and its todos", ()
   assert.equal(todos?.length, 2)
   assert.equal(stepsLine(steps, todos), '4 tool calls, 1 running · 1 of 2 todos done')
   assert.equal(stepsLine([], null), 'No tool calls yet')
-})
-
-test('the stop message names the task id and nothing that the CLI could complete', () => {
-  assert.equal(stopMessage({ kind: 'command', task: 'b1' }), 'Stop the background command b1. This message asks for nothing else.')
-  assert.equal(stopMessage({ kind: 'agent', task: 'a-t5' }), 'Stop the background subagent a-t5. This message asks for nothing else.')
-  assert.equal(stopMessage({ kind: 'command', task: 'b1 @x/y' }), 'Stop the background command b1xy. This message asks for nothing else.')
 })
 
 test('a notification with text before it still ends its command', () => {
