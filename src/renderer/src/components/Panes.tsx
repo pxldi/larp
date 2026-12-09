@@ -298,6 +298,18 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
   useEffect(() => {
     if (focused && s && running && view === "terminal") focusTerm(s.id);
   }, [focused, s?.id, running, view]);
+  // The active tab stays in view when the strip scrolls: after a key steps or moves it, or a tab opens.
+  // offsetLeft (the strip is its offset parent) ignores the transform of a tab that is still sliding.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = strip.current;
+    const tab = pane.session ? bar?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(pane.session)}"]`) : null;
+    if (!bar || !tab) return;
+    const left = tab.offsetLeft;
+    const right = left + tab.offsetWidth;
+    if (left < bar.scrollLeft) bar.scrollLeft = left;
+    else if (right > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = right - bar.clientWidth;
+  }, [pane.session, pane.tabs]);
 
   return (
     <section
@@ -314,8 +326,9 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
         className="relative flex h-9 shrink-0 items-center gap-0.5 px-1.5 select-none"
       >
         <div
+          ref={strip}
           data-tabbar
-          className="flex min-w-0 flex-1 items-center gap-0.5 self-stretch overflow-x-auto [scrollbar-width:none]"
+          className="relative flex min-w-0 flex-1 items-center gap-0.5 self-stretch overflow-x-auto [scrollbar-width:none]"
         >
           {pane.tabs.map((id) => (
             <TabFor key={id} id={id} pane={pane} a={a} />
@@ -1582,7 +1595,7 @@ function Tab({
       <Hint label={title} side="bottom">
       <ContextMenuTrigger asChild>
         <motion.div
-          data-tab
+          data-tab={id}
           layout="position"
           transition={TAB_MOVE}
           onPointerDown={(e) =>
