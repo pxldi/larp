@@ -98,7 +98,8 @@ export function shortcutGroups(send: Keys): ShortcutGroup[] {
       title: 'Chat',
       items: [
         { label: 'Jump to the latest message', keys: [['End'], ['Ctrl', 'End']], note: 'With the chat clicked, not the composer.' },
-        { label: 'Hide the Quote button over selected text', keys: [['Esc']] }
+        { label: 'Hide the Quote button over selected text', keys: [['Esc']] },
+        { label: 'Open a link in your own browser', keys: [['Ctrl', 'Click'], ['Shift', 'Click'], ['Middle click']], note: 'A plain click opens a web page in the side panel.' }
       ]
     },
     {
@@ -119,11 +120,14 @@ export function shortcutGroups(send: Keys): ShortcutGroup[] {
       items: [
         { label: 'Move between tickets', keys: [[ARROWS]] },
         { label: 'Open the ticket', keys: [['Enter']] },
+        { label: 'Open a ticket in a tab of its own', keys: [['Middle click']], note: 'On a card, a sub-task or a ticket link.' },
+        { label: 'Pick up the ticket and drag it', keys: [['Space']], note: 'Then the arrows move it, Space or Enter drops it and Esc puts it back.' },
         { label: 'Move the ticket to column 1 to 9', keys: [['1–9']] },
         { label: 'Refresh', keys: [['R']] },
         { label: 'Show or hide the backlog', keys: [['B']] },
         { label: 'Clear the selection', keys: [['Esc']] },
-        { label: 'Send a comment', keys: [['Ctrl', 'Enter']], note: 'In a ticket’s comment box.' }
+        { label: 'Send a comment', keys: [['Ctrl', 'Enter']], note: 'In a ticket’s comment box.' },
+        { label: 'Add the sub-task', keys: [['Enter']], note: 'In its title box; Esc cancels.' }
       ]
     },
     {
