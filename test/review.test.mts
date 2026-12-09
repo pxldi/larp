@@ -277,12 +277,12 @@ describe('where a comment sits', () => {
   })
 
   test('on the diff it was made on, by its line numbers', () => {
-    assert.deepEqual(placeComment(c, file([]), at), { first: 2, last: 3 })
+    assert.deepEqual(placeComment(c, file([]), at), { first: 2, last: 3, state: 'here' })
   })
 
   test('on another diff, by its text, the run nearest its old place', () => {
     // x, y, one, -two, TWO, 2.5, three: the commented lines moved down by two.
-    assert.deepEqual(placeComment(c, file(['x', 'y']), { from: 'c'.repeat(40), to: null }), { first: 4, last: 5 })
+    assert.deepEqual(placeComment(c, file(['x', 'y']), { from: 'c'.repeat(40), to: null }), { first: 4, last: 5, state: 'moved' })
     assert.equal(placeComment({ ...c, path: 'src/b.ts' }, file([]), at), null)
     assert.equal(placeComment(c, { ...file([]), hunks: [] }, { from: 'c'.repeat(40), to: null }), null)
   })

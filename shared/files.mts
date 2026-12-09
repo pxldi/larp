@@ -358,19 +358,41 @@ export interface Revisions {
   error: string | null
 }
 
+/** A repository the Changes tab can show for a session. */
+export interface RepoChoice {
+  /** The folder Changes diffs: the session's own folder, or the repository's top folder. */
+  dir: string
+  vcs: Vcs
+  name: string
+  /** The session's own folders, Claude Code's additional directories, or a project root's repositories. */
+  from: 'session' | 'added' | 'project'
+}
+
+/** A file of a repository's working copy as text, for finding review comments again. */
+export type RepoText = { kind: 'text'; text: string } | { kind: 'missing' } | { kind: 'other' }
+
 export interface FilesApi {
   /** A file of a session: inside its folder, or outside when the session's chat mentions it. */
   read(session: string, ref: string): Promise<FileView>
-  /** What the session changed in its folder against the branch it started from, uncommitted work included. */
-  changes(session: string): Promise<Changes>
+  /**
+   * What the session changed in its folder against the branch it started from, uncommitted work included.
+   * `root`, here and below: another repository's folder picked in Changes (RepoChoice.dir); null: the session's.
+   */
+  changes(session: string, root?: string | null): Promise<Changes>
   /** The changes from one commit to another (`to` null: the working copy). Full hashes only. */
-  diff(session: string, from: string, to: string | null): Promise<Changes>
+  diff(session: string, from: string, to: string | null, root?: string | null): Promise<Changes>
   /** Recent commits of the session's repository, git or hg. */
-  revisions(session: string): Promise<Revisions>
+  revisions(session: string, root?: string | null): Promise<Revisions>
   /** A picked or typed range as commits; `error` says why the text names nothing. */
-  resolve(session: string, pick: RangePick): Promise<{ range: ReviewRange; commits: Rev[] } | { error: string }>
+  resolve(session: string, pick: RangePick, root?: string | null): Promise<{ range: ReviewRange; commits: Rev[] } | { error: string }>
   /** The commits of a range, oldest first, for stepping through it. */
-  commits(session: string, from: string, to: string | null): Promise<Rev[]>
+  commits(session: string, from: string, to: string | null, root?: string | null): Promise<Rev[]>
+  /** A file of the repository's working copy, `path` relative to the root, as text. */
+  text(session: string, path: string, root?: string | null): Promise<RepoText>
+  /** The repositories Changes can switch to for the session. */
+  repos(session: string): Promise<RepoChoice[]>
+  /** A folder dialog for a repository; null when cancelled. */
+  pickRepo(): Promise<string | null>
   /**
    * The explorer: the entries of the session's folders named (relative, `''` is the root) and the git marks.
    * `fresh` lists the files again; otherwise the last list is used (opening a folder).

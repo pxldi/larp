@@ -3,12 +3,17 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { Changes as ChangesData, DiffFile, DiffStatus, Revisions } from '../../../../../shared/files.mts'
 import type { Session } from '../../../../../shared/protocol'
 import {
+  type Anchor,
+  type Anchored,
   type AnchorLine,
-  CONTEXT,
+  anchorOf,
+  type AnchorState,
   type CommentKind,
   diffHash,
+  isOpen,
   placeComment,
   rangeKey,
+  relocate,
   type Review,
   type ReviewComment,
   type ReviewRange,
@@ -21,6 +26,7 @@ import { Hint } from '@/components/ui/tooltip'
 import { makeReview, saveReview, useReviews, withComment } from '@/lib/reviews'
 import { openFile, setSide, type SideState, useSessionRefresh } from '@/lib/sidepanel'
 import { RangePicker } from './RangePicker'
+import { RepoSwitch } from './RepoSwitch'
 import { ReaderButton } from './Reader'
 import { CommentCard, CommentEditor, CommentList } from './Review'
 
@@ -44,27 +50,35 @@ type Shown = ChangesData & { key: string }
  */
 export function Changes({ s, state }: { s: Session; state: SideState }) {
   const { range, reviewing } = state
+  // The repository shown: one picked in the head, else the session's own folder (null to main).
+  const own = s.worktree?.path ?? s.dir
+  const root = state.root && state.root !== own ? state.root : null
+  const here = root ?? own
   const [revs, setRevs] = useState<Revisions | null>(null)
   /** The working copy view as a range: its base, and the commits since. */
   const [wt, setWt] = useState<{ range: ReviewRange; commits: Rev[] } | null>(null)
   const [rangeCommits, setRangeCommits] = useState<Rev[] | null>(null)
   const [n, setN] = useState(0)
   useEffect(() => {
+    setRevs(null)
+    setWt(null)
+  }, [root])
+  useEffect(() => {
     let live = true
-    window.files.revisions(s.id).then((r) => live && setRevs(r), () => {})
-    window.files.resolve(s.id, { kind: 'worktree' }).then((r) => live && setWt('error' in r ? null : r), () => {})
+    window.files.revisions(s.id, root).then((r) => live && setRevs(r), () => {})
+    window.files.resolve(s.id, { kind: 'worktree' }, root).then((r) => live && setWt('error' in r ? null : r), () => {})
     return () => void (live = false)
-  }, [s.id, s.status, n])
+  }, [s.id, s.status, n, root])
   useEffect(() => {
     setRangeCommits(null)
     if (!range) return
     let live = true
-    window.files.commits(s.id, range.from, range.to).then(
+    window.files.commits(s.id, range.from, range.to, root).then(
       (c) => live && setRangeCommits(c),
       () => live && setRangeCommits([])
     )
     return () => void (live = false)
-  }, [s.id, range?.from, range?.to, range?.to === null ? s.status : '', n])
+  }, [s.id, range?.from, range?.to, range?.to === null ? s.status : '', n, root])
 
   const cur: ReviewRange | null = range ?? wt?.range ?? null
   const commits = range ? (rangeCommits ?? []) : (wt?.commits ?? [])
@@ -78,7 +92,7 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
     if (step < commits.length) return { from: commits[step].parents[0] ?? rootParent(revs?.vcs ?? 'git'), to: commits[step].node }
     return { from: commits[commits.length - 1]?.node ?? cur!.from, to: null }
   }, [step, range, commits, cur, revs?.vcs])
-  const key = ends ? `${ends.from}..${ends.to ?? 'wc'}` : 'worktree'
+  const key = `${root ?? ''}|${ends ? `${ends.from}..${ends.to ?? 'wc'}` : 'worktree'}`
   /** What a comment made now is made on. */
   const at: Ends | null = ends ?? (wt ? { from: wt.range.from, to: null } : null)
 
@@ -93,7 +107,7 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
       // Two commits never change: loaded once, again only on Refresh.
       if (ends?.to && last.current?.key === key && !force.current) return
       force.current = false
-      const d = await (ends ? window.files.diff(s.id, ends.from, ends.to) : window.files.changes(s.id)).catch(
+      const d = await (ends ? window.files.diff(s.id, ends.from, ends.to, root) : window.files.changes(s.id, root)).catch(
         (e: Error): ChangesData => ({ root: null, base: null, branch: null, files: [], more: 0, error: e.message })
       )
       if (live()) setData({ ...d, key })
@@ -107,11 +121,24 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
   }
   const shown = data?.key === key ? data : null
 
-  const reviews = useReviews(s.id)
-  const review = cur ? (reviews.find((r) => rangeKey(r.range) === rangeKey(cur)) ?? null) : null
+  // The reviews of the repository shown: each keeps the folder it was made in.
+  const allReviews = useReviews(s.id)
+  const reviews = useMemo(() => allReviews.filter((r) => (r.root || own) === here), [allReviews, own, here])
+  // Review fixes shows its review's comments on what happened since; any other range has a review of its own.
+  const fixes = cur?.kind === 'fixes'
+  const review = cur ? (reviews.find((r) => (fixes ? r.id === cur.review : rangeKey(r.range) === rangeKey(cur))) ?? null) : null
   const ensure = (): Review | null =>
-    review ?? (cur && revs?.vcs && shown ? makeReview(s.id, { vcs: revs.vcs, root: shown.root ?? '', range: cur, head: cur.to ?? revs.revs[0]?.node ?? cur.from }) : null)
-  const openCount = review?.comments.filter((c) => c.status === 'open').length ?? 0
+    review ??
+    (cur && !fixes && revs?.vcs && shown ? makeReview(s.id, { vcs: revs.vcs, root: shown.root ?? here, range: cur, head: cur.to ?? revs.revs[0]?.node ?? cur.from }) : null)
+  // The toggle counts this view's review, or every review of the session when this view has none.
+  const openCount = (review ? [review] : reviews).reduce((n, r) => n + r.comments.filter((c) => isOpen(c.status)).length, 0)
+  /** The commit the working copy is on now: a review made against an older one has fixes to look at. */
+  const headNow = revs?.revs[0]?.node ?? null
+  const showFixes = (r: Review): void =>
+    void window.files.resolve(s.id, { kind: 'fixes', a: r.head, review: r.id }, root).then((x) => {
+      if (!('error' in x)) setSide(s.id, () => ({ range: x.range, step: null, reviewing: true }))
+    })
+  const hasFixes = (r: Review): boolean => r.comments.length > 0 && (r.head !== headNow || r.comments.some((c) => c.sent != null))
 
   const setStep = (i: number | null): void => setSide(s.id, () => ({ step: i }))
   const move = (d: -1 | 1): void => {
@@ -125,19 +152,41 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
   const [flash, setFlash] = useState<{ n: number; at: number } | null>(null)
   const done = useRef(0)
   const files = shown?.files ?? []
+  // Review fixes: each comment found again in its file as it is now (a renamed file under its new name).
+  const [now, setNow] = useState<Map<number, Anchored & { path: string }> | null>(null)
+  useEffect(() => {
+    setNow(null)
+    if (!fixes || !review || !shown?.root) return
+    let live = true
+    const pathOf = (c: ReviewComment): string => shown.files.find((f) => f.status === 'renamed' && f.oldPath === c.path)?.path ?? c.path
+    const paths = [...new Set(review.comments.map(pathOf))]
+    Promise.all(paths.map((p) => window.files.text(s.id, p, root).then((v) => [p, v] as const))).then((got) => {
+      if (!live) return
+      const texts = new Map(got.map(([p, v]) => [p, v.kind === 'text' ? v.text : v.kind === 'missing' ? null : undefined]))
+      const out = new Map<number, Anchored & { path: string }>()
+      for (const c of review.comments) {
+        const t = texts.get(pathOf(c))
+        // A file it cannot read as text (too large, binary) leaves the comment unplaced, not gone.
+        if (t !== undefined) out.set(c.n, { ...relocate(c, t), path: pathOf(c) })
+      }
+      setNow(out)
+    })
+    return () => void (live = false)
+  }, [fixes, review, shown, root])
   const placedAll = useMemo(() => {
-    const out = new Map<number, { path: string; first: number; last: number }>()
+    const out = new Map<number, { path: string; first: number; last: number; state: AnchorState }>()
     if (!review || !at) return out
     for (const c of review.comments)
       for (const f of files) {
-        const p = placeComment(c, f, at)
+        // The current text only says where a comment is on a diff that ends at the working copy.
+        const p = placeComment(c, f, at, at.to === null ? now?.get(c.n) : null)
         if (p) {
           out.set(c.n, { path: f.path, ...p })
           break
         }
       }
     return out
-  }, [review, files, at?.from, at?.to])
+  }, [review, files, at?.from, at?.to, now])
   const jumpTo = (c: ReviewComment): void => {
     const now = Date.now()
     setFlash({ n: c.n, at: now })
@@ -204,16 +253,25 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
             <span className="text-[var(--ok-text)]">+{totals.add}</span> <span className="text-[var(--bad-text)]">−{totals.del}</span>
           </span>
         )}
+        <span className="flex-1" />
+        <RepoSwitch session={s.id} own={own} here={here} />
         <RangePicker
           session={s.id}
+          root={root}
           revs={revs}
           range={range}
           commits={commits}
           base={!range && shown?.base ? { branch: shown.branch, ref: shown.base.ref, commit: shown.base.commit } : null}
-          onPick={(r) => setSide(s.id, () => ({ range: r?.range ?? null, step: null }))}
+          fixes={reviews.filter(hasFixes)}
+          onPick={(r) => setSide(s.id, () => ({ range: r?.range ?? null, step: null, ...(r?.range.kind === 'fixes' ? { reviewing: true } : {}) }))}
         />
         {revs?.vcs && (
-        <Hint label={reviewing ? 'Leave review mode' : 'Review: comment on lines and send the comments to the session'}>
+        <Hint
+          label={
+            (reviewing ? 'Leave review mode' : 'Review: comment on lines and send the comments to the session') +
+            (openCount ? ` · ${openCount} open ${openCount === 1 ? 'comment' : 'comments'}` : '')
+          }
+        >
           <button
             data-review-toggle
             aria-pressed={reviewing}
@@ -224,8 +282,12 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
             ].join(' ')}
           >
             <MessageSquareCode size={12} />
-            {reviewing ? 'Review' : openCount > 0 ? openCount : null}
-            {reviewing && openCount > 0 && <span className="rounded bg-brand px-1 text-[10px] leading-[15px] text-white">{openCount}</span>}
+            {reviewing ? 'Review' : null}
+            {openCount > 0 && (
+              <span data-open-count={openCount} className={['rounded px-1 text-[10px] leading-[15px]', reviewing ? 'bg-brand text-white' : 'bg-surface-2 text-fg-2'].join(' ')}>
+                {openCount}
+              </span>
+            )}
           </button>
         </Hint>
         )}
@@ -275,8 +337,9 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
                     ? {
                         review,
                         at,
-                        comments: mine.map((c) => ({ c, ...placedAll.get(c.n)! })),
-                        viewed: step == null ? (review?.viewed[f.path] === diffHash(f) ? true : false) : null,
+                        comments: mine.map((c) => ({ c, ...placedAll.get(c.n)!, now: (at.to === null && now?.get(c.n)) || null })),
+                        // Ticks belong to the review's own range, not to the fixes on it.
+                        viewed: step == null && !fixes ? (review?.viewed[f.path] === diffHash(f) ? true : false) : null,
                         flash: flash && mine.some((c) => c.n === flash.n) ? flash : null,
                         onViewed: () => {
                           const r = ensure()
@@ -299,7 +362,18 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
         )}
         {shown && shown.more > 0 && <div className="px-3 py-2 text-[11.5px] text-fg-3">{shown.more} more untracked files not shown.</div>}
       </div>
-      {reviewing && review && review.comments.length > 0 && <CommentList review={review} placed={new Set(placedAll.keys())} onJump={jumpTo} />}
+      {reviewing && review && review.comments.length > 0 && (
+        <CommentList
+          review={review}
+          placed={new Set(placedAll.keys())}
+          anchors={fixes ? now : null}
+          root={shown?.root ?? null}
+          onJump={jumpTo}
+          flash={flash}
+          onFixes={!fixes && hasFixes(review) ? () => showFixes(review) : null}
+          onBack={fixes ? () => setSide(s.id, () => ({ range: review.range.kind === 'worktree' ? null : review.range, step: null })) : null}
+        />
+      )}
     </div>
   )
 }
@@ -308,36 +382,16 @@ function Empty({ text }: { text: string }) {
   return <div className="grid h-full place-items-center px-6 text-center text-[12.5px] text-fg-3">{text}</div>
 }
 
-type Anchor = Pick<ReviewComment, 'path' | 'oldPath' | 'side' | 'start' | 'end' | 'lines' | 'before' | 'after'>
-
 interface ReviewProps {
   review: Review | null
   at: Ends
-  /** This file's comments and the rows they cover (indexes into rowsOf). */
-  comments: { c: ReviewComment; first: number; last: number }[]
+  /** This file's comments, the rows they cover (indexes into rowsOf) and how they sit there. */
+  comments: { c: ReviewComment; first: number; last: number; state: AnchorState; now: Anchored | null }[]
   /** Ticked as viewed; null where ticks do not apply (one step of a range). */
   viewed: boolean | null
   flash: { n: number; at: number } | null
   onViewed: () => void
   onComment: (a: Anchor, body: string, kind: CommentKind) => void
-}
-
-/** The comment's anchor for rows `a`..`b` of a file: the side its numbers count in, the rows, the context. */
-function anchorOf(f: DiffFile, rows: AnchorLine[], a: number, b: number): Anchor {
-  const picked = rows.slice(a, b + 1)
-  const side = picked.some((l) => l.kind !== 'del') ? 'new' : 'old'
-  const nums = picked.map((l) => (side === 'new' ? l.new : l.old)).filter((x): x is number => x != null)
-  const onSide = (l: AnchorLine): boolean => (side === 'new' ? l.kind !== 'del' : l.kind !== 'add')
-  return {
-    path: f.path,
-    oldPath: f.oldPath,
-    side,
-    start: Math.min(...nums),
-    end: Math.max(...nums),
-    lines: picked.map((l) => ({ ...l })),
-    before: rows.slice(0, a).filter(onSide).slice(-CONTEXT).map((l) => l.text),
-    after: rows.slice(b + 1).filter(onSide).slice(0, CONTEXT).map((l) => l.text)
-  }
 }
 
 function FileDiff({ s, f, root, open: initial, focusAt, rv }: { s: Session; f: DiffFile; root: string | null; open: boolean; focusAt?: number; rv: ReviewProps | null }) {
@@ -400,8 +454,13 @@ function FileDiff({ s, f, root, open: initial, focusAt, rv }: { s: Session; f: D
   const hi = sel ? Math.max(sel.a, sel.b) : -1
   const commented = new Set<number>()
   for (const c of rv?.comments ?? []) for (let i = c.first; i <= c.last; i++) commented.add(i)
-  const after = new Map<number, ReviewComment[]>()
-  for (const c of rv?.comments ?? []) after.set(c.last, [...(after.get(c.last) ?? []), c.c])
+  // How each comment sits here, with the line numbers it has now (from the diff when no current text was read).
+  const after = new Map<number, { c: ReviewComment; at: Pick<Anchored, 'state' | 'start' | 'end'> }[]>()
+  for (const x of rv?.comments ?? []) {
+    const no = (i: number): number | null => (x.c.side === 'new' ? rows[i]?.new : rows[i]?.old) ?? null
+    const at = x.now ?? { state: x.state, start: no(x.first) ?? x.c.start, end: no(x.last) ?? x.c.end }
+    after.set(x.last, [...(after.get(x.last) ?? []), { c: x.c, at }])
+  }
   const gutter = (l: AnchorLine & { i: number; hunk: number }) =>
     rv
       ? {
@@ -504,9 +563,9 @@ function FileDiff({ s, f, root, open: initial, focusAt, rv }: { s: Session; f: D
                     </span>
                   </div>
                   {rv &&
-                    after.get(l.i)?.map((c) => (
+                    after.get(l.i)?.map(({ c, at }) => (
                       <div key={c.n} className="sd-note">
-                        <CommentCard review={rv.review!} c={c} flash={rv.flash?.n === c.n ? rv.flash.at : undefined} />
+                        <CommentCard review={rv.review!} c={c} state={at} flash={rv.flash?.n === c.n ? rv.flash.at : undefined} />
                       </div>
                     ))}
                   {rv && draft && (draftPlace ? draftPlace.last === l.i : hi === l.i) && (

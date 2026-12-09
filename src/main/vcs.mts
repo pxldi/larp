@@ -3,9 +3,9 @@
 // hg with HGPLAIN and no pager. Mercurial prints git-style diffs with --git, so shared/files.mts parses both.
 // No electron import, so node --test loads it.
 import { execFile } from 'node:child_process'
-import { readFile, stat } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
-import { type Changes, type DiffFile, parseDiff, type Revisions } from '../../shared/files.mts'
+import { readFile, realpath, stat } from 'node:fs/promises'
+import { dirname, isAbsolute, join, relative } from 'node:path'
+import { type Changes, type DiffFile, parseDiff, type RepoText, type Revisions } from '../../shared/files.mts'
 import { type RangePick, type ReviewRange, type Rev, rootParent, type Vcs } from '../../shared/review.mts'
 
 export interface Repo {
@@ -273,6 +273,7 @@ function label(vcs: Vcs, kind: ReviewRange['kind'], from: string, to: string | n
   const span = n ? (n === 1 ? s(commits[0].node) : `${s(commits[0].node)} to ${s(commits[n - 1].node)}`) : 'no commits'
   const count = n === 1 ? '1 commit' : `${n} commits`
   if (kind === 'since') return n ? `${count} since ${span} and the uncommitted changes` : `the uncommitted changes on ${s(from)}`
+  if (kind === 'fixes') return `fixes for ${base}: ${n ? `${count} since ${s(from)} and the uncommitted changes` : `the uncommitted changes on ${s(from)}`}`
   return `${count}, ${span}`
 }
 
@@ -305,6 +306,12 @@ export async function resolveRange(r: Repo, p: RangePick): Promise<{ range: Revi
   if (p.kind === 'since') {
     if (!isNode(p.a)) throw new Error('Not a commit.')
     return make('since', await a.parent(r, p.a), null)
+  }
+  if (p.kind === 'fixes') {
+    // From the head itself: the commits after it, not the head commit as `since` would.
+    if (!isNode(p.a) || !/^rv-[0-9a-f]{4}$/.test(String(p.review))) throw new Error('Not a review.')
+    const r = await make('fixes', p.a, null, p.review)
+    return { ...r, range: { ...r.range, review: p.review } }
   }
   const text = String(p.text ?? '').trim()
   if (!text) throw new Error('Type a revision or a range.')
@@ -352,4 +359,22 @@ export async function revisions(r: Repo | null, limit = 30): Promise<Revisions> 
   const a = adapterOf(r)
   const [branch, base, revs] = await Promise.all([a.branch(r), a.base(r), a.log(r, limit)])
   return { vcs: r.vcs, branch, base, revs, error: null }
+}
+
+/**
+ * A file of the working copy as text, `path` relative to r.dir, for finding review comments again. Only files
+ * inside the repository (links followed) and not too large; anything else is `other`.
+ */
+export async function repoText(r: Repo, path: string): Promise<RepoText> {
+  if (!path || isAbsolute(path) || path.includes('\0')) return { kind: 'other' }
+  const top = await realpath(r.top).catch(() => r.top)
+  const real = await realpath(join(r.dir, path)).catch(() => null)
+  if (!real) return { kind: 'missing' }
+  const rel = relative(top, real)
+  if (rel.startsWith('..') || isAbsolute(rel)) return { kind: 'other' }
+  const st = await stat(real).catch(() => null)
+  if (!st?.isFile() || st.size > FILE_MAX) return { kind: 'other' }
+  const bytes = await readFile(real)
+  if (bytes.subarray(0, 8000).includes(0)) return { kind: 'other' }
+  return { kind: 'text', text: bytes.toString('utf8') }
 }
