@@ -8,6 +8,7 @@ import type { SetupApi } from '../../shared/setup'
 import type { FilesApi } from '../../shared/files.mts'
 import type { ReviewsApi } from '../../shared/review.mts'
 import type { PagesApi } from '../../shared/browser.mts'
+import type { ForgeApi } from '../../shared/forge.mts'
 import type { Session, TranscriptItem } from '../../shared/protocol'
 
 const on =
@@ -199,6 +200,21 @@ const pages: PagesApi = {
   onKey: on('page:key')
 }
 contextBridge.exposeInMainWorld('pages', pages)
+
+// The Forge panel: a session's pull or merge request and pipelines. The renderer names sessions and numeric ids.
+const forge: ForgeApi = {
+  view: (session) => ipcRenderer.invoke('forge:view', session),
+  jobs: (session, pipeline) => ipcRenderer.invoke('forge:jobs', session, pipeline),
+  log: (session, job) => ipcRenderer.invoke('forge:log', session, job),
+  act: (session, what, target, id) => ipcRenderer.invoke('forge:act', session, what, target, id),
+  dots: (sessions) => ipcRenderer.invoke('forge:dots', sessions),
+  inbox: () => ipcRenderer.invoke('forge:inbox'),
+  gitlab: () => ipcRenderer.invoke('forge:gitlab'),
+  setGitlab: (url, token) => ipcRenderer.invoke('forge:set-gitlab', url, token),
+  removeGitlab: () => ipcRenderer.invoke('forge:remove-gitlab'),
+  testGitlab: (url, token) => ipcRenderer.invoke('forge:test-gitlab', url, token)
+}
+contextBridge.exposeInMainWorld('forge', forge)
 
 // Extensions reach only their own `ext:<id>:<channel>` channels, never the app's.
 const extChannel = (id: string, channel: string): string => {
