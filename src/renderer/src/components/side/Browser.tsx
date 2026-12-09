@@ -205,9 +205,15 @@ const MODAL = '[role="dialog"],[role="alertdialog"],[data-arrival]'
 const FLOATING =
   '[role="menu"],[role="listbox"],[role="tooltip"],[data-radix-popper-content-wrapper],[data-sonner-toast],[data-overlay],.app-overlay'
 
-function covered(r: Rect): boolean {
-  for (const el of document.querySelectorAll(MODAL)) if (el.getClientRects().length) return true
-  for (const el of document.querySelectorAll(FLOATING)) {
+const OVER = `${MODAL},${FLOATING}`
+/** The elements MODAL and FLOATING match, found again only after the document changed (see PageHost). */
+type Over = { modal: Element[]; floating: Element[] }
+const findOver = (): Over => ({ modal: [...document.querySelectorAll(MODAL)], floating: [...document.querySelectorAll(FLOATING)] })
+
+function covered(r: Rect, over: Over): boolean {
+  for (const el of over.modal) if (el.isConnected && el.getClientRects().length) return true
+  for (const el of over.floating) {
+    if (!el.isConnected) continue
     const b = el.getBoundingClientRect()
     if (b.width && b.height && overlaps(r, b)) return true
   }
@@ -219,11 +225,16 @@ const surface = (): string => getComputedStyle(document.documentElement).getProp
 /** Pages main already made, and the load each one last got, kept across mounts (pop-out, tab switches). */
 const made = new Set<string>()
 const loaded = new Map<string, number>()
+/** After anything happens, a page host checks every frame for this many frames; then every SLOW_MS. */
+const HOT_FRAMES = 60
+const SLOW_MS = 250
 
 /**
- * The placeholder a page is laid over. Every frame it checks where it is and whether it can be seen: the panel
- * is dragged, moved, popped out and hidden without telling anyone, and a dialog or menu can open over it at
- * any time. While something is over it the page hides and a picture of it stands in.
+ * The placeholder a page is laid over. It checks where it is and whether it can be seen: the panel is dragged,
+ * moved, popped out and hidden without telling anyone, and a dialog or menu can open over it at any time. While
+ * something is over it the page hides and a picture of it stands in. It checks every frame for a second after
+ * input, a resize, an overlay coming or going or a change to its own parents, and four times a second
+ * otherwise, so a page nobody touches does not keep the app drawing frames.
  */
 export function PageHost({ session, page }: { session: string; page: SidePage }) {
   const box = useRef<HTMLDivElement>(null)
@@ -235,11 +246,32 @@ export function PageHost({ session, page }: { session: string; page: SidePage })
     const id = page.id
     const owner = `${id}:${Math.random().toString(36).slice(2)}`
     let raf = 0
+    let slow: ReturnType<typeof setTimeout> | undefined
+    // Frames left to check at full rate.
+    let hot = HOT_FRAMES
+    // The two selectors walk the whole document: with a long chat mounted, running them every frame kept the
+    // renderer busy for most of each frame while the app sat idle.
+    let over: Over | null = null
     let mode: 'hidden' | 'shown' | 'covered' = 'hidden'
     let last = ''
     let clear: ReturnType<typeof setTimeout> | undefined
     const tick = (): void => {
+      raf = 0
+      slow = undefined
+      check()
+      if (hot > 0) {
+        hot--
+        raf = requestAnimationFrame(tick)
+      } else slow = setTimeout(tick, SLOW_MS)
+    }
+    const wake = (): void => {
+      hot = HOT_FRAMES
+      if (!slow) return
+      clearTimeout(slow)
+      slow = undefined
       raf = requestAnimationFrame(tick)
+    }
+    const check = (): void => {
       const el = box.current
       if (!el) return
       const b = el.getBoundingClientRect()
@@ -250,7 +282,8 @@ export function PageHost({ session, page }: { session: string; page: SidePage })
         mode = 'hidden'
         return
       }
-      if (covered(r)) {
+      over ??= findOver()
+      if (covered(r, over)) {
         if (mode === 'shown') {
           mode = 'covered'
           void window.pages.cover(id).then((pic) => {
@@ -275,11 +308,48 @@ export function PageHost({ session, page }: { session: string; page: SidePage })
       } else if (key !== last) {
         window.pages.bounds(id, r)
         last = key
+        hot = HOT_FRAMES
       }
     }
     raf = requestAnimationFrame(tick)
+    const events = [
+      'pointerdown',
+      'pointermove',
+      'pointerup',
+      'wheel',
+      'keydown',
+      'resize',
+      'focusin',
+      'transitionrun',
+      'animationstart',
+      'visibilitychange',
+    ] as const
+    for (const ev of events) window.addEventListener(ev, wake, { capture: true, passive: true })
+    // Dialogs, menus, tooltips and toasts come as new nodes in a portal, and a class on one of the host's own
+    // parents can hide it. Every other change (a chat or a terminal drawing) is left to the slow check.
+    const poke = (): void => {
+      over = null
+      wake()
+    }
+    const known = (n: Node): boolean => !!over && [...over.modal, ...over.floating].some((e) => n === e || n.contains(e))
+    const mo = new MutationObserver((records) => {
+      const host = box.current
+      for (const m of records) {
+        const t = m.target as Element
+        if (m.type === 'attributes') {
+          if ((host && t.contains(host)) || t.matches(OVER) || known(t)) return poke()
+          continue
+        }
+        for (const n of m.addedNodes) if (n instanceof Element && (n.matches(OVER) || n.querySelector(OVER))) return poke()
+        for (const n of m.removedNodes) if (known(n)) return poke()
+      }
+    })
+    mo.observe(document.body, { childList: true, subtree: true, attributeFilter: ['class', 'hidden', 'role', 'data-overlay', 'data-arrival'] })
     return () => {
       cancelAnimationFrame(raf)
+      clearTimeout(slow)
+      for (const ev of events) window.removeEventListener(ev, wake, { capture: true })
+      mo.disconnect()
       clearTimeout(clear)
       window.pages.hide(id, owner)
     }

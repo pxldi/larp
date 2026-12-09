@@ -433,8 +433,9 @@ function PlanCard({ tasks }: { tasks: Task[] }) {
   )
 }
 
-const clock = (iso: string): string =>
-  iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''
+// One formatter for every row: toLocaleTimeString with options builds a new one on each call.
+const CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
+const clock = (iso: string): string => (iso ? CLOCK.format(new Date(iso)) : '')
 
 export function duration(ms: number): string {
   const s = Math.round(ms / 1000)
@@ -606,7 +607,7 @@ function HelperNote({ text, fresh }: { text: string; fresh: boolean }) {
  * Back to the end of the chat. Shown while the end is out of view; while the session works it shows the working
  * line's spinner (more is being written below), which turns into the arrow on hover or keyboard focus.
  */
-function JumpToEnd({ show, working, kind, onJump }: { show: boolean; working: boolean; kind: ActivityKind; onJump: () => void }) {
+function JumpToEnd({ show, working, kind, onJump }: { show: boolean; working: boolean; kind: ActivityKind | 'done'; onJump: () => void }) {
   // Under reduced motion it only fades, from the first frame on.
   const rise = useReducedMotionConfig() ? 0 : 6
   return (
@@ -638,6 +639,9 @@ function JumpToEnd({ show, working, kind, onJump }: { show: boolean; working: bo
     </AnimatePresence>
   )
 }
+
+/** Rows a chat mounts from its end; scrolling near its top mounts this many more. */
+const ROWS_AT_ONCE = 150
 
 export function ChatView({
   id,
@@ -692,6 +696,9 @@ export function ChatView({
   // Whether the chat follows the end as it grows. The button below shows whether the end is out of view.
   const atBottom = useRef(true)
   const [below, setBelow] = useState(false)
+  // A long chat mounts only its last rows; scrolling near the top mounts more (see onScroll). With all rows of a
+  // 400-turn chat mounted, the working loader's frames alone kept the renderer at about 60 % of a core.
+  const [shown, setShown] = useState(ROWS_AT_ONCE)
   // Rows that were there when the pane opened appear at once; later ones fade in. By id, since the plan moves.
   // The same view can switch to another session (a tab in the pane): that one counts as just opened, at its end.
   const initialFor = useRef(id)
@@ -699,7 +706,15 @@ export function ChatView({
     initialFor.current = id
     atBottom.current = true
     if (below) setBelow(false)
+    if (shown !== ROWS_AT_ONCE) setShown(ROWS_AT_ONCE)
   }
+  const lastLen = useRef(list.length)
+  if (list.length !== lastLen.current) {
+    // While I read older rows, rows that come at the end must not unmount the ones I read.
+    if (!atBottom.current && list.length > lastLen.current) setShown(shown + list.length - lastLen.current)
+    lastLen.current = list.length
+  }
+  const from = Math.max(0, list.length - shown)
   const seen = useRef(new FreshRows())
   seen.current.update(id, loaded, list.map((r) => r.id))
   const fresh = (rid: string): boolean => seen.current.fresh(rid)
@@ -716,6 +731,7 @@ export function ChatView({
     el.scrollTop = el.scrollHeight
     atBottom.current = true
     setBelow(false)
+    setShown(ROWS_AT_ONCE)
   }, [])
   const hold = useMemo(
     () => () => {
@@ -732,11 +748,15 @@ export function ChatView({
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
-    if (atBottom.current) el.scrollTop = el.scrollHeight
+    if (atBottom.current) {
+      el.scrollTop = el.scrollHeight
+      // Following the end again after reading older rows: let them go.
+      if (shown > ROWS_AT_ONCE) setShown(ROWS_AT_ONCE)
+    }
     // Only when the end is really out of view: with less than a screen of chat there is nothing to scroll to,
     // and no scroll event would ever take the button away again.
     else sync(el)
-  }, [list, pending, queued, id, sync])
+  }, [list, pending, queued, id, sync, shown])
   // Pane resized, an image loaded, a tool run opened, the working line came: keep following the end if I was
   // there, else show or hide the button for the new height.
   useEffect(() => {
@@ -756,17 +776,118 @@ export function ChatView({
   // A search hit in this session: scroll to it (once the transcript has it) and flash it.
   const [seek, setSeek] = useState(() => revealTarget())
   useEffect(() => onReveal(() => setSeek(revealTarget())), [])
-  useEffect(() => {
+  // Set while a hit is older than the rows mounted, so the next run, with the rows there, jumps to it at once.
+  const far = useRef(false)
+  // A layout effect: the rows mounted for a far hit would otherwise show the end for a frame, and the resize
+  // observer above would take that as following the end again.
+  useLayoutEffect(() => {
     if (!seek || seek.session !== id) return
     const el = box.current?.querySelector(`[data-row="${CSS.escape(seek.item)}"]`)
-    if (!el) return
+    if (!el) {
+      // The hit is older than the rows mounted: mount down to it, then this runs again.
+      const at = list.findIndex((r) => r.id === seek.item)
+      if (at < 0 || at >= from) return
+      // Not following the end any more, or the layout effect would let the older rows go again.
+      atBottom.current = false
+      far.current = true
+      setShown(list.length - at + ROWS_AT_ONCE / 2)
+      return
+    }
     atBottom.current = false
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    el.scrollIntoView({ block: 'center', behavior: far.current ? 'instant' : 'smooth' })
+    far.current = false
     el.classList.remove('chat-flash')
     void (el as HTMLElement).offsetWidth
     el.classList.add('chat-flash')
     setSeek(null)
-  }, [seek, id, list])
+  }, [seek, id, list, from])
+
+  // The rows as elements, made again only when what they show changes: the pane around the chat re-renders
+  // on every terminal draw and every key typed in the composer, and must not take hundreds of rows with it.
+  const rows = useMemo(
+    () =>
+      list.slice(from).map((r, j) => {
+        const i = from + j
+        // Calls of the turn Claude is still in may be running; older ones without a result were cut off.
+        const live = working && i > turnStart
+        return r.k === 'user' && isHelperNote(r.text) ? (
+          <div key={r.id} data-row={r.id} className="rounded-md">
+            <HelperNote text={r.text} fresh={fresh(r.id)} />
+          </div>
+        ) : r.k === 'user' ? (
+          <div key={r.id} data-row={r.id} className="rounded-md">
+            <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} />
+          </div>
+        ) : r.k === 'note' ? (
+          <div key={r.id} className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
+            <span className="h-px flex-1 bg-[var(--border)]" />
+            {r.text}
+            <span className="h-px flex-1 bg-[var(--border)]" />
+          </div>
+        ) : r.k === 'turn' ? (
+          r.id === folded ? null : <Turn key={r.id} ms={r.ms} at={r.at} />
+        ) : r.k === 'compact' ? (
+          <div key={r.id} data-row={r.id}>
+            <Compacted text={r.text} at={r.at} fresh={fresh(r.id)} />
+          </div>
+        ) : r.k === 'recap' ? (
+          <div key={r.id} data-row={r.id}>
+            <Recap text={r.text} at={r.at} fresh={fresh(r.id)} />
+          </div>
+        ) : r.k === 'assistant' ? (
+          <div
+            key={r.id}
+            data-row={r.id}
+            className={['rounded-md', fresh(r.id) ? 'chat-reveal' : ''].join(' ')}
+            // The transcript has whole messages only, so a new one is revealed top to bottom, faster when short.
+            style={{ '--reveal-dur': `${Math.min(2.4, Math.max(0.5, r.text.length / 900))}s` } as React.CSSProperties}
+          >
+            <Text text={r.text} />
+          </div>
+        ) : r.k === 'plan' ? (
+          <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+            <PlanCard tasks={r.tasks} />
+          </div>
+        ) : r.k === 'ask' ? (
+          <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+            <Call c={r.call} live={live} />
+          </div>
+        ) : r.k === 'review' ? (
+          <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+            <ReviewShowCard session={id.split('/')[0]} call={r.call} fallback={<ToolRun calls={[r.call]} live={live} />} />
+          </div>
+        ) : r.k === 'panel' ? (
+          <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+            <PanelCallCard session={id.split('/')[0]} call={r.call} fallback={<ToolRun calls={[r.call]} live={live} />} />
+          </div>
+        ) : r.k === 'agents' ? (
+          <div key={r.id} className={['grid gap-2', r.calls.length > 1 ? '@[640px]/pane:grid-cols-2' : '', fresh(r.id) ? 'chat-in' : ''].join(' ')}>
+            {r.calls.map((c) => (
+              <AgentCard
+                key={c.id}
+                sid={id.split('/')[0]}
+                desc={str(c.args.description)}
+                type={str(c.args.subagent_type) || 'general-purpose'}
+                info={agents.get(c.id)}
+                result={c.result}
+                launched={c.launched}
+                live={live}
+                at={c.at}
+                background={background && !nested ? <RunInBackground key={c.id} session={background} tool={c.tool} at={c.at} /> : null}
+                renderTranscript={(k) => <ChatView id={k} working={false} nested />}
+              />
+            ))}
+          </div>
+        ) : (
+          <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+            <ToolRun calls={r.calls} live={live} />
+          </div>
+        )
+      }),
+    // fresh() changes only with the session and its history loading, both in here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [list, from, working, turnStart, folded, images, agents, id, background, nested, loaded]
+  )
 
   return (
     <FileSession.Provider value={id.split('/')[0]}>
@@ -791,7 +912,10 @@ export function ChatView({
           tabIndex={-1}
           onScroll={(e) => {
             // Scrolling up stops following the end and shows the button; scrolling back down does both the other way.
-            atBottom.current = !sync(e.currentTarget)
+            const el = e.currentTarget
+            atBottom.current = !sync(el)
+            // Near the top: mount the next older rows. Scroll anchoring keeps the rows in view where they are.
+            if (from > 0 && el.scrollTop < el.clientHeight) setShown((n) => Math.max(n, list.length - from + ROWS_AT_ONCE))
           }}
           className={['chat-scroll overflow-y-auto outline-none', nested ? 'max-h-[380px] px-3.5 pt-2.5 pb-5 text-[0.96em]' : 'h-full px-5 pt-3 pb-8'].join(' ')}
         >
@@ -803,83 +927,7 @@ export function ChatView({
                 {starting ? `Starting ${AGENT_NAMES[agent]} …` : 'Nothing yet'}
               </p>
             )}
-            {list.map((r, i) => {
-              // Calls of the turn Claude is still in may be running; older ones without a result were cut off.
-              const live = working && i > turnStart
-              return r.k === 'user' && isHelperNote(r.text) ? (
-                <div key={r.id} data-row={r.id} className="rounded-md">
-                  <HelperNote text={r.text} fresh={fresh(r.id)} />
-                </div>
-              ) : r.k === 'user' ? (
-                <div key={r.id} data-row={r.id} className="rounded-md">
-                  <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} />
-                </div>
-              ) : r.k === 'note' ? (
-                <div key={r.id} className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
-                  <span className="h-px flex-1 bg-[var(--border)]" />
-                  {r.text}
-                  <span className="h-px flex-1 bg-[var(--border)]" />
-                </div>
-              ) : r.k === 'turn' ? (
-                r.id === folded ? null : <Turn key={r.id} ms={r.ms} at={r.at} />
-              ) : r.k === 'compact' ? (
-                <div key={r.id} data-row={r.id}>
-                  <Compacted text={r.text} at={r.at} fresh={fresh(r.id)} />
-                </div>
-              ) : r.k === 'recap' ? (
-                <div key={r.id} data-row={r.id}>
-                  <Recap text={r.text} at={r.at} fresh={fresh(r.id)} />
-                </div>
-              ) : r.k === 'assistant' ? (
-                <div
-                  key={r.id}
-                  data-row={r.id}
-                  className={['rounded-md', fresh(r.id) ? 'chat-reveal' : ''].join(' ')}
-                  // The transcript has whole messages only, so a new one is revealed top to bottom, faster when short.
-                  style={{ '--reveal-dur': `${Math.min(2.4, Math.max(0.5, r.text.length / 900))}s` } as React.CSSProperties}
-                >
-                  <Text text={r.text} />
-                </div>
-              ) : r.k === 'plan' ? (
-                <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
-                  <PlanCard tasks={r.tasks} />
-                </div>
-              ) : r.k === 'ask' ? (
-                <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
-                  <Call c={r.call} live={live} />
-                </div>
-              ) : r.k === 'review' ? (
-                <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
-                  <ReviewShowCard session={id.split('/')[0]} call={r.call} fallback={<ToolRun calls={[r.call]} live={live} />} />
-                </div>
-              ) : r.k === 'panel' ? (
-                <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
-                  <PanelCallCard session={id.split('/')[0]} call={r.call} fallback={<ToolRun calls={[r.call]} live={live} />} />
-                </div>
-              ) : r.k === 'agents' ? (
-                <div key={r.id} className={['grid gap-2', r.calls.length > 1 ? '@[640px]/pane:grid-cols-2' : '', fresh(r.id) ? 'chat-in' : ''].join(' ')}>
-                  {r.calls.map((c) => (
-                    <AgentCard
-                      key={c.id}
-                      sid={id.split('/')[0]}
-                      desc={str(c.args.description)}
-                      type={str(c.args.subagent_type) || 'general-purpose'}
-                      info={agents.get(c.id)}
-                      result={c.result}
-                      launched={c.launched}
-                      live={live}
-                      at={c.at}
-                      background={background && !nested ? <RunInBackground key={c.id} session={background} tool={c.tool} at={c.at} /> : null}
-                      renderTranscript={(k) => <ChatView id={k} working={false} nested />}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
-                  <ToolRun calls={r.calls} live={live} />
-                </div>
-              )
-            })}
+            {rows}
             {pending?.map((p) => (
               <div key={p.id} className="chat-in mt-5 ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-surface-2/60 px-3.5 py-2.5 text-[13px] whitespace-pre-wrap text-fg-3">
                 <PendingImages images={p.images} />
@@ -919,7 +967,8 @@ export function ChatView({
             )}
           </div>
         </div>
-        <JumpToEnd show={below} working={working} kind={currentKind(items)} onJump={jump} />
+        {/* Not working, the button hides its dots; a pattern that never comes to rest would keep every frame drawn. */}
+        <JumpToEnd show={below} working={working} kind={working ? currentKind(items) : 'done'} onJump={jump} />
       </div>
     </BgSession.Provider>
     </Hold.Provider>
