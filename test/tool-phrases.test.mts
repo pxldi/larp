@@ -1,7 +1,7 @@
 // Tool calls in plain words: the rows' phrases, the summary's, and the fallback for names the table lacks.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { toolPhrase, toolPhraseInline, toolWords, words } from '../shared/tool-phrases.mts'
+import { activity, toolPhrase, toolPhraseInline, toolWords, words } from '../shared/tool-phrases.mts'
 import { summarize, summaryText, type CallData } from '../shared/chat.mts'
 
 test('known tools read as past-tense phrases', () => {
@@ -58,4 +58,22 @@ test('a call still running reads in the present tense', () => {
   assert.equal(toolPhrase('Read', {}, true), 'Reading')
   assert.equal(toolPhrase('Bash'), 'Ran')
   assert.equal(toolPhrase('AskUserQuestion', {}, true), 'Asked you a question')
+})
+
+test("a subagent card's activity line reads like the chat, not like the raw call", () => {
+  // No description: the command without the cd in front.
+  assert.equal(activity('Bash', { command: 'cd /work/projects/app ; sed -n 1,118p src/stock.ts' }, true), 'Running sed -n 1,118p src/stock.ts')
+  assert.equal(activity('Bash', { command: 'cd /work/app && npm test' }), 'Ran npm test')
+  assert.equal(activity('Bash', { command: 'npm run build', description: 'Running the build' }, true), 'Running the build')
+  assert.equal(activity('Bash', {}, true), 'Running a command')
+  assert.equal(activity('Read', { file_path: '/work/app/src/stock.ts' }, true), 'Reading stock.ts')
+  assert.equal(activity('Edit', { file_path: '/work/app/src/stock.ts' }), 'Edited stock.ts')
+  assert.equal(activity('Grep', { pattern: 'vitest' }, true), 'Searching for vitest')
+  assert.equal(activity('Glob', { pattern: '**/*.test.ts' }), 'Looked for files **/*.test.ts')
+  assert.equal(activity('WebFetch', { url: 'https://example.com/docs/a' }, true), 'Reading example.com')
+  assert.equal(activity('WebSearch', { query: 'vitest coverage' }), 'Searched the web for vitest coverage')
+  assert.equal(activity('Agent', { description: 'Check the build' }, true), 'Running a subagent: Check the build')
+  assert.equal(activity('Skill', { skill: 'handoff' }, true), 'Using the handoff skill')
+  assert.equal(activity('mcp__schnipsel__create_card', { title: 'x' }), 'schnipsel: create card')
+  assert.ok(activity('Bash', { command: 'x'.repeat(300) }, true).length <= 90)
 })

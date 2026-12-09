@@ -240,7 +240,7 @@ export type TranscriptItem =
       description: string
       background: boolean
       finished: boolean
-      /** Tool calls so far, and the latest one ("WebFetch https://…"). */
+      /** Tool calls so far, and the latest one in words ("Reading stock.ts"; see activity() in shared/tool-phrases.mts). */
       tools: number
       last: string | null
       startedAt: string | null

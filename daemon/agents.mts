@@ -6,6 +6,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs'
 import { open, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { TranscriptItem } from '../shared/protocol.ts'
+import { activity } from '../shared/tool-phrases.mts'
 import { parse, transcriptPath } from './transcript.mts'
 
 type AgentItem = Extract<TranscriptItem, { k: 'agent' }>
@@ -50,6 +51,8 @@ interface Track {
   offset: number
   rest: string
   item: AgentItem
+  /** The latest call, so its line can turn to the past tense once its result is in. */
+  call: { id: string; tool: string; args: Record<string, unknown> } | null
 }
 
 /** Follow all subagents of a session; `onItems` gets an `agent` item whenever one of them changes. */
@@ -85,6 +88,7 @@ export function followAgents(
           t = {
             offset: 0,
             rest: '',
+            call: null,
             item: {
               k: 'agent',
               id: `agent:${agentId}`,
@@ -128,8 +132,9 @@ export function followAgents(
               for (const it of parse(r as never, { sidechain: true }))
                 if (it.k === 'tool') {
                   t.item.tools++
-                  t.item.last = `${it.name} ${it.summary}`.trim().slice(0, 160)
-                }
+                  t.call = { id: it.id, tool: it.tool, args: it.args }
+                  t.item.last = activity(it.tool, it.args, true)
+                } else if (it.k === 'result' && it.id === t.call?.id) t.item.last = activity(t.call.tool, t.call.args)
             } catch {
               /* partial line */
             }

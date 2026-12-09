@@ -864,6 +864,7 @@ export function ChatView({
                       result={c.result}
                       launched={c.launched}
                       live={live}
+                      at={c.at}
                       background={background && !nested ? <RunInBackground key={c.id} session={background} tool={c.tool} at={c.at} /> : null}
                       renderTranscript={(k) => <ChatView id={k} working={false} nested />}
                     />
