@@ -29,6 +29,7 @@
 
 import type { Account } from './accounts.mts'
 import type { AgentKind } from './agent-kind.mts'
+import type { NoWorktree } from './branch.mts'
 import type { Approval, Delegation, Gate, GateEvent, HelperMode, Kind, RepoRules, SharedGates } from './orchestrator.mts'
 import type { PendingArchive } from './self-archive.mts'
 import type { Task } from './tasks.mts'
@@ -52,6 +53,8 @@ export interface Session {
   remote: string | null
   /** The git worktree it works in, when it got one for its ticket. */
   worktree?: Worktree | null
+  /** It asked for a ticket worktree but runs in its folder: an hg repo or no repository (see shared/branch.mts). */
+  noWorktree?: NoWorktree | null
   /** What it waits for right now (permission, question), read from its screen. */
   ask?: { title: string | null; question: string | null; detail: string | null } | null
   /** Put away: not in the main list (stopped when archived). */
@@ -179,7 +182,8 @@ export interface StartRequest {
   model?: string
   effort?: string
   key?: string
-  /** With a key: work in the ticket's own worktree next to the repo (made if missing). */
+  /** With a key: work in the ticket's own worktree next to the repo (made if missing). Git only: an hg repo or a
+   * plain folder runs the session in the folder itself and sets `noWorktree`. */
   worktree?: boolean
   /** Ticket title, for the branch name. */
   title?: string
