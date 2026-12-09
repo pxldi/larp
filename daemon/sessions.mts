@@ -146,7 +146,7 @@ interface Live {
   readTasks: () => void
   /** Tool calls of the main transcript that have no result yet, to show the one a prompt is about. */
   calls: () => TranscriptItem[]
-  /** The subagents' calls read for the prompt on screen (`key`); read again while none fits, a few times. */
+  /** The subagents' calls, read again for each prompt (`key`) and, while none fits it, a few times more. */
   side?: { key: string; agents: AgentCalls[]; tries: number; loading: boolean }
   /** When the process started: a claude that just came up may not take typed input yet. */
   since: number
@@ -501,14 +501,19 @@ export class Sessions {
       const lines: string[] = []
       for (let y = 0; y < live.term.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '')
       const p = this.cli(s).readScreen(lines).prompt
-      const call = p ? matchCall(p, live.calls(), p.from ? this.agentCalls(s, live, p) : []) : null
-      if (p?.from && !call) this.agentCallsAgain(s, live)
+      let call = p ? matchCall(p, live.calls()) : null
+      // An agent's call is in its own transcript; a prompt cut at the top no longer says it is from an agent.
+      if (p && (p.title === 'Bash command' || p.title === 'Permission') && (p.from || !call)) {
+        call = matchCall(p, live.calls(), this.agentCalls(s, live, p))
+        if (!call) this.agentCallsAgain(s, live)
+      }
       const ask = p
         ? {
             title: p.title,
             question: p.question,
             detail: call ? callDetail(call) : promptDetail(p),
-            from: p.from ?? null,
+            // A prompt cut at the top has lost the row that names its agent; the call's transcript still does.
+            from: p.from ?? (call?.agent ? `the ${call.agent} agent` : null),
             blocks: deadline(p, s.ask?.blocks),
             call
           }
@@ -521,11 +526,16 @@ export class Sessions {
     }, 250)
   }
 
-  /** The subagents' calls for a prompt from an agent, read once per prompt (a read on the way checks again). */
+  /**
+   * The subagents' calls for a prompt, read once per prompt; a read on the way checks the screen again when done.
+   * Until then the last read stands: a redraw half seen must not take the call off the card.
+   */
   private agentCalls(s: Session, live: Live, p: Prompt): AgentCalls[] {
     const key = JSON.stringify([p.title, p.from, p.body])
-    if (live.side?.key !== key) {
-      live.side = { key, agents: [], tries: 0, loading: false }
+    live.side ??= { key: '', agents: [], tries: 0, loading: false }
+    if (live.side.key !== key) {
+      live.side.key = key
+      live.side.tries = 0
       this.agentCallsAgain(s, live)
     }
     return live.side.agents
@@ -703,6 +713,8 @@ export class Sessions {
           calls.set(i.id, i)
           tool = true
         } else if (i.k === 'result') calls.delete(i.id)
+        // A call left without a result when its turn ended (interrupted, killed) waits for nothing.
+        else if (i.k === 'turn') calls.clear()
       // The call can reach the transcript after its prompt reached the screen.
       const live = this.live.get(s.id)
       if (tool && ready && live && s.ask) this.checkScreen(s, live)

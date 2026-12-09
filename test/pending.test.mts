@@ -1,6 +1,6 @@
 // Matching a permission prompt to the call it is about in the transcript (shared/pending.mts).
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { claudeParser } from '../daemon/transcript.mts'
 import { callDetail, fits, matchCall } from '../shared/pending.mts'
@@ -100,4 +100,31 @@ test('a recorded prompt whose description row is worded otherwise still fits its
   assert.equal(p.body[0], 'Write current date into now.txt')
   assert.ok(fits(p, { description: 'Save the date', command: 'date > now.txt' }))
   assert.ok(!fits(p, { description: 'Save the date', command: 'date > then.txt' }))
+})
+
+test('no screen matches a pending call it does not show', () => {
+  const dir = new URL('fixtures/', import.meta.url)
+  const names = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, ''))
+  assert.ok(names.length > 10)
+  const main = items([use('a', 'ls', 'List files'), use('b', 'npm test', 'Run the tests')])
+  const agents = [{ type: 'general-purpose', items: items([use('c', 'git status', 'Show status')], true) }]
+  for (const name of names) {
+    const p = readScreen(fx(name)).prompt
+    if (p) assert.equal(matchCall(p, main, agents), null, name)
+  }
+})
+
+test('a short command on screen takes the call that is it, not one that holds it', () => {
+  const p = prompt('bash-permission')
+  const main = items([use('a', 'date > now.txt', 'Write current date into now.txt'), use('b', 'cat now.txt; date > now.txt.bak', 'Back up')])
+  assert.equal(matchCall(p, main)?.command, 'date > now.txt')
+  // A call that only holds the screen's command is not the one asked about.
+  assert.equal(matchCall(p, items([use('b', 'cat now.txt; date > now.txt.bak')])), null)
+})
+
+test('a cut prompt that lost its agent row finds the call in a subagent', () => {
+  const p = prompt('long-bash-80')
+  assert.equal(p.from, null)
+  const agents = [{ type: 'general-purpose', items: items([use('g', LONG, 'Clean old build caches')], true) }]
+  assert.equal(matchCall(p, items([use('m', 'npm test')]), agents)?.agent, 'general-purpose')
 })

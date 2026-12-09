@@ -529,6 +529,8 @@ function PromptCard({
   const lines = call ? call.command.replace(/\n+$/, "").split("\n") : [];
   const more = !all && lines.length > COMMAND_LINES;
   const title = call?.description ?? p.title;
+  // A prompt cut at the top has lost the row that names its agent; the call's transcript still does.
+  const from = p.from ?? (call?.agent ? `the ${call.agent} agent` : null);
   const other = p.choices.find((c) => c.other);
   const list = p.choices.filter((c) => !c.other || !typed);
   // The screen redraws the countdown every second; the card keeps one deadline and ticks on its own.
@@ -540,8 +542,8 @@ function PromptCard({
         {title && (
           <div className="text-[12px] font-medium text-fg-2">
             {title}
-            {p.from && (
-              <span className="font-normal text-fg-3"> · from {p.from}</span>
+            {from && (
+              <span className="font-normal text-fg-3"> · from {from}</span>
             )}
           </div>
         )}
