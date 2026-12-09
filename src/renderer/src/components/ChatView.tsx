@@ -254,7 +254,7 @@ function Call({ c, live }: { c: CallData; live: boolean }) {
             <Check size={12} className="opacity-60" />
           )}
         </span>
-        <span className="shrink-0 font-medium text-fg-2">{toolPhrase(c.tool, c.args)}</span>
+        <span className="shrink-0 font-medium text-fg-2">{toolPhrase(c.tool, c.args, state === 'run')}</span>
         {answer ? (
           <span className="min-w-0 truncate text-fg-2">→ {answer}</span>
         ) : (

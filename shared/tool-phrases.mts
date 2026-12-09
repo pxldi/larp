@@ -77,10 +77,31 @@ function mcp(tool: string, args: Record<string, unknown>): string | null {
   return `${server.replace(/_/g, ' ')}: ${words(m[2])}`
 }
 
-/** What a tool call did, starting with a capital: "Asked you a question", "Atlassian: get jira issue". */
-export function toolPhrase(tool: string, args: Record<string, unknown> = {}): string {
-  if (tool === 'Skill') return `Used the ${str(args.skill) || 'a'} skill`
-  return mcp(tool, args) ?? PHRASES[tool] ?? cap(words(tool))
+/** The same phrase for a call that has not finished yet; tools missing here keep the past tense. */
+const RUNNING: Record<string, string> = {
+  Bash: 'Running',
+  Monitor: 'Watching a command',
+  Read: 'Reading',
+  NotebookRead: 'Reading',
+  Write: 'Writing',
+  Edit: 'Editing',
+  MultiEdit: 'Editing',
+  NotebookEdit: 'Editing',
+  Grep: 'Searching for',
+  Glob: 'Looking for files',
+  LS: 'Listing',
+  WebSearch: 'Searching the web',
+  WebFetch: 'Reading a web page',
+  Agent: 'Running a subagent',
+  Task: 'Running a subagent',
+  SlashCommand: 'Running a command'
+}
+
+/** What a tool call did, starting with a capital: "Asked you a question", "Atlassian: get jira issue".
+ * With `running`, what it is doing: "Running", "Reading". */
+export function toolPhrase(tool: string, args: Record<string, unknown> = {}, running = false): string {
+  if (tool === 'Skill') return running ? `Using the ${str(args.skill) || 'a'} skill` : `Used the ${str(args.skill) || 'a'} skill`
+  return mcp(tool, args) ?? (running ? RUNNING[tool] : undefined) ?? PHRASES[tool] ?? cap(words(tool))
 }
 
 /** The phrase inside a sentence: lower-case, except where it starts with an MCP server's name. */

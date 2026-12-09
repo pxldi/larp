@@ -52,3 +52,10 @@ test('the summary line and the rows say the same for a web page', () => {
   assert.equal(summaryText(summarize([call('WebFetch')])), 'Read a web page')
   assert.equal(summaryText(summarize([call('WebFetch'), call('WebFetch')])), 'Read 2 web pages')
 })
+
+test('a call still running reads in the present tense', () => {
+  assert.equal(toolPhrase('Bash', {}, true), 'Running')
+  assert.equal(toolPhrase('Read', {}, true), 'Reading')
+  assert.equal(toolPhrase('Bash'), 'Ran')
+  assert.equal(toolPhrase('AskUserQuestion', {}, true), 'Asked you a question')
+})

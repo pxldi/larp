@@ -16,7 +16,9 @@ export function doing(t: Tool): string {
   const a = t.args
   switch (t.tool) {
     case 'Bash': {
-      // The command itself, short: "Running npm test".
+      // Claude's own description of the command, as in the call's row; without one the command, short.
+      const what = str(a.description)
+      if (what) return what
       const cmd = (str(a.command) ?? '').split('\n')[0].replace(/^(cd \S+ &&\s*)+/, '')
       return cmd ? `Running ${cmd.length > 48 ? `${cmd.slice(0, 47)}…` : cmd}` : 'Running a command'
     }
