@@ -1,16 +1,23 @@
-// The side panel's browser: web pages in WebContentsViews laid over the app's window where the renderer keeps
-// a placeholder. Every page lives in one partition of its own, apart from the app's session, with no preload,
-// no node and a sandboxed renderer. Pages get no permissions, load only http(s), and download nothing.
-import { BrowserWindow, clipboard, Menu, type MenuItemConstructorOptions, session, type Session as WebSession, WebContentsView } from 'electron'
+// The side panel's browser and the pinned web apps: web pages in WebContentsViews laid over the app's window where
+// the renderer keeps a placeholder. The browser's pages live in one partition of their own, each web app in its
+// app's partition (shared/webapps.mts), all apart from the app's session, with no preload, no node and a
+// sandboxed renderer. Pages get no permissions (a web app may get notifications), load only http(s), and download
+// nothing. A web app's tab stays on its app's hosts; a link anywhere else opens in the person's browser.
+import { BrowserWindow, clipboard, Menu, type MenuItemConstructorOptions, session, type Session as WebSession, type WebContents, WebContentsView } from 'electron'
 import { allowedUrl, frameAllowed, isBlank, type PageNav, type PageState, type Rect, viewBounds } from '../../shared/browser.mts'
+import { appFor, appHosts, appOfPage, appPageId, appPartition, hostAllowed, isAppPage, type WebApp } from '../../shared/webapps.mts'
 import { openBrowser } from './browser'
 
 /** Logins to dev servers and sites survive restarts here, and never mix with the app's own storage. */
 export const PARTITION = 'persist:wusel-browser'
+/** The `session` of every web app page: no session of the daemon, so none ever closes them. */
+export const APPS = '@apps'
 
 interface Page {
   id: string
   session: string
+  /** The web app it shows, or null for a page of the browser. */
+  app: string | null
   view: WebContentsView
   /** The placeholder that showed it last; a hide from an older one (a docked copy after a pop-out) is ignored. */
   owner: string | null
@@ -21,7 +28,19 @@ interface Page {
 }
 
 const pages = new Map<string, Page>()
-let partition: WebSession | null = null
+const sessions = new Map<string, WebSession>()
+/** A web app's login popups (window.open to its own hosts), by their contents, with the page that opened them. */
+const popups = new Map<WebContents, Page>()
+let apps: () => WebApp[] = () => []
+const appOf = (p: Page | undefined): WebApp | null => (p?.app ? (apps().find((a) => a.id === p.app) ?? null) : null)
+const pageOf = (wc: WebContents | null): Page | undefined =>
+  wc ? ([...pages.values()].find((x) => x.view.webContents === wc) ?? popups.get(wc)) : undefined
+
+/** Copying from a page (a docs site's copy button) needs a click; notifications only a web app switched on for them. */
+function permitted(wc: WebContents | null, perm: string): boolean {
+  if (perm === 'clipboard-sanitized-write') return true
+  return perm === 'notifications' && !!appOf(pageOf(wc))?.notify
+}
 
 /**
  * App shortcuts that must work while a page has the keyboard (the page's own webContents gets them, the app's
@@ -34,12 +53,12 @@ const FORWARD = (i: Electron.Input): boolean =>
   (i.alt && i.shift && !i.control && !i.meta && i.code.startsWith('Arrow')) ||
   (i.control && !i.alt && !i.meta && (i.shift ? ['KeyD', 'KeyB', 'KeyF', 'KeyW'].includes(i.code) : ['Backquote', 'KeyK', 'KeyN', 'Comma'].includes(i.code)))
 
-function ses(): WebSession {
-  if (partition) return partition
-  const s = session.fromPartition(PARTITION)
-  // Copying from a page (a docs site's copy button) is the one thing a page may ask for; it needs a click.
-  s.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'clipboard-sanitized-write'))
-  s.setPermissionCheckHandler((_wc, perm) => perm === 'clipboard-sanitized-write')
+function ses(name = PARTITION): WebSession {
+  const had = sessions.get(name)
+  if (had) return had
+  const s = session.fromPartition(name)
+  s.setPermissionRequestHandler((wc, perm, cb) => cb(permitted(wc, perm)))
+  s.setPermissionCheckHandler((wc, perm) => permitted(wc, perm))
   s.setDevicePermissionHandler(() => false)
   s.setDisplayMediaRequestHandler((_req, cb) => cb({}))
   s.on('select-hid-device', (e, _d, cb) => {
@@ -56,12 +75,12 @@ function ses(): WebSession {
   })
   s.on('will-download', (e, item, wc) => {
     e.preventDefault()
-    const p = [...pages.values()].find((x) => x.view.webContents === wc)
+    const p = pageOf(wc ?? null)
     if (p) notify(p, 'page:download', item.getURL(), item.getFilename())
   })
-  // Sites that turn Electron away (some logins do) see the Chrome it is built on.
+  // Sites that turn Electron away (some logins do, and Teams may) see the Chrome it is built on.
   s.setUserAgent(s.getUserAgent().replace(/\s(?:wusel|Electron)\/\S+/g, ''))
-  partition = s
+  sessions.set(name, s)
   return s
 }
 
@@ -86,11 +105,12 @@ function state(p: Page): PageState {
 
 const push = (p: Page): void => notify(p, 'page:state', state(p))
 
-function create(id: string, sessionId: string, bg: string): Page {
+function create(id: string, sessionId: string, bg: string, app: WebApp | null = null): Page {
+  const part = app ? appPartition(app) : PARTITION
   const view = new WebContentsView({
     webPreferences: {
-      partition: PARTITION,
-      session: ses(),
+      partition: part,
+      session: ses(part),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -104,25 +124,32 @@ function create(id: string, sessionId: string, bg: string): Page {
   })
   view.setBackgroundColor(bg)
   view.setVisible(false)
-  const p: Page = { id, session: sessionId, view, owner: null, gen: 0, rect: null, error: null }
+  const p: Page = { id, session: sessionId, app: app?.id ?? null, view, owner: null, gen: 0, rect: null, error: null }
   const wc = view.webContents
 
   // Only web pages: no file:, the app's adfile:, chrome: or any other scheme, in any frame. Frames inside a
-  // page may also show what the page made itself (srcdoc, blob:, data:).
+  // page may also show what the page made itself (srcdoc, blob:, data:). A web app's page itself stays on its
+  // hosts; its frames may come from anywhere, as Outlook's and Teams' do.
   const guard = (e: { preventDefault: () => void }, url: string, main: boolean): void => {
-    if (frameAllowed(url, main)) return
+    if (frameAllowed(url, main) && !(main && p.app && !onApp(p, url))) return
     e.preventDefault()
-    if (main) notify(p, 'page:blocked', url)
+    if (main && p.app) leave(p, url)
+    else if (main) notify(p, 'page:blocked', url)
   }
   wc.on('will-frame-navigate', (e) => guard(e, e.url, e.isMainFrame))
   wc.on('will-redirect', (e) => guard(e, e.url, e.isMainFrame))
   wc.on('will-attach-webview', (e) => e.preventDefault())
-  // A link to a new window opens as a page of its own in the panel; nothing gets a window.
+  // A link to a new window opens as a page of its own in the panel; nothing gets a window. A web app may open
+  // a window on its own hosts (a login popup), also a blank one it then sends there; any other link leaves it.
   wc.setWindowOpenHandler(({ url }) => {
-    if (allowedUrl(url)) notify(p, 'page:open', url)
+    if (p.app && (onApp(p, url) || isBlank(url)))
+      return { action: 'allow', overrideBrowserWindowOptions: { width: 560, height: 720, parent: win() ?? undefined, autoHideMenuBar: true, backgroundColor: bg } }
+    if (p.app) leave(p, url)
+    else if (allowedUrl(url)) notify(p, 'page:open', url)
     else if (!isBlank(url)) notify(p, 'page:blocked', url)
     return { action: 'deny' }
   })
+  wc.on('did-create-window', (child) => popup(p, child))
 
   for (const ev of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated'] as const)
     wc.on(ev as 'did-start-loading', () => push(p))
@@ -170,7 +197,9 @@ function create(id: string, sessionId: string, bg: string): Page {
     const items: MenuItemConstructorOptions[] = []
     if (m.linkURL && allowedUrl(m.linkURL))
       items.push(
-        { label: 'Open link in a new page', click: () => notify(p, 'page:open', m.linkURL) },
+        p.app
+          ? { label: 'Open link here', click: () => (onApp(p, m.linkURL) ? load(p, m.linkURL) : leave(p, m.linkURL)) }
+          : { label: 'Open link in a new page', click: () => notify(p, 'page:open', m.linkURL) },
         { label: 'Open link in your browser', click: () => void openBrowser(m.linkURL).catch(() => {}) },
         { label: 'Copy link address', click: () => clipboard.writeText(m.linkURL) },
         { type: 'separator' }
@@ -203,8 +232,79 @@ function go(p: Page, how: PageNav): void {
   }
 }
 
+/** Whether a web app's page may show `url` itself. */
+const onApp = (p: Page, url: string): boolean => {
+  const app = appOf(p)
+  return !!app && hostAllowed(url, appHosts(app))
+}
+
+/**
+ * A web app's page went for an address off its hosts. Another app's own page opens in that app's tab (an
+ * Outlook link to a Teams meeting); anything else in the person's browser, where a work login usually already is.
+ */
+function leave(p: Page, url: string): void {
+  if (!allowedUrl(url)) return
+  const other = appFor(url, apps(), p.app)
+  if (other) {
+    const q = pages.get(appPageId(other.id))
+    if (q) load(q, url)
+    else appPage(other, '#ffffff', url)
+    const w = win()
+    if (w && !w.isDestroyed()) w.webContents.send('webapps:show', other.id)
+    return
+  }
+  void openBrowser(url).catch(() => {})
+}
+
+/** A window a web app opened on its own hosts (a login popup): kept on those hosts, its own links leave. */
+function popup(p: Page, child: BrowserWindow): void {
+  const wc = child.webContents
+  popups.set(wc, p)
+  wc.once('destroyed', () => popups.delete(wc))
+  child.setMenu(null)
+  const guard = (e: { preventDefault: () => void }, url: string, main: boolean): void => {
+    if (!main ? frameAllowed(url, false) : onApp(p, url) || isBlank(url)) return
+    e.preventDefault()
+    if (!main) return
+    leave(p, url)
+    // A blank window that was only a way to open a link elsewhere has nothing left to show.
+    const at = wc.getURL()
+    if (!at || isBlank(at)) child.close()
+  }
+  wc.on('will-frame-navigate', (e) => guard(e, e.url, e.isMainFrame))
+  wc.on('will-redirect', (e) => guard(e, e.url, e.isMainFrame))
+  wc.on('will-attach-webview', (e) => e.preventDefault())
+  wc.setWindowOpenHandler(({ url }) => {
+    leave(p, url)
+    return { action: 'deny' }
+  })
+}
+
+/** A web app's page, made and loaded (`url`, else the app's own) when it does not exist yet. */
+function appPage(app: WebApp, bg: string, url?: string): Page {
+  const id = appPageId(app.id)
+  const had = pages.get(id)
+  if (had) return had
+  const p = create(id, APPS, bg, app)
+  load(p, url ?? app.url)
+  push(p)
+  return p
+}
+
+/** The list of web apps changed: pages of removed or changed apps close; a removed app's own storage goes. */
+export function appsChanged(before: WebApp[], after: WebApp[]): void {
+  for (const a of before) {
+    const now = after.find((b) => b.id === a.id)
+    if (now && now.url === a.url && now.hosts.join() === a.hosts.join()) continue
+    const p = pages.get(appPageId(a.id))
+    if (p) close(p)
+    if (!now && !after.some((b) => appPartition(b) === appPartition(a))) void ses(appPartition(a)).clearStorageData().catch(() => {})
+  }
+}
+
 function load(p: Page, url: string): void {
   if (!allowedUrl(url)) return notify(p, 'page:blocked', url)
+  if (p.app && !onApp(p, url)) return leave(p, url)
   // A failed load rejects; did-fail-load already told the renderer.
   void p.view.webContents.loadURL(url).catch(() => {})
 }
@@ -239,10 +339,12 @@ export function setupPages(
   getWin: () => BrowserWindow | null,
   keys: (i: Electron.Input) => boolean,
   handle: (channel: string, f: (...args: never[]) => unknown) => void,
-  on: (channel: string, f: (...args: never[]) => void) => void
+  on: (channel: string, f: (...args: never[]) => void) => void,
+  getApps: () => WebApp[]
 ): void {
   win = getWin
   appKey = keys
+  apps = getApps
   /**
    * Show a page at a rectangle of the app's page (CSS pixels), creating it on first show with `url`. Showing
    * puts it on top of the other pages, so the one placed last wins where two overlap.
@@ -251,9 +353,17 @@ export function setupPages(
     const w = getWin()
     if (!w) return
     let p = pages.get(id)
-    if (!p) {
+    if (!p && isAppPage(String(id))) {
+      // A web app's page loads what main has for the app, whatever the renderer sends.
+      const app = getApps().find((a) => a.id === appOfPage(String(id)))
+      if (!app) return
+      p = appPage(app, String(bg || '#ffffff'))
+    } else if (!p) {
       p = create(String(id), String(sessionId), String(bg || '#ffffff'))
       if (url) load(p, String(url))
+      push(p)
+    } else {
+      // A reloaded renderer knows nothing of the page yet (its title, so its badge).
       push(p)
     }
     p.owner = String(owner)
@@ -302,6 +412,15 @@ export function setupPages(
   handle('page:state', (id: string) => {
     const p = pages.get(id)
     return p ? state(p) : null
+  })
+  // A web app in the sidebar loads at start, for its unread badge.
+  on('webapps:warm', (id: string, bg: string) => {
+    const app = getApps().find((a) => a.id === String(id))
+    if (!app) return
+    const had = pages.get(appPageId(app.id))
+    // An existing page tells a reloaded renderer its title again.
+    if (had) push(had)
+    else appPage(app, String(bg || '#ffffff'))
   })
   // The person's own browser; http too, since dev servers have no certificate.
   on('page:external', (url: string) => {

@@ -41,6 +41,9 @@ import { ExtensionPane, useExtensions } from "../extensions";
 import { ConfluenceGlyph, usePageTitle } from "../board/Confluence";
 import { useBoards, useTicketDrag } from "../board/store";
 import { boardBadge } from "../board/unread.mts";
+import { WebAppPane } from "./WebAppPane";
+import { useAppBadges, useWebApps } from "@/lib/webapps";
+import { APP_ICON } from "@/lib/webapp-nav.mts";
 import { KEY } from "../../../../shared/keys.mts";
 import {
   ContextMenu,
@@ -62,6 +65,8 @@ import {
   trackerOfBoardTab,
   isPage,
   isTicketTab,
+  APP,
+  isAppTab,
   isTool,
   isSideTab,
   ownerOf,
@@ -438,6 +443,8 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
           <TicketPane fixed={tool.slice(TICKET_TAB.length)} />
         ) : tool && isPage(tool) ? (
           <PagePane url={tool.slice(PAGE.length)} />
+        ) : tool && isAppTab(tool) ? (
+          <WebAppPane id={tool.slice(APP.length)} />
         ) : s && view === "crew" ? (
           <CrewView lead={s} a={here} />
         ) : s && view === "chat" ? (
@@ -1629,6 +1636,22 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
   const x = useExtensions();
   const boardBadges = usePref("sidebar.boardBadges");
   const pageTitle = usePageTitle(isPage(id) ? id.slice(PAGE.length) : "");
+  const apps = useWebApps();
+  const appBadge = useAppBadges();
+  if (isAppTab(id)) {
+    const app = apps?.find((x) => x.id === id.slice(APP.length));
+    const Icon = app ? APP_ICON[app.icon] : APP_ICON.globe;
+    return (
+      <Tab
+        id={id}
+        pane={pane}
+        a={a}
+        icon={<Icon size={12} />}
+        label={app?.name ?? "Web app"}
+        badge={app ? appBadge(app.id) : 0}
+      />
+    );
+  }
   if (isPage(id))
     return (
       <Tab

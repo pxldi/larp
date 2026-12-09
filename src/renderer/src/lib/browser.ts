@@ -9,6 +9,8 @@ import { getSide, setSide, type SidePage } from './sidepanel'
 
 const states = new Map<string, PageState>()
 const subs = new Set<() => void>()
+/** Counts state changes, for usePageStates. */
+let version = 0
 /** Which session a page belongs to, for what main says about a page by its id alone. */
 const owners = new Map<string, string>()
 
@@ -20,6 +22,7 @@ function listen(): void {
   listening = true
   window.pages.onState((id, s) => {
     states.set(id, s)
+    version++
     for (const f of subs) f()
     // What survives a restart: the address and title it got to.
     const session = owners.get(id)
@@ -66,6 +69,19 @@ export function usePageState(id: string | null): PageState | null {
     },
     () => (id ? (states.get(id) ?? null) : null)
   )
+}
+
+/** What main last said about any page, by its id; re-renders on every change (the web apps' badges). */
+export function usePageStates(): (id: string) => PageState | null {
+  listen()
+  useSyncExternalStore(
+    (f) => {
+      subs.add(f)
+      return () => subs.delete(f)
+    },
+    () => version
+  )
+  return (id) => states.get(id) ?? null
 }
 
 /** Note which session a page is of; the browser tab does it for every page it draws. */

@@ -33,7 +33,8 @@ import { migrateFromAgentdash } from '../../shared/migrate.mts'
 import { loopbackLogin, revoke } from '../../shared/schnipsel-oauth.mts'
 import type { McpConnection } from '../../shared/setup'
 import { openBrowser } from './browser'
-import { closePagesOf, hideAllPages, setupPages } from './pages'
+import { appsChanged, closePagesOf, hideAllPages, setupPages } from './pages'
+import { normalizeApps, type WebApp } from '../../shared/webapps.mts'
 import { checkAgents, claudeDirs, env as setupEnv, roots as setupRoots, setNoFolder, setRoots } from './setup.mts'
 import { changes, defaultTextApp, editorCommand, locate, Mentions, readRef, Trees, type Where } from './files.mts'
 import { adapterOf, findRepo, hgWorktree, isNode, rangeChanges, type Repo, repoText, resolveRange, revisions } from '../../shared/vcs.mts'
@@ -46,7 +47,9 @@ const STATE = join(DATA, 'app.json')
 const BG = { light: '#f6f6f7', dark: '#0c0d0f' }
 
 let win: BrowserWindow | null = null
-let state: { theme: ThemeMode; bounds?: Electron.Rectangle; zoom?: number; notify?: NotifyPrefs } = { theme: 'system' }
+let state: { theme: ThemeMode; bounds?: Electron.Rectangle; zoom?: number; notify?: NotifyPrefs; apps?: WebApp[] } = { theme: 'system' }
+/** The pinned web apps (Settings → Web apps), the presets first. */
+let webApps: WebApp[] = normalizeApps([])
 let daemonError: string | null = null
 const attached = new Map<string, WebSocket>()
 const known = new Map<string, Session>()
@@ -470,8 +473,19 @@ setupPages(
   () => win,
   appKey,
   (channel, f) => ipcMain.handle(channel, (_e, ...args) => (f as (...a: unknown[]) => unknown)(...args)),
-  (channel, f) => ipcMain.on(channel, (_e, ...args) => (f as (...a: unknown[]) => void)(...args))
+  (channel, f) => ipcMain.on(channel, (_e, ...args) => (f as (...a: unknown[]) => void)(...args)),
+  () => webApps
 )
+ipcMain.handle('webapps:list', () => webApps)
+ipcMain.handle('webapps:save', async (_e, list: unknown) => {
+  const before = webApps
+  webApps = normalizeApps(list)
+  appsChanged(before, webApps)
+  state.apps = webApps
+  await saveState()
+  send('webapps', webApps)
+  return webApps
+})
 ipcMain.handle('copy-image', async (_e, src: string) => {
   const img = src.startsWith('data:')
     ? nativeImage.createFromDataURL(src)
@@ -549,6 +563,7 @@ app.whenReady().then(async () => {
   }
   nativeTheme.themeSource = state.theme
   setNotifyPrefs(state.notify)
+  webApps = normalizeApps(state.apps)
   protocol.handle('adfile', (req) => {
     const path = decodeURIComponent(new URL(req.url).pathname)
     if (!isAbsolute(path) || !IMAGE_EXT.has(extname(path).toLowerCase())) return new Response(null, { status: 404 })

@@ -225,7 +225,7 @@ const loaded = new Map<string, number>()
  * is dragged, moved, popped out and hidden without telling anyone, and a dialog or menu can open over it at
  * any time. While something is over it the page hides and a picture of it stands in.
  */
-function PageHost({ session, page }: { session: string; page: SidePage }) {
+export function PageHost({ session, page }: { session: string; page: SidePage }) {
   const box = useRef<HTMLDivElement>(null)
   const [snap, setSnap] = useState<string | null>(null)
   const url = useRef(page.url)
@@ -329,7 +329,7 @@ function Start({ s }: { s: Session }) {
 }
 
 /** Chromium's error names, in words, for the ones a dev server gives most. */
-function why(code: number, text: string, url: string): string {
+export function why(code: number, text: string, url: string): string {
   let host = url
   try {
     host = new URL(url).host
