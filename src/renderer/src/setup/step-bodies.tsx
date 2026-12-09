@@ -1,5 +1,5 @@
 // The setup steps: which agent CLIs run here, which Claude Code logins sessions can use, where the repos are,
-// the boards, schnipsel's tools for sessions, and a summary. Each one is skippable and can be run again later.
+// the boards, schnipsel's tools for sessions, what the sidebar shows, and a summary. Each one is skippable and can be run again later.
 // Each step is a body plus the step's title and buttons; the settings show the same bodies without those.
 import { ArrowRight, FolderPlus, Plus, RotateCcw, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
@@ -10,6 +10,8 @@ import { cn } from '@/lib/utils'
 import { Badge, BadgeBone, Bone, Btn, Command, errText, ErrorText, Field, Foot, Head, type Nav, Row, RowBone, useLook } from './parts'
 import { remember, remembered } from './memo'
 import { BoardsStep } from './boards'
+import { enabledPanels } from '../extensions'
+import { NavSwitches, navSummary } from '../settings/nav'
 
 /** Poll `load` every `ms` while the step shows (a login done in a terminal shows up by itself). */
 function usePoll<T>(load: () => Promise<T>, ms: number, key: string): [T | null, () => void] {
@@ -578,6 +580,24 @@ export function SessionsStep({ nav }: { nav: Nav }) {
   )
 }
 
+// ---- 6. What the sidebar shows
+
+/** The same switches as Settings → Sidebar. The board's is on once a board was added in the step before. */
+export function SidebarStep({ nav }: { nav: Nav }) {
+  return (
+    <>
+      <Head title="What do you want in the sidebar?">
+        New session and your sessions are always there. Switch on what else you want above them; Settings → Sidebar
+        changes it later.
+      </Head>
+      <div className="divide-y divide-line rounded-xl border border-line bg-surface">
+        <NavSwitches />
+      </div>
+      <Foot nav={nav} skip={false} />
+    </>
+  )
+}
+
 /** The daemon answers 404 on /schnipsel-mcp: it runs from before this app (main says so in its error). */
 const oldDaemon = (e: string | null): boolean => !!e && /older than this app/.test(e)
 export const RESTART_DAEMON = 'systemctl --user restart wusel'
@@ -699,6 +719,7 @@ interface Summary {
   roots: RootsInfo | null
   boards: { name: string; kind: string }[]
   mcp: McpConnection | null
+  sidebar: string[]
 }
 
 /** The summary's lines and a value of about the usual length, for the placeholders. */
@@ -707,7 +728,8 @@ const DONE_LINES: [string, string][] = [
   ['Accounts', 'Default'],
   ['Projects', '12 repos in 1 folder'],
   ['Boards', 'Team board (schnipsel)'],
-  ['Sessions', 'schnipsel tools on']
+  ['Sessions', 'schnipsel tools on'],
+  ['Sidebar', 'Board, Office']
 ]
 
 export function DoneStep({ nav, finish }: { nav: Nav; finish: () => void }) {
@@ -719,9 +741,10 @@ export function DoneStep({ nav, finish }: { nav: Nav; finish: () => void }) {
       window.wusel.config().then((c) => c.accounts ?? [], () => []),
       window.setup.roots().catch(() => null),
       window.board.trackers().then((l) => l.trackers.map((t) => ({ name: t.name, kind: t.kind })), () => []),
-      window.setup.mcp().catch(() => null)
-    ]).then(([agents, accounts, roots, boards, mcp]) => {
-      setS({ agents, accounts, roots, boards, mcp })
+      window.setup.mcp().catch(() => null),
+      window.ext.list().then(enabledPanels, () => [])
+    ]).then(([agents, accounts, roots, boards, mcp, panels]) => {
+      setS({ agents, accounts, roots, boards, mcp, sidebar: navSummary({ boards: boards.length, panels }) })
       void look.react('cheer')
     })
   }, [look])
@@ -733,7 +756,8 @@ export function DoneStep({ nav, finish }: { nav: Nav; finish: () => void }) {
         ['Accounts', s.accounts.map((a) => a.name).join(', ') || 'Default', true],
         ['Projects', s.roots ? `${s.roots.repos.length} repo${s.roots.repos.length === 1 ? '' : 's'} in ${s.roots.roots.filter((r) => r.exists).length} folder${s.roots.roots.filter((r) => r.exists).length === 1 ? '' : 's'}` : '–', !!s.roots?.repos.length],
         ['Boards', s.boards.length ? s.boards.map((b) => `${b.name} (${b.kind === 'jira' ? 'Jira' : 'schnipsel'})`).join(', ') : 'none yet', s.boards.length > 0],
-        ['Sessions', s.mcp ? 'schnipsel tools on' : 'schnipsel tools off', !!s.mcp]
+        ['Sessions', s.mcp ? 'schnipsel tools on' : 'schnipsel tools off', !!s.mcp],
+        ['Sidebar', ['New session', ...s.sidebar].join(', '), true]
       ]
     : DONE_LINES.map(([k, v]) => [k, null, true] as [string, null, boolean])
   return (

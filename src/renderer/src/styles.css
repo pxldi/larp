@@ -999,6 +999,144 @@ body {
   border-left: 3px solid var(--border-strong);
   padding-left: 12px;
 }
+/* Ticket HTML that main renders from Jira's ADF (src/main/jira/adf-html.mts). sanitize() drops classes, so
+   the markup carries data attributes. */
+.prose-jira
+  :is(li, td, th, blockquote, [data-panel], details, [data-layout] > div)
+  > * + :is(p, ul, ol, pre, table, blockquote, div, details, hr, h1, h2, h3, h4, h5, h6) {
+  margin-top: 0.45em;
+}
+.prose-jira hr {
+  border: 0;
+  border-top: 1px solid var(--border-strong);
+}
+.prose-jira ul[data-tasks],
+.prose-jira ul[data-decisions] {
+  list-style: none;
+  padding-left: 0;
+}
+.prose-jira [data-task],
+.prose-jira [data-decision] {
+  position: relative;
+  padding-left: 1.6em;
+}
+.prose-jira [data-task]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.3em;
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 4px;
+}
+.prose-jira [data-task='done']::before {
+  border-color: var(--ok);
+  background: var(--ok)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 11px no-repeat;
+}
+.prose-jira [data-task='done'] {
+  color: var(--muted);
+}
+.prose-jira [data-decision]::before {
+  content: '◆';
+  position: absolute;
+  left: 0.15em;
+  font-size: 0.8em;
+  color: var(--ok-text);
+}
+.prose-jira li[data-nest] {
+  padding-left: 1.6em;
+}
+.prose-jira th {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--surface-2);
+}
+.prose-jira pre[data-language] {
+  position: relative;
+}
+.prose-jira pre[data-language]::before {
+  content: attr(data-language);
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.prose-jira [data-panel] {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border-left: 3px solid var(--blue);
+  background: var(--surface-2);
+}
+.prose-jira [data-panel='note'] {
+  border-left-color: var(--accent);
+}
+.prose-jira [data-panel='warning'] {
+  border-left-color: var(--warn);
+}
+.prose-jira :is([data-panel='success'], [data-panel='tip']) {
+  border-left-color: var(--ok);
+}
+.prose-jira [data-panel='error'] {
+  border-left-color: var(--bad);
+}
+.prose-jira [data-mention] {
+  padding: 0 4px;
+  border-radius: 4px;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.prose-jira [data-status] {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.6;
+  text-transform: uppercase;
+  vertical-align: 0.1em;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+}
+.prose-jira [data-status='blue'] {
+  color: var(--blue);
+  border-color: color-mix(in srgb, var(--blue) 35%, transparent);
+}
+.prose-jira [data-status='green'] {
+  color: var(--ok-text);
+  border-color: color-mix(in srgb, var(--ok) 35%, transparent);
+}
+.prose-jira [data-status='yellow'] {
+  color: var(--warn-text);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+}
+.prose-jira [data-status='red'] {
+  color: var(--bad-text);
+  border-color: color-mix(in srgb, var(--bad) 35%, transparent);
+}
+.prose-jira [data-status='purple'] {
+  color: #8b5cf6;
+  border-color: rgb(139 92 246 / 0.35);
+}
+.prose-jira [data-caption] {
+  font-size: 12px;
+  color: var(--muted);
+}
+.prose-jira details > summary {
+  cursor: pointer;
+  color: var(--text);
+}
+.prose-jira [data-layout] {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 16px;
+}
 
 /* While a tab or session is dragged: no text selection, a grabbing hand everywhere. */
 body.dragging-tab,

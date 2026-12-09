@@ -13,6 +13,7 @@ import type {
   TrackerCapabilities
 } from '../../../shared/board'
 import type { ConfluencePage } from '../../../shared/jira'
+import { bodyHtml } from './adf-html.mts'
 import { CHECK, desk, dusk, PLANT } from './pixels.mts'
 
 export const DEMO = process.env.WUSEL_DEMO === '1' || process.env.WUSEL_DEMO === '2'
@@ -31,19 +32,21 @@ const statusName = Object.fromEntries(columns.map((c) => [c.statusIds[0], c.name
 const hours = (h: number): string => new Date(Date.now() - h * 3_600_000).toISOString()
 
 const ART_PATH = '/rest/api/3/attachment/content/'
-/** The demo's ticket files: bytes made on first use, metadata per ticket number. */
-const ART: { id: string; name: string; type: string; make: () => Buffer; cover?: boolean }[] = [
-  { id: '9001', name: 'empty-board.png', type: 'image/png', make: desk, cover: true },
-  { id: '9002', name: 'image.png', type: 'image/png', make: () => CHECK },
-  { id: '9003', name: 'image.png', type: 'image/png', make: () => PLANT },
-  { id: '9004', name: 'download.png', type: 'image/png', make: dusk },
+/** The demo's ticket files: bytes made on first use, metadata, and the ticket numbers they are attached to. */
+const ART: { id: string; name: string; type: string; make: () => Buffer; cover?: boolean; on: number[] }[] = [
+  { id: '9001', name: 'empty-board.png', type: 'image/png', make: desk, cover: true, on: [117] },
+  { id: '9002', name: 'image.png', type: 'image/png', make: () => CHECK, on: [117] },
+  { id: '9003', name: 'image.png', type: 'image/png', make: () => PLANT, on: [117] },
+  { id: '9004', name: 'download.png', type: 'image/png', make: dusk, on: [117, 118] },
   {
     id: '9005',
     name: 'palette.txt',
     type: 'text/plain',
-    make: () => Buffer.from('Empty board art\n\nWall #5c5668, floor #7a4e30, accent #3c7860\n')
+    make: () => Buffer.from('Empty board art\n\nWall #5c5668, floor #7a4e30, accent #3c7860\n'),
+    on: [117]
   }
 ]
+const artOf = (key: string): typeof ART => ART.filter((a) => a.on.some((n) => key.endsWith(`-${n}`)))
 const artBytes = new Map<string, Buffer>()
 const art = (id: string): Buffer | null => {
   const a = ART.find((x) => x.id === id)
@@ -116,6 +119,12 @@ function demoData(P: string, site: string) {
       labels: ['art'],
       cover: `${site}${ART_PATH}9001`,
       descriptionHtml: `<p>First pass at the empty board. Small sprites, so check them at 400 %.</p><p><img src="${site}${ART_PATH}9002" alt="image.png"> <img src="${site}${ART_PATH}9003" alt="image.png"></p>`
+    }),
+    // A description as Jira stores it (ADF), shown through the same converter as a real Jira ticket.
+    mk(118, 'Put the internal GitLab behind the login', '3', {
+      parent: epics.infra,
+      points: 3,
+      descriptionHtml: bodyHtml(gitlabAdf(P, site), gitlabRendered(P, site), site)
     })
   ]
 
@@ -143,6 +152,16 @@ function demoData(P: string, site: string) {
         html: `<p>The plant reads well at 2×. Earlier version for comparison: <img src="${site}/images/old/mockup.png" alt="old-mockup.png"></p><p><a href="${site}/secure/attachment/9003/9003_image.png"><img src="${site}/secure/thumbnail/9003/image.png" alt="image.png"></a></p>`
       }
     ],
+    [`${P}-118`]: [
+      {
+        id: '4',
+        author: 'Sam Rivera',
+        mine: false,
+        avatar: null,
+        created: hours(3),
+        html: bodyHtml(commentAdf, commentRendered, site) ?? ''
+      }
+    ],
     [`${P}-101`]: [
       {
         id: '1',
@@ -158,6 +177,92 @@ function demoData(P: string, site: string) {
 
   return { epics, mk, sub, issues, subtasks, comments }
 }
+
+type Adf = Record<string, unknown>
+const text = (t: string, ...marks: (string | Adf)[]): Adf => ({
+  type: 'text',
+  text: t,
+  ...(marks.length ? { marks: marks.map((m) => (typeof m === 'string' ? { type: m } : m)) } : {})
+})
+const para = (...content: Adf[]): Adf => ({ type: 'paragraph', content })
+const code = (t: string): Adf => text(t, 'code')
+const task = (state: 'TODO' | 'DONE', ...content: Adf[]): Adf => ({ type: 'taskItem', attrs: { localId: '', state }, content })
+const cell = (type: 'tableHeader' | 'tableCell', ...content: Adf[]): Adf => ({ type, attrs: {}, content: [para(...content)] })
+
+/** Inline code with asterisks, a task list, a table, a code block, a picture and links, as Jira stores them. */
+function gitlabAdf(P: string, site: string): Adf {
+  return {
+    type: 'doc',
+    version: 1,
+    content: [
+      para(
+        text('Proposal:', 'strong'),
+        text(' every GitLab path needs a login (no exceptions for '),
+        code('/api'),
+        text(', '),
+        code('*.git'),
+        text(', '),
+        code('/-/health'),
+        text('), the registry is not routed, git over HTTPS is disabled ("Only SSH"), and the certificate is a wildcard '),
+        code('*.int.example.com'),
+        text(' via DNS-01.')
+      ),
+      { type: 'heading', attrs: { level: 3 }, content: [text('Acceptance criteria')] },
+      {
+        type: 'taskList',
+        attrs: { localId: '' },
+        content: [
+          task('TODO', text('Without a valid login, no GitLab path answers, including '), code('/api'), text(', '), code('*.git'), text(' and '), code('/-/health'), text('.')),
+          task('TODO', text('The certificate for '), code('*.int.example.com'), text(' renews by itself.')),
+          task('DONE', text('Clones work over SSH only.'))
+        ]
+      },
+      { type: 'heading', attrs: { level: 3 }, content: [text('Paths')] },
+      {
+        type: 'table',
+        attrs: { isNumberColumnEnabled: false, layout: 'default' },
+        content: [
+          { type: 'tableRow', content: [cell('tableHeader', text('Path')), cell('tableHeader', text('Without login'))] },
+          { type: 'tableRow', content: [cell('tableCell', code('/api/*')), cell('tableCell', text('401'))] },
+          { type: 'tableRow', content: [cell('tableCell', code('*.git')), cell('tableCell', text('403, SSH only'))] },
+          { type: 'tableRow', content: [cell('tableCell', code('/-/health')), cell('tableCell', text('401'))] }
+        ]
+      },
+      { type: 'codeBlock', attrs: { language: 'bash' }, content: [text('curl -sI https://git.int.example.com/group/repo.git/info/refs\n# HTTP/2 403')] },
+      { type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { type: 'file', id: 'demo-media-9004', collection: 'jira-demo', alt: 'download.png' } }] },
+      para(
+        text('Background: '),
+        text('API rate limits', { type: 'link', attrs: { href: `${site}/wiki/spaces/ENG/pages/1001/API+rate+limits` } }),
+        text('; the token work is in '),
+        { type: 'inlineCard', attrs: { url: `${site}/browse/${P}-101` } },
+        text('. Status: '),
+        { type: 'status', attrs: { text: 'Waiting for ops', color: 'yellow' } }
+      )
+    ]
+  }
+}
+
+/**
+ * The same description as Jira's renderedFields would give it, reconstructed by hand (not copied from Jira): its
+ * wiki renderer reads the `*` of `*.git` as the start of bold and the one of `*.int.example.com` as its end.
+ */
+function gitlabRendered(P: string, site: string): string {
+  return (
+    `<p><b>Proposal:</b> every GitLab path needs a login (no exceptions for <tt>/api</tt>, <tt><b>.git</tt>, <tt>/-/health</tt>), the registry is not routed, git over HTTPS is disabled (&quot;Only SSH&quot;), and the certificate is a wildcard <tt></b>.int.example.com</tt> via DNS-01.</p>` +
+    `<h3><a name="Acceptancecriteria"></a>Acceptance criteria</h3><ul><li>Without a valid login, no GitLab path answers, including <tt>/api</tt>, <tt><b>.git</tt> and <tt>/-/health</tt>.</li><li>The certificate for <tt></b>.int.example.com</tt> renews by itself.</li><li>Clones work over SSH only.</li></ul>` +
+    `<h3><a name="Paths"></a>Paths</h3><div class="table-wrap"><table class="confluenceTable"><tbody><tr><th class="confluenceTh">Path</th><th class="confluenceTh">Without login</th></tr><tr><td class="confluenceTd"><tt>/api/</tt><b><tt></tt></b></td><td class="confluenceTd">401</td></tr><tr><td class="confluenceTd"><tt>.git</tt></td><td class="confluenceTd">403, SSH only</td></tr><tr><td class="confluenceTd"><tt>/-/health</tt></td><td class="confluenceTd">401</td></tr></tbody></table></div>` +
+    `<div class="code panel"><div class="codeContent panelContent"><pre class="code-bash">curl -sI https://git.int.example.com/group/repo.git/info/refs\n# HTTP/2 403</pre></div></div>` +
+    `<p><span class="image-wrap"><img src="${site}${ART_PATH}9004" alt="download.png"></span></p>` +
+    `<p>Background: <a href="${site}/wiki/spaces/ENG/pages/1001/API+rate+limits">API rate limits</a>; the token work is in <a href="${site}/browse/${P}-101">${site}/browse/${P}-101</a>. Status: <span class="aui-lozenge">WAITING FOR OPS</span></p>`
+  )
+}
+
+const commentAdf: Adf = {
+  type: 'doc',
+  version: 1,
+  content: [para(text('Checked on staging: '), code('*.git'), text(' answers 403 now, '), code('*.int.example.com'), text(' still has the old certificate.'))]
+}
+const commentRendered = '<p>Checked on staging: <tt><b>.git</tt> answers 403 now, <tt></b>.int.example.com</tt> still has the old certificate.</p>'
 
 export interface DemoOptions {
   id: string
@@ -231,8 +336,8 @@ export class DemoTracker implements Tracker {
     return out
   }
   async attachments(key: string): Promise<Attachment[]> {
-    if (key !== `${this.prefixes[0]}-117`) return []
-    return ART.map((a) => {
+    if (!key.startsWith(`${this.prefixes[0]}-`)) return []
+    return artOf(key).map((a) => {
       const bytes = art(a.id)!
       const png = a.type === 'image/png'
       return {
@@ -248,7 +353,7 @@ export class DemoTracker implements Tracker {
     })
   }
   async attachment(key: string, id: string): Promise<{ data: Uint8Array; type: string } | null> {
-    const a = key === `${this.prefixes[0]}-117` ? ART.find((x) => x.id === id) : undefined
+    const a = key.startsWith(`${this.prefixes[0]}-`) ? artOf(key).find((x) => x.id === id) : undefined
     return a ? { data: art(id)!, type: a.type } : null
   }
 

@@ -85,6 +85,7 @@ import {
 import { agyKeysFor, readAgyScreen } from "../../../../shared/agy-screen.mts";
 import { agentOf, AGENT_SHORT, FEATURES } from "../../../../shared/agent-kind.mts";
 import { failedExit } from "../../../../shared/exit.mts";
+import { SELF_ARCHIVED_LINE } from "../../../../shared/self-archive.mts";
 import { AgentTag, AgyModelSwitch, useAgents } from "./AgentBits";
 import {
   focus as focusTerm,
@@ -257,6 +258,18 @@ const TOOL: Record<string, { label: string; icon: React.ReactNode }> = {
 /** Tabs slide when one is moved, inserted or closed. */
 const TAB_MOVE = { type: "spring", stiffness: 560, damping: 40 } as const;
 
+/**
+ * Whether a press in a pane's header lands where a double-click maximizes the pane: a tab or the strip's empty
+ * space, never a button or a field. Menus and tooltips opened from the header are portals: React passes their
+ * events up through the header, but they are not inside it.
+ */
+function maxSpot(e: React.SyntheticEvent<HTMLElement>): boolean {
+  const t = e.target;
+  if (!(t instanceof Element) || !e.currentTarget.contains(t)) return false;
+  if (t.closest("button, a, input, textarea, select, [role=button], [role=menuitem], [contenteditable]")) return false;
+  return t === e.currentTarget || !!t.closest("[data-tabbar]");
+}
+
 function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
   const tool = isTool(pane.session) ? pane.session : null;
   const ext = useExtensions().panelOf(tool);
@@ -301,6 +314,9 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
   // The active tab stays in view when the strip scrolls: after a key steps or moves it, or a tab opens.
   // offsetLeft (the strip is its offset parent) ignores the transform of a tab that is still sliding.
   const strip = useRef<HTMLDivElement>(null);
+  // Whether the last two presses in the header were on a tab or the strip. A button that closes a tab or the pane
+  // moves what is under the pointer, so the second press of a quick double-click on it lands on a tab.
+  const presses = useRef<boolean[]>([]);
   useEffect(() => {
     const bar = strip.current;
     const tab = pane.session ? bar?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(pane.session)}"]`) : null;
@@ -322,7 +338,12 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
       ].join(" ")}
     >
       <header
-        onDoubleClick={() => a.toggleMax(pane.id)}
+        onPointerDownCapture={(e) => {
+          presses.current = [presses.current[presses.current.length - 1] ?? false, maxSpot(e)];
+        }}
+        onDoubleClick={(e) => {
+          if (presses.current.every(Boolean) && maxSpot(e)) a.toggleMax(pane.id);
+        }}
         className="relative flex h-9 shrink-0 items-center gap-0.5 px-1.5 select-none"
       >
         <div
@@ -888,7 +909,9 @@ function ChatPane({
           }
           agent={agent}
           exit={!running && failedExit(s.exit) ? s.exit : null}
+          endNote={s.archived && s.archivedBySelf ? SELF_ARCHIVED_LINE : null}
           foldLastTurn={running && !ask}
+          background={running && !ask && can.runInBackground ? s.id : null}
           tail={
             running &&
             !ask && (
@@ -897,6 +920,7 @@ function ChatPane({
                 word={live.working}
                 busy={busy}
                 onStop={() => key(s.id, "\x1b")}
+                session={can.runInBackground ? s.id : null}
               />
             )
           }

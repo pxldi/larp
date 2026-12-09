@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '@/lib/utils'
 import { type Look, LookContext, type Nav } from './parts'
-import { AccountsStep, AgentsStep, BoardsStep, DoneStep, ProjectsStep, SessionsStep } from './step-bodies'
+import { AccountsStep, AgentsStep, BoardsStep, DoneStep, ProjectsStep, SessionsStep, SidebarStep } from './step-bodies'
 import { markSetupDone, type StepId, STEPS } from './store'
 
 export function Steps({ look, start = 'agents', finish }: { look: Look; start?: StepId; finish: () => void }) {
@@ -40,14 +40,14 @@ export function Steps({ look, start = 'agents', finish }: { look: Look; start?: 
     back: at > 0 ? () => go(STEPS[at - 1].id) : undefined,
     next: () => (at < STEPS.length - 1 ? go(STEPS[at + 1].id) : done())
   }
-  const Body = { agents: AgentsStep, accounts: AccountsStep, projects: ProjectsStep, boards: BoardsStep, sessions: SessionsStep }[
+  const Body = { agents: AgentsStep, accounts: AccountsStep, projects: ProjectsStep, boards: BoardsStep, sessions: SessionsStep, sidebar: SidebarStep }[
     step as Exclude<StepId, 'done'>
   ]
   return (
     <LookContext.Provider value={look}>
       {/* A fixed height, so the blobs above stay put while the card grows and shrinks from step to step. */}
       <div ref={frame} data-setup className="no-drag h-[580px] w-[580px] max-w-[calc(100vw-40px)]">
-        <div className="mb-3.5 flex items-center justify-center gap-1">
+        <div className="mb-3.5 flex items-center justify-center">
           {STEPS.map((s, i) => {
             const on = s.id === step
             const past = i < at
@@ -57,7 +57,7 @@ export function Steps({ look, start = 'agents', finish }: { look: Look; start?: 
                 onClick={() => go(s.id)}
                 aria-current={on ? 'step' : undefined}
                 className={cn(
-                  'flex h-7 shrink-0 items-center gap-1.5 rounded-full border pr-3 pl-1.5 text-[11.5px] font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--ring)]',
+                  'flex h-7 shrink-0 items-center gap-1.5 rounded-full border pr-2.5 pl-1 text-[11.5px] font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--ring)]',
                   on ? 'border-line-strong bg-surface text-fg shadow-[var(--shadow-card)]' : 'border-transparent text-fg-3 hover:text-fg-2',
                   past && !on && 'text-fg-2'
                 )}

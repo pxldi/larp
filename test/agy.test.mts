@@ -273,7 +273,9 @@ test('daemon: an agy session gets its settings, its own --add-dir folder with ho
   assert.deepEqual(settings.trustedWorkspaces, [repo, at('--add-dir')])
   assert.match(settings.statusLine.command, /agy-line\.mts' '.*\.line\.json'$/)
   const agents = join(at('--add-dir'), '.agents')
-  assert.deepEqual(JSON.parse(readFileSync(join(agents, 'mcp_config.json'), 'utf8')), { mcpServers: { wusel: MCP } })
+  assert.deepEqual(JSON.parse(readFileSync(join(agents, 'mcp_config.json'), 'utf8')), {
+    mcpServers: { wusel: { ...MCP, env: { ...MCP.env, WUSEL_SESSION: s.id } } }
+  })
   const hooks = JSON.parse(readFileSync(join(agents, 'hooks.json'), 'utf8')).wusel
   assert.deepEqual(Object.keys(hooks), ['SessionStart', 'Stop', 'PreToolUse'])
   assert.match(hooks.Stop[0].command, /\.hooks\.jsonl'$/)

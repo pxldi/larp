@@ -5,9 +5,6 @@ import {
   Bot,
   ChevronRight,
   Network,
-  Armchair,
-  Columns3,
-  FileText,
   Columns2,
   Copy,
   Eye,
@@ -24,6 +21,7 @@ import {
   Trash2
 } from 'lucide-react'
 import { getPref, usePref } from '@/lib/prefs'
+import { adoptPanels, navItems, navTabs, useNavOn } from '@/lib/nav.mts'
 import { animate, AnimatePresence, motion, useMotionValue } from 'motion/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -154,6 +152,8 @@ export function App() {
   const [, tick] = useState(0)
   const layoutRef = useRef(layout)
   layoutRef.current = layout
+  /** The sessions as the last event left them, to tell a change from a repeat (a session that archived itself). */
+  const known = useRef<Record<string, Session>>({})
   const focusedRef = useRef(focused)
   focusedRef.current = focused
   const area = useRef<HTMLDivElement>(null)
@@ -229,11 +229,14 @@ export function App() {
 
   useEffect(() => {
     void Promise.all([window.wusel.boot(), window.ext.list().catch(() => [])]).then(([b, ext]) => {
+      // Before the panels show: a profile from before the sidebar switches keeps their entries.
+      adoptPanels(ext)
       setExtIds(ext)
       setTheme(b.theme)
       document.documentElement.classList.toggle('dark', resolveDark(b.theme))
       retheme()
       const map = Object.fromEntries(b.sessions.map((s) => [s.id, s]))
+      known.current = { ...map }
       setSessions(map)
       setOnline((o) => o ?? b.up)
       // Board, ticket and extension panels join the layout once; after that the layout is mine. Tabs of
@@ -258,13 +261,22 @@ export function App() {
       // The loading screen (intro/Arrival.tsx) waits for this before it lets the blobs fly home.
       dispatchEvent(new Event('wusel:booted'))
     })
-    const offS = window.wusel.onSession((s) =>
+    const offS = window.wusel.onSession((s) => {
+      const was = known.current[s.id]
+      known.current[s.id] = s
+      // It archived itself (archive_self) just now: say so, with a way back. Its pane stays open on the reply.
+      if (was && !was.archived && s.archived && s.archivedBySelf)
+        toast(`${s.name} archived itself`, {
+          duration: 10_000,
+          action: { label: 'Undo', onClick: () => void act('Could not unarchive', () => window.wusel.archive(s.id, false)) }
+        })
       setSessions((m) => {
         if (m[s.id]?.running && !s.running) dropTerm(s.id)
         return { ...m, [s.id]: s }
       })
-    )
+    })
     const offR = window.wusel.onRemoved((id) => {
+      delete known.current[id]
       dropTerm(id)
       setSessions(({ [id]: _, ...rest }) => rest)
       setLayout((l) => L.prune(l, (x) => L.ownerOf(x) !== id))
@@ -1115,24 +1127,19 @@ function OpenInTracker({ ticket }: { ticket: string }) {
   )
 }
 
-/** Boards, ticket and extension panels at the top of the list: a click brings them into view. */
+/** New session, then the boards, ticket, office and extension panels that are switched on (lib/nav.mts), at the top
+ * of the list: a click brings them into view. */
 function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<string>; onShow: (id: string) => void; onNew: () => void }) {
   const all = useBoards()
   const x = useExtensions()
-  // One board: "Board", as always. Several: each by its tracker's name.
-  const boards = all.trackers.length > 1 ? all.trackers : [null]
+  const isOn = useNavOn()
+  const facts = { boards: all.trackers.length }
   const items = [
-    { id: NEW, label: 'New session', icon: <Plus size={14} />, extra: 'drag anywhere', badge: 0 },
-    ...boards.map((t, i) => ({
-      id: t ? L.boardTab(t.id, i === 0) : L.BOARD,
-      label: t ? t.name : 'Board',
-      icon: <Columns3 size={14} />,
-      extra: null,
-      badge: 0
-    })),
-    { id: L.TICKET, label: 'Ticket', icon: <FileText size={14} />, extra: all.ticketBoard?.focusKey ?? null, badge: 0 },
-    { id: L.OFFICE, label: 'Office', icon: <Armchair size={14} />, extra: null, badge: 0 },
-    ...x.panels.map((p) => ({ id: extTab(p.id), label: p.label, icon: <p.Icon size={14} />, extra: null, badge: x.unread[p.id] ?? 0 }))
+    { id: NEW, label: 'New session', icon: <Plus size={14} />, badge: 0 },
+    ...navItems(x.panels)
+      .filter((n) => isOn(n, facts))
+      // One board: "Board", as always. Several: each by its tracker's name.
+      .flatMap((n) => navTabs(n, all.trackers).map(({ tab, label }) => ({ id: tab, label, icon: <n.Icon size={14} />, badge: x.unread[n.id] ?? 0 })))
   ]
   return (
     <div className="mb-2 border-b border-line/70 pb-2">

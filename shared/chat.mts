@@ -1,12 +1,15 @@
 // The session chat as rows: runs of tool calls folded into one line, subagents as cards, the plan under the
 // newest message of its turn. Pure, so the rules can be tested without a renderer.
 import { diffLines } from 'diff'
+import { backgroundId } from './background.mts'
 import type { TranscriptItem } from './protocol.ts'
 import { TaskList, type Task } from './tasks.mts'
 import { toolPhraseInline } from './tool-phrases.mts'
 
 export type CallData = {
   id: string
+  /** When Claude made the call (the transcript's time of its message). */
+  at?: string
   name: string
   tool: string
   summary: string
@@ -82,7 +85,7 @@ export function chatRows(
     }
     if (it.k === 'result') tasks.add([it])
     if (it.k === 'tool') {
-      const call: CallData = { id: it.id, name: it.name, tool: it.tool, summary: it.summary, args: it.args }
+      const call: CallData = { id: it.id, at: it.at, name: it.name, tool: it.tool, summary: it.summary, args: it.args }
       calls.set(it.id, call)
       const last = out[out.length - 1]
       if (it.tool === 'AskUserQuestion') out.push({ k: 'ask', id: it.id, call })
@@ -94,7 +97,7 @@ export function chatRows(
     } else if (it.k === 'result') {
       const c = calls.get(it.id)
       // A background agent's launch receipt is not its result; that comes later as a notification.
-      if (c && isAgent(c.tool) && /^Async agent launched/.test(it.text)) c.launched = true
+      if (c && isAgent(c.tool) && backgroundId(it, c.tool)) c.launched = true
       else if (c) c.result = { ok: it.ok, text: it.text, images: it.images }
       if (it.images) images.push(...it.images)
     } else if (it.k === 'user' && it.text.trimStart().startsWith('<task-notification>')) {
@@ -130,12 +133,18 @@ export function chatRows(
     else if (it.k === 'agent') agents.set(it.toolUseId, it)
   }
   flush(true)
-  let turnStart = 0
-  for (let i = out.length - 1; i >= 0; i--)
-    if (out[i].k === 'user') {
-      turnStart = i
-      break
-    }
+  // The row of the turn Claude is in: its prompt, or the notification that woke it. After a finished turn none is.
+  const turn = currentTurn(items)
+  const first = items[turn.start]
+  let turnStart = first ? out.findIndex((r) => r.id === first.id) : turn.from > 0 ? out.length : -1
+  if (turnStart < 0) {
+    turnStart = 0
+    for (let i = out.length - 1; i >= 0; i--)
+      if (out[i].k === 'user') {
+        turnStart = i
+        break
+      }
+  }
   return { rows: out, images, agents, turnStart }
 }
 
@@ -265,6 +274,71 @@ export function summaryText(s: RunSummary): string {
   if (s.more) parts.push(`and ${plural(s.more, 'more action')}`)
   if (s.failed) parts.push(`${s.failed} failed`)
   return parts.join(', ')
+}
+
+/** Settings typed through the composer menus, and /compact: local commands, they never start a turn. */
+const SETTING = /^\/(model|effort|fast|autocompact|compact)\b/
+/** What Claude Code writes when the user stops a turn. It writes no turn_duration for such a turn. */
+const INTERRUPT = /^\[Request interrupted by user/
+
+export type CurrentTurn = {
+  /** The item that began the turn Claude is in, or -1 when the transcript has not got it yet. */
+  start: number
+  /** The turn's first item: `start`, else the item after the last turn end (0 without one). */
+  from: number
+  /** When the last turn ended, when the transcript has no start after it (the new turn's record is still on its way). */
+  endedAt: string | null
+}
+
+/**
+ * The turn Claude is in, from the transcript. A typed prompt always starts a turn. A message Claude Code puts in by
+ * itself (a `<task-notification>` when a background task or agent finishes, a `<scheduled-task>`) starts one only
+ * after the last turn ended: after its `turn` record, an interrupt or Claude's reply. Right after a tool call or its
+ * result it was handed over mid-turn, and the turn goes on.
+ */
+export function currentTurn(items: TranscriptItem[]): CurrentTurn {
+  let start = -1
+  let from = 0
+  let endedAt: string | null = null
+  // The newest item that tells where the conversation stands: a prompt, Claude's text, or a call.
+  let last: 'none' | 'user' | 'assistant' | 'call' = 'none'
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i]
+    if (it.k === 'turn' || (it.k === 'user' && INTERRUPT.test(it.text))) {
+      start = -1
+      from = i + 1
+      endedAt = it.at
+      last = 'none'
+    } else if (it.k === 'assistant') last = 'assistant'
+    else if (it.k === 'tool' || it.k === 'result') last = 'call'
+    else if (it.k === 'user' && !SETTING.test(it.text)) {
+      // A message Claude Code put in right after another one, before Claude answered, joins that one's turn.
+      const tagged = it.text.trimStart().startsWith('<')
+      if (!tagged || start === -1 || last === 'assistant') {
+        start = i
+        from = i
+        endedAt = null
+      }
+      last = 'user'
+    }
+  }
+  return { start, from, endedAt }
+}
+
+/** No turn runs this long: a start further back belongs to an earlier one. */
+const MAX_TURN = 6 * 3_600_000
+
+/**
+ * When the turn Claude works on began, in ms, as Claude Code's own counter counts. `since` is when this app saw the
+ * work start; it stands in while the transcript lacks the turn's first record.
+ */
+export function turnStartTime(items: TranscriptItem[], since: number, now: number): number {
+  const turn = currentTurn(items)
+  const at = turn.start >= 0 ? Date.parse(items[turn.start].at) : NaN
+  if (at <= now && now - at < MAX_TURN) return at
+  // The new turn began after the last one ended, so `since` from before that end is stale.
+  const ended = turn.start < 0 && turn.endedAt ? Date.parse(turn.endedAt) : NaN
+  return ended <= now ? Math.max(since, ended) : since
 }
 
 /**
