@@ -25,11 +25,14 @@ let partition: WebSession | null = null
 
 /**
  * App shortcuts that must work while a page has the keyboard (the page's own webContents gets them, the app's
- * page never does): the side panel views, the palette, a new session, Settings. Sent to the renderer to replay.
- * Ctrl+Q and the zoom keys go to main's own handler instead.
+ * page never does): the side panel views, the palette, a new session, Settings, and the tab keys (Ctrl+PageUp/Down
+ * with or without Shift, Alt+Shift+arrows). Sent to the renderer to replay. Ctrl+Q and the zoom keys go to main's
+ * own handler instead.
  */
 const FORWARD = (i: Electron.Input): boolean =>
-  i.control && !i.alt && !i.meta && (i.shift ? ['KeyD', 'KeyB', 'KeyF', 'KeyW'].includes(i.code) : ['Backquote', 'KeyK', 'KeyN', 'Comma'].includes(i.code))
+  (i.control && !i.alt && !i.meta && (i.code === 'PageUp' || i.code === 'PageDown')) ||
+  (i.alt && i.shift && !i.control && !i.meta && i.code.startsWith('Arrow')) ||
+  (i.control && !i.alt && !i.meta && (i.shift ? ['KeyD', 'KeyB', 'KeyF', 'KeyW'].includes(i.code) : ['Backquote', 'KeyK', 'KeyN', 'Comma'].includes(i.code)))
 
 function ses(): WebSession {
   if (partition) return partition
@@ -143,9 +146,9 @@ function create(id: string, sessionId: string, bg: string): Page {
     const nav =
       (i.control && i.code === 'KeyR') || i.code === 'F5'
         ? 'reload'
-        : i.alt && i.code === 'ArrowLeft'
+        : i.alt && !i.shift && i.code === 'ArrowLeft'
           ? 'back'
-          : i.alt && i.code === 'ArrowRight'
+          : i.alt && !i.shift && i.code === 'ArrowRight'
             ? 'forward'
             : null
     if (nav) {
@@ -160,7 +163,7 @@ function create(id: string, sessionId: string, bg: string): Page {
     } else if (FORWARD(i)) {
       e.preventDefault()
       win()?.webContents.focus()
-      notify(p, 'page:key', { code: i.code, key: i.key, ctrl: i.control, shift: i.shift })
+      notify(p, 'page:key', { code: i.code, key: i.key, ctrl: i.control, shift: i.shift, alt: i.alt })
     }
   })
   wc.on('context-menu', (_e, m) => {

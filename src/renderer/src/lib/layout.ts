@@ -120,8 +120,12 @@ export function setStrip(root: Node, paneId: string, strip: number): Node {
   return replace(root, paneId, (p) => ({ ...(p as Pane), strip }))!
 }
 
-/** Show `session` in a pane: add it as a tab (taking it out of any other pane) and make it active. */
-export function setSession(root: Node, paneId: string, session: string | null): Node {
+/**
+ * Show `session` in a pane: add it as a tab (taking it out of any other pane) and make it active. A tab new to
+ * the pane goes at the end, or right after `after` when that is one of the pane's tabs: a tab opened from
+ * another one sits next to it, as in a browser. A tab the pane already has stays where it is.
+ */
+export function setSession(root: Node, paneId: string, session: string | null, after?: string | null): Node {
   let r = root
   if (session) {
     const other = paneOf(r, session)
@@ -129,9 +133,43 @@ export function setSession(root: Node, paneId: string, session: string | null): 
   }
   return replace(r, paneId, (n) => {
     const p = n as Pane
-    const tabs = session && !p.tabs.includes(session) ? [...p.tabs, session] : p.tabs
+    if (!session || p.tabs.includes(session)) return { ...p, session }
+    const i = after ? p.tabs.indexOf(after) : -1
+    const tabs = i < 0 ? [...p.tabs, session] : [...p.tabs.slice(0, i + 1), session, ...p.tabs.slice(i + 1)]
     return { ...p, tabs, session }
   })!
+}
+
+/** Open `session` in a pane from that pane's current tab: right after it, or where it already is. */
+export function openNext(root: Node, paneId: string, session: string): Node {
+  return setSession(root, paneId, session, findPane(root, paneId)?.session)
+}
+
+/** The tab `by` places from the active one (wrapping around) becomes active. */
+export function stepTab(root: Node, paneId: string, by: number): Node {
+  const p = findPane(root, paneId)
+  if (!p || p.tabs.length < 2) return root
+  const i = Math.max(0, p.tabs.indexOf(p.session ?? ''))
+  const n = p.tabs.length
+  return setSession(root, paneId, p.tabs[(((i + by) % n) + n) % n])
+}
+
+/** Move the active tab one place left (-1) or right (1); at either end it stays. */
+export function shiftTab(root: Node, paneId: string, by: -1 | 1): Node {
+  const p = findPane(root, paneId)
+  const i = p?.session ? p.tabs.indexOf(p.session) : -1
+  if (!p || i < 0 || i + by < 0 || i + by >= p.tabs.length) return root
+  return moveTab(root, paneId, p.session!, i + by)
+}
+
+/**
+ * Move the active tab of `from` into `to`, right after the tab active there, and make it active. A pane the
+ * move empties closes, as when its last tab is dragged away.
+ */
+export function tabToPane(root: Node, from: string, to: string): Node {
+  const p = findPane(root, from)
+  if (!p?.session || from === to || !findPane(root, to)) return root
+  return openNext(root, to, p.session)
 }
 
 /** Close a tab; the neighbour becomes active. An emptied pane closes when `dropEmpty` and it is not the last. */
@@ -193,19 +231,24 @@ export function prune(root: Node, exists: (session: string) => boolean): Node {
   return r
 }
 
-/** Show a session: activate its tab where it already is, else open it as a tab in the focused pane. */
-export function open(root: Node, session: string, focused: string | null): { root: Node; pane: string } {
+/**
+ * Show a session: activate its tab where it already is, else open it as a tab in the focused pane. `from` is
+ * the pane whose content asked for it (a helper opened from its lead's chat): a new tab in that pane goes right
+ * after its current tab. Without it (the sidebar, the palette) a new tab goes at the end.
+ */
+export function open(root: Node, session: string, focused: string | null, from: string | null = null): { root: Node; pane: string } {
   const shown = paneOf(root, session)
   if (shown) return { root: setSession(root, shown.id, session), pane: shown.id }
   const here = focused ? findPane(root, focused) : undefined
+  const put = (p: Pane): Node => (p.id === from ? openNext(root, p.id, session) : setSession(root, p.id, session))
   // A session goes where sessions are, not into the board's panes; board panes go where I am.
   const forSessions = (p: Pane): boolean => !p.tabs.some(isTool)
   if (isTool(session) || (here && forSessions(here))) {
     const target = here ?? panes(root)[0]
-    return { root: setSession(root, target.id, session), pane: target.id }
+    return { root: put(target), pane: target.id }
   }
   const other = panes(root).find((p) => forSessions(p) && p.tabs.length) ?? panes(root).find(forSessions)
-  if (other) return { root: setSession(root, other.id, session), pane: other.id }
+  if (other) return { root: put(other), pane: other.id }
   const r = split(root, (here ?? panes(root)[0]).id, 'right', session)
   return { root: r.root, pane: r.pane.id }
 }

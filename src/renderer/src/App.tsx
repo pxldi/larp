@@ -63,6 +63,7 @@ import {
   ContextMenuTrigger
 } from '@/components/ui/context-menu'
 import * as L from '@/lib/layout'
+import { KEYS } from '@/lib/shortcuts'
 import { Hint, Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { reveal } from '@/lib/reveal'
 import { type TicketInfo, TicketContext } from '@/lib/tickets'
@@ -198,9 +199,12 @@ export function App() {
       return next
     })
 
-  /** Show a session in the layout (split next to the focused pane when that one is taken). */
-  const show = useCallback((id: string) => {
-    const r = L.open(layoutRef.current, id, focusedRef.current)
+  /**
+   * Show a session in the layout (split next to the focused pane when that one is taken). `from`: the pane whose
+   * content asked for it, so a new tab there opens right after its current one.
+   */
+  const show = useCallback((id: string, from: string | null = null) => {
+    const r = L.open(layoutRef.current, id, focusedRef.current, from)
     setLayout(r.root)
     setFocused(r.pane)
     setMaximized((m) => (m && m !== r.pane ? null : m))
@@ -271,7 +275,7 @@ export function App() {
       if (!up) wasDown = true
       else if (wasDown) location.reload()
     })
-    const offF = window.wusel.onFocus(show)
+    const offF = window.wusel.onFocus((id) => show(id))
     void window.wusel.repos().then(setRepos)
     // The settings changed the project folders.
     const onRoots = (): void => void window.wusel.repos().then(setRepos)
@@ -437,13 +441,51 @@ export function App() {
     isPopped: (id) => !!L.paneOf(layout, L.sideTab(id)),
     stop: (id) => void act('Could not stop', () => window.wusel.kill(id)),
     resume: (id) => void act('Could not resume', () => window.wusel.resume(id, 120, 34)),
-    show
+    show: (id, from) => show(id, from)
   }
 
-  // Ctrl+N new · Ctrl+B sidebar · Ctrl+Enter maximize · Ctrl+Shift+W close pane · Alt+←→↑↓ move focus
+  // Every key here is listed in lib/shortcuts.ts (Settings → Keyboard shortcuts).
   useEffect(() => {
+    /** The pane next to the focused one in a direction, by where the panes are on screen. */
+    const neighbour = (key: string): string | null => {
+      const cur = focusedRef.current && document.querySelector(`[data-pane="${focusedRef.current}"]`)
+      if (!cur) return null
+      const c = cur.getBoundingClientRect()
+      const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key] ?? [0, 0]
+      let best: { id: string; d: number } | null = null
+      for (const el of document.querySelectorAll<HTMLElement>('[data-pane]')) {
+        if (el === cur) continue
+        const r = el.getBoundingClientRect()
+        const vx = r.left + r.width / 2 - (c.left + c.width / 2)
+        const vy = r.top + r.height / 2 - (c.top + c.height / 2)
+        const along = vx * dx + vy * dy
+        if (along <= 0) continue
+        const d = along + Math.abs(vx * dy + vy * dx) * 2
+        if (!best || d < best.d) best = { id: el.dataset.pane!, d }
+      }
+      return best?.id ?? null
+    }
     const h = (e: KeyboardEvent): void => {
       const k = e.key.toLowerCase()
+      // Tab keys. Like the side panel keys, they stop here, in the capture phase, so they work from the composer
+      // and from a focused terminal, which never sees them.
+      const page = e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 'PageUp' || e.key === 'PageDown')
+      const toPane = e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.startsWith('Arrow')
+      if ((page || toPane) && focusedRef.current) {
+        e.preventDefault()
+        e.stopPropagation()
+        const pane = focusedRef.current
+        if (page) {
+          const by = e.key === 'PageUp' ? -1 : 1
+          setLayout((l) => (e.shiftKey ? L.shiftTab(l, pane, by) : L.stepTab(l, pane, by)))
+          return
+        }
+        const to = neighbour(e.key)
+        if (!to || !L.findPane(layoutRef.current, pane)?.session) return
+        setLayout((l) => L.tabToPane(l, pane, to))
+        setFocused(to)
+        return
+      }
       // Side panel views. Matched on e.code: Backquote is a dead key on German layouts, and Shift changes e.key.
       // This listener runs in the capture phase, so a focused terminal never sees these keys.
       const view = e.ctrlKey && !e.altKey && !e.metaKey
@@ -485,14 +527,16 @@ export function App() {
       } else if (e.ctrlKey && e.key === 'Tab' && focusedRef.current) {
         const p = L.findPane(layoutRef.current, focusedRef.current)
         if (!p || p.tabs.length < 2) return
+        // Stopped here too: a focused terminal would also send a tab to its session.
         e.preventDefault()
-        const i = p.tabs.indexOf(p.session ?? '')
-        const next = p.tabs[(i + (e.shiftKey ? p.tabs.length - 1 : 1)) % p.tabs.length]
-        setLayout((l) => L.setSession(l, p.id, next))
+        e.stopPropagation()
+        setLayout((l) => L.stepTab(l, p.id, e.shiftKey ? -1 : 1))
       } else if (e.ctrlKey && !e.shiftKey && k === 'w' && focusedRef.current) {
         const p = L.findPane(layoutRef.current, focusedRef.current)
         if (!p?.session) return
+        // Stopped here too: a focused terminal would also send ^W (delete a word) to its session.
         e.preventDefault()
+        e.stopPropagation()
         setLayout((l) => L.removeTab(l, p.id, p.session!, true))
       } else if (e.ctrlKey && (e.key === '\\' || e.code === 'Backslash') && focusedRef.current) {
         e.preventDefault()
@@ -507,24 +551,13 @@ export function App() {
       } else if (e.ctrlKey && e.shiftKey && k === 'w' && focusedRef.current) {
         e.preventDefault()
         setLayout((l) => L.close(l, focusedRef.current!))
-      } else if (e.altKey && e.key.startsWith('Arrow')) {
-        const cur = focusedRef.current && document.querySelector(`[data-pane="${focusedRef.current}"]`)
-        if (!cur) return
+      } else if (e.altKey && !e.shiftKey && e.key.startsWith('Arrow')) {
+        if (!focusedRef.current) return
+        // Stopped here too: a focused terminal would also move its cursor a word.
         e.preventDefault()
-        const c = cur.getBoundingClientRect()
-        const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key] ?? [0, 0]
-        let best: { id: string; d: number } | null = null
-        for (const el of document.querySelectorAll<HTMLElement>('[data-pane]')) {
-          if (el === cur) continue
-          const r = el.getBoundingClientRect()
-          const vx = r.left + r.width / 2 - (c.left + c.width / 2)
-          const vy = r.top + r.height / 2 - (c.top + c.height / 2)
-          const along = vx * dx + vy * dy
-          if (along <= 0) continue
-          const d = along + Math.abs(vx * dy + vy * dx) * 2
-          if (!best || d < best.d) best = { id: el.dataset.pane!, d }
-        }
-        if (best) setFocused(best.id)
+        e.stopPropagation()
+        const to = neighbour(e.key)
+        if (to) setFocused(to)
       }
     }
     window.addEventListener('keydown', h, true)
@@ -810,9 +843,10 @@ export function App() {
       onShowTicket={(origin) => {
         // The ticket tab comes forward where it is; without one it opens as a tab where the click came from.
         const cur = layoutRef.current
+        // A new tab where the click came from goes right after the tab it came from.
         const where = L.paneOf(cur, L.TICKET)
         const target = where ?? (origin ? L.findPane(cur, origin) : undefined) ?? L.paneOf(cur, L.BOARD) ?? L.panes(cur)[0]
-        setLayout((l) => L.setSession(l, target.id, L.TICKET))
+        setLayout((l) => (target.id === origin ? L.openNext(l, target.id, L.TICKET) : L.setSession(l, target.id, L.TICKET)))
       }}
       onOpenTicketTab={(key, origin) => {
         const id = `${L.TICKET_TAB}${key}`
@@ -823,7 +857,7 @@ export function App() {
           L.paneOf(cur, L.TICKET) ??
           (focusedRef.current ? L.findPane(cur, focusedRef.current) : undefined) ??
           L.panes(cur)[0]
-        setLayout((l) => L.setSession(l, target.id, id))
+        setLayout((l) => (target.id === origin ? L.openNext(l, target.id, id) : L.setSession(l, target.id, id)))
       }}
       onNewSession={(key, epic) => {
         setStartFor({ key, epic })
@@ -857,13 +891,13 @@ export function App() {
           (origin ? L.findPane(cur, origin) : undefined) ??
           (focusedRef.current ? L.findPane(cur, focusedRef.current) : undefined) ??
           L.panes(cur)[0]
-        setLayout((l) => L.setSession(l, target.id, id))
+        setLayout((l) => (target.id === origin ? L.openNext(l, target.id, id) : L.setSession(l, target.id, id)))
         setFocused(target.id)
       }}
     >
     <div className="flex h-full flex-col">
       <header className="drag-region flex h-9 shrink-0 items-center gap-2 pr-2.5 pl-3">
-        <Hint label="Sidebar" keys={['Ctrl', 'B']} side="bottom">
+        <Hint label="Sidebar" keys={KEYS.sidebar} side="bottom">
           <button
             onClick={() => setRail((r) => !r)}
             aria-label="Sidebar"
@@ -878,7 +912,7 @@ export function App() {
         </span>
         {online === false && <span className="text-[11.5px] font-medium text-[var(--bad-text)]">· daemon offline</span>}
         <div className="no-drag ml-auto flex items-center gap-1.5">
-          <Hint label="Settings" keys={['Ctrl', ',']} side="bottom">
+          <Hint label="Settings" keys={KEYS.settings} side="bottom">
             <button
               onClick={() => openSettings()}
               aria-label="Settings"
@@ -964,6 +998,13 @@ export function App() {
         onSidebar={() => setRail((r) => !r)}
         onMaximize={() => focused && setMaximized((m) => (m === focused ? null : focused))}
         onClosePane={() => focused && setLayout((l) => L.close(l, focused))}
+        onSplit={(side) => {
+          if (!focused) return
+          const r = L.split(layoutRef.current, focused, side, null)
+          setLayout(r.root)
+          setFocused(r.pane.id)
+        }}
+        onCloseTab={focused && focusedTab ? () => setLayout((l) => L.removeTab(l, focused, focusedTab, true)) : null}
         session={focusedSession}
         onEndSession={(s) => endSession(s)}
         onResume={(id) => actions.resume(id)}
@@ -1095,7 +1136,7 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
   return (
     <div className="mb-2 border-b border-line/70 pb-2">
       {items.map((it) => (
-        <Hint key={it.id} label={rail ? it.label : null} keys={it.id === NEW ? ['Ctrl', 'N'] : undefined} side="right">
+        <Hint key={it.id} label={rail ? it.label : null} keys={it.id === NEW ? KEYS.newSession : undefined} side="right">
         <button
           aria-label={rail ? it.label : undefined}
           onClick={() => !justDragged() && (it.id === NEW ? onNew() : onShow(it.id))}

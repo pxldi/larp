@@ -5,11 +5,12 @@ import { Seg } from '@/components/ComposerMenus'
 import { type Pref, type PrefKey, setPref, usePref } from '@/lib/prefs'
 import { cn } from '@/lib/utils'
 
-/** A titled block of settings rows. */
-export function Group({ title, children, className }: { title?: string; children: ReactNode; className?: string }) {
+/** A titled block of settings rows; `text` says more about the block, under its title. */
+export function Group({ title, text, children, className }: { title?: string; text?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={cn('mt-6 first:mt-0', className)}>
-      {title && <h3 className="mb-1.5 text-[11.5px] font-medium text-fg-3">{title}</h3>}
+      {title && <h3 className={cn('text-[11.5px] font-medium text-fg-3', text ? 'mb-0.5' : 'mb-1.5')}>{title}</h3>}
+      {text && <p className="mb-1.5 text-[11.5px] leading-relaxed text-fg-3/80">{text}</p>}
       <div className="divide-y divide-line rounded-xl border border-line bg-surface">{children}</div>
     </section>
   )

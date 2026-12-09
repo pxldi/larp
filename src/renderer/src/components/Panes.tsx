@@ -150,8 +150,11 @@ export interface PaneActions {
   sessionMenu: (s: Session) => React.ReactNode;
   stop: (session: string) => void;
   resume: (session: string) => void;
-  /** Bring a session into view (as a click in the list does). */
-  show: (session: string) => void;
+  /**
+   * Bring a session into view (as a click in the list does). `from`: the pane whose content asked, so a new tab
+   * there opens right after its current one.
+   */
+  show: (session: string, from?: string) => void;
   /** Move a session's side panel into a pane of its own, or back next to its chat. */
   popOut: (session: string) => void;
   popIn: (session: string) => void;
@@ -272,9 +275,12 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
   const popped = !!s && a.isPopped(s.id);
   const docked = !!s && !!side?.open && !popped;
   const sideOwner = tool && isSideTab(tool) ? a.sessions[ownerOf(tool)] : undefined;
+  // What this pane's content opens (a helper from its lead, a session from the office) is a tab opened from
+  // the current one.
+  const here: PaneActions = { ...a, show: (id) => a.show(id, pane.id) };
   const ctx: SideCtx = {
     sessions: a.sessions,
-    show: a.show,
+    show: here.show,
     paneTerminal: view === "terminal",
     toPaneTerminal: s
       ? () => {
@@ -292,6 +298,18 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
   useEffect(() => {
     if (focused && s && running && view === "terminal") focusTerm(s.id);
   }, [focused, s?.id, running, view]);
+  // The active tab stays in view when the strip scrolls: after a key steps or moves it, or a tab opens.
+  // offsetLeft (the strip is its offset parent) ignores the transform of a tab that is still sliding.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = strip.current;
+    const tab = pane.session ? bar?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(pane.session)}"]`) : null;
+    if (!bar || !tab) return;
+    const left = tab.offsetLeft;
+    const right = left + tab.offsetWidth;
+    if (left < bar.scrollLeft) bar.scrollLeft = left;
+    else if (right > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = right - bar.clientWidth;
+  }, [pane.session, pane.tabs]);
 
   return (
     <section
@@ -308,18 +326,26 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
         className="relative flex h-9 shrink-0 items-center gap-0.5 px-1.5 select-none"
       >
         <div
+          ref={strip}
           data-tabbar
-          className="flex min-w-0 flex-1 items-center gap-0.5 self-stretch overflow-x-auto [scrollbar-width:none]"
+          className="relative flex min-w-0 flex-1 items-center gap-0.5 self-stretch overflow-x-auto [scrollbar-width:none]"
         >
           {pane.tabs.map((id) => (
             <TabFor key={id} id={id} pane={pane} a={a} />
           ))}
         </div>
+        {/* The pane's buttons have a place of their own at the end of the strip, so no tab ever sits under them;
+            the strip scrolls before it reaches them. The place is as wide as the most buttons any tab of the pane
+            brings, so switching tabs does not resize the tabs. */}
         <div
+          data-pane-tools
+          style={{ minWidth: toolsWidth(pane, a, pane.view ?? defaultView) }}
           className={[
-            "absolute top-1 right-1.5 flex items-center gap-0.5 bg-gradient-to-l from-surface from-70% to-transparent pl-6 opacity-0 transition-opacity group-hover/pane:opacity-100",
+            "flex h-6 shrink-0 items-center justify-end gap-0.5 pl-1 transition-opacity",
             a.only ? "hidden" : "",
-            docked ? "opacity-100" : "",
+            docked
+              ? "opacity-100"
+              : "opacity-0 group-hover/pane:opacity-100 focus-within:opacity-100",
           ].join(" ")}
         >
           {s && (
@@ -370,7 +396,7 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
       {/* Its own container, so the chat's container queries measure the chat, not chat plus panel. */}
       <div className="@container/pane relative min-h-0 min-w-0 flex-1">
         {sideOwner ? (
-          <PoppedPanel s={sideOwner} ctx={{ sessions: a.sessions, show: a.show, paneTerminal: false }} onPopIn={() => a.popIn(sideOwner.id)} />
+          <PoppedPanel s={sideOwner} ctx={{ sessions: a.sessions, show: here.show, paneTerminal: false }} onPopIn={() => a.popIn(sideOwner.id)} />
         ) : tool && isSideTab(tool) ? (
           <div className="grid h-full place-items-center text-[12.5px] text-fg-3">That session is gone.</div>
         ) : tool && isBoardTab(tool) ? (
@@ -378,7 +404,7 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
         ) : tool === TICKET ? (
           <TicketPane />
         ) : tool === OFFICE ? (
-          <Office sessions={a.sessions} online={a.online} onOpen={a.show} />
+          <Office sessions={a.sessions} online={a.online} onOpen={here.show} />
         ) : ext ? (
           <ExtensionPane ext={ext} />
         ) : tool && isTicketTab(tool) ? (
@@ -386,7 +412,7 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
         ) : tool && isPage(tool) ? (
           <PagePane url={tool.slice(PAGE.length)} />
         ) : s && view === "crew" ? (
-          <CrewView lead={s} a={a} />
+          <CrewView lead={s} a={here} />
         ) : s && view === "chat" ? (
           <ChatPane
             pane={pane}
@@ -394,7 +420,7 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
             running={running}
             focused={focused}
             host={host}
-            a={a}
+            a={here}
           />
         ) : s && running ? (
           <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" />
@@ -421,6 +447,18 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
       </div>
     </section>
   );
+}
+
+/** Room for the pane's buttons: maximize and close, plus the side panel, crew and chat view buttons its tabs bring. */
+function toolsWidth(pane: Pane, a: PaneActions, view: View): number {
+  const sessions = pane.tabs.map((t) => a.sessions[t]).filter(Boolean);
+  const n =
+    2 +
+    (sessions.length ? 1 : 0) +
+    (sessions.some((x) => x.kind === "orchestrator") ? 1 : 0) +
+    (sessions.length && view === "terminal" ? 1 : 0);
+  // size-6 buttons, gap-0.5 between them, pl-1 before them.
+  return n * 24 + (n - 1) * 2 + 4;
 }
 
 const draftKey = (id: string): string => `wusel.draft.${id}`;
@@ -1557,7 +1595,7 @@ function Tab({
       <Hint label={title} side="bottom">
       <ContextMenuTrigger asChild>
         <motion.div
-          data-tab
+          data-tab={id}
           layout="position"
           transition={TAB_MOVE}
           onPointerDown={(e) =>

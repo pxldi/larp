@@ -192,5 +192,5 @@ export interface PagesApi {
   /** Ctrl+L in the page: focus the address bar. */
   onAddress(cb: (id: string) => void): () => void
   /** An app shortcut typed while the page had the keyboard. */
-  onKey(cb: (id: string, k: { code: string; key: string; ctrl: boolean; shift: boolean }) => void): () => void
+  onKey(cb: (id: string, k: { code: string; key: string; ctrl: boolean; shift: boolean; alt?: boolean }) => void): () => void
 }

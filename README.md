@@ -50,8 +50,10 @@ you see is its transcript (markdown, diffs, tool calls, images) plus what only t
 - Change status, assignee and sub-tasks from the ticket pane. Jira and Confluence links open as tabs in
   the app, never in the browser.
 
-**Around it.** Ctrl+K searches sessions, commands and every prompt and answer; images pasted or dropped
-into the chat box go to Claude Code as files, and images in a conversation open in a viewer. Plan usage
+**Around it.** Ctrl+K searches sessions, commands and every prompt and answer, and Settings → Keyboard
+shortcuts lists every key (Ctrl+PageUp/PageDown step through a pane's tabs, Ctrl+Shift+PageUp/PageDown and
+Alt+Shift+arrows move one). Images pasted or dropped into the chat box go to Claude Code as files, and
+images in a conversation open in a viewer. Plan usage
 sits at the bottom of the sidebar, one row per account with the limit closest to running out; hover it for
 all the limits its plan has. Light, dark, or whatever the system uses.
 
