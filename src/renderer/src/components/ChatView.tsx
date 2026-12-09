@@ -22,6 +22,8 @@ import { isHelperNote, withoutBrief } from '../../../../shared/subsessions.mts'
 import { toolPhrase } from '../../../../shared/tool-phrases.mts'
 import { useTranscript, useTranscriptLoaded } from '@/lib/transcripts'
 import { FreshRows } from '@/lib/fresh.mts'
+import type { ExitInfo } from '../../../../shared/protocol'
+import { ExitReport } from './ExitReport'
 import { AgentCard } from './AgentCard'
 import { openImage, Thumb } from './ImageViewer'
 import { ActivityLoader, MiniLoader, type ActivityKind } from './Activity'
@@ -610,7 +612,8 @@ export function ChatView({
   nested,
   tasks,
   tail,
-  foldLastTurn = false
+  foldLastTurn = false,
+  exit
 }: {
   id: string
   /** A helper's brief from its lead, shown at the top (its own first prompt row then goes). */
@@ -630,6 +633,8 @@ export function ChatView({
   tail?: React.ReactNode
   /** The tail draws the turn the transcript ends with (its done tick), so that row is left out here. */
   foldLastTurn?: boolean
+  /** The CLI exited on its own with a failure: its code and last terminal lines end the chat. */
+  exit?: ExitInfo | null
 }) {
   const all = useTranscript(id)
   const loaded = useTranscriptLoaded(id)
@@ -745,7 +750,7 @@ export function ChatView({
         >
           <div className="mx-auto max-w-[760px] space-y-3">
             {brief && <Brief text={brief.text} lead={brief.lead} onLead={brief.onLead} />}
-            {list.length === 0 && !pending && (
+            {list.length === 0 && !pending && !exit && (
               <p className="flex items-center justify-center gap-2 pt-6 text-[12px] text-fg-3">
                 {starting && <MiniLoader size={12} color="var(--muted)" />}
                 {starting ? `Starting ${AGENT_NAMES[agent]} …` : 'Nothing yet'}
@@ -831,6 +836,7 @@ export function ChatView({
               </div>
             )}
             {tail}
+            {exit && <ExitReport exit={exit} agent={agent} />}
           </div>
         </div>
         <JumpToEnd show={below} working={working} kind={currentKind(items)} onJump={jump} />

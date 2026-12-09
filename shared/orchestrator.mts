@@ -4,6 +4,7 @@
 // commands, the queue's rules and the roster ("crew") an orchestrator gets back after a compaction.
 import type { Session } from './protocol.ts'
 import { cleanReport, NOTE_PREFIX } from './subsessions.mts'
+import { errorLine, exitHeadline, failedExit } from './exit.mts'
 
 export type Kind = 'plain' | 'orchestrator' | 'helper'
 
@@ -360,13 +361,15 @@ export function toStart<S extends Pick<Session, 'id' | 'createdAt' | 'running' |
 
 // ---- Roster ------------------------------------------------------------------------------------------------
 
-export type CrewState = 'queued' | 'working' | 'asking' | 'attention' | 'reported' | 'verified' | 'archived' | 'stopped'
+export type CrewState = 'queued' | 'working' | 'asking' | 'attention' | 'reported' | 'verified' | 'archived' | 'stopped' | 'failed'
 
 export function crewState(s: Session): CrewState {
   if (s.archived) return 'archived'
   if (s.verified) return 'verified'
   if (s.queued) return 'queued'
   if (s.asking && !s.asking.answer) return 'asking'
+  // Its process ended on its own with an error (or right after its start): no report is coming.
+  if (!s.running && failedExit(s.exit)) return 'failed'
   if (!s.running) return s.reported || s.last ? 'reported' : 'stopped'
   if (s.status === 'attention') return 'attention'
   if (s.status === 'waiting') return 'reported'
@@ -389,6 +392,8 @@ export function crewText(lead: Session, helpers: Session[]): string {
     if (branch) bits.push(`branch ${branch}`)
     if (h.pr) bits.push(`PR #${h.pr.number} ${h.pr.state}`)
     if (h.queued?.after?.length) bits.push(`after ${h.queued.after.map((x) => x.slice(0, 8)).join(', ')}`)
+    if (h.queued && h.startError) bits.push(`could not start: ${cleanReport(h.startError.message, 140).split('\n')[0]}`)
+    if (st === 'failed') bits.push(`${exitHeadline(h.exit!, h.agent ?? 'claude')} ${cleanReport(errorLine(h.exit!.lines) ?? '', 140)}`.trim())
     const open = (h.gates ?? []).filter((g) => g.open).map((g) => `${g.name} (${openerText(g.open!, 'user')})`)
     if (open.length) bits.push(`open gate ${open.join(', ')}`)
     const used = (h.gateLog ?? []).filter((e) => e.ran).map((e) => `${e.gate} (${openerText(e, 'user')})`)

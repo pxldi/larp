@@ -11,6 +11,7 @@ import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
 import { ASK_TIMEOUT_MS, crewState, type Delegation, type Kind, kindOf } from '../shared/orchestrator.mts'
 import type { Session, TranscriptItem } from '../shared/protocol.ts'
+import { errorLine, failedExit } from '../shared/exit.mts'
 
 const SOCKET = process.env.WUSEL_SOCKET!
 const ME = process.env.WUSEL_SESSION ?? null
@@ -54,6 +55,8 @@ const brief = (s: Session) => ({
   ...(s.verified ? { verified: s.verified.evidence } : {}),
   ...(s.asking && !s.asking.answer ? { asks: s.asking.question } : {}),
   waitingFor: s.ask ? [s.ask.title, s.ask.question ?? s.ask.detail].filter(Boolean).join(' · ') : null,
+  ...(!s.running && failedExit(s.exit) ? { exited: { code: s.exit.code, reason: errorLine(s.exit.lines), lines: s.exit.lines.slice(-8) } } : {}),
+  ...(s.queued && s.startError ? { startError: s.startError.message } : {}),
   last: s.last?.text ?? null,
   agents: s.agents ?? 0,
   helperOf: s.parent ?? null
