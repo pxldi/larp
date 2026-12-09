@@ -30,6 +30,8 @@ export const DEFAULTS = {
   /** A card click shows the ticket in a popup over the board (the user's choice, like the schnipsel website), or in the ticket panel. */
   'ticket.open': 'popup' as 'panel' | 'popup',
   // Sidebar
+  /** The number of unread tickets next to each board, in the sidebar and on its tab. */
+  'sidebar.boardBadges': true,
   'sidebar.usage': true,
   'sidebar.pr': true,
   'sidebar.agentMarks': true,
