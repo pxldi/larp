@@ -1252,3 +1252,37 @@ body.dragging-tab * {
 :root.reduce-motion .fade-in {
   animation: none;
 }
+
+/* The Forge panel's job log: the 16 ANSI colours, readable on the log's background in either theme. */
+.ansi {
+  --a0: #3b3d45; --a1: #c4313a; --a2: #2f8a4c; --a3: #a06a00; --a4: #3a63c9; --a5: #9b45b8; --a6: #1d8796; --a7: #6f727b;
+  --a8: #5c5f68; --a9: #e0484f; --a10: #3aa35d; --a11: #b98300; --a12: #5577e0; --a13: #b55cd2; --a14: #2aa1b2; --a15: #16171b;
+}
+:root.dark .ansi {
+  --a0: #5c5f68; --a1: #f06c72; --a2: #5cc489; --a3: #e2b44c; --a4: #7f9ff5; --a5: #cf8de6; --a6: #5ccbd9; --a7: #b2b4bb;
+  --a8: #82858e; --a9: #ff8a8f; --a10: #7fdca6; --a11: #f2cb6b; --a12: #a3baf8; --a13: #e0a9f2; --a14: #85dde8; --a15: #ececef;
+}
+.forge-hit {
+  background: color-mix(in srgb, var(--warn) 35%, transparent);
+  border-radius: 2px;
+}
+.forge-hit-now {
+  background: var(--warn);
+  color: #16171b;
+}
+.forge-flash {
+  animation: forge-flash 1.6s ease-out;
+}
+@keyframes forge-flash {
+  0%,
+  40% {
+    background: color-mix(in srgb, var(--bad) 22%, transparent);
+  }
+  100% {
+    background: transparent;
+  }
+}
+:root.reduce-motion .forge-flash {
+  animation: none;
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
+}

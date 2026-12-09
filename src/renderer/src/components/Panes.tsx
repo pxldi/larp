@@ -33,8 +33,10 @@ import { ChatView } from "./ChatView";
 import { CrewView } from "./CrewView";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
 import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
-import { Armchair, Timer } from "lucide-react";
+import { Armchair, Timer, Workflow } from "lucide-react";
 import { Office } from "../office/Office";
+import { ForgePage } from "./ForgePage";
+import { ForgeDot } from "./ForgeDot";
 import { StatusIcon } from "./StatusIcon";
 import { BoardPane, PagePane, TicketPane } from "../board/Panes";
 import { ExtensionPane, useExtensions } from "../extensions";
@@ -76,6 +78,7 @@ import {
   type Split,
   TICKET,
   OFFICE,
+  FORGE,
   type View,
   TICKET_TAB,
 } from "@/lib/layout";
@@ -264,6 +267,7 @@ const TOOL: Record<string, { label: string; icon: React.ReactNode }> = {
   [BOARD]: { label: "Board", icon: <Columns3 size={12} /> },
   [TICKET]: { label: "Ticket", icon: <FileText size={12} /> },
   [OFFICE]: { label: "Office", icon: <Armchair size={12} /> },
+  [FORGE]: { label: "Forge", icon: <Workflow size={12} /> },
 };
 
 /** Tabs slide when one is moved, inserted or closed. */
@@ -437,6 +441,8 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
           <TicketPane />
         ) : tool === OFFICE ? (
           <Office sessions={a.sessions} online={a.online} onOpen={here.show} />
+        ) : tool === FORGE ? (
+          <ForgePage sessions={a.sessions} onOpen={here.show} />
         ) : ext ? (
           <ExtensionPane ext={ext} />
         ) : tool && isTicketTab(tool) ? (
@@ -1858,6 +1864,7 @@ function Tab({
               </span>
             )}
           </span>
+          {session && <ForgeDot session={id} size={6} />}
           {/* A narrow tab gives the room of its account and agent tags to the key. */}
           <span className="flex shrink-0 items-center gap-1.5 empty:hidden @max-[200px]/tab:hidden">
             <AccountTag name={accountName(session, accounts)} />

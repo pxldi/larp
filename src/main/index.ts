@@ -40,6 +40,7 @@ import { changes, defaultTextApp, editorCommand, locate, Mentions, readRef, Tree
 import { adapterOf, findRepo, hgWorktree, isNode, rangeChanges, type Repo, repoText, resolveRange, revisions } from '../../shared/vcs.mts'
 import { ReviewStore } from '../../shared/review-store.mts'
 import { checkRoot, repoChoices } from './repo-choices.mts'
+import { setupForge } from './forge'
 import type { RangePick, Review } from '../../shared/review.mts'
 
 const DATA = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local/state'), 'wusel')
@@ -389,6 +390,7 @@ ipcMain.handle('files:open-editor', async (_e, id: string, ref: string, line: nu
     })
   })
 })
+setupForge(known)
 ipcMain.handle('search', (_e, q: string) => api('GET', `/search?q=${encodeURIComponent(String(q))}`))
 ipcMain.handle('repos', () => recentRepos())
 ipcMain.handle('folders', () => recentFolders())

@@ -2,7 +2,7 @@
 // sections are in look.tsx; the setup ones reuse the setup steps' bodies, without the blobs and the step
 // buttons. Everything saves as soon as it changes (accounts have a Save, as names are typed). A dialog keeps the sessions in view and closes with Escape, as the
 // palette and New session do.
-import { AppWindow, Bell, Bot, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, Network, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, X } from 'lucide-react'
+import { AppWindow, Bell, Bot, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, Network, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, Workflow, X } from 'lucide-react'
 import { type ComponentType, type ReactNode, useEffect, useState } from 'react'
 import type { AppInfo } from '../../../../shared/app'
 import type { DaemonConfig } from '../../../../shared/protocol'
@@ -24,6 +24,7 @@ import { closeSettings, type SectionId, useSettingsOpen } from './store'
 import { Board, General, Notifications, Sessions, type SettingsProps, Sidebar } from './look'
 import { Group, Item } from './ui'
 import { Shortcuts } from './keys'
+import { ForgeSettings } from './forge'
 import { WebApps } from './webapps'
 
 export type { SettingsProps }
@@ -69,6 +70,13 @@ const SETUP: Section[] = [
     Icon: Plug,
     title: 'schnipsel in every session',
     text: "Sessions get schnipsel's tools (cards, comments, moves) through wusel, signed in as you. This is a login of its own, named “wusel sessions” in schnipsel's Connected apps."
+  },
+  {
+    id: 'forge',
+    label: 'Forge',
+    Icon: Workflow,
+    title: 'Forge',
+    text: 'Pull and merge requests and their pipelines from GitHub and GitLab, in the Forge tab of a session’s side panel.'
   }
 ]
 const ABOUT: Section = { id: 'about', label: 'About', Icon: Info, title: 'About wusel', text: 'This app, the daemon that runs the sessions, and where their files are.' }
@@ -132,6 +140,7 @@ export function Settings(p: SettingsProps) {
             {section === 'projects' && <ProjectsBody all />}
             {section === 'boards' && <Boards />}
             {section === 'sessions' && <SessionsBody />}
+            {section === 'forge' && <ForgeSettings />}
             {section === 'about' && <About />}
           </div>
         </div>
