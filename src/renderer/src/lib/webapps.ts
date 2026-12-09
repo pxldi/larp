@@ -52,7 +52,7 @@ const surface = (): string => getComputedStyle(document.documentElement).getProp
 
 /**
  * Apps in the sidebar load when the app starts while badges are on, so their count is there before their tab
- * was opened. A page main already has is left alone.
+ * was opened, and again after an app changed (main closed its page). A page main already has only sends its state again.
  */
 export function useWarmApps(): void {
   const list = useWebApps()
@@ -62,5 +62,5 @@ export function useWarmApps(): void {
   const shown = (list ?? []).filter((a) => chosen(appNavId(a.id)) === true).map((a) => a.id).join(' ')
   useEffect(() => {
     if (on) for (const id of shown.split(' ').filter(Boolean)) window.webapps.warm(id, surface())
-  }, [shown, on])
+  }, [shown, on, list])
 }

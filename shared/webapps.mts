@@ -136,27 +136,43 @@ export function draftError(d: { name: string; url: string; hosts: string }): str
   return null
 }
 
-/** An id for a new app of one's own: its name as a slug, with a number when another app has it. */
+/** Group names: no app of one's own may have one as its id, or it would share that group's storage. */
+const GROUPS = new Set(PRESETS.map((p) => p.group).filter((g): g is string => !!g))
+
+/** An id for a new app of one's own: its name as a slug, with a number when another app or a group has it. */
 export function newAppId(name: string, taken: string[]): string {
   const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'app'
   let id = base
-  for (let i = 2; taken.includes(id); i++) id = `${base}-${i}`
+  for (let i = 2; taken.includes(id) || GROUPS.has(id); i++) id = `${base}-${i}`
   return id
 }
 
+/** The hosts the person added to an app, without a preset's own. */
+export const extraHosts = (app: WebApp): string[] => {
+  const p = PRESETS.find((x) => x.id === app.id && app.preset)
+  return p ? app.hosts.filter((h) => !p.hosts.includes(h)) : app.hosts
+}
+
+const storedHosts = (a: Partial<WebApp> | undefined): string[] | null =>
+  Array.isArray(a?.hosts) ? parseHosts(a.hosts.filter((h) => typeof h === 'string').join(' ')) : []
+
 /**
- * The list as stored, made safe: the presets first, as this file defines them with the stored notification
- * choice, then the person's own apps that are valid. Anything else in the file is dropped.
+ * The list as stored, made safe: the presets first, as this file defines them, with the stored notification
+ * choice and any hosts the person added (a company's own login page); then the person's own apps that are
+ * valid. Anything else in the file is dropped.
  */
 export function normalizeApps(raw: unknown): WebApp[] {
   const list = Array.isArray(raw) ? (raw as Partial<WebApp>[]) : []
   const stored = new Map(list.filter((a) => a && typeof a.id === 'string').map((a) => [a.id as string, a]))
-  const out = PRESETS.map((p) => ({ ...p, notify: stored.get(p.id)?.notify === true }))
-  const ids = new Set(out.map((a) => a.id))
+  const out = PRESETS.map((p) => {
+    const extra = (storedHosts(stored.get(p.id)) ?? []).filter((h) => !p.hosts.includes(h))
+    return { ...p, hosts: [...p.hosts, ...extra], notify: stored.get(p.id)?.notify === true }
+  })
+  const ids = new Set([...out.map((a) => a.id), ...GROUPS])
   for (const a of list) {
     if (!a || typeof a.id !== 'string' || ids.has(a.id) || !/^[a-z0-9-]{1,40}$/.test(a.id)) continue
     if (typeof a.name !== 'string' || typeof a.url !== 'string') continue
-    const hosts = Array.isArray(a.hosts) ? parseHosts(a.hosts.filter((h) => typeof h === 'string').join(' ')) : []
+    const hosts = storedHosts(a)
     if (draftError({ name: a.name, url: a.url, hosts: '' }) || !hosts) continue
     ids.add(a.id)
     out.push({

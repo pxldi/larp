@@ -2,7 +2,7 @@
 // its notification switch and the hosts its tab stays on; adding, editing and removing one's own; the badges.
 import { ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { APP_ICONS, type AppIcon, appHosts, draftError, newAppId, parseHosts, type WebApp } from '../../../../shared/webapps.mts'
+import { APP_ICONS, type AppIcon, appHosts, draftError, extraHosts, newAppId, parseHosts, type WebApp } from '../../../../shared/webapps.mts'
 import { chosen, setNav, useNavOn } from '@/lib/nav.mts'
 import { APP_ICON, appNavId, shortUrl } from '@/lib/webapp-nav.mts'
 import { saveApps, useWebApps } from '@/lib/webapps'
@@ -41,7 +41,8 @@ export function WebApps() {
           editing === a.id ? (
             <AppForm
               key={a.id}
-              start={{ name: a.name, url: a.url, icon: a.icon, hosts: a.hosts.join(' ') }}
+              locked={a.preset}
+              start={{ name: a.name, url: a.url, icon: a.icon, hosts: extraHosts(a).join(' ') }}
               onCancel={() => setEditing(null)}
               onSave={async (d) => {
                 if (await put(a.id, (x) => ({ ...x, name: d.name.trim(), url: d.url.trim(), icon: d.icon, hosts: parseHosts(d.hosts) ?? [] }))) setEditing(null)
@@ -151,24 +152,27 @@ function AppRow({
             </div>
             <div className="mt-1 font-mono text-[11px] leading-relaxed break-words text-fg-2 select-text">{appHosts(app).join(', ')}</div>
           </div>
-          {!app.preset && (
-            <div className="flex gap-2 pt-0.5">
-              <Btn className="h-7 px-2.5 text-[11.5px]" onClick={onEdit}>
-                <Pencil size={12} /> Edit
-              </Btn>
+          <div className="flex gap-2 pt-0.5">
+            <Btn className="h-7 px-2.5 text-[11.5px]" onClick={onEdit}>
+              <Pencil size={12} /> {app.preset ? 'Other hosts' : 'Edit'}
+            </Btn>
+            {!app.preset && (
               <Btn kind="ghost" className="h-7 px-2.5 text-[11.5px] text-[var(--bad-text)]" onClick={onRemove}>
                 <Trash2 size={12} /> Remove and sign out
               </Btn>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
     </div>
   )
 }
 
-/** Name, address, icon and other hosts of one's own app; Save stays off while the draft is not valid. */
-function AppForm({ start, onSave, onCancel }: { start: Draft; onSave: (d: Draft) => Promise<void>; onCancel: () => void }) {
+/**
+ * Name, address, icon and other hosts of one's own app; Save stays off while the draft is not valid. A preset
+ * (`locked`) keeps its name, address and icon; only hosts can be added, for a company's own login page.
+ */
+function AppForm({ start, locked, onSave, onCancel }: { start: Draft; locked?: boolean; onSave: (d: Draft) => Promise<void>; onCancel: () => void }) {
   const [d, setD] = useState(start)
   const [busy, setBusy] = useState(false)
   const bad = draftError(d)
@@ -182,10 +186,10 @@ function AppForm({ start, onSave, onCancel }: { start: Draft; onSave: (d: Draft)
   return (
     <div data-webapp-form className="space-y-3 px-3.5 py-3.5">
       <div className="grid grid-cols-[1fr_1.6fr] gap-3">
-        <Field label="Name" value={d.name} onChange={(name) => set({ name })} placeholder="Calendar" autoFocus onEnter={submit} />
-        <Field label="Address" value={d.url} onChange={(url) => set({ url })} placeholder="https://calendar.example.com" type="url" mono onEnter={submit} />
+        <Field label="Name" value={d.name} onChange={(name) => set({ name })} placeholder="Calendar" autoFocus={!locked} disabled={locked} onEnter={submit} />
+        <Field label="Address" value={d.url} onChange={(url) => set({ url })} placeholder="https://calendar.example.com" type="url" mono disabled={locked} onEnter={submit} />
       </div>
-      <div>
+      <div className={locked ? 'hidden' : ''}>
         <span className="mb-1 block text-[11.5px] font-medium text-fg-2">Icon</span>
         <div className="flex gap-1">
           {APP_ICONS.map((k) => {
@@ -214,7 +218,12 @@ function AppForm({ start, onSave, onCancel }: { start: Draft; onSave: (d: Draft)
         placeholder="login.example.com *.example.com"
         mono
         onEnter={submit}
-        hint="Where its login goes, if not to the address's own host. Links to any other host open in your browser."
+        autoFocus={locked}
+        hint={
+          locked
+            ? "Only if your company's login page is on a host of its own (a federated sign-in). Links to any other host open in your browser."
+            : "Where its login goes, if not to the address's own host. Links to any other host open in your browser."
+        }
       />
       <div className="flex items-center gap-2">
         <Btn kind="primary" className="h-7 px-3 text-[11.5px]" disabled={!!bad || busy} onClick={() => void submit()}>

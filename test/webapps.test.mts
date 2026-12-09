@@ -8,6 +8,7 @@ import {
   appHosts,
   appPartition,
   draftError,
+  extraHosts,
   hostAllowed,
   MICROSOFT_LOGIN,
   newAppId,
@@ -138,6 +139,8 @@ test('a new app gets its name as id, with a number when that is taken', () => {
   assert.equal(newAppId('Teams', ['teams']), 'teams-2')
   assert.equal(newAppId('Teams', ['teams', 'teams-2']), 'teams-3')
   assert.equal(newAppId('???', []), 'app')
+  // A group's name would share that group's storage.
+  assert.equal(newAppId('Microsoft', []), 'microsoft-2')
 })
 
 test('the stored list made safe: presets from the code with their stored switch, valid own apps after them', () => {
@@ -150,6 +153,7 @@ test('the stored list made safe: presets from the code with their stored switch,
     own({ id: 'bad', url: 'file:///etc/passwd' }),
     own({ id: 'Bad Id' }),
     own({ id: 'hosts', hosts: ['not a/host'] }),
+    own({ id: 'microsoft' }),
     { id: 'outlook-mail' },
     null
   ]
@@ -160,7 +164,10 @@ test('the stored list made safe: presets from the code with their stored switch,
   )
   const teams = out.find((a) => a.id === 'teams')!
   assert.equal(teams.url, 'https://teams.microsoft.com/v2/')
-  assert.ok(!teams.hosts.includes('*.evil.example'))
+  // Hosts the person added stay (a company's own login page), after the preset's own ones.
+  assert.deepEqual(teams.hosts, [...preset('teams').hosts, '*.evil.example'])
+  assert.deepEqual(extraHosts(teams), ['*.evil.example'])
+  assert.deepEqual(extraHosts(preset('teams')), [])
   assert.equal(teams.notify, true)
   assert.equal(out.find((a) => a.id === 'outlook-mail')!.notify, false)
   const cal = out.find((a) => a.id === 'cal')!

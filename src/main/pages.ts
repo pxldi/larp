@@ -140,9 +140,9 @@ function create(id: string, sessionId: string, bg: string, app: WebApp | null = 
   wc.on('will-redirect', (e) => guard(e, e.url, e.isMainFrame))
   wc.on('will-attach-webview', (e) => e.preventDefault())
   // A link to a new window opens as a page of its own in the panel; nothing gets a window. A web app may open
-  // a window on its own hosts (a login popup); any other link leaves it.
+  // a window on its own hosts (a login popup), also a blank one it then sends there; any other link leaves it.
   wc.setWindowOpenHandler(({ url }) => {
-    if (p.app && onApp(p, url))
+    if (p.app && (onApp(p, url) || isBlank(url)))
       return { action: 'allow', overrideBrowserWindowOptions: { width: 560, height: 720, parent: win() ?? undefined, autoHideMenuBar: true, backgroundColor: bg } }
     if (p.app) leave(p, url)
     else if (allowedUrl(url)) notify(p, 'page:open', url)
@@ -265,7 +265,11 @@ function popup(p: Page, child: BrowserWindow): void {
   const guard = (e: { preventDefault: () => void }, url: string, main: boolean): void => {
     if (!main ? frameAllowed(url, false) : onApp(p, url) || isBlank(url)) return
     e.preventDefault()
-    if (main) leave(p, url)
+    if (!main) return
+    leave(p, url)
+    // A blank window that was only a way to open a link elsewhere has nothing left to show.
+    const at = wc.getURL()
+    if (!at || isBlank(at)) child.close()
   }
   wc.on('will-frame-navigate', (e) => guard(e, e.url, e.isMainFrame))
   wc.on('will-redirect', (e) => guard(e, e.url, e.isMainFrame))
@@ -358,6 +362,9 @@ export function setupPages(
       p = create(String(id), String(sessionId), String(bg || '#ffffff'))
       if (url) load(p, String(url))
       push(p)
+    } else {
+      // A reloaded renderer knows nothing of the page yet (its title, so its badge).
+      push(p)
     }
     p.owner = String(owner)
     p.gen++
@@ -409,7 +416,11 @@ export function setupPages(
   // A web app in the sidebar loads at start, for its unread badge.
   on('webapps:warm', (id: string, bg: string) => {
     const app = getApps().find((a) => a.id === String(id))
-    if (app) appPage(app, String(bg || '#ffffff'))
+    if (!app) return
+    const had = pages.get(appPageId(app.id))
+    // An existing page tells a reloaded renderer its title again.
+    if (had) push(had)
+    else appPage(app, String(bg || '#ffffff'))
   })
   // The person's own browser; http too, since dev servers have no certificate.
   on('page:external', (url: string) => {
