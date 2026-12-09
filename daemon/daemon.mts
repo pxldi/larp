@@ -315,6 +315,7 @@ export async function runDaemon(): Promise<void> {
       if (parts[2] === 'send' && req.method === 'POST') {
         const b = await body(req)
         if (typeof b.text !== 'string' || !b.text.trim()) return send(res, 400, { error: 'text missing' })
+        sessions.cancelSelfArchive(s)
         sessions.say(s, b.text)
         return send(res, 200, {})
       }
@@ -334,6 +335,11 @@ export async function runDaemon(): Promise<void> {
           const b = await body(req)
           return send(res, 200, { id: sessions.ask(s, String(b.question ?? ''), typeof b.gate === 'string' && b.gate ? b.gate : null) })
         }
+        // archive_self: a session archives itself and no other, so the caller must be the session.
+        if (parts[2] === 'archive-self' && req.method === 'POST') {
+          if (!caller || caller.id !== s.id) return send(res, 403, { error: 'a session can only archive itself' })
+          return send(res, 200, sessions.archiveSelf(s))
+        }
         if (parts[2] === 'ask' && parts[3] && req.method === 'GET') return send(res, 200, sessions.pollAsk(s, decodeURIComponent(parts[3])))
         if (parts[2] === 'ask' && parts[3] && req.method === 'DELETE') {
           sessions.dropAsk(s, decodeURIComponent(parts[3]))
@@ -342,6 +348,8 @@ export async function runDaemon(): Promise<void> {
         if (parts[2] === 'answer' && req.method === 'POST') {
           if (!leadOk(false)) return refuse()
           const b = await body(req)
+          // New words for it: an archive it asked for is off.
+          sessions.cancelSelfArchive(s)
           return send(res, 200, { delivered: sessions.answer(s, String(b.text ?? ''), b.mode === 'message' ? 'message' : 'answer') })
         }
         if (parts[2] === 'gate' && req.method === 'POST') return send(res, 200, await sessions.gate(s, String((await body(req)).command ?? '')))

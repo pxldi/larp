@@ -1,0 +1,134 @@
+// archive_self end to end: the daemon on its socket, the wusel MCP server as a session's CLI starts it, and a
+// fake claude. The tool marks only the calling session; the daemon refuses any other caller.
+import { tmp } from './isolate.mts'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import type { Session } from '../shared/protocol.ts'
+
+const fake = join(tmp, 'claude')
+writeFileSync(fake, '#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat > /dev/null\n')
+chmodSync(fake, 0o755)
+mkdirSync(join(tmp, 'config', 'wusel'), { recursive: true })
+writeFileSync(join(tmp, 'config', 'wusel', 'config.json'), JSON.stringify({ claude: fake, remoteControl: false, taskList: false }))
+const repo = join(tmp, 'repo')
+mkdirSync(repo, { recursive: true })
+const SOCKET = process.env.WUSEL_SOCKET!
+const { runDaemon } = await import('../daemon/daemon.mts')
+const { STATE } = await import('../daemon/sessions.mts')
+assert.ok(STATE.startsWith(tmp) && SOCKET.startsWith(tmp), 'state and socket inside the test folder')
+
+const children: ReturnType<typeof spawn>[] = []
+after(() => {
+  for (const c of children) c.kill()
+  rmSync(tmp, { recursive: true, force: true })
+})
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+function api<T>(method: string, path: string, body?: unknown, caller?: string): Promise<{ code: number; data: T }> {
+  return new Promise((ok, fail) => {
+    const headers: Record<string, string> = { 'content-type': 'application/json', ...(caller ? { 'x-wusel-caller': caller } : {}) }
+    const req = request({ socketPath: SOCKET, method, path, headers }, (res) => {
+      let raw = ''
+      res.on('data', (c) => (raw += c))
+      res.on('end', () => ok({ code: res.statusCode ?? 0, data: (raw ? JSON.parse(raw) : {}) as T }))
+    })
+    req.on('error', fail)
+    req.end(body ? JSON.stringify(body) : undefined)
+  })
+}
+const get = async (id: string): Promise<Session> => (await api<Session>('GET', `/sessions/${id}`)).data
+async function until(what: string, ok: () => Promise<boolean>, ms = 8000): Promise<void> {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (await ok()) return
+  throw new Error(`timed out: ${what}`)
+}
+
+/** The wusel MCP server of one session, spoken to over stdio as Claude Code does. */
+function mcp(session: string): (method: string, params?: unknown) => Promise<{ result?: { content: { text: string }[]; isError?: boolean; tools?: { name: string; description: string }[] } }> {
+  const p = spawn(process.execPath, ['--no-warnings', join(import.meta.dirname, '..', 'daemon', 'cli.mts'), 'mcp'], {
+    env: { ...process.env, WUSEL_SOCKET: SOCKET, WUSEL_SESSION: session },
+    stdio: ['pipe', 'pipe', 'inherit']
+  })
+  children.push(p)
+  const waiting = new Map<number, (m: never) => void>()
+  let buf = ''
+  p.stdout!.on('data', (d) => {
+    buf += d
+    for (let i; (i = buf.indexOf('\n')) >= 0; ) {
+      const m = JSON.parse(buf.slice(0, i))
+      buf = buf.slice(i + 1)
+      waiting.get(m.id)?.(m as never)
+    }
+  })
+  let n = 0
+  return (method, params) =>
+    new Promise((ok) => {
+      const id = ++n
+      waiting.set(id, ok)
+      p.stdin!.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
+    })
+}
+
+await runDaemon()
+await until('daemon up', () => api('GET', '/version').then(() => true, () => false))
+
+test('mcp: archive_self marks the calling session, which is archived once its turn ends', async () => {
+  const s = (await api<Session>('POST', '/sessions', { dir: repo, prompt: 'tidy up' })).data
+  const rpc = mcp(s.id)
+  await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } })
+  const tools = (await rpc('tools/list')).result!.tools!
+  const tool = tools.find((t) => t.name === 'archive_self')
+  assert.ok(tool, 'offered to a plain session')
+  assert.match(tool.description, /only when the user asked for it or agreed to it/)
+  writeFileSync(join(STATE, `${s.id}.status`), 'working')
+  await until('working', async () => (await get(s.id)).status === 'working')
+  const r = (await rpc('tools/call', { name: 'archive_self', arguments: { session: 'someone-else' } })).result!
+  assert.ok(!r.isError, r.content[0].text)
+  assert.match(r.content[0].text, /call no more tools/)
+  assert.ok((await get(s.id)).archiveAfterTurn, 'marked, not archived mid-turn')
+  assert.ok(!(await get(s.id)).archived)
+  writeFileSync(join(STATE, `${s.id}.status`), 'waiting')
+  await until('archived', async () => !!(await get(s.id)).archived)
+  const done = await get(s.id)
+  assert.ok(done.archivedBySelf)
+  await until('stopped', async () => !(await get(s.id)).running)
+
+  // Called again on an archived session: refused, nothing changes.
+  const again = (await rpc('tools/call', { name: 'archive_self', arguments: {} })).result!
+  assert.ok(again.isError)
+})
+
+test('mcp: a helper gets archive_self; its lead and the app cannot archive it through that route', async () => {
+  const lead = (await api<Session>('POST', '/sessions', { dir: repo, prompt: 'lead' })).data
+  const h = (await api<Session>('POST', '/sessions', { dir: repo, prompt: 'help', parent: lead.id })).data
+  const helperRpc = mcp(h.id)
+  await helperRpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } })
+  assert.ok((await helperRpc('tools/list')).result!.tools!.some((t) => t.name === 'archive_self'))
+
+  const byLead = await api<{ error: string }>('POST', `/sessions/${h.id}/archive-self`, undefined, lead.id)
+  assert.equal(byLead.code, 403)
+  assert.match(byLead.data.error, /only archive itself/)
+  assert.equal((await api('POST', `/sessions/${h.id}/archive-self`)).code, 403, 'the app archives through PATCH, not here')
+  assert.ok(!(await get(h.id)).archiveAfterTurn)
+
+  // The lead's own call archives the lead's own session only, and is refused while its helper runs.
+  const leadRpc = mcp(lead.id)
+  await leadRpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } })
+  const refused = (await leadRpc('tools/call', { name: 'archive_self', arguments: {} })).result!
+  assert.ok(refused.isError)
+  assert.match(refused.content[0].text, /still runs or waits/)
+
+  const ok = (await helperRpc('tools/call', { name: 'archive_self', arguments: {} })).result!
+  assert.ok(!ok.isError, ok.content[0].text)
+  writeFileSync(join(STATE, `${h.id}.status`), 'working')
+  await sleep(200)
+  writeFileSync(join(STATE, `${h.id}.status`), 'waiting')
+  await until('helper archived', async () => !!(await get(h.id)).archived)
+  assert.ok(!(await get(lead.id)).archived, 'the lead stays')
+  // The lead's roster says so.
+  const roster = (await api<Session[]>('GET', '/sessions')).data.find((x) => x.id === h.id)!
+  assert.ok(roster.archived && roster.archivedBySelf)
+})

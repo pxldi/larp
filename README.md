@@ -233,7 +233,9 @@ wusel watch                         follow status changes
 
 With `"mcp": true` every session gets the `wusel` MCP server, so a lead session can hand work to helper
 sessions that run like any other (visible in the app, with their own worktree if needed): `sessions`,
-`start_helper`, `message_helper`, `read_session`, `wait_for_helpers`, `stop_helper`.
+`start_helper`, `message_helper`, `read_session`, `wait_for_helpers`, `stop_helper`. Every session, helpers
+included, also gets `archive_self`: asked by the user, it archives that session alone once its turn ends
+(a new message calls it off, a daemon restart too), and the app offers Undo.
 
 Helpers sit under their lead in the sidebar, in a group that folds, each with its state, branch and pull
 request (looked up with `gh` when a turn ends; nothing shows without it). A folded group shows the state of

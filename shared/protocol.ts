@@ -18,6 +18,7 @@
 //        POST   /sessions/:id/send        {text} -> {}   (typed in and sent, as at the prompt)
 //        PATCH  /sessions/:id             {name?, key?, archived?, helpers?} -> Session   (helpers: archive its helpers too)
 //        POST   /sessions/:id/archive-helpers  -> Session[]   (its helpers that are done: archived)
+//        POST   /sessions/:id/archive-self     -> Session   (only the session itself: archived once its turn ends)
 //        GET    /search?q=                -> SearchHit[]   (prompts and answers in all transcripts)
 //        DELETE /sessions/:id[?worktree=1] -> {}   (also removes the session's own worktree, if clean)
 // WS     /sessions/:id/attach?cols&rows   server: terminal output as text frames (first the scrollback)
@@ -29,6 +30,7 @@
 import type { Account } from './accounts.mts'
 import type { AgentKind } from './agent-kind.mts'
 import type { Approval, Delegation, Gate, GateEvent, HelperMode, Kind, RepoRules, SharedGates } from './orchestrator.mts'
+import type { PendingArchive } from './self-archive.mts'
 import type { Task } from './tasks.mts'
 
 /** working: Claude is busy. attention: it needs me (permission, question). waiting: turn done, my move. */
@@ -54,6 +56,10 @@ export interface Session {
   ask?: { title: string | null; question: string | null; detail: string | null } | null
   /** Put away: not in the main list (stopped when archived). */
   archived?: boolean
+  /** The session asked to be archived (archive_self): wusel archives it once this turn ends (shared/self-archive.mts). */
+  archiveAfterTurn?: PendingArchive | null
+  /** When the session was archived at its own request; cleared when it is unarchived. */
+  archivedBySelf?: string | null
   /** What Claude Code itself says right now (from its status line): model, effort, context. */
   live?: { model: string; modelName: string; effort: string | null; context: number; window: number } | null
   /** Subagents of this session still at work. */
