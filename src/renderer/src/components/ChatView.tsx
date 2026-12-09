@@ -25,6 +25,7 @@ import { AgentCard } from './AgentCard'
 import { openImage, Thumb } from './ImageViewer'
 import { ActivityLoader, MiniLoader, type ActivityKind } from './Activity'
 import { currentKind } from './WorkingLine'
+import { MessageActions, QuotedText } from './Quotes'
 
 const md = { remarkPlugins: [remarkGfm, linkFiles], rehypePlugins: [[rehypeHighlight, { detect: true, ignoreMissing: true }]] as never, urlTransform }
 /** Text of a rendered node tree (for copying a code block). */
@@ -48,7 +49,7 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
   const source = textOf(children).replace(/\n$/, '')
   return (
     <div className="group/code relative">
-      <div className="flex h-8 items-center justify-between rounded-t-lg border border-b-0 border-line bg-surface-2 px-2 pl-3 text-[11px] text-fg-3">
+      <div className="flex h-8 items-center justify-between rounded-t-lg border border-b-0 border-line bg-surface-2 px-2 pl-3 text-[11px] text-fg-3 select-none">
         <span className="font-mono">{lang ?? 'text'}</span>
         <span className="flex items-center gap-1.5">
           <button
@@ -464,7 +465,7 @@ function UserText({ text, images, all, fresh }: { text: string; images?: string[
           ))}
         </div>
       )}
-      {text && <div className={['whitespace-pre-wrap', open ? '' : 'line-clamp-6'].join(' ')}>{text.replace(/^(\[Image #\d+\]\s*)+/, '')}</div>}
+      {text && <QuotedText text={text.replace(/^(\[Image #\d+\]\s*)+/, '')} className={['select-text', open ? '' : 'line-clamp-6'].join(' ')} />}
       {long && (
         <button onClick={() => setOpen((o) => !o)} className="mt-1 text-[11.5px] text-fg-3 hover:text-fg">
           {open ? 'Show less' : `Show more (${text.split('\n').length} lines)`}
@@ -683,6 +684,7 @@ export function ChatView({
   return (
     <FileSession.Provider value={id.split('/')[0]}>
     <Hold.Provider value={hold}>
+    <MessageActions box={box} rows={list} session={id.split('/')[0]} />
       <div
         className={nested ? 'relative' : 'relative h-full min-h-0'}
         onKeyDown={(e) => {
@@ -785,7 +787,7 @@ export function ChatView({
                     ))}
                   </div>
                 )}
-                {pending.text}
+                <QuotedText text={pending.text} />
               </div>
             )}
             {tail}
