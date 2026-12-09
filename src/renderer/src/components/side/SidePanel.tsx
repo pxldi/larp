@@ -21,7 +21,7 @@ import { BrowserTab } from './Browser'
 import { Changes } from './Changes'
 import { FilesTab } from './Files'
 import { ReaderButton } from './Reader'
-import { TasksTab } from './Tasks'
+import { TasksBadge, TasksTab } from './Tasks'
 import { TerminalTab } from './Terminal'
 
 /** What a panel tab may need beyond its session: the other sessions and a way to the pane around it. */
@@ -43,6 +43,8 @@ export interface SideEntry {
   /** Listed but not there yet: why. */
   soon?: string
   Body: (p: { s: Session; state: SideState; ctx: SideCtx }) => React.ReactNode
+  /** A count next to the tab's label. */
+  Badge?: (p: { s: Session }) => React.ReactNode
 }
 
 /**
@@ -60,7 +62,7 @@ export const SIDE_TABS: SideEntry[] = [
     Body: FilesTab
   },
   { id: 'terminal', label: 'Terminal', Icon: SquareTerminal, keys: KEYS.sideTerminal, Body: TerminalTab },
-  { id: 'tasks', label: 'Background tasks', Icon: Activity, Body: TasksTab }
+  { id: 'tasks', label: 'Background tasks', Icon: Activity, Body: TasksTab, Badge: TasksBadge }
 ]
 
 export const sideEntry = (id: SideTab): SideEntry => SIDE_TABS.find((t) => t.id === id) ?? SIDE_TABS[0]
@@ -116,6 +118,7 @@ export function SidePanel({
                 >
                   <t.Icon size={12} className="shrink-0" />
                   <span className="truncate">{t.label}</span>
+                  {t.Badge && <t.Badge s={s} />}
                 </button>
                 </Hint>
                 <button
