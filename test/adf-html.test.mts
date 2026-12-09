@@ -54,6 +54,14 @@ const PROPOSAL = doc(
       { type: 'taskItem', attrs: { localId: 'c', state: 'DONE' }, content: [t('Alice and Bob agreed on SSH only.')] }
     ]
   },
+  p(t('Out of scope:', 'strong')),
+  {
+    type: 'bulletList',
+    content: [
+      { type: 'listItem', content: [p(t('Mirrors of '), t('*.git', 'code'), t(' repos'))] },
+      { type: 'listItem', content: [p(t('The '), t('**', 'code'), t(' glob in CI paths'))] }
+    ]
+  },
   p(t('Follow-up in '), t('PROJ-319', { type: 'link', attrs: { href: `${SITE}/browse/PROJ-319` } }), t('.'))
 )
 
@@ -61,7 +69,8 @@ test('inline code keeps its asterisks and nothing between two of them turns bold
   const out = adfToHtml(PROPOSAL, { site: SITE, strict: true })!
   assert.match(out, /<code>\*\.git<\/code>/)
   assert.match(out, /<code>\*\.int\.example\.com<\/code>/)
-  assert.equal(out.match(/<strong>/g)?.length, 2, 'only the two labels are bold')
+  assert.equal(out.match(/<strong>/g)?.length, 3, 'only the three labels are bold')
+  assert.match(out, /<ul><li><p>Mirrors of <code>\*\.git<\/code> repos<\/p><\/li><li><p>The <code>\*\*<\/code> glob/)
   assert.match(out, /<p><strong>Proposal:<\/strong> every path/)
   assert.match(out, /disabled \(&quot;Only SSH&quot;\)/)
   assert.match(out, /<h2>GitLab behind the login<\/h2>/)
@@ -153,6 +162,17 @@ test('panels, mentions, emoji, status lozenges, dates, expands, layouts', () => 
     html({ type: 'layoutSection', content: [{ type: 'layoutColumn', attrs: { width: 50 }, content: [p(t('l'))] }, { type: 'layoutColumn', content: [p(t('r'))] }] }),
     '<div data-layout><div><p>l</p></div><div><p>r</p></div></div>'
   )
+})
+
+test('inline files, nested expands and placeholders', () => {
+  const inlineFile = { type: 'mediaInline', attrs: { type: 'file', id: 'u1', collection: 'jira-1', alt: 'notes.pdf' } }
+  const rendered = `<p>See <a href="/secure/attachment/10012/10012_notes.pdf">notes.pdf</a></p>`
+  assert.equal(bodyHtml(doc(p(t('See '), inlineFile)), rendered, SITE), `<p>See <a href="${SITE}/rest/api/3/attachment/content/10012">notes.pdf</a></p>`)
+  assert.equal(
+    html({ type: 'expand', attrs: { title: 'Outer' }, content: [{ type: 'nestedExpand', attrs: { title: '' }, content: [p(t('in'))] }] }),
+    '<details data-expand><summary>Outer</summary><details data-expand><summary>Details</summary><p>in</p></details></details>'
+  )
+  assert.equal(html(p(t('a')), p({ type: 'placeholder', attrs: { text: 'Type here' } })), '<p>a</p>')
 })
 
 test('smart links become links; a ticket of the site shows its key', () => {

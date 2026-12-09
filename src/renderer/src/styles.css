@@ -949,7 +949,9 @@ body {
 }
 /* Ticket HTML that main renders from Jira's ADF (src/main/jira/adf-html.mts). sanitize() drops classes, so
    the markup carries data attributes. */
-.prose-jira :is(li, td, th, blockquote, [data-panel], details, [data-layout] > div) > * + * {
+.prose-jira
+  :is(li, td, th, blockquote, [data-panel], details, [data-layout] > div)
+  > * + :is(p, ul, ol, pre, table, blockquote, div, details, hr, h1, h2, h3, h4, h5, h6) {
   margin-top: 0.45em;
 }
 .prose-jira hr {
