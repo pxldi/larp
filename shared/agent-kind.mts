@@ -1,4 +1,4 @@
-// The coding-agent CLIs LARP can run a session with, and which of LARP's features each one has.
+// The agent CLIs LARP can run a session with, and which of LARP's features each one has.
 // Shared by the daemon and the app: the app hides or marks what a session's CLI cannot do.
 
 export type AgentKind = 'claude' | 'agy'

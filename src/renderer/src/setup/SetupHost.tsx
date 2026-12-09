@@ -1,10 +1,9 @@
 // The setup outside the first-start intro: opened from the palette, the title bar or the empty board, and once
-// by itself for an install that has no board yet. Its own small stage of blobs sits above the steps.
+// by itself for an install that has no board yet. Its own small hat on its tile sits above the steps.
 import { motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { BlobStage, useBlobs } from '../intro/blobs'
-import { drop } from '../intro/choreo'
-import { KINDS } from '../intro/geometry'
+import { drop, hide } from '../intro/choreo'
+import { HatStage, useHat } from '../intro/hat'
 import { anim, ended } from '../intro/waapi'
 import { lookOf } from './parts'
 import { preloadAgents } from './step-bodies'
@@ -44,13 +43,14 @@ export function SetupHost({ intro }: { intro: boolean }) {
 
 /**
  * How the overlay comes in over the running app, in ms. The background covers the app first, the glow
- * and the blobs follow once it is mostly opaque, and the card comes last, so nothing jumps ahead.
+ * and the tile follow once it is mostly opaque, the hat drops onto the tile, and the card comes last, so
+ * nothing jumps ahead.
  */
-const FADE = { backdrop: 700, glowAt: 350, glow: 1500, stage: 420, blobs: 550, cardAt: 900, card: 520 }
-const FADE_REDUCED = { backdrop: 320, glowAt: 0, glow: 320, stage: 320, blobs: 0, cardAt: 120, card: 260 }
+const FADE = { backdrop: 700, glowAt: 350, glow: 1500, stage: 420, hat: 550, cardAt: 900, card: 520 }
+const FADE_REDUCED = { backdrop: 320, glowAt: 0, glow: 320, stage: 320, hat: 0, cardAt: 120, card: 260 }
 
 function Overlay({ start }: { start: StepId }) {
-  const rig = useBlobs()
+  const rig = useHat()
   const [reduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
   const root = useRef<HTMLDivElement>(null)
   const [leaving, setLeaving] = useState(false)
@@ -58,13 +58,8 @@ function Overlay({ start }: { start: StepId }) {
   useLayoutEffect(() => {
     if (reduced) return
     let alive = true
-    for (const k of KINDS) {
-      const p = rig.part(k)
-      if (p) anim(p.fall, [{ transform: 'translateY(-200vh)' }], { duration: 0 })
-    }
-    void Promise.all(KINDS.map((k, i) => drop(rig, k, { delay: FADE.blobs + i * 110, dur: 380, rebound: [14, 20, 16][i], squash: 1.1, alive: () => alive }))).then(
-      () => alive && rig.idle(true)
-    )
+    hide(rig)
+    void drop(rig, { delay: FADE.hat, dur: 400, rebound: 50, squash: 1.1, alive: () => alive }).then(() => alive && rig.idle(true))
     return () => {
       alive = false
       rig.stop()
@@ -125,7 +120,7 @@ function Overlay({ start }: { start: StepId }) {
         animate={{ opacity: 1 }}
         transition={{ duration: t.stage / 1000, delay: t.glowAt / 1000, ease: [0.33, 0, 0.2, 1] }}
       >
-        <BlobStage rig={rig} size={96} />
+        <HatStage rig={rig} size={96} />
       </motion.div>
       <motion.div
         initial={{ opacity: 0, y: reduced ? 0 : 8 }}

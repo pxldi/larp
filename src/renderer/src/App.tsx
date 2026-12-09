@@ -283,7 +283,7 @@ export function App() {
         const first = b.sessions.find((s) => s.running)
         if (first) show(first.id)
       }
-      // The loading screen (intro/Arrival.tsx) waits for this before it lets the blobs fly home.
+      // The loading screen (intro/Arrival.tsx) waits for this before it lets the hat fly home.
       dispatchEvent(new Event('larp:booted'))
     })
     const offS = window.larp.onSession((s) => {

@@ -1,13 +1,15 @@
 <p align="center"><img src="build/larp.png" width="96" alt=""></p>
 
-<h1 align="center">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="build/wordmark-dark.svg">
     <img src="build/wordmark-light.svg" height="40" alt="LARP">
   </picture>
-</h1>
+</p>
 
-<p align="center"><b>Live Agent Runtime Panel</b>: agent sessions that keep running, side by side, next to your boards and pipelines.</p>
+<p align="center"><b>Live Agent Runtime Panel</b></p>
+
+<p align="center">Agent sessions that keep running, side by side, next to your boards and pipelines.</p>
 
 ![LARP: board, ticket, and a session with its review subagent](docs/screenshots/overview.png)
 
@@ -276,8 +278,8 @@ switch) and `nav: false` (off until the person switches it on).
 `LARP_JIRA_READONLY=1` refuses every write to a tracker (status, comments, sub-tasks, assignee): use
 it for trying things against a real board.
 
-On the first start the three blobs of the icon drop in, greet you and become the icon; every later start
-shows them as a short loading screen that flies into the title bar once the app is ready.
+On the first start the hat of the icon drops in, looks around, greets you and becomes the icon; every later start
+shows it as a short loading screen that flies into the title bar once the app is ready.
 `LARP_INTRO=1` plays the first-start intro again. The demo gets the loading screen, never the intro.
 
 ## CLI

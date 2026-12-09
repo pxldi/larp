@@ -1,4 +1,4 @@
-// What the daemon needs from a coding-agent CLI to run a session with it: how to start and resume it, where
+// What the daemon needs from an agent CLI to run a session with it: how to start and resume it, where
 // its transcript is and how to read it, what its status line and hooks say, and how its screen shows a prompt.
 // Claude Code (claude-cli.mts) and Antigravity CLI (agy-cli.mts) fill it in. Named AgentCli because in LARP
 // "provider" is a tracker and "agents" are subagents.

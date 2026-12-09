@@ -1,4 +1,4 @@
-// Two helpers over the Web Animations API, shared by the blobs and the choreography.
+// Two helpers over the Web Animations API, shared by the hat and the choreography.
 
 /** Start an animation that keeps its last frame unless told otherwise. */
 export const anim = (el: Element, frames: Keyframe[], o: KeyframeAnimationOptions): Animation =>
