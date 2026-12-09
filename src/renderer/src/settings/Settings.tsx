@@ -26,19 +26,20 @@ import { Group, Item } from './ui'
 import { Shortcuts } from './keys'
 import { ForgeSettings } from './forge'
 import { WebApps } from './webapps'
+import { APP_NAME, TAGLINE } from '../../../../shared/brand.mts'
 
 export type { SettingsProps }
 
 type Section = { id: SectionId; label: string; Icon: ComponentType<{ size?: number }>; title: string; text: string }
 
 const LOOK: Section[] = [
-  { id: 'general', label: 'General', Icon: SlidersHorizontal, title: 'General', text: 'How wusel looks.' },
+  { id: 'general', label: 'General', Icon: SlidersHorizontal, title: 'General', text: 'How LARP looks.' },
   { id: 'sidebar', label: 'Sidebar', Icon: PanelLeft, title: 'Sidebar', text: 'The entries and the list of sessions on the left.' },
   { id: 'chat', label: 'Sessions', Icon: MessageSquareText, title: 'Sessions', text: 'How a session shows: its chat, the composer and the terminal.' },
   { id: 'board', label: 'Board', Icon: SquareKanban, title: 'Board', text: 'What the cards and columns show, and how a ticket opens.' },
-  { id: 'notifications', label: 'Notifications', Icon: Bell, title: 'Notifications', text: 'What wusel tells the desktop while you are in another window.' },
+  { id: 'notifications', label: 'Notifications', Icon: Bell, title: 'Notifications', text: 'What LARP tells the desktop while you are in another window.' },
   { id: 'webapps', label: 'Web apps', Icon: AppWindow, title: 'Web apps', text: 'Web pages pinned as tabs of their own, like Outlook and Teams, with their own login.' },
-  { id: 'keys', label: 'Keyboard shortcuts', Icon: Keyboard, title: 'Keyboard shortcuts', text: 'Every key wusel answers to.' }
+  { id: 'keys', label: 'Keyboard shortcuts', Icon: Keyboard, title: 'Keyboard shortcuts', text: 'Every key LARP answers to.' }
 ]
 const SETUP: Section[] = [
   {
@@ -60,16 +61,16 @@ const SETUP: Section[] = [
     label: 'Accounts',
     Icon: Users,
     title: 'Claude Code accounts',
-    text: 'Each login lives in its own config dir. Name the ones sessions may run on; wusel picks the one last used in a repo.'
+    text: 'Each login lives in its own config dir. Name the ones sessions may run on; LARP picks the one last used in a repo.'
   },
   { id: 'projects', label: 'Projects', Icon: FolderGit2, title: 'Projects', text: 'New sessions offer the git repos in these folders, most recently used first.' },
-  { id: 'boards', label: 'Boards', Icon: KanbanSquare, title: 'Boards', text: 'The QUEST and Jira boards wusel shows next to the sessions.' },
+  { id: 'boards', label: 'Boards', Icon: KanbanSquare, title: 'Boards', text: 'The QUEST and Jira boards LARP shows next to the sessions.' },
   {
     id: 'sessions',
     label: 'Session tools',
     Icon: Plug,
     title: 'QUEST in every session',
-    text: "Sessions get QUEST's tools (cards, comments, moves) through wusel, signed in as you. This is a login of its own, named “wusel sessions” in QUEST's Connected apps."
+    text: "Sessions get QUEST's tools (cards, comments, moves) through LARP, signed in as you. This is a login of its own, named “LARP sessions” in QUEST's Connected apps."
   },
   {
     id: 'forge',
@@ -79,7 +80,7 @@ const SETUP: Section[] = [
     text: 'Pull and merge requests and their pipelines from GitHub and GitLab, in the Forge tab of a session’s side panel.'
   }
 ]
-const ABOUT: Section = { id: 'about', label: 'About', Icon: Info, title: 'About wusel', text: 'This app, the daemon that runs the sessions, and where their files are.' }
+const ABOUT: Section = { id: 'about', label: 'About', Icon: Info, title: 'About LARP', text: 'This app, the daemon that runs the sessions, and where their files are.' }
 const SECTIONS = [...LOOK, ...SETUP, ABOUT]
 
 export function Settings(p: SettingsProps) {
@@ -184,11 +185,11 @@ function Agents() {
   const agyFound = daemonAgents ? !!agy?.installed : !!checks[0]?.find((a) => a.kind === 'agy')?.found
   const setCfg = (c: DaemonConfig): void => setCfgState(remember('config', c))
   useEffect(() => {
-    void window.wusel.config().then(setCfg, (e) => setError(errText(e)))
+    void window.larp.config().then(setCfg, (e) => setError(errText(e)))
   }, [])
   const change = (c: Partial<DaemonConfig> | { accounts: AccountPatch[] }): void => {
     setError(null)
-    void window.wusel.setConfig(c as Partial<DaemonConfig>).then(setCfg, (e) => setError(errText(e)))
+    void window.larp.setConfig(c as Partial<DaemonConfig>).then(setCfg, (e) => setError(errText(e)))
   }
   /** An account's own model and effort, or none (it follows the default again). */
   const own = (id: string, v: { model: string; effort: string } | null): void => {
@@ -282,7 +283,7 @@ const DELEGATION: { v: Delegation; label: string }[] = [
 ]
 const DELEGATION_TEXT: Record<Delegation, string> = {
   'helpers+subagents': 'Subagents for short pieces the lead needs in its turn (search, read, review); helpers for work that ends in a branch or PR.',
-  'subagents-only': 'No helper sessions: the lead works with Claude Code’s own subagents. wusel refuses start_helper.',
+  'subagents-only': 'No helper sessions: the lead works with Claude Code’s own subagents. LARP refuses start_helper.',
   'helpers-only': 'The lead is told not to use subagents; everything larger goes to a helper.'
 }
 const SHARED: { v: SharedGates; label: string }[] = [
@@ -306,11 +307,11 @@ function Orchestrator() {
   const [error, setError] = useState<string | null>(null)
   const setCfg = (c: DaemonConfig): void => setCfgState(remember('config', c))
   useEffect(() => {
-    void window.wusel.config().then(setCfg, (e) => setError(errText(e)))
+    void window.larp.config().then(setCfg, (e) => setError(errText(e)))
   }, [])
   const change = (c: Record<string, unknown>): void => {
     setError(null)
-    void window.wusel.setConfig(c as Partial<DaemonConfig>).then(setCfg, (e) => setError(errText(e)))
+    void window.larp.setConfig(c as Partial<DaemonConfig>).then(setCfg, (e) => setError(errText(e)))
   }
   const mode = cfg?.helperMode
   const merge = cfg ? (cfg.approve?.merge ?? null) : undefined
@@ -338,7 +339,7 @@ function Orchestrator() {
           label="Open without asking"
           text={
             merge === 'ci-green'
-              ? 'The lead may open a merge gate once the PR’s checks all passed; wusel checks them itself. The crew view shows each one.'
+              ? 'The lead may open a merge gate once the PR’s checks all passed; LARP checks them itself. The crew view shows each one.'
               : merge === 'always'
                 ? 'The lead may open every merge gate without your words. The crew view shows each one.'
                 : 'The lead opens a merge gate only on your words.'
@@ -350,7 +351,7 @@ function Orchestrator() {
         </Item>
       </Group>
       <p className="mt-3 text-[11.5px] leading-relaxed text-fg-3">
-        A repository can add gates and approvals of its own in <code className="font-mono text-[11px]">.wusel/gates.json</code>, read when a lead starts there. The mode applies whenever a helper starts or resumes, the hand-off to leads started from now on, the rest at once.
+        A repository can add gates and approvals of its own in <code className="font-mono text-[11px]">.larp/gates.json</code>, read when a lead starts there. The mode applies whenever a helper starts or resumes, the hand-off to leads started from now on, the rest at once.
       </p>
       {error && <div className="mt-2"><ErrorText>{error}</ErrorText></div>}
     </>
@@ -473,7 +474,7 @@ function BoardRow({ t }: { t: TrackerInfo }) {
       </div>
       {confirm && !error && (
         <p className="mt-2 pl-11 text-[11.5px] leading-relaxed text-fg-3">
-          Its tab closes and wusel forgets its login. The board itself stays in {where}.
+          Its tab closes and LARP forgets its login. The board itself stays in {where}.
         </p>
       )}
       {error && (
@@ -490,7 +491,7 @@ function BoardRow({ t }: { t: TrackerInfo }) {
 function About() {
   const [info, setInfo] = useState<AppInfo | null>(() => remembered<AppInfo>('app-info'))
   useEffect(() => {
-    void window.wusel.appInfo().then((i) => setInfo(remember('app-info', i)), () => setInfo(null))
+    void window.larp.appInfo().then((i) => setInfo(remember('app-info', i)), () => setInfo(null))
   }, [])
   const d = info?.daemon
   const fade = useFadeIn(!!info)
@@ -499,7 +500,7 @@ function About() {
   return (
     <>
       <Group>
-        <Item label="wusel" text={or(`Electron ${info?.electron}`, 'Electron 45.6.1')}>
+        <Item label={APP_NAME} text={or(`${TAGLINE} · Electron ${info?.electron}`, `${TAGLINE} · Electron 45.6.1`)}>
           <span className="font-mono text-[12.5px] text-fg tabular-nums">{or(info?.version, '0.1.0')}</span>
         </Item>
         <Item
@@ -526,9 +527,9 @@ function About() {
             <Command text={RESTART_DAEMON} />
           </div>
         )}
-        <Item label="Socket" text={<span className="font-mono select-text">{or(d?.socket, '/run/user/1000/wusel.sock')}</span>} />
-        <Item label="Config folder" text={<span className="font-mono select-text">{or(info?.configDir, '/home/you/.config/wusel')}</span>}>
-          <Btn className="h-7 px-2.5 text-[11.5px]" onClick={() => window.wusel.openConfigDir()}>
+        <Item label="Socket" text={<span className="font-mono select-text">{or(d?.socket, '/run/user/1000/larp.sock')}</span>} />
+        <Item label="Config folder" text={<span className="font-mono select-text">{or(info?.configDir, '/home/you/.config/larp')}</span>}>
+          <Btn className="h-7 px-2.5 text-[11.5px]" onClick={() => window.larp.openConfigDir()}>
             Open
           </Btn>
         </Item>
@@ -548,7 +549,7 @@ function About() {
         </Item>
       </Group>
       <div className="mt-6 flex items-center gap-1">
-        <Btn kind="ghost" className="h-7 px-2 text-[11.5px]" onClick={() => window.wusel.openExternal('https://github.com/pxldi/wusel')}>
+        <Btn kind="ghost" className="h-7 px-2 text-[11.5px]" onClick={() => window.larp.openExternal('https://github.com/pxldi/wusel')}>
           Source on GitHub
         </Btn>
       </div>

@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path'
 import { parse } from 'smol-toml'
 import { fromJiradash } from '../../../shared/trackers-config.mts'
 import { OLD_KIND, renamedId } from '../../../shared/quest-rename.mts'
+import { APP_ID } from '../../../shared/brand.mts'
 
 export interface Paths {
   home: string
@@ -22,12 +23,12 @@ export function paths(env: NodeJS.ProcessEnv = process.env): Paths {
   return { home, config: env.XDG_CONFIG_HOME ?? join(home, '.config'), data: env.XDG_DATA_HOME ?? join(home, '.local/share') }
 }
 
-export const trackersPath = (p: Paths): string => join(p.config, 'wusel/trackers.json')
-export const secretsPath = (p: Paths): string => join(p.config, 'wusel/secrets.json')
+export const trackersPath = (p: Paths): string => join(p.config, APP_ID, 'trackers.json')
+export const secretsPath = (p: Paths): string => join(p.config, APP_ID, 'secrets.json')
 /** Board caches (`<tracker>.json`) and state (repo per ticket). */
-export const boardDataDir = (p: Paths): string => join(p.data, 'wusel/board')
+export const boardDataDir = (p: Paths): string => join(p.data, APP_ID, 'board')
 /** State of the extensions, `<id>.json` each. */
-export const extDataDir = (p: Paths): string => join(p.data, 'wusel/ext')
+export const extDataDir = (p: Paths): string => join(p.data, APP_ID, 'ext')
 export const oldConfigPath = (p: Paths): string => join(p.config, 'jiradash/config.toml')
 const oldDataDir = (p: Paths): string => join(p.data, 'jiradash')
 
@@ -45,7 +46,7 @@ export async function readSecrets(p: Paths): Promise<Secrets> {
 }
 
 export async function writeSecrets(p: Paths, s: Secrets): Promise<void> {
-  await mkdir(join(p.config, 'wusel'), { recursive: true })
+  await mkdir(join(p.config, APP_ID), { recursive: true })
   await writeFile(secretsPath(p), JSON.stringify(s, null, 2), { mode: 0o600 })
   await chmod(secretsPath(p), 0o600)
 }
@@ -75,7 +76,7 @@ export async function migrateJiradash(p: Paths, encrypt: ((plain: string) => str
     jira.tokenFile = tokenFile
     if (token) stored = 'file'
   }
-  await mkdir(join(p.config, 'wusel'), { recursive: true })
+  await mkdir(join(p.config, APP_ID), { recursive: true })
   await writeFile(trackersPath(p), `${JSON.stringify(file, null, 2)}\n`)
 
   // jiradash's cache and state: the board shows at once, repo choices carry over.
@@ -101,7 +102,7 @@ async function moveOnce(from: string, to: string): Promise<void> {
 
 /**
  * QUEST boards from when it was called schnipsel get the new kind, and the ids the setup gave them get the new
- * names: `schnipsel` → `quest`. The tracker's secret in secrets.json, a token file wusel wrote, the board cache
+ * names: `schnipsel` → `quest`. The tracker's secret in secrets.json, a token file LARP wrote, the board cache
  * and the event cursor move along, and so do the browser logins (schnipsel-oauth/). The secrets keep their
  * ciphertext; a login is keyed by its URL, so it stays valid. trackers.json is written last, so a run that
  * stops halfway is done again on the next start. Returns the ids that changed, old → new.
@@ -140,7 +141,7 @@ export async function migrateSchnipsel(p: Paths): Promise<Record<string, string>
     await moveOnce(join(data, `${from}.json`), join(data, `${to}.json`))
     await moveOnce(join(data, `${from}.cursor`), join(data, `${to}.cursor`))
   }
-  await moveOnce(join(p.config, 'wusel/schnipsel-oauth'), join(p.config, 'wusel/quest-oauth'))
+  await moveOnce(join(p.config, APP_ID, 'schnipsel-oauth'), join(p.config, APP_ID, 'quest-oauth'))
 
   const trackers = list.map((t) => {
     if (t?.kind !== OLD_KIND) return t

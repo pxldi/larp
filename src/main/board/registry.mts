@@ -1,4 +1,4 @@
-// The trackers wusel shows, side by side: each with its own last board, its own fetch in flight and its own
+// The trackers LARP shows, side by side: each with its own last board, its own fetch in flight and its own
 // cache file, so one that fails or hangs never holds up another. No Electron in here (node --test runs it).
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'

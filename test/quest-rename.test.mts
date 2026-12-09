@@ -12,7 +12,7 @@ import { boardDataDir, migrateSchnipsel, type Paths, readSecrets, trackersPath }
 import { QUEST_MARK, renameBoards } from '../src/renderer/src/lib/quest-rename.mts'
 import { QuestMcp } from '../daemon/quest-mcp.mts'
 
-const root = mkdtempSync(join(tmpdir(), 'wusel-quest-'))
+const root = mkdtempSync(join(tmpdir(), 'larp-quest-'))
 after(() => rmSync(root, { recursive: true, force: true }))
 
 function home(name: string): Paths {
@@ -49,21 +49,21 @@ test('the old setup ids get the new name, other ids stay', () => {
 
 test('an old profile with schnipsel boards loads as QUEST with the same boards, secrets and state', async () => {
   const p = home('old')
-  const wusel = join(p.config, 'wusel')
+  const dir = join(p.config, 'larp')
   const old = {
     trackers: [
       { id: 'jira', kind: 'jira', name: 'Jira', site: 'https://acme.example', email: 'a@acme.example', board: 1, jql: 'project = PROJ', prefixes: ['PROJ'] },
       { id: 'schnipsel', kind: 'schnipsel', name: 'Garden', url: 'https://kanban.example', board: 3, prefixes: ['SN'], auth: 'oauth' },
-      { id: 'schnipsel-2', kind: 'schnipsel', name: 'schnipsel', url: 'https://kanban.example', board: 4, prefixes: ['SIDE'], tokenFile: join(wusel, 'schnipsel-2.token') },
+      { id: 'schnipsel-2', kind: 'schnipsel', name: 'schnipsel', url: 'https://kanban.example', board: 4, prefixes: ['SIDE'], tokenFile: join(dir, 'schnipsel-2.token') },
       { id: 'home', kind: 'schnipsel', name: 'Home', url: 'https://cards.example', board: null, prefixes: ['HOME'] }
     ],
     projectsDir: '~/work',
     extensions: { funk: { on: true } }
   }
   write(trackersPath(p), JSON.stringify(old))
-  write(join(wusel, 'secrets.json'), JSON.stringify({ jira: { token: 'J' }, home: { token: 'H' }, 'oauth:https://kanban.example': { grant: 'G' } }))
-  write(join(wusel, 'schnipsel-2.token'), 'sn_side\n')
-  write(join(wusel, 'schnipsel-oauth/kanban.example.json'), '{"url":"https://kanban.example"}')
+  write(join(dir, 'secrets.json'), JSON.stringify({ jira: { token: 'J' }, home: { token: 'H' }, 'oauth:https://kanban.example': { grant: 'G' } }))
+  write(join(dir, 'schnipsel-2.token'), 'sn_side\n')
+  write(join(dir, 'schnipsel-oauth/kanban.example.json'), '{"url":"https://kanban.example"}')
   const data = boardDataDir(p)
   write(join(data, 'schnipsel.json'), '{"issues":[{"key":"SN-1"}]}')
   write(join(data, 'schnipsel.cursor'), '812')
@@ -86,15 +86,15 @@ test('an old profile with schnipsel boards loads as QUEST with the same boards, 
   assert.equal(garden.url, 'https://kanban.example')
   assert.equal(garden.auth, 'oauth')
   assert.deepEqual(garden.prefixes, ['SN'])
-  assert.equal(side.tokenFile, join(wusel, 'quest-2.token'))
-  assert.equal(readFileSync(join(wusel, 'quest-2.token'), 'utf8'), 'sn_side\n')
+  assert.equal(side.tokenFile, join(dir, 'quest-2.token'))
+  assert.equal(readFileSync(join(dir, 'quest-2.token'), 'utf8'), 'sn_side\n')
   assert.equal(own.url, 'https://cards.example')
   assert.equal(file.projectsDir, '~/work')
   assert.deepEqual(file.extensions, { funk: { on: true } })
   // Secrets keep their ciphertext; the login stays under its URL.
   assert.deepEqual(await readSecrets(p), { jira: { token: 'J' }, home: { token: 'H' }, 'oauth:https://kanban.example': { grant: 'G' } })
-  assert.ok(existsSync(join(wusel, 'quest-oauth/kanban.example.json')))
-  assert.ok(!existsSync(join(wusel, 'schnipsel-oauth')))
+  assert.ok(existsSync(join(dir, 'quest-oauth/kanban.example.json')))
+  assert.ok(!existsSync(join(dir, 'schnipsel-oauth')))
   assert.equal(readFileSync(join(data, 'quest.json'), 'utf8'), '{"issues":[{"key":"SN-1"}]}')
   assert.equal(readFileSync(join(data, 'quest.cursor'), 'utf8'), '812')
   assert.equal(readFileSync(join(data, 'quest-2.cursor'), 'utf8'), '90')
@@ -107,7 +107,7 @@ test('an old profile with schnipsel boards loads as QUEST with the same boards, 
 test('a board token in secrets.json moves to the new id', async () => {
   const p = home('secret')
   write(trackersPath(p), JSON.stringify({ trackers: [{ id: 'schnipsel', kind: 'schnipsel', url: 'https://kanban.example', prefixes: ['SN'] }] }))
-  write(join(p.config, 'wusel/secrets.json'), JSON.stringify({ schnipsel: { token: 'CIPHER' } }))
+  write(join(p.config, 'larp/secrets.json'), JSON.stringify({ schnipsel: { token: 'CIPHER' } }))
   await migrateSchnipsel(p)
   assert.deepEqual(await readSecrets(p), { quest: { token: 'CIPHER' } })
   assert.equal(parseTrackersFile(JSON.parse(readFileSync(trackersPath(p), 'utf8'))).trackers[0].id, 'quest')

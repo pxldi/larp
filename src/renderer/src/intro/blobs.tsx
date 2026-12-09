@@ -189,7 +189,7 @@ export class Blobs {
   idle(on: boolean): void {
     if (on === this.idling) return
     this.idling = on
-    this.each(undefined, (p) => p.breathe.classList.toggle('wusel-breathe', on))
+    this.each(undefined, (p) => p.breathe.classList.toggle('larp-breathe', on))
     if (!on) {
       for (const t of this.timers) clearTimeout(t)
       this.timers.clear()

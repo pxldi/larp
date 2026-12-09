@@ -1,4 +1,4 @@
-// The person's UI choices, kept in localStorage as `pref:<name>`. Every default is how wusel behaved before it
+// The person's UI choices, kept in localStorage as `pref:<name>`. Every default is how LARP behaved before it
 // had settings, so an install that never opens them looks the same. Components read a choice with usePref and
 // change along when it changes; code outside React reads getPref and listens with onPrefs.
 import { useSyncExternalStore } from 'react'
@@ -61,7 +61,7 @@ export const DEFAULTS = {
 export type PrefKey = keyof typeof DEFAULTS
 export type Pref<K extends PrefKey> = (typeof DEFAULTS)[K]
 
-const EVENT = 'wusel:pref'
+const EVENT = 'larp:pref'
 const cache = new Map<PrefKey, unknown>()
 
 function read<K extends PrefKey>(k: K): Pref<K> {
@@ -108,7 +108,7 @@ export function usePref<K extends PrefKey>(k: K): Pref<K> {
   )
 }
 
-/** Back to how wusel came: every choice above at its default. */
+/** Back to how LARP came: every choice above at its default. */
 export function resetPrefs(): void {
   for (const k of Object.keys(DEFAULTS) as PrefKey[]) setPref(k, DEFAULTS[k])
 }

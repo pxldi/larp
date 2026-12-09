@@ -9,9 +9,9 @@ import { EXT_NAME } from '../../shared/extensions.mts'
 export interface ExtensionContext {
   /** The extension's section of trackers.json ("extensions": { "<id>": … }); undefined in demo mode. */
   config: unknown
-  /** WUSEL_DEMO: made-up data, nothing leaves the machine. */
+  /** LARP_DEMO: made-up data, nothing leaves the machine. */
   demo: boolean
-  /** WUSEL_JIRA_READONLY: writes to outside services must be refused. */
+  /** LARP_JIRA_READONLY: writes to outside services must be refused. */
   readonly: boolean
   /** Answer the panel's `invoke(id, channel, …)`. */
   handle(channel: string, fn: (...args: unknown[]) => unknown): void

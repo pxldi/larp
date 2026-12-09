@@ -1,4 +1,4 @@
-// A CLI process that ended on its own: which lines wusel keeps, when that is a failure, and the lead's note.
+// A CLI process that ended on its own: which lines LARP keeps, when that is a failure, and the lead's note.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { EARLY_MS, errorLine, exitHeadline, exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'

@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentCheck, ClaudeDir, NoFolder, RootsInfo } from '../../shared/setup.ts'
 import { DEFAULT_ROOTS, noFolder, projectRoots, recentRepos } from './repos.mts'
+import { APP_ID } from '../../shared/brand.mts'
 
 export interface Env {
   home: string
@@ -18,7 +19,7 @@ export interface Env {
 
 export const env = (): Env => ({ home: homedir(), config: process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config') })
 
-const configPath = (e: Env): string => join(e.config, 'wusel/config.json')
+const configPath = (e: Env): string => join(e.config, APP_ID, 'config.json')
 
 async function readConfig(e: Env): Promise<Record<string, unknown>> {
   try {
@@ -33,7 +34,7 @@ async function readConfig(e: Env): Promise<Record<string, unknown>> {
 export async function patchConfig(e: Env, change: Record<string, unknown>): Promise<void> {
   const next = { ...(await readConfig(e)), ...change }
   for (const [k, v] of Object.entries(change)) if (v === undefined) delete next[k]
-  await mkdir(join(e.config, 'wusel'), { recursive: true })
+  await mkdir(join(e.config, APP_ID), { recursive: true })
   await writeFile(`${configPath(e)}.tmp`, `${JSON.stringify(next, null, 2)}\n`)
   await rename(`${configPath(e)}.tmp`, configPath(e))
 }

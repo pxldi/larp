@@ -1,5 +1,5 @@
 // Live cursors on a QUEST board, in QUEST's own format (v0.3.2, server/live.ts and
-// web/src/board/Cursors.tsx), so wusel and the web client see each other.
+// web/src/board/Cursors.tsx), so LARP and the web client see each other.
 //
 // A position is anchored to what the pointer is over: a card (its key and fractions of its box) or a
 // column (fraction of its width, pixels down its scrolling well from the well's scroll top). Columns
@@ -40,7 +40,7 @@ export const IDLE_MS = 60_000
 export const STALE_MS = 5000
 /** Positions play this far behind the sender, so there is a next one to move towards. */
 export const DELAY_MS = 100
-/** The column header above the well, for a folded list that has no well (wusel's and QUEST's are both 36 px). */
+/** The column header above the well, for a folded list that has no well (LARP's and QUEST's are both 36 px). */
 export const HEADER_PX = 36
 /** A pointer farther than this from every column is off the board. */
 const NEAR_PX = 40

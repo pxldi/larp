@@ -115,8 +115,8 @@ function Toolbar({ session, page, ps }: { session: string; page: SidePage | null
       input.current?.focus()
       input.current?.select()
     }
-    addEventListener('wusel:page-address', h)
-    return () => removeEventListener('wusel:page-address', h)
+    addEventListener('larp:page-address', h)
+    return () => removeEventListener('larp:page-address', h)
   }, [id])
   useEffect(() => {
     if (page && !page.url) input.current?.focus()

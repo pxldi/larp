@@ -1,4 +1,4 @@
-// GitHub through the gh CLI, with the person's own gh login. wusel never reads gh's token: every call is a gh
+// GitHub through the gh CLI, with the person's own gh login. LARP never reads gh's token: every call is a gh
 // command, and gh adds the token itself. No electron import, so node --test runs it against a fake gh.
 import {
   checkStatus,

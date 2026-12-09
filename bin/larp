@@ -1,4 +1,4 @@
 #!/bin/sh
-# Resolve the repo through symlinks (e.g. ~/.local/bin/wusel -> repo/bin/wusel).
+# Resolve the repo through symlinks (e.g. ~/.local/bin/larp -> repo/bin/larp).
 here=$(dirname "$(readlink -f "$0")")
 exec node --no-warnings "$here/../daemon/cli.mts" "$@"

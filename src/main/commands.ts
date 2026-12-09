@@ -76,8 +76,8 @@ async function commands(root: string): Promise<Command[]> {
 }
 
 /**
- * agy 1.5's own commands, as its completion menu lists them, without the ones that make no sense from wusel's
- * composer: they end the process, switch or rewrite the conversation wusel follows (clear, resume, fork,
+ * agy 1.5's own commands, as its completion menu lists them, without the ones that make no sense from LARP's
+ * composer: they end the process, switch or rewrite the conversation LARP follows (clear, resume, fork,
  * rewind), or need agy's own terminal (statusline, theme, voice, record, keybindings, logout).
  */
 const AGY_BUILTIN: [string, string][] = [

@@ -173,7 +173,7 @@ function Problem({ problem, hint, host }: { problem: ForgeProblem; hint: string 
         </span>
         <div className="text-[13px] font-medium text-fg">{p.title}</div>
         {hint && <p className="mt-1 text-[12px] leading-relaxed text-fg-3">{hint}</p>}
-        {/* A self-hosted GitLab on a host wusel does not know lands on no-forge until it is set up. */}
+        {/* A self-hosted GitLab on a host LARP does not know lands on no-forge until it is set up. */}
         {(problem === 'no-token' || problem === 'no-forge') && (
           <button
             onClick={() => openSettings('forge')}

@@ -1,5 +1,5 @@
 // A session's reviews in the renderer: loaded from main once, changed here and written back through main,
-// which keeps them in wusel's state folder. Changes and the chat's R chips read the same list.
+// which keeps them in LARP's state folder. Changes and the chat's R chips read the same list.
 import { useCallback, useSyncExternalStore } from 'react'
 import { newReviewId, openCount, type RangePick, type Review, type ReviewComment, type ReviewRange } from '../../../../shared/review.mts'
 import { setSide } from './sidepanel'
@@ -111,7 +111,7 @@ export function showReview(session: string, r: Pick<Review, 'id' | 'root' | 'ran
     reviewing: true,
     ...(n != null ? { jump: { review: r.id, n, at: Date.now() } } : {})
   }))
-  dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))
+  dispatchEvent(new CustomEvent('larp:side-show', { detail: session }))
 }
 
 /** Open comments over the reviews of several sessions (a ticket's sessions on the board), live. */
@@ -150,6 +150,6 @@ export async function openChanges(session: string, opts: { root?: string | null;
     range = got.range
   }
   setSide(session, (s) => ({ open: true, tab: 'changes', root, range, step: null, reviewing: opts.reviewing ?? s.reviewing }))
-  dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))
+  dispatchEvent(new CustomEvent('larp:side-show', { detail: session }))
   return null
 }

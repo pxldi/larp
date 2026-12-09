@@ -340,7 +340,7 @@ const fakeCrypt = { encrypt: (p: string) => Buffer.from([...Buffer.from(p)].map(
 const allFiles = (dir: string): string => readdirSync(dir).map((f) => readFileSync(join(dir, f), 'utf8')).join('\n')
 
 test('with a keyring the token is stored encrypted, never in plain text', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'wusel-forge-'))
+  const dir = mkdtempSync(join(tmpdir(), 'larp-forge-'))
   const t = new ForgeTokens(dir, () => fakeCrypt)
   const info = await t.set(GL, TOKEN, 'ada')
   assert.deepEqual(info, { url: GL, user: 'ada', stored: 'keyring' })
@@ -355,8 +355,8 @@ test('with a keyring the token is stored encrypted, never in plain text', async 
   assert.deepEqual(readdirSync(dir), [])
 })
 
-test('without a keyring nothing secret is written: the token lasts until wusel quits', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'wusel-forge-'))
+test('without a keyring nothing secret is written: the token lasts until LARP quits', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'larp-forge-'))
   const t = new ForgeTokens(dir, () => null)
   assert.deepEqual(await t.set(GL, TOKEN, null), { url: GL, user: null, stored: 'memory' })
   assert.equal(await t.token(), TOKEN)

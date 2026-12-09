@@ -1,4 +1,4 @@
-// The coding-agent CLIs wusel can run a session with, and which of wusel's features each one has.
+// The coding-agent CLIs LARP can run a session with, and which of LARP's features each one has.
 // Shared by the daemon and the app: the app hides or marks what a session's CLI cannot do.
 
 export type AgentKind = 'claude' | 'agy'
@@ -24,7 +24,7 @@ export interface Features {
   modelMenu: boolean
   /** /compact from the context menu. */
   compact: boolean
-  /** wusel's auto-compact window (a Claude Code setting) and the cost line next to it. */
+  /** LARP's auto-compact window (a Claude Code setting) and the cost line next to it. */
   autoCompact: boolean
   /** Remote Control link to claude.ai. */
   remoteControl: boolean
@@ -68,7 +68,7 @@ export const FEATURES: Record<AgentKind, Features> = {
   }
 }
 
-/** What an agy session cannot do in wusel, in words for the app. */
+/** What an agy session cannot do in LARP, in words for the app. */
 export const UNSUPPORTED: Record<AgentKind, string[]> = {
   claude: [],
   agy: [
@@ -77,6 +77,6 @@ export const UNSUPPORTED: Record<AgentKind, string[]> = {
     'No auto-compact window and no cost (/compact works)',
     'No turn time under a turn',
     'Accounts: runs on Antigravity’s own login',
-    'The wusel tools (MCP) work from the second message on; Antigravity loads them after the first turn'
+    'The LARP tools (MCP) work from the second message on; Antigravity loads them after the first turn'
   ]
 }

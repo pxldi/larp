@@ -29,7 +29,7 @@ export function AgentBadge({
   const g = agentGroup(session)
   const c = COLOR[g]
   return (
-    <Hint label={`${AGENT_NAMES[agentOf(session)]} ${AGENT_LABEL[g]}${count > 1 ? ` (+${count - 1} more)` : ''}${session.worktree?.branch ? ` · ${session.worktree.branch}` : ''}${onOpen ? ' · open in wusel' : ''}`}>
+    <Hint label={`${AGENT_NAMES[agentOf(session)]} ${AGENT_LABEL[g]}${count > 1 ? ` (+${count - 1} more)` : ''}${session.worktree?.branch ? ` · ${session.worktree.branch}` : ''}${onOpen ? ' · open in LARP' : ''}`}>
     <span
       role={onOpen ? 'button' : undefined}
       aria-label={`${AGENT_NAMES[agentOf(session)]} ${AGENT_LABEL[g]}`}

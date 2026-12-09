@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { commonParent, DEFAULT_ROOTS, defaultNoFolder, noFolder, projectRoots, recentFolders, recentRepos, worktreeRepo } from '../src/main/repos.mts'
 
 function home(): string {
-  const h = mkdtempSync(join(tmpdir(), 'wusel-repos-'))
+  const h = mkdtempSync(join(tmpdir(), 'larp-repos-'))
   for (const [root, name, at] of [['projects', 'alpha', 2000], ['work/projects', 'beta', 3000], ['projects', 'plain', 4000]] as const) {
     mkdirSync(join(h, root, name), { recursive: true })
     if (name !== 'plain') {
@@ -33,8 +33,8 @@ test('without projectRoots the usual folders are scanned, newest first, non-repo
 test('projectRoots in config.json replaces the defaults and expands ~', async () => {
   const h = home()
   try {
-    mkdirSync(join(h, '.config/wusel'), { recursive: true })
-    writeFileSync(join(h, '.config/wusel/config.json'), JSON.stringify({ projectRoots: ['~/projects', '~/projects', ''] }))
+    mkdirSync(join(h, '.config/larp'), { recursive: true })
+    writeFileSync(join(h, '.config/larp/config.json'), JSON.stringify({ projectRoots: ['~/projects', '~/projects', ''] }))
     const roots = await projectRoots(h, join(h, '.config'))
     assert.deepEqual(roots, [join(h, 'projects')])
     assert.deepEqual(await recentRepos(roots), [join(h, 'projects/alpha')])
@@ -69,14 +69,14 @@ test('noFolderDir in config.json wins while it exists; the default is used other
     const cfg = join(h, '.config')
     // alpha and beta meet only at home, so ~/projects is the default.
     assert.deepEqual(await noFolder(h, cfg), { path: join(h, 'projects'), custom: null, auto: join(h, 'projects'), missing: false })
-    mkdirSync(join(cfg, 'wusel'), { recursive: true })
+    mkdirSync(join(cfg, 'larp'), { recursive: true })
     mkdirSync(join(h, 'scratch'))
-    writeFileSync(join(cfg, 'wusel/config.json'), JSON.stringify({ noFolderDir: '~/scratch' }))
+    writeFileSync(join(cfg, 'larp/config.json'), JSON.stringify({ noFolderDir: '~/scratch' }))
     assert.deepEqual(await noFolder(h, cfg), { path: join(h, 'scratch'), custom: join(h, 'scratch'), auto: join(h, 'projects'), missing: false })
-    writeFileSync(join(cfg, 'wusel/config.json'), JSON.stringify({ noFolderDir: '~/gone' }))
+    writeFileSync(join(cfg, 'larp/config.json'), JSON.stringify({ noFolderDir: '~/gone' }))
     assert.deepEqual(await noFolder(h, cfg), { path: join(h, 'projects'), custom: join(h, 'gone'), auto: join(h, 'projects'), missing: true })
     // With only ~/work/projects scanned, the default is the folder its repos share.
-    writeFileSync(join(cfg, 'wusel/config.json'), JSON.stringify({ projectRoots: ['~/work/projects'] }))
+    writeFileSync(join(cfg, 'larp/config.json'), JSON.stringify({ projectRoots: ['~/work/projects'] }))
     assert.equal((await noFolder(h, cfg)).path, join(h, 'work/projects'))
   } finally {
     rmSync(h, { recursive: true, force: true })
@@ -84,7 +84,7 @@ test('noFolderDir in config.json wins while it exists; the default is used other
 })
 
 test('a linked worktree names its main checkout, found from its .git file', async () => {
-  const h = mkdtempSync(join(tmpdir(), 'wusel-wt-'))
+  const h = mkdtempSync(join(tmpdir(), 'larp-wt-'))
   const git = (cwd: string, ...a: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8' })
   try {
     const p = join(h, 'projects')

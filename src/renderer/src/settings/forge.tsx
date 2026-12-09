@@ -1,5 +1,5 @@
 // Settings → Forge: the GitLab connection (address and personal access token, tested before it is kept) and the
-// pipeline dots. GitHub needs nothing here: wusel uses the gh CLI's own login.
+// pipeline dots. GitHub needs nothing here: LARP uses the gh CLI's own login.
 import { KeyRound, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { GitlabInfo, GitlabTest } from '../../../../shared/forge.mts'
@@ -45,7 +45,7 @@ export function ForgeSettings() {
   }
   return (
     <>
-      <Group title="GitHub" text="wusel asks the GitHub CLI, signed in as you. It never reads gh's token.">
+      <Group title="GitHub" text="LARP asks the GitHub CLI, signed in as you. It never reads gh's token.">
         <Item label="gh auth login" text="Run it once in a terminal; GitHub Enterprise: add --hostname with your host.">
           <div className="w-[220px]">
             <Command text="gh auth login" />
@@ -66,7 +66,7 @@ export function ForgeSettings() {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 text-[13px] font-medium text-fg">
                 {info.url!.replace(/^https?:\/\//, '')}
-                <Badge tone={info.stored === 'keyring' ? 'ok' : 'warn'}>{info.stored === 'keyring' ? 'Stored encrypted' : 'Until wusel quits'}</Badge>
+                <Badge tone={info.stored === 'keyring' ? 'ok' : 'warn'}>{info.stored === 'keyring' ? 'Stored encrypted' : 'Until LARP quits'}</Badge>
               </div>
               <div className="mt-0.5 text-[11.5px] text-fg-3">
                 {info.user ? `Signed in as @${info.user}` : 'Token kept'}

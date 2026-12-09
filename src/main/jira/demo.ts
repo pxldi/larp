@@ -1,6 +1,6 @@
-// WUSEL_DEMO=1: a made-up team board and Confluence page, for screenshots and trying wusel
+// LARP_DEMO=1: a made-up team board and Confluence page, for screenshots and trying LARP
 // without a Jira account. Nothing leaves the machine and no real data is read or written.
-// WUSEL_DEMO=2 adds a second, smaller board (prefix SIDE, no Confluence) to try several trackers.
+// LARP_DEMO=2 adds a second, smaller board (prefix SIDE, no Confluence) to try several trackers.
 import type {
   Activity,
   Attachment,
@@ -15,8 +15,9 @@ import type {
 import type { ConfluencePage } from '../../../shared/jira'
 import { bodyHtml } from './adf-html.mts'
 import { CHECK, desk, dusk, PLANT } from './pixels.mts'
+import { appEnv } from '../../../shared/env.mts'
 
-export const DEMO = process.env.WUSEL_DEMO === '1' || process.env.WUSEL_DEMO === '2'
+export const DEMO = appEnv('DEMO') === '1' || appEnv('DEMO') === '2'
 export const DEMO_SITE = 'https://acme.atlassian.net'
 
 const columns = [
@@ -273,7 +274,7 @@ export interface DemoOptions {
   capabilities: TrackerCapabilities
 }
 
-/** The main demo board: what WUSEL_DEMO=1 has always shown. */
+/** The main demo board: what LARP_DEMO=1 has always shown. */
 export const DEMO_MAIN: DemoOptions = {
   id: 'demo',
   prefix: 'ACME',
@@ -282,7 +283,7 @@ export const DEMO_MAIN: DemoOptions = {
   site: DEMO_SITE,
   capabilities: { confluence: true, attachments: true }
 }
-/** The second board of WUSEL_DEMO=2. */
+/** The second board of LARP_DEMO=2. */
 export const DEMO_SIDE: DemoOptions = {
   id: 'side',
   prefix: 'SIDE',
@@ -319,8 +320,8 @@ export class DemoTracker implements Tracker {
     const side = o.prefix !== DEMO_MAIN.prefix
     this.issues = side ? this.d.issues.filter((i) => ['3', '4', '1'].includes(i.statusId)).slice(0, 4) : this.d.issues
     this.subtasks = side ? [] : this.d.subtasks
-    // WUSEL_DEMO_CARDS=150 fills the main board up to that many cards, to profile a full board.
-    const fill = side ? 0 : Number(process.env.WUSEL_DEMO_CARDS ?? 0) - this.issues.length
+    // LARP_DEMO_CARDS=150 fills the main board up to that many cards, to profile a full board.
+    const fill = side ? 0 : Number(appEnv('DEMO_CARDS') ?? 0) - this.issues.length
     for (let n = 0; n < fill; n++)
       this.issues.push(this.d.mk(300 + n, `Filler card ${n + 1} with a summary long enough to wrap onto a second line`, String((n % 6) + 1), { points: n % 5 || null, labels: n % 3 ? [] : ['filler'] }))
   }

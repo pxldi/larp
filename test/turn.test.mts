@@ -146,7 +146,7 @@ test('Claude Code records: the turn a notification starts after turn_duration', 
     line({ type: 'assistant', uuid: 'a2', timestamp: min(2), message: { role: 'assistant', content: [{ type: 'text', text: 'The tests run in the background.' }] } }),
     line({ type: 'system', uuid: 's1', subtype: 'stop_hook_summary', timestamp: min(2) }),
     line({ type: 'system', uuid: 's2', subtype: 'turn_duration', durationMs: 120_000, timestamp: min(2) }),
-    // Typed while Claude worked: Claude Code hands it over mid-turn as an attachment, which wusel does not show.
+    // Typed while Claude worked: Claude Code hands it over mid-turn as an attachment, which LARP does not show.
     line({ type: 'attachment', timestamp: min(1), attachment: { type: 'queued_command', prompt: 'also lint', commandMode: 'prompt' } }),
     // A wake-up from the host, isMeta: no item.
     line({ type: 'user', uuid: 'x1', isMeta: true, timestamp: min(60), message: { role: 'user', content: '<relay from="coordinator">x</relay>' } }),

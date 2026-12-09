@@ -44,4 +44,4 @@ export function useSettingsOpen(): SectionId | null {
 /** localStorage: the done-column mode of boards that have none of their own (show, fade or collapse). */
 export const DONE_DEFAULT = 'done-default'
 /** Sent when DONE_DEFAULT changes, so open boards follow it. */
-export const DONE_DEFAULT_EVENT = 'wusel:done-default'
+export const DONE_DEFAULT_EVENT = 'larp:done-default'

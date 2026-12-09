@@ -180,7 +180,7 @@ class FakeSocket extends EventEmitter implements SocketLike {
   }
 }
 
-const me: S.Me = { id: 1, username: 'mara', name: 'Mara', email: null, avatarUrl: null, via: 'wusel' }
+const me: S.Me = { id: 1, username: 'mara', name: 'Mara', email: null, avatarUrl: null, via: 'larp' }
 const tick = (ms = 5): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 test('the QUEST tracker joins the board it shows and relays pointers both ways', async () => {

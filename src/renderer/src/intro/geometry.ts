@@ -1,4 +1,4 @@
-// The three blobs of the wusel icon (build/icon.svg), in its 512-unit space. The animated blobs are
+// The three blobs of the LARP icon (build/larp.svg), in its 512-unit space. The animated blobs are
 // placed from these numbers, so the assembled stage lines up with the icon pixel for pixel.
 
 export type BlobKind = 'clay' | 'amber' | 'blue'

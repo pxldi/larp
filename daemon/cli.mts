@@ -1,4 +1,4 @@
-// wusel CLI: talk to the daemon over its unix socket.
+// LARP CLI: talk to the daemon over its unix socket.
 import { request } from 'node:http'
 import WebSocket from 'ws'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
@@ -75,12 +75,12 @@ function attach(target: string): Promise<void> {
     ws.on('message', (d) => process.stdout.write(d.toString()))
     ws.on('close', (code, reason) => {
       restore()
-      process.stdout.write(code === 4004 ? `\nwusel: ${reason}\n` : '\n\x1b[90m[detached]\x1b[0m\n')
+      process.stdout.write(code === 4004 ? `\nlarp: ${reason}\n` : '\n\x1b[90m[detached]\x1b[0m\n')
       done()
     })
     ws.on('error', (e) => {
       restore()
-      console.error(`wusel: ${e.message}`)
+      console.error(`larp: ${e.message}`)
       done()
     })
   })
@@ -97,7 +97,6 @@ async function main(): Promise<void> {
     case 'ls':
       return ls()
     case 'mcp':
-      process.env.WUSEL_SOCKET ??= SOCKET
       return runMcp()
     case 'daemon':
       return runDaemon()
@@ -133,20 +132,20 @@ async function main(): Promise<void> {
       return
     }
     default:
-      console.log(`wusel — Claude Code sessions that keep running
+      console.log(`larp — LARP, Live Agent Runtime Panel: agent sessions that keep running
 
-  wusel [ls]                          list sessions
-  wusel new [dir] [--key K] [--prompt P] [--account A]
+  larp [ls]                          list sessions
+  larp new [dir] [--key K] [--prompt P] [--account A]
                                       start one and attach
-  wusel attach <key|id>               attach (resumes a stopped one); Ctrl+] detaches
-  wusel kill <key|id>                 stop the claude process (resumable)
-  wusel rm <key|id>                   forget a session
-  wusel watch                         follow status changes
-  wusel daemon                        run the daemon (usually via systemd)`)
+  larp attach <key|id>               attach (resumes a stopped one); Ctrl+] detaches
+  larp kill <key|id>                 stop the claude process (resumable)
+  larp rm <key|id>                   forget a session
+  larp watch                         follow status changes
+  larp daemon                        run the daemon (usually via systemd)`)
   }
 }
 
 main().catch((e: Error) => {
-  console.error(`wusel: ${e.message}`)
+  console.error(`larp: ${e.message}`)
   process.exit(1)
 })

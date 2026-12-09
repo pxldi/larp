@@ -1,4 +1,4 @@
-// Agent accounts: which login a session runs on. Kept in ~/.config/wusel/config.json as `accounts`, a list
+// Agent accounts: which login a session runs on. Kept in ~/.config/larp/config.json as `accounts`, a list
 // of { id, name, provider, configDir, model?, effort? }. Only the `claude` provider exists so far: a Claude Code config dir
 // (CLAUDE_CONFIG_DIR) with its own login, settings and transcripts.
 
@@ -190,7 +190,7 @@ export function mapUsage(body: unknown): UsageWindow[] {
 }
 
 // ---- Antigravity's quota, as `agy usage` prints it: "bucket<TAB>window<TAB>NN%<TAB>reset" per line, the
-// percentage being what is left. wusel's meters show what is used.
+// percentage being what is left. LARP's meters show what is used.
 
 const BUCKET: Record<string, string> = { 'gemini models': 'Gemini', 'claude and gpt models': 'Claude & GPT' }
 

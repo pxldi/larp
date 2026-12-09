@@ -1,13 +1,13 @@
-// QUEST's MCP tools for every session, carried by the wusel MCP server each session already has: its
+// QUEST's MCP tools for every session, carried by the LARP MCP server each session already has: its
 // tools/list adds QUEST's tools as `quest_<name>`, and their calls come here. The daemon holds the
 // connection, so one refresh token has one owner however many sessions run. The connection is its own login
-// ("wusel sessions" in QUEST's Connected apps), apart from the boards' login in the app, or a personal token.
-// Kept in ~/.config/wusel/quest-mcp.json, readable by the owner only.
+// ("LARP sessions" in QUEST's Connected apps), apart from the boards' login in the app, or a personal token.
+// Kept in ~/.config/larp/quest-mcp.json, readable by the owner only.
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { type Grant, revoke, TokenSource, type TokenSet } from '../shared/quest-oauth.mts'
+import { configDir } from '../shared/paths.mts'
 
 export const PREFIX = 'quest_'
 
@@ -35,7 +35,7 @@ export class QuestMcp {
   #id = 1
 
   constructor(o: { file?: string; old?: string; fetch?: Fetch } = {}) {
-    const dir = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'wusel')
+    const dir = configDir()
     this.#file = o.file ?? join(dir, 'quest-mcp.json')
     this.#old = o.old ?? (o.file ? null : join(dir, 'schnipsel-mcp.json'))
     this.#fetch = o.fetch ?? fetch
@@ -125,7 +125,7 @@ export class QuestMcp {
     }
     let res = await once()
     if (res.status === 401 && src) res = await once()
-    if (res.status === 401) throw new Error('QUEST refused the login for the sessions. Open Setup… in wusel and connect again.')
+    if (res.status === 401) throw new Error('QUEST refused the login for the sessions. Open Setup… in LARP and connect again.')
     if (!res.ok) throw new Error(`QUEST ${res.status}`)
     const m = (await res.json()) as { result?: Record<string, unknown>; error?: { message?: string } }
     if (m.error) throw new Error(m.error.message ?? 'QUEST MCP error')

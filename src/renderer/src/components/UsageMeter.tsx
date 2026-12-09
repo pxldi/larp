@@ -108,8 +108,8 @@ export function UsageMeter({ rail }: { rail: boolean }) {
   const [list, setList] = useState<AccountUsage[]>([])
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
-    void window.wusel.usage().then(setList)
-    const off = window.wusel.onUsage(setList)
+    void window.larp.usage().then(setList)
+    const off = window.larp.onUsage(setList)
     const t = setInterval(() => setNow(Date.now()), 30_000)
     return () => {
       off()

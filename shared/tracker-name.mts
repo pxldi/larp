@@ -4,5 +4,5 @@ import type { TrackerKind } from './board.ts'
 
 const TOOL: Record<string, string> = { jira: 'Jira', quest: 'QUEST', demo: 'Jira' }
 
-/** "Jira", "QUEST"; a kind wusel does not know keeps the tracker's name. */
+/** "Jira", "QUEST"; a kind LARP does not know keeps the tracker's name. */
 export const toolName = (t: { kind: TrackerKind; name: string }): string => TOOL[t.kind] ?? t.name

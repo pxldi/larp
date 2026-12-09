@@ -1,5 +1,5 @@
 // The status line command of an agy session: agy pipes its state as JSON on every change. This keeps the
-// fields wusel reads in <state>/<id>.line.json and prints a short line for the terminal. Only listed fields
+// fields LARP reads in <state>/<id>.line.json and prints a short line for the terminal. Only listed fields
 // are kept: agy's JSON also carries the account's email, which must never reach a file.
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 

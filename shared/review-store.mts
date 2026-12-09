@@ -1,5 +1,5 @@
-// Reviews live in wusel's state folder, one file per session (`<dir>/<session>.json`), never in the repository.
-// Two processes write them: main for the panel, and a session's wusel MCP server (review_reply, review_show).
+// Reviews live in LARP's state folder, one file per session (`<dir>/<session>.json`), never in the repository.
+// Two processes write them: main for the panel, and a session's LARP MCP server (review_reply, review_show).
 // A lock file next to the session's file keeps their read-change-write turns apart, and main watches the folder
 // to tell the panel. The folder is passed in, so tests never touch the real state folder. It uses node:fs, so
 // the renderer must not import it.

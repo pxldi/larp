@@ -46,7 +46,7 @@ import { openCount } from '../../../shared/review.mts'
 import { Settings as SettingsDialog } from './settings/Settings'
 import { openSettings } from './settings/store'
 import * as SidePanel from './lib/sidepanel'
-import logo from './assets/wusel.svg'
+import logo from '../../../build/larp.svg'
 import { DragLayer } from './components/DragLayer'
 import { TicketGhost } from './components/TicketGhost'
 import { UsageMeter } from './components/UsageMeter'
@@ -78,6 +78,7 @@ import { toolName } from '../../../shared/tracker-name.mts'
 import { addTicketContext } from '@/lib/ticketctx'
 import { base, COLOR, type Group, groupOf, LABEL, stepOf } from '@/lib/session'
 import { drop as dropTerm, retheme } from '@/lib/terms'
+import { APP_NAME } from '../../../shared/brand.mts'
 
 const resolveDark = (m: ThemeMode): boolean =>
   m === 'dark' || (m === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
@@ -232,8 +233,8 @@ export function App() {
       const p = L.paneOf(layoutRef.current, tab)
       if (p && p.session !== tab) setLayout((l) => L.setSession(l, p.id, tab))
     }
-    addEventListener('wusel:side-show', h)
-    return () => removeEventListener('wusel:side-show', h)
+    addEventListener('larp:side-show', h)
+    return () => removeEventListener('larp:side-show', h)
   }, [])
   // A removed web app takes its tab along; a link of one app that belongs to another shows that app's tab.
   const webApps = useWebApps()
@@ -247,12 +248,12 @@ export function App() {
   // After the setup: the board, when it has one now.
   useEffect(() => {
     const onDone = (): void => void window.board.trackers().then((l) => l.trackers.length && show(L.BOARD))
-    addEventListener('wusel:setup-done', onDone)
-    return () => removeEventListener('wusel:setup-done', onDone)
+    addEventListener('larp:setup-done', onDone)
+    return () => removeEventListener('larp:setup-done', onDone)
   }, [show])
 
   useEffect(() => {
-    void Promise.all([window.wusel.boot(), window.ext.list().catch(() => [])]).then(([b, ext]) => {
+    void Promise.all([window.larp.boot(), window.ext.list().catch(() => [])]).then(([b, ext]) => {
       // Before the panels show: a profile from before the sidebar switches keeps their entries.
       adoptPanels(ext)
       setExtIds(ext)
@@ -283,23 +284,23 @@ export function App() {
         if (first) show(first.id)
       }
       // The loading screen (intro/Arrival.tsx) waits for this before it lets the blobs fly home.
-      dispatchEvent(new Event('wusel:booted'))
+      dispatchEvent(new Event('larp:booted'))
     })
-    const offS = window.wusel.onSession((s) => {
+    const offS = window.larp.onSession((s) => {
       const was = known.current[s.id]
       known.current[s.id] = s
       // It archived itself (archive_self) just now: say so, with a way back. Its pane stays open on the reply.
       if (was && !was.archived && s.archived && s.archivedBySelf)
         toast(`${s.name} archived itself`, {
           duration: 10_000,
-          action: { label: 'Undo', onClick: () => void act('Could not unarchive', () => window.wusel.archive(s.id, false)) }
+          action: { label: 'Undo', onClick: () => void act('Could not unarchive', () => window.larp.archive(s.id, false)) }
         })
       setSessions((m) => {
         if (m[s.id]?.running && !s.running) dropTerm(s.id)
         return { ...m, [s.id]: s }
       })
     })
-    const offR = window.wusel.onRemoved((id) => {
+    const offR = window.larp.onRemoved((id) => {
       delete known.current[id]
       dropTerm(id)
       setSessions(({ [id]: _, ...rest }) => rest)
@@ -307,24 +308,24 @@ export function App() {
     })
     // After the daemon was away (restart, update), reload: terminals and transcripts re-attach, layout stays.
     let wasDown = false
-    const offD = window.wusel.onDaemon((up) => {
+    const offD = window.larp.onDaemon((up) => {
       setOnline(up)
       if (!up) wasDown = true
       else if (wasDown) location.reload()
     })
-    const offF = window.wusel.onFocus((id) => show(id))
-    void window.wusel.repos().then(setRepos)
+    const offF = window.larp.onFocus((id) => show(id))
+    void window.larp.repos().then(setRepos)
     // The settings changed the project folders.
-    const onRoots = (): void => void window.wusel.repos().then(setRepos)
-    addEventListener('wusel:roots', onRoots)
+    const onRoots = (): void => void window.larp.repos().then(setRepos)
+    addEventListener('larp:roots', onRoots)
     // A board removed in the settings takes its tab along.
     const offB = window.board.onTrackers((l) => {
       const ids = new Set(l.trackers.slice(1).map((t) => t.id))
       setLayout((x) => L.prune(x, (id) => !id.startsWith(L.BOARD_OF) || ids.has(id.slice(L.BOARD_OF.length))))
     })
-    const loadTickets = (): void => void window.wusel.tickets().then(setTickets)
+    const loadTickets = (): void => void window.larp.tickets().then(setTickets)
     loadTickets()
-    const offT = window.wusel.onTickets(loadTickets)
+    const offT = window.larp.onTickets(loadTickets)
     const t = setInterval(() => tick((n) => n + 1), 30_000)
     return () => {
       offS()
@@ -333,7 +334,7 @@ export function App() {
       offF()
       offT()
       offB()
-      removeEventListener('wusel:roots', onRoots)
+      removeEventListener('larp:roots', onRoots)
       clearInterval(t)
     }
   }, [show])
@@ -349,7 +350,7 @@ export function App() {
         /* ignore */
       }
     }
-    void window.wusel.setTheme(mode)
+    void window.larp.setTheme(mode)
     if (resolveDark(mode) === document.documentElement.classList.contains('dark') || !document.startViewTransition) {
       apply()
       return
@@ -402,7 +403,7 @@ export function App() {
     only: layout.t === 'pane' && !layout.session,
     startIn: async (paneId, req) => {
       try {
-        const s = await window.wusel.start(req)
+        const s = await window.larp.start(req)
         if (s.noWorktree) toast(noWorktreeLine(s.noWorktree))
         setSessions((m) => ({ ...m, [s.id]: s }))
         setLayout((l) => L.setSession(l, paneId, s.id))
@@ -477,8 +478,8 @@ export function App() {
       SidePanel.setSide(id, () => ({ open: true }))
     },
     isPopped: (id) => !!L.paneOf(layout, L.sideTab(id)),
-    stop: (id) => void act('Could not stop', () => window.wusel.kill(id)),
-    resume: (id) => void act('Could not resume', () => window.wusel.resume(id, 120, 34)),
+    stop: (id) => void act('Could not stop', () => window.larp.kill(id)),
+    resume: (id) => void act('Could not resume', () => window.larp.resume(id, 120, 34)),
     show: (id, from) => show(id, from)
   }
 
@@ -614,7 +615,7 @@ export function App() {
   const shown = new Set(L.panes(layout).flatMap((p) => p.tabs))
   const needs = list.filter((s) => s.running && s.status === 'attention').length
   useEffect(() => {
-    document.title = needs ? `(${needs}) wusel` : 'wusel'
+    document.title = needs ? `(${needs}) ${APP_NAME}` : APP_NAME
   }, [needs])
   const max = maximized ? L.findPane(layout, maximized) : undefined
 
@@ -682,7 +683,7 @@ export function App() {
                   const first = open
                     ? `. First check the code review: ${open === 1 ? '1 open comment' : `${open} open comments`} (review_get); answer the ones for you with review_reply`
                     : ''
-                  await window.wusel.say(s.id, wrapUp(s.key!) + first)
+                  await window.larp.say(s.id, wrapUp(s.key!) + first)
                   toast('Wrap-up sent', { description: `${s.key}: ${open ? `${open} open review ${open === 1 ? 'comment' : 'comments'}, ` : ''}commit, push, merge request, In Review` })
                 })
               }
@@ -692,16 +693,16 @@ export function App() {
           )}
           <ContextMenuSeparator />
           {isTicket(s.key) && <OpenInTracker ticket={s.key} />}
-          <ContextMenuItem onSelect={() => window.wusel.copy(s.key ?? s.id)}>
+          <ContextMenuItem onSelect={() => window.larp.copy(s.key ?? s.id)}>
             <Copy /> Copy {s.key ? 'key' : 'id'}
           </ContextMenuItem>
           {(s.branch ?? s.worktree?.branch) && (
-            <ContextMenuItem onSelect={() => window.wusel.copy((s.branch ?? s.worktree?.branch)!)}>
+            <ContextMenuItem onSelect={() => window.larp.copy((s.branch ?? s.worktree?.branch)!)}>
               <GitBranch /> Copy branch
             </ContextMenuItem>
           )}
           {s.pr && (
-            <ContextMenuItem onSelect={() => window.wusel.openExternal(s.pr!.url)}>
+            <ContextMenuItem onSelect={() => window.larp.openExternal(s.pr!.url)}>
               <ArrowUpRight /> Open pull request #{s.pr.number}
             </ContextMenuItem>
           )}
@@ -710,7 +711,7 @@ export function App() {
             onSelect={() =>
               archiveChecked(s, [s.id], () =>
                 void act(s.archived ? 'Could not unarchive' : 'Could not archive', async () => {
-                  await window.wusel.archive(s.id, !s.archived)
+                  await window.larp.archive(s.id, !s.archived)
                   if (!s.archived) setLayout((l) => L.prune(l, (x) => L.ownerOf(x) !== s.id))
                 })
               )
@@ -719,7 +720,7 @@ export function App() {
             {s.archived ? <ArchiveRestore /> : <Archive />} {s.archived ? 'Unarchive' : 'Archive'}
           </ContextMenuItem>
           {helpersMenu(s)}
-          <ContextMenuItem variant="destructive" onSelect={() => void act('Could not remove', () => window.wusel.remove(s.id))}>
+          <ContextMenuItem variant="destructive" onSelect={() => void act('Could not remove', () => window.larp.remove(s.id))}>
             <Trash2 /> Remove session
           </ContextMenuItem>
           {s.worktree?.created && (
@@ -727,7 +728,7 @@ export function App() {
               variant="destructive"
               onSelect={() =>
                 void act('Worktree kept', async () => {
-                  await window.wusel.remove(s.id, true)
+                  await window.larp.remove(s.id, true)
                   toast('Session and worktree removed', { description: `${base(s.worktree!.path)} · branch ${s.worktree!.branch} stays` })
                 })
               }
@@ -749,7 +750,7 @@ export function App() {
           <ContextMenuItem
             onSelect={() =>
               void act('Could not archive', async () => {
-                const gone = await window.wusel.archiveHelpers(s.id)
+                const gone = await window.larp.archiveHelpers(s.id)
                 const ids = new Set(gone.map((x) => x.id))
                 setLayout((l) => L.prune(l, (x) => !ids.has(L.ownerOf(x))))
               })
@@ -763,7 +764,7 @@ export function App() {
           onSelect={() =>
             archiveChecked(s, [s.id, ...hs.filter((x) => !x.archived).map((x) => x.id)], () =>
               void act(s.archived ? 'Could not unarchive' : 'Could not archive', async () => {
-                await window.wusel.archive(s.id, !s.archived, true)
+                await window.larp.archive(s.id, !s.archived, true)
                 const ids = new Set([s.id, ...hs.map((x) => x.id)])
                 if (!s.archived) setLayout((l) => L.prune(l, (x) => !ids.has(L.ownerOf(x))))
               })
@@ -970,7 +971,7 @@ export function App() {
         </Hint>
         <span className="flex items-center gap-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-fg-2">
           <img src={logo} alt="" className="size-[18px]" draggable={false} />
-          wusel
+          {APP_NAME}
         </span>
         {online === false && <span className="text-[11.5px] font-medium text-[var(--bad-text)]">· daemon offline</span>}
         <div className="no-drag ml-auto flex items-center gap-1.5">
@@ -1076,7 +1077,7 @@ export function App() {
           if (p) setLayout((l) => L.setView(l, p.id, (p.view ?? getPref('pane.view')) === 'chat' ? 'terminal' : 'chat'))
         }}
         onTheme={(m) => changeTheme(m)}
-        onRemote={remote ? () => window.wusel.openUrl(remote) : null}
+        onRemote={remote ? () => window.larp.openUrl(remote) : null}
         onReveal={(session, item) => {
           show(session)
           reveal(session, item)
@@ -1084,7 +1085,7 @@ export function App() {
         stopped={list.filter((s) => !s.running).length}
         onRemoveStopped={() =>
           void act('Could not remove', async () => {
-            for (const s of list.filter((x) => !x.running)) await window.wusel.remove(s.id)
+            for (const s of list.filter((x) => !x.running)) await window.larp.remove(s.id)
           })
         }
       />
@@ -1098,7 +1099,7 @@ export function App() {
         onSave={(name, key) =>
           renaming &&
           void act('Could not rename', async () => {
-            const s = await window.wusel.rename(renaming.id, name, key)
+            const s = await window.larp.rename(renaming.id, name, key)
             setSessions((m) => ({ ...m, [s.id]: s }))
             setRenaming(null)
           })
@@ -1116,7 +1117,7 @@ export function App() {
         prefix={projectPrefix(tickets.tickets)}
         onStart={async (req) => {
           try {
-            const s = await window.wusel.start(req)
+            const s = await window.larp.start(req)
             if (s.noWorktree) toast(noWorktreeLine(s.noWorktree))
             setSessions((m) => ({ ...m, [s.id]: s }))
             setCreating(false)

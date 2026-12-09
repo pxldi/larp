@@ -1,4 +1,4 @@
-// The board side of wusel, whatever tracker is behind it (Jira, the demo, later QUEST): tickets,
+// The board side of LARP, whatever tracker is behind it (Jira, the demo, later QUEST): tickets,
 // columns, comments, activity, and the Tracker interface every provider implements.
 import type { ConfluencePage } from './jira.ts'
 import type { Session as AgentSession } from './protocol.ts'
@@ -86,7 +86,7 @@ export interface Activity {
   at: string
 }
 
-/** A Claude Code session (wusel's own Session). */
+/** A Claude Code session (LARP's own Session). */
 export type { Session as AgentSession } from './protocol.ts'
 
 /** Someone a ticket can be assigned to. */
@@ -265,7 +265,7 @@ export interface BoardApi {
     tracker: string,
     key: string,
     epic: string | null
-  ): Promise<{ suggested: string | null; recent: string[]; mode: 'wusel' | 'desktop' | 'terminal' }>
+  ): Promise<{ suggested: string | null; recent: string[]; mode: 'larp' | 'desktop' | 'terminal' }>
   /** `account`: the account to run on; left out, the daemon picks (last used in that repo). */
   startClaude(tracker: string, key: string, epic: string | null, dir: string, account?: string | null): Promise<void>
   /** A session for `key` started in `dir` (New session dialog): remember it for the ticket, its epic and project. */

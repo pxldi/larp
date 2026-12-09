@@ -74,7 +74,7 @@ export function setupAttachments(r: TrackerRegistry, getWin: () => BrowserWindow
   ipcMain.handle('board:open-attachment', async (_e, id: string, key: string, att: string) => {
     check(key, att)
     const { meta, data } = await file(id, key, String(att))
-    const dir = await mkdtemp(join(tmpdir(), 'wusel-file-'))
+    const dir = await mkdtemp(join(tmpdir(), 'larp-file-'))
     const path = join(dir, safeFileName(meta?.name ?? '', `attachment-${att}`))
     await writeFile(path, data, { mode: 0o600 })
     const err = await shell.openPath(path)

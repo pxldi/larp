@@ -6,9 +6,10 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import WebSocket from 'ws'
 import type { DaemonEvent } from '../../shared/protocol'
+import { APP_ID } from '../../shared/brand.mts'
+import { socketPath } from '../../shared/paths.mts'
 
-export const SOCKET =
-  process.env.WUSEL_SOCKET ?? join(process.env.XDG_RUNTIME_DIR ?? join(homedir(), '.local/state'), 'wusel.sock')
+export const SOCKET = socketPath()
 
 export function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   return new Promise((ok, fail) => {
@@ -49,12 +50,12 @@ export async function ensureDaemon(appPath: string): Promise<void> {
       .then(() => true)
       .catch(() => false)
   if (await up()) return
-  const unit = join(homedir(), '.config/systemd/user/wusel.service')
+  const unit = join(homedir(), `.config/systemd/user/${APP_ID}.service`)
   const node = which('node')
   const args = existsSync(unit)
-    ? ['systemctl', '--user', 'start', 'wusel.service']
+    ? ['systemctl', '--user', 'start', `${APP_ID}.service`]
     : node
-      ? ['systemd-run', '--user', '--collect', '--unit=wusel', node, '--no-warnings', join(appPath, 'daemon/cli.mts'), 'daemon']
+      ? ['systemd-run', '--user', '--collect', `--unit=${APP_ID}`, node, '--no-warnings', join(appPath, 'daemon/cli.mts'), 'daemon']
       : null
   if (!args) throw new Error('node not found, cannot start the daemon')
   await new Promise<void>((ok) => {

@@ -17,7 +17,7 @@ const { Sessions, STATE } = await import('../daemon/sessions.mts')
 const { ticketCheckout, worktreePath } = await import('../daemon/worktree.mts')
 assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
 const fake = join(tmp, 'claude')
-writeFileSync(fake, `#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat >> "$FAKE_DIR/$WUSEL_SESSION.in"\n`)
+writeFileSync(fake, `#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat >> "$FAKE_DIR/$LARP_SESSION.in"\n`)
 chmodSync(fake, 0o755)
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
 const daemon = new Sessions(

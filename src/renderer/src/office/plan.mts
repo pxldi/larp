@@ -109,7 +109,7 @@ export const POSE_WORDS: Record<Pose, string> = {
   queued: 'Waits for a free desk'
 }
 
-// The wusel MCP tools that a lead uses on one of its helpers. Claude Code names them mcp__wusel__<name>;
+// The LARP MCP tools that a lead uses on one of its helpers. Claude Code names them mcp__larp__<name>;
 // the end of the name is enough, so other CLIs' spellings match too.
 const LEAD_TOOL = /(?:^|__|[._])(message_helper|answer_helper|open_gate|helper_status|read_session|mark_verified|stop_helper|start_helper)$/
 const LEAD_WORDS: Record<string, string> = {

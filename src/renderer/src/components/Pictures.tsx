@@ -13,7 +13,7 @@ export const fileUrl = (p: string): string => `adfile://${encodeURI(p)}`
 
 /** The files of a paste that are pictures or files on disk; an empty list leaves the paste to the text field. */
 export const pastedFiles = (e: React.ClipboardEvent): File[] =>
-  [...e.clipboardData.files].filter((f) => f.type.startsWith('image/') || window.wusel.pathFor(f))
+  [...e.clipboardData.files].filter((f) => f.type.startsWith('image/') || window.larp.pathFor(f))
 
 /**
  * Pictures waiting to go out with a message, as file paths. `add` saves pasted image data to a file first and
@@ -25,10 +25,10 @@ export function usePictureFiles() {
     const paths: string[] = []
     const plain: string[] = []
     for (const f of list) {
-      const path = window.wusel.pathFor(f)
+      const path = window.larp.pathFor(f)
       if (path && IMG.test(path)) paths.push(path)
       else if (path) plain.push(path)
-      else if (f.type.startsWith('image/')) paths.push(await window.wusel.saveImage(new Uint8Array(await f.arrayBuffer()), f.type))
+      else if (f.type.startsWith('image/')) paths.push(await window.larp.saveImage(new Uint8Array(await f.arrayBuffer()), f.type))
     }
     if (paths.length) setFiles((x) => [...x, ...paths.filter((p) => !x.includes(p))])
     return plain
@@ -87,7 +87,7 @@ export function sendWhenReady(s: Session, text: string, images: string[], timeou
       // A moment for the input box to take focus after the first frame.
       setTimeout(() => void submit(s.id, text, images).then(resolve), 400)
     }
-    const off = window.wusel.onSession((x) => x.id === s.id && isReady(x) && go())
+    const off = window.larp.onSession((x) => x.id === s.id && isReady(x) && go())
     const timer = setTimeout(go, timeoutMs)
     if (isReady(s)) go()
   })

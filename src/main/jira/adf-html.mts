@@ -1,9 +1,9 @@
 // Atlassian Document Format -> HTML for the ticket view. Jira's renderedFields go through its old wiki
-// renderer, which reads a `*` inside inline code as bold, so wusel renders descriptions and comments from the
+// renderer, which reads a `*` inside inline code as bold, so LARP renders descriptions and comments from the
 // ADF itself. Every text and attribute is escaped; URLs pass only when they are http(s) or mailto. The
 // renderer's sanitize() still runs over the result.
 //
-// ADF names pictures and files by a media-service id, not by the attachment id that wusel loads them with.
+// ADF names pictures and files by a media-service id, not by the attachment id that LARP loads them with.
 // Those come from Jira's rendered HTML: the n-th file in the ADF is the n-th attachment there. When the two
 // do not line up, or the ADF holds a node this module does not know, the rendered HTML is shown as before.
 import { attachmentIdIn } from '../../../shared/media.mts'
@@ -294,7 +294,7 @@ export function adfToHtml(adf: unknown, o: { site: string; strict?: boolean; slo
 }
 
 /**
- * What the ticket view shows for a description or comment: wusel's HTML from the ADF, or Jira's rendered HTML
+ * What the ticket view shows for a description or comment: LARP's HTML from the ADF, or Jira's rendered HTML
  * when the ADF is missing, holds a node this module does not know, or names files the rendered HTML does not.
  */
 export function bodyHtml(adf: unknown, rendered: string | null | undefined, site: string): string | null {

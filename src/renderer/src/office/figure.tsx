@@ -214,7 +214,7 @@ export function BlobFigure({ kind, walker, id }: { kind: BlobKind; walker: Walke
           <g className="o-lid">
             <rect x="73" y="79" width="54" height="22" rx="3" fill="var(--o-laptop)" stroke="var(--o-laptop-edge)" />
             <rect x="75" y="80.2" width="50" height="1.4" rx="0.7" fill="#fff" opacity="0.35" />
-            {/* The wusel on the lid, or a globe while the session is on the web. */}
+            {/* The logo on the lid, or a globe while the session is on the web. */}
             <g className="o-logo">
               <circle cx="98.4" cy="91.4" r="3.2" fill={BLOBS.clay.color} />
               <circle cx="102.6" cy="88.3" r="2" fill={BLOBS.amber.color} />

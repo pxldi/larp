@@ -18,7 +18,7 @@ export function ArchiveReviewDialog({ ask, onClose }: { ask: ArchiveAsk | null; 
         <div className="space-y-2 px-5 pt-4 pb-3">
           <DialogTitle className="text-[15px] font-semibold tracking-[-0.01em]">Archive {s?.key ?? s?.name}?</DialogTitle>
           <DialogDescription className="text-[12.5px] leading-[1.5] text-fg-2">
-            Its code reviews have {n === 1 ? '1 open comment' : `${n} open comments`}. The reviews stay in wusel, and Unarchive brings the
+            Its code reviews have {n === 1 ? '1 open comment' : `${n} open comments`}. The reviews stay in LARP, and Unarchive brings the
             session back.
           </DialogDescription>
         </div>

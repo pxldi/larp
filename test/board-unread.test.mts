@@ -27,7 +27,7 @@ const retitled = (cardKey: string, extra: Partial<S.QuestEvent> = {}): S.QuestEv
 
 /** A QUEST tracker whose server only says who I am; its event log is filled by hand. */
 function tracker(events: S.QuestEvent[]): QuestTracker {
-  const me: S.Me = { ...ME, via: 'wusel' } as S.Me
+  const me: S.Me = { ...ME, via: 'larp' } as S.Me
   const fetch = (async () => new Response(JSON.stringify(me), { headers: { 'Content-Type': 'application/json' } })) as typeof globalThis.fetch
   const t = new QuestTracker({ id: 'sn', name: 'QUEST', url: 'https://kanban.example', board: 3, prefixes: ['SN'], token: 't0k', fetch })
   t.log.add(events)
@@ -56,7 +56,7 @@ const act = (key: string, kind: Activity['kind'] = 'comment'): Activity => ({ ke
 test("a ticket someone else changed counts; one I changed myself does not", async () => {
   const t = tracker([
     retitled('SN-1'),
-    retitled('SN-2', { actor: ME, via: 'wusel' }),
+    retitled('SN-2', { actor: ME, via: 'larp' }),
     retitled('SN-3', { actor: ME, via: null }),
     // My own account through another token is an agent, so it is news.
     retitled('SN-4', { actor: ME, via: 'claude' })
@@ -68,7 +68,7 @@ test("a ticket someone else changed counts; one I changed myself does not", asyn
 })
 
 test('comments count once per ticket, however many there are', async () => {
-  const t = tracker([commented('SN-1', 'First'), commented('SN-1', 'Second'), commented('SN-2', 'Mine', { actor: ME, via: 'wusel' })])
+  const t = tracker([commented('SN-1', 'First'), commented('SN-1', 'Second'), commented('SN-2', 'Mine', { actor: ME, via: 'larp' })])
   const b = board({ 'col:0': ['SN-1'], 'col:1': ['SN-2'] })
   b.unread = addActivity(b.unread, await report(t, ['SN-1', 'SN-2']))
   assert.equal(b.unread['SN-1'].length, 2)

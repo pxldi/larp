@@ -128,7 +128,7 @@ interface DetailProps {
   unread: Record<string, Activity[]>
   /** Activity that was unread when I opened this ticket. */
   recent: Activity[] | null
-  /** wusel sessions for this ticket. */
+  /** LARP sessions for this ticket. */
   agents: AgentSession[]
   onCreateSubtask: (parentKey: string, summary: string) => Promise<boolean>
   onClose?: () => void

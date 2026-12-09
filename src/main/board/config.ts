@@ -1,4 +1,4 @@
-// The trackers to run: the demo boards with WUSEL_DEMO, else trackers.json (migrated once from jiradash's
+// The trackers to run: the demo boards with LARP_DEMO, else trackers.json (migrated once from jiradash's
 // config.toml). API tokens live in secrets.json, encrypted with safeStorage. Without a keyring behind it
 // (safeStorage's "basic_text" on Linux) nothing is encrypted for real, so tokens then stay in their own file.
 import { nativeImage, safeStorage } from 'electron'
@@ -36,6 +36,8 @@ import {
   trackersPath,
   writeSecrets
 } from './migrate.mts'
+import { APP_ID, APP_NAME } from '../../../shared/brand.mts'
+import { appEnv } from '../../../shared/env.mts'
 
 export interface Setup {
   trackers: Tracker[]
@@ -139,7 +141,7 @@ function questTracker(cfg: QuestTrackerConfig, token: string | TokenProvider, p:
 
 async function make(cfg: TrackerConfig, p: Paths): Promise<Tracker> {
   if (!isJira(cfg) && !isQuest(cfg))
-    return new BrokenTracker(cfg, `This version of wusel does not know the tracker kind "${cfg.kind}" yet`)
+    return new BrokenTracker(cfg, `This version of LARP does not know the tracker kind "${cfg.kind}" yet`)
   if (isQuest(cfg) && cfg.auth === 'oauth') {
     const src = await sourceFor(cfg.url)
     return src ? questTracker(cfg, src, p) : new BrokenTracker(cfg, `Not logged in to ${cfg.url}. Open Settings → Boards, remove it and add it again.`)
@@ -156,7 +158,7 @@ async function make(cfg: TrackerConfig, p: Paths): Promise<Tracker> {
 /** Where a QUEST login is kept: one per server URL, shared by every board on it. */
 const grantKey = (url: string): string => `oauth:${url}`
 const grantFile = (p: Paths, url: string): string =>
-  join(p.config, 'wusel/quest-oauth', `${new URL(url).host.replace(/[^\w.-]/g, '_')}.json`)
+  join(p.config, APP_ID, 'quest-oauth', `${new URL(url).host.replace(/[^\w.-]/g, '_')}.json`)
 
 async function saveGrant(g: Grant): Promise<void> {
   const p = paths()
@@ -202,7 +204,7 @@ const logins = new Map<string, { grant: Grant; tokens: TokenSet }>()
 export async function questLogin(rawUrl: string, open: (url: string) => void | Promise<void>, signal?: AbortSignal): Promise<{ login: string; probe: QuestProbe }> {
   if (DEMO) throw new Error('Not in demo mode')
   const url = cleanUrl(rawUrl)
-  const r = await loopbackLogin({ url, name: 'wusel', open, signal })
+  const r = await loopbackLogin({ url, name: APP_NAME, open, signal })
   const found = await probe(url, r.tokens.accessToken)
   const login = randomUUID()
   logins.set(login, r)
@@ -334,8 +336,8 @@ export async function addJira(req: JiraAddRequest): Promise<Tracker> {
 export async function loadSetup(): Promise<Setup> {
   if (DEMO) {
     // The demo never reads trackers.json or the keyring, and keeps its cache apart from real data.
-    const trackers = [new DemoTracker(DEMO_MAIN), ...(process.env.WUSEL_DEMO === '2' ? [new DemoTracker(DEMO_SIDE)] : [])]
-    const dir = join(tmpdir(), 'wusel-demo')
+    const trackers = [new DemoTracker(DEMO_MAIN), ...(appEnv('DEMO') === '2' ? [new DemoTracker(DEMO_SIDE)] : [])]
+    const dir = join(tmpdir(), 'larp-demo')
     return { trackers, extensions: {}, projectsDir: DEFAULT_PROJECTS_DIR, dataDir: dir, extDir: join(dir, 'ext'), error: null }
   }
   const p = paths()
@@ -364,8 +366,8 @@ export async function loadSetup(): Promise<Setup> {
 }
 
 /**
- * Take a tracker out of trackers.json and drop what wusel itself stored for it: its keyring secret, a token
- * file wusel wrote, and the QUEST login of its URL once no other board uses that login. A token file the
+ * Take a tracker out of trackers.json and drop what LARP itself stored for it: its keyring secret, a token
+ * file LARP wrote, and the QUEST login of its URL once no other board uses that login. A token file the
  * person pointed at stays, so does the board's cache.
  */
 export async function removeTracker(id: string): Promise<void> {

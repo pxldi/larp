@@ -2,13 +2,14 @@
 // <App/>, which loads underneath from the first frame; the overlay never holds the app back.
 import { motion } from 'motion/react'
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import logo from '../assets/wusel.svg'
+import logo from '../../../../build/larp.svg'
 import { Kbd } from '@/components/ui/kbd'
 import { BlobStage, type Blobs, useBlobs } from './blobs'
 import { drop, findLogo, flyHome, settle, showTile } from './choreo'
 import { KINDS } from './geometry'
 import { arrival, type Arrival as Mode, INTRO_KEY, TIMING } from './plan.mts'
 import { anim, ended } from './waapi'
+import { APP_NAME, TAGLINE } from '../../../../shared/brand.mts'
 
 /** What the onboarding steps get once "Get started" is pressed. */
 export interface SetupContext {
@@ -46,7 +47,7 @@ const MODE: Mode = (() => {
 /** This start plays the first-start intro, which shows the setup steps itself. */
 export const firstStart = MODE === 'intro'
 
-/** Resolves once App has its boot data (it fires `wusel:booted`) and the page has stopped changing for
+/** Resolves once App has its boot data (it fires `larp:booted`) and the page has stopped changing for
  * a moment, so the board's cached snapshot is in. */
 const appReady: Promise<void> = new Promise((resolve) => {
   let quiet: ReturnType<typeof setTimeout> | undefined
@@ -58,7 +59,7 @@ const appReady: Promise<void> = new Promise((resolve) => {
     clearTimeout(quiet)
     clearTimeout(soft)
     clearTimeout(cap)
-    performance.mark('wusel:ready')
+    performance.mark('larp:ready')
     resolve()
   }
   const cap = setTimeout(done, TIMING.cap)
@@ -71,7 +72,7 @@ const appReady: Promise<void> = new Promise((resolve) => {
   }
   if (MODE === 'none') return resolve()
   addEventListener(
-    'wusel:booted',
+    'larp:booted',
     () => {
       booted = true
       const root = document.getElementById('root')
@@ -101,12 +102,12 @@ export function Arrival({ setup }: { setup?: Setup }) {
 async function land(rig: Blobs, x: HTMLElement, y: HTMLElement, fromLanding = false): Promise<void> {
   const target = findLogo(logo)
   if (target) target.style.visibility = 'hidden'
-  performance.mark('wusel:fly')
+  performance.mark('larp:fly')
   try {
     await Promise.all([flyHome(rig, x, y, target, fromLanding), rig.tile && getComputedStyle(rig.tile).opacity === '1' ? null : showTile(rig, 320)])
   } finally {
     if (target) target.style.visibility = ''
-    performance.mark('wusel:home')
+    performance.mark('larp:home')
   }
 }
 
@@ -149,7 +150,7 @@ function Loader({ onDone }: { onDone: () => void }) {
         drop(rig, k, { delay: i * TIMING.stagger, dur: TIMING.drop, rebound: [12, 18, 14][i], alive: live, linger: () => !ready })
       )
     ).then(() => {
-      performance.mark('wusel:landed')
+      performance.mark('larp:landed')
       settled = !ready
       if (alive && !ready) rig.idle(true)
     })
@@ -162,7 +163,7 @@ function Loader({ onDone }: { onDone: () => void }) {
       const idled = settled
       await landed
       if (!alive) return
-      performance.mark('wusel:reveal')
+      performance.mark('larp:reveal')
       const shown = reveal(backdrop.current!, (idled ? TIMING.settle : 0) + TIMING.fly)
       if (idled) {
         rig.idle(false)
@@ -271,7 +272,7 @@ function Intro({ setup, onDone }: { setup?: Setup; onDone: () => void }) {
         await cheer
         if (!alive) return
         alive = false
-        performance.mark('wusel:welcome')
+        performance.mark('larp:welcome')
         setPhase('welcome')
       } catch {
         /* skipped */
@@ -383,8 +384,11 @@ function Intro({ setup, onDone }: { setup?: Setup; onDone: () => void }) {
         {(phase === 'welcome' || phase === 'leaving') && (
           <>
             <motion.h1 {...fade(0)} className="text-[30px] font-semibold tracking-[-0.03em] text-fg">
-              wusel
+              {APP_NAME}
             </motion.h1>
+            <motion.p {...fade(0.04)} className="mt-0.5 text-[12px] font-medium tracking-[0.02em] text-fg-3">
+              {TAGLINE}
+            </motion.p>
             <motion.p {...fade(0.08)} className="mt-1.5 max-w-[420px] text-balance text-center text-[13.5px] leading-relaxed text-fg-2">
               Your Claude Code sessions keep running, right next to your board.
             </motion.p>

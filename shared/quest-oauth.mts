@@ -24,7 +24,7 @@ export interface TokenSet {
   expiresAt: number
 }
 
-/** An OAuth error answer (`invalid_grant`: the person disconnected wusel or 30 days passed; log in again). */
+/** An OAuth error answer (`invalid_grant`: the person disconnected LARP or 30 days passed; log in again). */
 export class OAuthError extends Error {
   readonly code: string
   constructor(code: string, message: string) {
@@ -163,14 +163,14 @@ export async function loopbackLogin(o: LoginOptions): Promise<{ grant: Grant; to
       return
     }
     if (u.searchParams.get('state') !== state) {
-      res.writeHead(400, { 'Content-Type': 'text/html' }).end(PAGE('Something went wrong', 'This answer was not for wusel. Start the login again.'))
+      res.writeHead(400, { 'Content-Type': 'text/html' }).end(PAGE('Something went wrong', 'This answer was not for LARP. Start the login again.'))
       return
     }
     const code = u.searchParams.get('code')
     const error = u.searchParams.get('error')
     res
       .writeHead(code ? 200 : 400, { 'Content-Type': 'text/html' })
-      .end(code ? PAGE('wusel is connected', 'You can close this tab and go back to wusel.') : PAGE('Not connected', 'You can close this tab.'))
+      .end(code ? PAGE('LARP is connected', 'You can close this tab and go back to LARP.') : PAGE('Not connected', 'You can close this tab.'))
     settle(code ? { code } : { error: error === 'access_denied' ? 'You declined the login in the browser.' : `QUEST said: ${error ?? 'no code'}` })
   })
   await new Promise<void>((ok, fail) => {

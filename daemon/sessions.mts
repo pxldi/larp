@@ -57,6 +57,7 @@ import { claudeCli, type ClaudeOptions } from './claude-cli.mts'
 import { CONFIG_DIR, SOCKET, STATE } from './state.mts'
 import { follow, parseLines, readLines } from './transcript.mts'
 import { remove as removeWorktree, ticketCheckout } from './worktree.mts'
+import { APP_ID, OLD_ID } from '../shared/brand.mts'
 
 export { STATE }
 const REGISTRY = join(STATE, 'sessions.json')
@@ -94,17 +95,30 @@ export interface Options extends ClaudeOptions, AgyOptions {
 /** The crew's notes folder: orchestrator and helpers hand long material over here. */
 export const crewDir = (leadId: string): string => join(STATE, 'crews', leadId)
 
-/** A repository's own gates, standing approvals and merge rule: .wusel/gates.json in the folder a lead starts in. */
-async function repoRules(dir: string): Promise<RepoRules | null> {
-  const file = join(dir, '.wusel', 'gates.json')
-  try {
-    return parseRepoRules(JSON.parse(await readFile(file, 'utf8')), file.replace(homedir(), '~'))
-  } catch {
-    return null
+/**
+ * A repository's own gates, standing approvals and merge rule: .larp/gates.json in the folder a lead starts in.
+ * The file's old place, .wusel/gates.json, is still read for one release, with a warning.
+ */
+export async function repoRules(dir: string): Promise<RepoRules | null> {
+  for (const [folder, old] of [[`.${APP_ID}`, false], [`.${OLD_ID}`, true]] as const) {
+    const file = join(dir, folder, 'gates.json')
+    let text: string
+    try {
+      text = await readFile(file, 'utf8')
+    } catch {
+      continue
+    }
+    if (old) console.warn(`larp: ${file} is read for now; rename the folder to .${APP_ID}`)
+    try {
+      return parseRepoRules(JSON.parse(text), file.replace(homedir(), '~'))
+    } catch {
+      return null
+    }
   }
+  return null
 }
 
-/** A role prompt: the user's own copy in ~/.config/wusel/prompts/ replaces the one wusel ships. */
+/** A role prompt: the user's own copy in ~/.config/larp/prompts/ replaces the one LARP ships. */
 async function template(kind: 'orchestrator' | 'helper'): Promise<string> {
   const own = await readFile(join(CONFIG_DIR, 'prompts', `${kind}.md`), 'utf8').catch(() => '')
   return own.trim() ? own : readFile(join(import.meta.dirname, 'prompts', `${kind}.md`), 'utf8')
@@ -113,7 +127,7 @@ async function template(kind: 'orchestrator' | 'helper'): Promise<string> {
 const sh = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`
 /** A hook command that runs hook.mts against this daemon. */
 const hookCmd = (cmd: string, id: string): string =>
-  `WUSEL_SOCKET=${sh(SOCKET)} ${sh(process.execPath)} --no-warnings ${sh(join(import.meta.dirname, 'hook.mts'))} ${cmd} ${sh(id)}`
+  `LARP_SOCKET=${sh(SOCKET)} ${sh(process.execPath)} --no-warnings ${sh(join(import.meta.dirname, 'hook.mts'))} ${cmd} ${sh(id)}`
 
 /** A helper's ask_lead call polls this often; one that has not polled for this long gave up (answers are typed in). */
 const ASK_POLL_GRACE = 10_000
@@ -154,7 +168,7 @@ interface Live {
   sig: Signals
   /** Subagent conversations at work, from the hooks (agy). */
   children: Set<string>
-  /** wusel ends this process itself (stop, archive, restart, remove): its exit is no failure. */
+  /** LARP ends this process itself (stop, archive, restart, remove): its exit is no failure. */
   stopping?: boolean
 }
 
@@ -168,8 +182,8 @@ export function sessionEnv(base: NodeJS.ProcessEnv, extra: Record<string, string
   Object.assign(env, extra)
   env.TERM = 'xterm-256color'
   env.COLORTERM = 'truecolor'
-  // The wusel MCP server inside this session knows whose it is (lead and helpers).
-  env.WUSEL_SESSION = s.id
+  // The LARP MCP server inside this session knows whose it is (lead and helpers).
+  env.LARP_SESSION = s.id
   // ask_lead blocks for up to 30 minutes; Claude Code drops a stdio MCP call idle for 30 minutes by default.
   env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = String(35 * 60_000)
   // Its account's login, settings and transcripts.
@@ -317,7 +331,7 @@ export class Sessions {
    * A helper ended its turn: its lead gets a note with the start of its last answer. Only for an answer newer
    * than the last one reported, so a resume (which marks the session waiting) or a repeated hook sends nothing.
    * When a turn really ran (`ended`) and no answer can be read from the transcript at all (none reported
-   * yet either), the note says so: otherwise the lead of a helper whose transcript wusel cannot read waits forever.
+   * yet either), the note says so: otherwise the lead of a helper whose transcript LARP cannot read waits forever.
    */
   private async noteLead(s: Session, ended = false): Promise<void> {
     const since = s.statusAt
@@ -404,7 +418,7 @@ export class Sessions {
   }
 
   /**
-   * The lead read where its helpers stand (wusel MCP: sessions, wait_for_helpers, read_session): notes about
+   * The lead read where its helpers stand (LARP MCP: sessions, wait_for_helpers, read_session): notes about
    * helpers that are done since are no news to it any more. `ids`: only these helpers.
    */
   seen(leadId: string, ids?: string[]): void {
@@ -1105,7 +1119,7 @@ export class Sessions {
   /**
    * The lead opens a gate under a standing approval (config.json or the repository's gates.json), without the
    * user's words. "ci-green" holds only while the helper's pull request has checks and all of them passed;
-   * wusel looks itself and says what it found.
+   * LARP looks itself and says what it found.
    */
   async openGateByRule(s: Session, name: string): Promise<{ rule: string; source: string; checked: string }> {
     const g = s.gates?.find((x) => x.name === name)
@@ -1253,7 +1267,7 @@ export class Sessions {
     return compactBrief(lead, this.helpers(lead))
   }
 
-  /** What wusel sees of a helper's work right now: branch, commits, PR, checks, uncommitted files. */
+  /** What LARP sees of a helper's work right now: branch, commits, PR, checks, uncommitted files. */
   async facts(s: Session): Promise<HelperFacts> {
     const dir = s.cwd && existsSync(s.cwd) ? s.cwd : s.dir
     await this.refreshGit(s)

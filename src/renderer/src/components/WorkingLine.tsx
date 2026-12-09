@@ -82,7 +82,7 @@ export const clock = (ms: number): string => {
 }
 
 /**
- * Above the chat box while Claude works: the wusels, what is happening right now ("Running a command",
+ * Above the chat box while Claude works: the blobs, what is happening right now ("Running a command",
  * "Editing server.ts", else Claude's own word for it), how long this turn has taken, and behind the
  * chevron the command or file itself.
  */

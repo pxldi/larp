@@ -96,8 +96,8 @@ test('the Microsoft presets: their service hosts and the login pages, nothing el
 })
 
 test('the presets share one Microsoft partition, an own app has its own', () => {
-  assert.deepEqual([...new Set(PRESETS.map(appPartition))], ['persist:wusel-app-microsoft'])
-  assert.equal(appPartition(own()), 'persist:wusel-app-cal')
+  assert.deepEqual([...new Set(PRESETS.map(appPartition))], ['persist:larp-app-microsoft'])
+  assert.equal(appPartition(own()), 'persist:larp-app-cal')
   assert.ok(PRESETS.every((p) => !p.notify && p.preset))
   assert.deepEqual(
     PRESETS.map((p) => p.url),

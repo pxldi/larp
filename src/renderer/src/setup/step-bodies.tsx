@@ -66,7 +66,7 @@ export function AgentsStep({ nav }: { nav: Nav }) {
   return (
     <>
       <Head title="Your agents">
-        wusel runs Claude Code and Antigravity CLI sessions for you. It checks the programs it would start and whether they are
+        LARP runs Claude Code and Antigravity CLI sessions for you. It checks the programs it would start and whether they are
         signed in. Log in from a terminal; this page notices by itself.
       </Head>
       <AgentsBody />
@@ -186,7 +186,7 @@ function AgentRow({ kind, name, a }: { kind: AgentCheck['kind']; name: string; a
                   </>
                 ) : (
                   <div className="text-[11.5px] leading-relaxed text-fg-3">
-                    Optional. Once it is installed at {a.path}, wusel can start Antigravity sessions too.
+                    Optional. Once it is installed at {a.path}, LARP can start Antigravity sessions too.
                   </div>
                 )}
               </div>
@@ -260,7 +260,7 @@ export function useAccountsEditor() {
   useCheerOn(dirs ? dirs.filter((d) => d.loggedIn).length : null)
 
   useEffect(() => {
-    void window.wusel.config().then(
+    void window.larp.config().then(
       (c) => setSaved(remember('accounts', c.accounts ?? [])),
       () => setSaved([])
     )
@@ -308,7 +308,7 @@ export function useAccountsEditor() {
     setBusy(true)
     setError(null)
     try {
-      const c = await window.wusel.setConfig({ accounts: list })
+      const c = await window.larp.setConfig({ accounts: list })
       setSaved(remember('accounts', c.accounts ?? list))
       void look.react('nod')
       return true
@@ -336,7 +336,7 @@ export function AccountsStep({ nav }: { nav: Nav }) {
   return (
     <>
       <Head title="Claude Code accounts">
-        Each login lives in its own config dir. Name the ones sessions may run on; wusel picks the one last used in a repo.
+        Each login lives in its own config dir. Name the ones sessions may run on; LARP picks the one last used in a repo.
       </Head>
       <AccountsList ed={ed} className="max-h-[300px]" />
       <Foot
@@ -458,7 +458,7 @@ export function ProjectsStep({ nav }: { nav: Nav }) {
       head={(info) => (
         <Head title="Where your projects are">
           New sessions offer the git repos in these folders, most recently used first.
-          {info && !info.custom && ' wusel looks in the usual places until you pick your own.'}
+          {info && !info.custom && ' LARP looks in the usual places until you pick your own.'}
         </Head>
       )}
       foot={<Foot nav={nav} />}
@@ -482,7 +482,7 @@ export function ProjectsBody({ head, foot, all }: { head?: (info: RootsInfo | nu
       const next = await window.setup.setRoots(list)
       setInfo(remember('roots', next))
       // The app's own list of repos (empty panes offer them) is read again.
-      dispatchEvent(new Event('wusel:roots'))
+      dispatchEvent(new Event('larp:roots'))
       if (next.repos.length > before) void look.react('cheer')
     } catch (e) {
       setError(errText(e))
@@ -579,7 +579,7 @@ function NoFolderSetting() {
     }
   }
   const pick = async (): Promise<void> => {
-    const dir = await window.wusel.pickDir()
+    const dir = await window.larp.pickDir()
     if (dir) await set(dir)
   }
   return (
@@ -619,8 +619,8 @@ export function SessionsStep({ nav }: { nav: Nav }) {
   return (
     <>
       <Head title="QUEST in every session">
-        Optional. Sessions get QUEST's tools (cards, comments, moves) through wusel, signed in as you. This is a login of its
-        own, named “wusel sessions” in QUEST's Connected apps.
+        Optional. Sessions get QUEST's tools (cards, comments, moves) through LARP, signed in as you. This is a login of its
+        own, named “LARP sessions” in QUEST's Connected apps.
       </Head>
       <SessionsBody />
       <Foot nav={nav} />
@@ -648,7 +648,7 @@ export function SidebarStep({ nav }: { nav: Nav }) {
 
 /** The daemon answers 404 on /quest-mcp: it runs from before this app (main says so in its error). */
 const oldDaemon = (e: string | null): boolean => !!e && /older than this app/.test(e)
-export const RESTART_DAEMON = 'systemctl --user restart wusel'
+export const RESTART_DAEMON = 'systemctl --user restart larp'
 
 /** Whether sessions get QUEST's tools, and the login that gives them. */
 export function SessionsBody() {
@@ -786,7 +786,7 @@ export function DoneStep({ nav, finish }: { nav: Nav; finish: () => void }) {
   useEffect(() => {
     void Promise.all([
       window.setup.agents().catch(() => []),
-      window.wusel.config().then((c) => c.accounts ?? [], () => []),
+      window.larp.config().then((c) => c.accounts ?? [], () => []),
       window.setup.roots().catch(() => null),
       window.board.trackers().then((l) => l.trackers.map((t) => ({ name: t.name, kind: t.kind })), () => []),
       window.setup.mcp().catch(() => null),
@@ -827,7 +827,7 @@ export function DoneStep({ nav, finish }: { nav: Nav; finish: () => void }) {
         skip={false}
         primary={
           <Btn kind="primary" onClick={finish} autoFocus>
-            Open wusel <ArrowRight size={14} />
+            Open LARP <ArrowRight size={14} />
           </Btn>
         }
       />

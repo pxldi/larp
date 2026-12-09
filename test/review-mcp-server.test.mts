@@ -1,5 +1,5 @@
-// The code review tools through the wusel MCP server as a session's CLI starts it, with the daemon on its
-// socket: every kind of session is offered them, they read the calling session's reviews from wusel's state
+// The code review tools through the LARP MCP server as a session's CLI starts it, with the daemon on its
+// socket: every kind of session is offered them, they read the calling session's reviews from LARP's state
 // folder, and archive_self names the open comments in its result.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
@@ -14,9 +14,9 @@ import { ReviewStore } from '../shared/review-store.mts'
 const fake = join(tmp, 'claude')
 writeFileSync(fake, '#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat > /dev/null\n')
 chmodSync(fake, 0o755)
-mkdirSync(join(tmp, 'config', 'wusel'), { recursive: true })
+mkdirSync(join(tmp, 'config', 'larp'), { recursive: true })
 writeFileSync(
-  join(tmp, 'config', 'wusel', 'config.json'),
+  join(tmp, 'config', 'larp', 'config.json'),
   JSON.stringify({ claude: fake, remoteControl: false, taskList: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir: join(tmp, 'claude-config') }] })
 )
 const ENV = { ...process.env, GIT_AUTHOR_NAME: 'Dev', GIT_AUTHOR_EMAIL: 'dev@example.com', GIT_COMMITTER_NAME: 'Dev', GIT_COMMITTER_EMAIL: 'dev@example.com', GIT_CONFIG_GLOBAL: '/dev/null' }
@@ -30,7 +30,7 @@ git('commit', '-qm', 'start')
 writeFileSync(join(repo, 'src', 'a.ts'), 'export const a = 1\nexport const b = a + 1\n')
 git('commit', '-qam', 'b')
 
-const SOCKET = process.env.WUSEL_SOCKET!
+const SOCKET = process.env.LARP_SOCKET!
 const { runDaemon } = await import('../daemon/daemon.mts')
 const { STATE } = await import('../daemon/state.mts')
 assert.ok(STATE.startsWith(tmp) && SOCKET.startsWith(tmp), 'state and socket inside the test folder')
@@ -62,7 +62,7 @@ async function until(what: string, ok: () => Promise<boolean>, ms = 8000): Promi
 type Reply = { result?: { content: { text: string }[]; isError?: boolean; tools?: { name: string; inputSchema: { required?: string[] } }[] } }
 function mcp(session: string): (method: string, params?: unknown) => Promise<Reply> {
   const p = spawn(process.execPath, ['--no-warnings', join(import.meta.dirname, '..', 'daemon', 'cli.mts'), 'mcp'], {
-    env: { ...process.env, WUSEL_SOCKET: SOCKET, WUSEL_SESSION: session },
+    env: { ...process.env, LARP_SOCKET: SOCKET, LARP_SESSION: session },
     stdio: ['pipe', 'pipe', 'inherit']
   })
   children.push(p)

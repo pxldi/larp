@@ -1,9 +1,9 @@
-// Antigravity CLI's transcript as wusel's TranscriptItems. agy writes
+// Antigravity CLI's transcript as LARP's TranscriptItems. agy writes
 // <data>/brain/<conversation id>/.system_generated/logs/transcript_full.jsonl, one row per finished step:
 // USER_INPUT (the prompt, wrapped in tags), PLANNER_RESPONSE (text, thinking, tool_calls, token counts) and
 // GENERIC rows, one per tool call of the response before them, in call order, without ids or tool names.
 // So results are paired with calls by order, and ids are made from the step index. Tool calls get the names
-// wusel's chat already draws (Bash, Read, Write, Edit, AskUserQuestion, Agent), so commands, diffs and subagent
+// LARP's chat already draws (Bash, Read, Write, Edit, AskUserQuestion, Agent), so commands, diffs and subagent
 // cards look the same. A subagent (invoke_subagent) gets a receipt row with its conversation id at once; its
 // answer comes much later as a SYSTEM_MESSAGE row with sender=<its id>, and that is the call's result.
 import { existsSync, statSync } from 'node:fs'
@@ -43,7 +43,7 @@ const resultText = (content: string): string => content.replace(/^(?:(?:Created 
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
-/** An agy tool call under the name and arguments wusel's chat knows. */
+/** An agy tool call under the name and arguments LARP's chat knows. */
 export function toolCall(name: string, a: Record<string, unknown>): { tool: string; args: Record<string, unknown> } {
   switch (name) {
     case 'run_command':

@@ -107,13 +107,13 @@ export function NewSession({
     setDelegation(last.delegation ?? null)
     // "No folder" unless a ticket's folder comes in (below) or one is picked.
     setDir(null)
-    void window.wusel.folders().then((r) => {
+    void window.larp.folders().then((r) => {
       const f = foldersFrom(readLast(), r)
       // A ticket's folder may have come in first; it stays in the list.
       setFolders((prev) => [...prev.filter((x) => !f.some((y) => y.dir === x.dir)), ...f])
     })
-    void window.wusel.noFolder().then(setNoFolder)
-    void window.wusel.config().then(setCfg)
+    void window.larp.noFolder().then(setNoFolder)
+    void window.larp.config().then(setCfg)
   }, [open])
 
   // An agent that is no longer installed falls back to Claude Code.
@@ -147,7 +147,7 @@ export function NewSession({
   useEffect(() => {
     if (!open) return
     let alive = true
-    void window.wusel
+    void window.larp
       .accounts(where, key || null)
       .then((c) => {
         if (!alive) return
@@ -318,7 +318,7 @@ export function NewSession({
                   <Item
                     onClick={() => {
                       close()
-                      void window.wusel.pickDir().then((d) => d && (offer(d), setDir(d)))
+                      void window.larp.pickDir().then((d) => d && (offer(d), setDir(d)))
                     }}
                   >
                     <FolderOpen size={14} className="text-fg-3" />
@@ -347,7 +347,7 @@ export function NewSession({
                       <span className="min-w-0 flex-1">
                         <span className="block font-medium">{AGENT_NAMES[k]}</span>
                         <span className="block text-[11.5px] text-fg-3">
-                          {!installed(k) ? 'Not installed' : k === 'claude' ? 'Every wusel feature' : 'Model fixed at start, own login'}
+                          {!installed(k) ? 'Not installed' : k === 'claude' ? 'Every LARP feature' : 'Model fixed at start, own login'}
                         </span>
                       </span>
                     </Item>

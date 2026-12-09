@@ -1,5 +1,5 @@
 // The other people's pointers on a QUEST board, a ghost of what they drag, and this window's pointer to them.
-// The format and the anchoring are QUEST's (shared/cursors.mts), so a browser on the same board sees wusel's
+// The format and the anchoring are QUEST's (shared/cursors.mts), so a browser on the same board sees LARP's
 // pointer and the other way round.
 //
 // Nothing here goes through the board's store. Positions arrive into refs and a frame loop moves the pointers by
@@ -360,7 +360,7 @@ function Ghost({
       </div>
     )
   }
-  // A list moves as its header, as on the sender's screen. wusel does not reorder lists, but shows it when others do.
+  // A list moves as its header, as on the sender's screen. LARP does not reorder lists, but shows it when others do.
   const col = columns.find((c) => c.statusIds[0] === String(drag.col))
   if (!col) return null
   const ids = new Set(col.statusIds)

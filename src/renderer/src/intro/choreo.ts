@@ -98,7 +98,7 @@ export function showTile(rig: Blobs, ms: number, delay = 0): Promise<void> {
   )
 }
 
-/** The title bar's wusel icon: the <img> App renders with the same file. */
+/** The title bar's LARP icon: the <img> App renders with the same file. */
 export function findLogo(src: string): HTMLImageElement | null {
   for (const img of Array.from(document.images)) if (img.getAttribute('src') === src && !img.closest('[data-arrival]')) return img
   return null

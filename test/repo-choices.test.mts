@@ -9,7 +9,7 @@ import { after, describe, test } from 'node:test'
 import { additionalDirs, checkRoot, repoChoices } from '../src/main/repo-choices.mts'
 import { findRepo, repoText } from '../shared/vcs.mts'
 
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'wusel-repos-')))
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'larp-repos-')))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
 const hasHg = spawnSync('hg', ['--version'], { stdio: 'ignore' }).status === 0

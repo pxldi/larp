@@ -92,7 +92,7 @@ describe('addressToUrl', () => {
       'about:blank',
       'mailto:x@example.com',
       'how to center a div',
-      'wusel',
+      'larp',
       'https://user:pw@example.com'
     ])
       assert.equal(addressToUrl(t), null, JSON.stringify(t))
@@ -101,7 +101,7 @@ describe('addressToUrl', () => {
 
 describe('pageUrl', () => {
   test('opens chat and terminal links that are web pages', () => {
-    assert.equal(pageUrl('https://github.com/pxldi/wusel/pull/1'), 'https://github.com/pxldi/wusel/pull/1')
+    assert.equal(pageUrl('https://github.com/acme/shop/pull/1'), 'https://github.com/acme/shop/pull/1')
     assert.equal(pageUrl('http://0.0.0.0:5173/'), 'http://localhost:5173/')
   })
   test('and nothing else', () => {

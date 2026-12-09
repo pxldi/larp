@@ -86,7 +86,7 @@ export function Palette(p: PaletteProps) {
       return
     }
     let alive = true
-    const timer = setTimeout(() => void window.wusel.search(t).then((h) => alive && setHits(h)), 180)
+    const timer = setTimeout(() => void window.larp.search(t).then((h) => alive && setHits(h)), 180)
     return () => {
       alive = false
       clearTimeout(timer)

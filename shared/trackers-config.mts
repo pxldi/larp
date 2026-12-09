@@ -1,4 +1,4 @@
-// ~/.config/wusel/trackers.json: which trackers the board shows. Secrets are not in it; they live in
+// ~/.config/larp/trackers.json: which trackers the board shows. Secrets are not in it; they live in
 // secrets.json, encrypted with Electron's safeStorage (see src/main/board/config.ts).
 
 export interface JiraTrackerConfig {

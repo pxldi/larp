@@ -64,7 +64,7 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
         <span className="flex items-center gap-1.5">
           <button
             onClick={() => {
-              window.wusel.copy(source)
+              window.larp.copy(source)
               setCopied(true)
               setTimeout(() => setCopied(false), 1200)
             }}
@@ -582,14 +582,14 @@ function Brief({ text, lead, onLead }: { text: string; lead: string | null; onLe
   )
 }
 
-/** A note wusel typed into a lead when one of its helpers ended a turn: shown as what it is, not as my prompt. */
+/** A note LARP typed into a lead when one of its helpers ended a turn: shown as what it is, not as my prompt. */
 function HelperNote({ text, fresh }: { text: string; fresh: boolean }) {
   return (
     <div className={['mt-5 flex gap-2.5 rounded-xl border border-dashed border-line-strong px-3.5 py-2.5 text-[12.5px] first:mt-0', fresh ? 'chat-in' : ''].join(' ')}>
       <Network size={13} className="mt-[3px] shrink-0 text-fg-3" />
       <div className="min-w-0 space-y-2 whitespace-pre-wrap text-fg-2">
-        {text.split(/\n\n(?=\[wusel\] )/).map((n, i) => {
-          const [head, ...quote] = n.replace(/^\[wusel\] /, '').split('\n')
+        {text.split(/\n\n(?=\[(?:larp|wusel)\] )/).map((n, i) => {
+          const [head, ...quote] = n.replace(/^\[(?:larp|wusel)\] /, '').split('\n')
           return (
             <div key={i}>
               <div className="text-fg-3">{head.replace(/ \([0-9a-f-]{8,}\)/, '').replace(/ Its last answer, quoted below,.*$/, '')}</div>

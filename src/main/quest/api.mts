@@ -1,5 +1,5 @@
 // Copied from QUEST's shared/api.ts (at commit 3670962, when the repo was still called schnipsel), the API v1
-// contract. Kept as a copy so wusel builds without the QUEST repo; the API only changes additively within v1.
+// contract. Kept as a copy so LARP builds without the QUEST repo; the API only changes additively within v1.
 
 // Conventions
 // - Base path `/api/v1`. JSON in and out. Timestamps are ISO 8601 strings in UTC.

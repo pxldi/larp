@@ -10,8 +10,8 @@ export function WindowControls() {
   const [state, setState] = useState<WindowState>({ maximized: false, fullscreen: false })
   useEffect(() => {
     let alive = true
-    void window.wusel.windowState().then((s) => alive && setState(s))
-    const off = window.wusel.onWindowState(setState)
+    void window.larp.windowState().then((s) => alive && setState(s))
+    const off = window.larp.onWindowState(setState)
     return () => {
       alive = false
       off()
@@ -22,17 +22,17 @@ export function WindowControls() {
   return (
     <div data-window-controls className="flex items-center gap-0.5">
       <Hint label="Minimize" side="bottom">
-        <button aria-label="Minimize" onClick={() => window.wusel.minimize()} className={`${BUTTON} hover:bg-surface-2 hover:text-fg`}>
+        <button aria-label="Minimize" onClick={() => window.larp.minimize()} className={`${BUTTON} hover:bg-surface-2 hover:text-fg`}>
           <Minus size={14} />
         </button>
       </Hint>
       <Hint label={maxLabel} side="bottom">
-        <button aria-label={maxLabel} onClick={() => window.wusel.toggleMaximize()} className={`${BUTTON} hover:bg-surface-2 hover:text-fg`}>
+        <button aria-label={maxLabel} onClick={() => window.larp.toggleMaximize()} className={`${BUTTON} hover:bg-surface-2 hover:text-fg`}>
           {filled ? <Copy size={11} className="-scale-x-100" /> : <Square size={11} />}
         </button>
       </Hint>
       <Hint label="Close" side="bottom">
-        <button aria-label="Close" onClick={() => window.wusel.closeWindow()} className={`${BUTTON} hover:bg-[var(--bad)] hover:text-white`}>
+        <button aria-label="Close" onClick={() => window.larp.closeWindow()} className={`${BUTTON} hover:bg-[var(--bad)] hover:text-white`}>
           <X size={14} />
         </button>
       </Hint>

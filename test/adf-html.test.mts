@@ -78,7 +78,7 @@ test('inline code keeps its asterisks and nothing between two of them turns bold
   assert.match(out, /<a href="https:\/\/acme\.atlassian\.net\/browse\/PROJ-319">PROJ-319<\/a>/)
 })
 
-test('a comment typed in wusel with `*.git` comes back as code', () => {
+test('a comment typed in LARP with `*.git` comes back as code', () => {
   const adf = toAdf('Check `*.git` and `*.example.com` first, **then** PROJ-319', SITE)
   const out = adfToHtml(adf, { site: SITE, strict: true })!
   assert.equal(
@@ -204,7 +204,7 @@ test('an empty document or a missing one gives no HTML', () => {
   assert.equal(adfToHtml('plain v2 text', { site: SITE }), null)
 })
 
-// Jira's rendered HTML for pictures and files, in the shapes wusel has met: a bare image, a thumbnail inside a
+// Jira's rendered HTML for pictures and files, in the shapes LARP has met: a bare image, a thumbnail inside a
 // link to its file, a link to a file, an emoticon and a picture from elsewhere.
 const RENDERED =
   `<p><span class="image-wrap"><img src="/rest/api/3/attachment/content/10010" alt="image.png" /></span></p>` +

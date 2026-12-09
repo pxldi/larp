@@ -267,7 +267,7 @@ export function ImageViewer() {
               1:1
             </Btn>
             <span className="mx-1 h-4 w-px bg-white/15" />
-            <Btn label="Copy image" onClick={() => src && void window.wusel.copyImage(src)}>
+            <Btn label="Copy image" onClick={() => src && void window.larp.copyImage(src)}>
               <Copy size={14} />
             </Btn>
             <Btn label="Save" onClick={() => void save()}>

@@ -1,4 +1,4 @@
-// QUEST's API objects as wusel's board model: cards as issues, columns with their category, markdown as
+// QUEST's API objects as LARP's board model: cards as issues, columns with their category, markdown as
 // HTML, events as activity. No Electron and no network in here, so node --test runs it.
 import { micromark } from 'micromark'
 import { gfm, gfmHtml } from 'micromark-extension-gfm'
@@ -104,8 +104,8 @@ export const toChecklists = (lists: S.Checklist[]): Checklist[] =>
     }))
 
 /**
- * Done by someone other than wusel's own user, as far as notifications go: another person, or my own account
- * through another token (an agent). My clicks in the browser and wusel's own writes are not news.
+ * Done by someone other than LARP's own user, as far as notifications go: another person, or my own account
+ * through another token (an agent). My clicks in the browser and LARP's own writes are not news.
  */
 export const byOthers = (e: S.QuestEvent, me: S.Me): boolean => !(e.actor.id === me.id && (e.via === null || e.via === me.via))
 

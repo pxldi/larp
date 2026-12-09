@@ -1,5 +1,5 @@
 // Whether the setup shows outside the first-start intro (palette, header, the empty board), and at which step.
-// localStorage `wusel.setup` is 'done' once the person finished or skipped it, so it opens by itself only once.
+// localStorage `larp.setup` is 'done' once the person finished or skipped it, so it opens by itself only once.
 import { useSyncExternalStore } from 'react'
 
 export type StepId = 'agents' | 'accounts' | 'projects' | 'boards' | 'sessions' | 'sidebar' | 'done'
@@ -14,7 +14,7 @@ export const STEPS: { id: StepId; label: string }[] = [
   { id: 'done', label: 'Done' }
 ]
 
-export const SETUP_KEY = 'wusel.setup'
+export const SETUP_KEY = 'larp.setup'
 
 let shown: StepId | null = null
 const listeners = new Set<() => void>()

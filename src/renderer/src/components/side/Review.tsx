@@ -474,7 +474,7 @@ export function CommentList({
             <DropdownMenuContent align="end">
               <DropdownMenuItem
                 data-copy-markdown
-                onSelect={() => window.wusel.copy(reviewMessage(review, shown.length ? shown : review.comments))}
+                onSelect={() => window.larp.copy(reviewMessage(review, shown.length ? shown : review.comments))}
               >
                 <Copy /> Copy as Markdown
                 <span className="ml-auto pl-3 text-[11px] text-fg-3 tabular-nums">{(shown.length ? shown : review.comments).length}</span>

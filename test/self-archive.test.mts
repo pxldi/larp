@@ -18,7 +18,7 @@ const { transcriptPath } = await import('../daemon/transcript.mts')
 const { agentsDir } = await import('../daemon/agents.mts')
 assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
 const fake = join(tmp, 'claude')
-writeFileSync(fake, `#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat >> "$FAKE_DIR/$WUSEL_SESSION.in"\n`)
+writeFileSync(fake, `#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat >> "$FAKE_DIR/$LARP_SESSION.in"\n`)
 chmodSync(fake, 0o755)
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
@@ -106,7 +106,7 @@ test('daemon: archive_self waits for the end of the turn, then archives and stop
   assert.ok(s.archivedBySelf)
   assert.equal(s.archiveAfterTurn, null)
   await until('stopped', () => !s.running)
-  assert.equal(s.exit, null, 'stopped by wusel, no failure')
+  assert.equal(s.exit, null, 'stopped by LARP, no failure')
 
   // Undo in the app: unarchived the usual way, and the line about it goes.
   a.rename(s, undefined, undefined, false)

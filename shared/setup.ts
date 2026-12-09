@@ -68,7 +68,7 @@ export interface SetupApi {
   setNoFolder(path: string | null): Promise<NoFolder>
   /** QUEST's tools for sessions: the connection, or null. Throws when the daemon is too old to have it. */
   mcp(): Promise<McpConnection | null>
-  /** Log in for the sessions in the browser (a login of its own, "wusel sessions"). */
+  /** Log in for the sessions in the browser (a login of its own, "LARP sessions"). */
   mcpLogin(url: string): Promise<McpConnection>
   mcpToken(url: string, token: string): Promise<McpConnection>
   mcpOff(): Promise<void>

@@ -223,7 +223,7 @@ test('poller: a refused login shows as expired, the token stays out of the meter
 
 // ---- Sessions start and resume on their account (fake claude, own state dir).
 
-const tmp = mkdtempSync(join(tmpdir(), 'wusel-accounts-'))
+const tmp = mkdtempSync(join(tmpdir(), 'larp-accounts-'))
 process.env.XDG_STATE_HOME = join(tmp, 'state')
 const { Sessions, sessionConfigDir, sessionEnv } = await import('../daemon/sessions.mts')
 const log = join(tmp, 'claude.log')
@@ -304,7 +304,7 @@ test('sessions: start on the chosen account, the next start in that repo default
   started.pop()
   // Registry writes of the running instance are not awaited: let them land before editing the file.
   await new Promise((r) => setTimeout(r, 500))
-  const registry = join(tmp, 'state', 'wusel', 'sessions.json')
+  const registry = join(tmp, 'state', 'larp', 'sessions.json')
   const saved = JSON.parse(readFileSync(registry, 'utf8')) as { id: string; account?: string | null; configDir?: string | null }[]
   for (const x of saved) {
     if (x.id === s1.id) x.account = 'renamed'

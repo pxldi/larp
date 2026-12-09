@@ -1,4 +1,4 @@
-// Pixel art for the demo board, drawn in code so no picture files ship with wusel: a tiny PNG encoder and
+// Pixel art for the demo board, drawn in code so no picture files ship with LARP: a tiny PNG encoder and
 // a few sprites. No Electron in here, so node --test runs it.
 import { crc32, deflateSync } from 'node:zlib'
 

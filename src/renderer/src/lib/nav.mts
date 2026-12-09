@@ -97,8 +97,8 @@ type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'lengt
 
 const KEY = (id: string): string => `pref:nav.${id}`
 /** localStorage: `legacy` until a profile from before these switches has kept its extension entries, then `done`. */
-export const NAV_MARK = 'wusel.nav'
-const EVENT = 'wusel:nav'
+export const NAV_MARK = 'larp.nav'
+const EVENT = 'larp:nav'
 
 const storage = (): Store | null => {
   try {
@@ -147,7 +147,7 @@ export function resetNav(s: Store | null = storage()): void {
 }
 
 /**
- * Once per profile, before App's first boot writes `board-added`. A profile that ran wusel before these switches
+ * Once per profile, before App's first boot writes `board-added`. A profile that ran LARP before these switches
  * existed keeps every entry it showed: each built-in one is stored as on. A fresh one gets the defaults.
  */
 export function migrateNav(s: Store | null = storage()): void {

@@ -1,5 +1,5 @@
 /* Idle breathing of a blob: a slow squash around its bottom edge. */
-@keyframes wusel-breathe {
+@keyframes larp-breathe {
   0%,
   100% {
     transform: scale(1, 1);
@@ -8,6 +8,6 @@
     transform: scale(1.025, 0.97);
   }
 }
-.wusel-breathe {
-  animation: wusel-breathe 2.6s ease-in-out infinite;
+.larp-breathe {
+  animation: larp-breathe 2.6s ease-in-out infinite;
 }

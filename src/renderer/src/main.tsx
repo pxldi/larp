@@ -15,17 +15,14 @@ import { Steps } from './setup/Steps'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { guardMiddlePaste } from '@/lib/middlepaste.mts'
 import { renameBoards } from '@/lib/quest-rename.mts'
+import { renameKeys } from '@/lib/larp-rename.mts'
 
 guardMiddlePaste(window)
 
-// Drafts from when wusel was called agentdash.
+// Keys from the app's old names (wusel until 09.12.2026, agentdash before): drafts, quotes, the intro's and the
+// setup's marks. Before the QUEST rename below, which reads its mark under the new name.
 try {
-  for (const k of Object.keys(localStorage))
-    if (k.startsWith('agentdash.')) {
-      const n = `wusel.${k.slice('agentdash.'.length)}`
-      if (localStorage.getItem(n) == null) localStorage.setItem(n, localStorage.getItem(k)!)
-      localStorage.removeItem(k)
-    }
+  renameKeys(localStorage)
 } catch {
   /* storage off */
 }

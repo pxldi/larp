@@ -1,4 +1,4 @@
-// The board side of wusel: every tracker in a registry, polled and cached, with change notifications,
+// The board side of LARP: every tracker in a registry, polled and cached, with change notifications,
 // comments, sub-tasks and sessions per ticket. IPC: `board:*` for any tracker (the renderer's
 // window.board, each call names its tracker), `jira:*` for Confluence pages (window.jira).
 import { notifyPrefs } from '../notify-prefs'
@@ -21,13 +21,15 @@ import { TrackerRegistry } from './registry.mts'
 import { setupAttachments } from './attachments'
 import { readFrame } from '../../../shared/cursors.mts'
 import { rememberDir, suggestDir } from '../../../shared/ticket-dir.mts'
+import { APP_NAME } from '../../../shared/brand.mts'
+import { appEnv } from '../../../shared/env.mts'
 
 const POLL_MS = 90_000
 const STALE_ON_FOCUS_MS = 30_000
 /** For test runs against the real Jira: reading works, nothing is ever written. */
-const READONLY = process.env.WUSEL_JIRA_READONLY === '1'
+const READONLY = appEnv('JIRA_READONLY') === '1'
 const guard = (what: string): void => {
-  if (READONLY) throw new Error(`${what} blocked: Jira is read-only in this run (WUSEL_JIRA_READONLY=1)`)
+  if (READONLY) throw new Error(`${what} blocked: Jira is read-only in this run (LARP_JIRA_READONLY=1)`)
 }
 const checkKey = (key: string): void => {
   if (!isTicketKey(key)) throw new Error('Invalid key')
@@ -147,7 +149,7 @@ export async function startTicketSession(req: StartRequest): Promise<Session> {
   if (t?.linkSession && req.key && !READONLY) {
     const where = basename(s.worktree?.repo ?? s.dir)
     void t
-      .linkSession(req.key, { id: s.id, name: `wusel · ${where}`, branch: s.worktree?.branch ?? null })
+      .linkSession(req.key, { id: s.id, name: `${APP_NAME} · ${where}`, branch: s.worktree?.branch ?? null })
       .catch((e: Error) => console.log(`board: linking ${req.key} to session ${s.id} failed: ${e.message}`))
   }
   return s
@@ -264,7 +266,7 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
   ipcMain.handle('board:claude-dirs', async (_e, _id: string, key: string, epic: string | null) => {
     const suggested = suggestDir(state.claudeDirs ?? {}, key, epic && isTicketKey(epic) ? epic : null, await repoForKey(key))
     const recent = (await recentRepos()).filter((x) => x !== suggested)
-    return { suggested, recent, mode: 'wusel' as const }
+    return { suggested, recent, mode: 'larp' as const }
   })
   ipcMain.handle('board:claude-start', async (_e, id: string, key: string, epic: string | null, dir: string, account: string | null) => {
     checkKey(key)

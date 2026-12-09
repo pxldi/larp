@@ -3,6 +3,7 @@
 // MCP tools share the types. No node: imports, the renderer loads it too.
 
 import { type DiffFile, langOf } from './files.mts'
+import { APP_ID, OLD_ID } from './brand.mts'
 
 export type Vcs = 'git' | 'hg'
 
@@ -441,10 +442,10 @@ export function findReviewRefs(text: string, reviews: Pick<Review, 'id' | 'updat
 }
 
 /** The link target a chip carries: a fragment, so react-markdown keeps it and no file or ticket check takes it. */
-export const reviewHref = (review: string, n: number): string => `#wusel-review/${review}/R${n}`
+export const reviewHref = (review: string, n: number): string => `#larp-review/${review}/R${n}`
 
 export function parseReviewHref(href: string | null | undefined): { review: string; n: number } | null {
-  const m = href?.match(/^#wusel-review\/(rv-[0-9a-f]{4})\/R(\d+)$/)
+  const m = href?.match(/^#larp-review\/(rv-[0-9a-f]{4})\/R(\d+)$/)
   return m ? { review: m[1], n: Number(m[2]) } : null
 }
 
@@ -678,10 +679,11 @@ export function placeComment(
 // ---- review_show in the chat
 
 export const REVIEW_SHOW = 'review_show'
-/** The MCP server's name in the config wusel hands the CLIs. */
-const SERVER = 'wusel'
+/** The MCP server's name in the config the daemon hands the CLIs, and its name before the rename, which
+ * transcripts from then still carry. */
+const SERVERS: unknown[] = [APP_ID, OLD_ID]
 
-/** A value agy may log JSON-encoded a second time ("\"wusel\""). */
+/** A value agy may log JSON-encoded a second time ("\"larp\""). */
 function unquote(v: unknown): unknown {
   if (typeof v !== 'string' || !/^\s*["{[]/.test(v)) return v
   try {
@@ -693,11 +695,11 @@ function unquote(v: unknown): unknown {
 
 /**
  * The arguments of a review_show call, or null for any other call. Claude Code names the tool
- * `mcp__wusel__review_show`; agy logs every MCP call as `call_mcp_tool` with the server, tool and arguments.
+ * `mcp__larp__review_show`; agy logs every MCP call as `call_mcp_tool` with the server, tool and arguments.
  */
 export function reviewShowArgs(c: { tool: string; args: Record<string, unknown> }): Record<string, unknown> | null {
-  if (c.tool === `mcp__${SERVER}__${REVIEW_SHOW}`) return c.args
-  if (c.tool !== 'call_mcp_tool' || unquote(c.args.ServerName) !== SERVER || unquote(c.args.ToolName) !== REVIEW_SHOW) return null
+  if (SERVERS.some((s) => c.tool === `mcp__${s}__${REVIEW_SHOW}`)) return c.args
+  if (c.tool !== 'call_mcp_tool' || !SERVERS.includes(unquote(c.args.ServerName)) || unquote(c.args.ToolName) !== REVIEW_SHOW) return null
   const a = unquote(c.args.Arguments)
   return a && typeof a === 'object' && !Array.isArray(a) ? (a as Record<string, unknown>) : {}
 }

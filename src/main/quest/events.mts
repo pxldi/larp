@@ -1,4 +1,4 @@
-// QUEST's event stream on wusel's side: the events seen so far, the catch-up over GET /events?since=, and the
+// QUEST's event stream on LARP's side: the events seen so far, the catch-up over GET /events?since=, and the
 // WebSocket /api/v1/live that reconnects by itself. The socket comes from outside, so the tests use a fake one.
 import type * as S from './api.mts'
 import { readCursorMessage, type CursorMessage } from '../../../shared/cursors.mts'

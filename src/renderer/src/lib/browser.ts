@@ -52,9 +52,9 @@ function listen(): void {
     // Replay it for the app's own shortcut handlers, which listen on the window.
     dispatchEvent(new KeyboardEvent('keydown', { code: k.code, key: k.key, ctrlKey: k.ctrl, shiftKey: k.shift, altKey: !!k.alt, bubbles: true, cancelable: true }))
   })
-  window.pages.onAddress((id) => dispatchEvent(new CustomEvent('wusel:page-address', { detail: id })))
+  window.pages.onAddress((id) => dispatchEvent(new CustomEvent('larp:page-address', { detail: id })))
   // Main closes a removed session's pages itself.
-  window.wusel.onRemoved((session) => {
+  window.larp.onRemoved((session) => {
     for (const [id, s] of owners) if (s === session) owners.delete(id)
   })
 }
@@ -91,7 +91,7 @@ export function ownPage(session: string, id: string): void {
 }
 
 const show = (session: string): void => {
-  dispatchEvent(new CustomEvent('wusel:side-show', { detail: session }))
+  dispatchEvent(new CustomEvent('larp:side-show', { detail: session }))
 }
 
 /**
@@ -156,7 +156,7 @@ export function openLink(session: string | null | undefined, href: string | unde
   // A held key or the middle button opens the link in the other place than the setting says.
   const flip = !!(e?.ctrlKey || e?.metaKey || e?.shiftKey || e?.button === 1)
   const own = flip !== (getPref('browser.links') === 'system')
-  void window.wusel.openInApp(url).then((inApp) => {
+  void window.larp.openInApp(url).then((inApp) => {
     if (inApp) return
     if (own) window.pages.external(url)
     else openPage(session, url)

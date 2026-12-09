@@ -1,4 +1,4 @@
-// A QUEST board (API v1) as a wusel tracker: one board of one project, its cards and sub-tasks, kept live
+// A QUEST board (API v1) as a LARP tracker: one board of one project, its cards and sub-tasks, kept live
 // over the WebSocket. No Electron in here: fetch, the socket and image shrinking can be swapped (tests do).
 import WebSocket from 'ws'
 import type {
@@ -35,7 +35,7 @@ export interface QuestOptions {
   connect?: (url: string, headers: Record<string, string>) => SocketLike
   /** Makes a cover or avatar small enough for the board cache; null drops it. */
   shrink?: (data: Buffer, type: string) => { data: Buffer; type: string } | null
-  /** Where the event cursor survives a restart, so changes made while wusel was closed still notify. */
+  /** Where the event cursor survives a restart, so changes made while LARP was closed still notify. */
   cursor?: { load(): Promise<number | null>; save(id: number): Promise<void> }
   log?: (msg: string) => void
 }

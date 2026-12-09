@@ -7,7 +7,7 @@ import { after, describe, test } from 'node:test'
 import { ancestors, buildIndex, childrenOf, filterPaths, fuzzy, parseStatus, rollUp, visibleRows } from '../shared/tree.mts'
 import { collect, listDir, Trees } from '../src/main/files.mts'
 
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'wusel-tree-')))
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'larp-tree-')))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
 const names = (es: { name: string }[] | null): string[] => (es ?? []).map((e) => e.name)

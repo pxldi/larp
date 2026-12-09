@@ -15,7 +15,7 @@ import { isReviewShowCall, mergeReview, openCount, openWarning, rangeKey, type R
 import { ReviewStore } from '../shared/review-store.mts'
 import { findRepo, resolveRange } from '../shared/vcs.mts'
 
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'wusel-review-mcp-')))
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'larp-review-mcp-')))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
 const ENV = {
@@ -298,13 +298,13 @@ describe('open comments: badge count and archive warnings', () => {
 describe('review_show in the chat', () => {
   const call = (tool: string, args: Record<string, unknown>, id = 't0'): TranscriptItem => ({ k: 'tool', id, at: '', name: tool, tool, summary: '', args }) as TranscriptItem
   test("Claude Code's and agy's calls become a review row; the result gives the card its review", () => {
-    assert.ok(isReviewShowCall({ tool: 'mcp__wusel__review_show', args: {} }))
-    assert.ok(isReviewShowCall({ tool: 'call_mcp_tool', args: { ServerName: '"wusel"', ToolName: 'review_show', Arguments: '{"range":"HEAD"}' } }))
+    assert.ok(isReviewShowCall({ tool: 'mcp__larp__review_show', args: {} }))
+    assert.ok(isReviewShowCall({ tool: 'call_mcp_tool', args: { ServerName: '"larp"', ToolName: 'review_show', Arguments: '{"range":"HEAD"}' } }))
     assert.ok(!isReviewShowCall({ tool: 'mcp__other__review_show', args: {} }))
     const result = { review: 'rv-1a2b', root: '/r', range: { kind: 'commit', from: 'a', to: 'b', label: 'commit b' }, title: null, comments: 2 }
     const { rows } = chatRows([
       call('Read', {}),
-      call('mcp__wusel__review_show', { range: 'HEAD' }, 't1'),
+      call('mcp__larp__review_show', { range: 'HEAD' }, 't1'),
       { k: 'result', id: 't1', ok: true, text: JSON.stringify(result, null, 1) } as TranscriptItem
     ])
     const row = rows.find((r) => r.k === 'review')

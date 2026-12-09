@@ -2,6 +2,7 @@
 // login across restarts. Main keeps the list in app.json and enforces what is here; the renderer draws the list
 // and the badges with the same functions. Pure, so node --test runs it. No node: imports.
 import { allowedUrl } from './browser.mts'
+import { APP_ID } from './brand.mts'
 
 /** The icons an app can have; the renderer maps each to a lucide icon. A fixed set, so no page content loads in the app's own session. */
 export const APP_ICONS = ['mail', 'calendar', 'chat', 'globe', 'video', 'notes', 'tasks', 'star'] as const
@@ -62,7 +63,7 @@ export const PRESETS: WebApp[] = [
 ]
 
 /** The Electron partition an app's pages live in: persistent, apart from the app's own and the browser panel's. */
-export const appPartition = (app: Pick<WebApp, 'id' | 'group'>): string => `persist:wusel-app-${app.group ?? app.id}`
+export const appPartition = (app: Pick<WebApp, 'id' | 'group'>): string => `persist:${APP_ID}-app-${app.group ?? app.id}`
 
 /** The page id of an app's tab in main's page list. */
 export const appPageId = (id: string): string => `app:${id}`

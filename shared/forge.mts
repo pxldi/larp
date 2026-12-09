@@ -148,7 +148,7 @@ export interface ForgeInbox {
 export interface GitlabInfo {
   url: string | null
   user: string | null
-  /** keyring: encrypted on disk. memory: no keyring, kept until wusel quits. null: no token. */
+  /** keyring: encrypted on disk. memory: no keyring, kept until LARP quits. null: no token. */
   stored: 'keyring' | 'memory' | null
 }
 
@@ -421,6 +421,6 @@ export function hintOf(p: ForgeProblem, o: { host?: string; branch?: string | nu
     case 'no-token':
       return `Add a GitLab token for ${o.host ?? 'this host'} in Settings → Forge.`
     case 'error':
-      return 'The forge did not answer. wusel tries again in a minute.'
+      return 'The forge did not answer. LARP tries again in a minute.'
   }
 }

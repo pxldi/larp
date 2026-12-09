@@ -1,11 +1,12 @@
 {
-  "name": "wusel",
+  "name": "larp",
+  "productName": "LARP",
   "version": "0.1.0",
   "private": true,
-  "description": "Claude Code sessions as a service: one daemon keeps them running, the CLI and the app attach to them",
+  "description": "LARP, Live Agent Runtime Panel: agent sessions as a service. One daemon keeps them running, the CLI and the app attach to them",
   "license": "GPL-3.0-only",
   "bin": {
-    "wusel": "bin/wusel"
+    "larp": "bin/larp"
   },
   "scripts": {
     "dev": "electron-vite dev",
@@ -71,5 +72,5 @@
     "vite": "^8.4.1"
   },
   "main": "out/main/index.js",
-  "desktopName": "wusel.desktop"
+  "desktopName": "larp.desktop"
 }
