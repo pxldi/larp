@@ -5,8 +5,8 @@ import { constants } from 'node:fs'
 import { access, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { AgentCheck, ClaudeDir, RootsInfo } from '../../shared/setup.ts'
-import { DEFAULT_ROOTS, projectRoots, recentRepos } from './repos.mts'
+import type { AgentCheck, ClaudeDir, NoFolder, RootsInfo } from '../../shared/setup.ts'
+import { DEFAULT_ROOTS, noFolder, projectRoots, recentRepos } from './repos.mts'
 
 export interface Env {
   home: string
@@ -180,4 +180,11 @@ export async function setRoots(e: Env, list: string[]): Promise<RootsInfo> {
   const clean = [...new Set(list.map((r) => short(String(r).trim().replace(/\/+$/, ''), e.home)).filter(Boolean))]
   await patchConfig(e, { projectRoots: clean.length ? clean : undefined })
   return roots(e)
+}
+
+/** Write config.json `noFolderDir` (kept as ~/… when under home); null or '' goes back to the default. */
+export async function setNoFolder(e: Env, path: string | null): Promise<NoFolder> {
+  const clean = path ? short(String(path).trim().replace(/(.)\/+$/, '$1'), e.home) : ''
+  await patchConfig(e, { noFolderDir: clean || undefined })
+  return noFolder(e.home, e.config)
 }
