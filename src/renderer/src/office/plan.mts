@@ -64,6 +64,9 @@ export function doing(t: Pick<Tool, 'tool' | 'name' | 'args'>): string {
   const a = t.args
   switch (t.tool) {
     case 'Bash': {
+      // Claude's own description of the command reads better than the command line.
+      const what = str(a.description)
+      if (what) return what.length > 40 ? `${what.slice(0, 39)}…` : what
       const cmd = (str(a.command) ?? '').split('\n')[0].replace(/^(cd \S+ &&\s*)+/, '')
       return cmd ? `Running ${cmd.length > 40 ? `${cmd.slice(0, 39)}…` : cmd}` : 'Running a command'
     }
