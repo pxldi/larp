@@ -1,7 +1,7 @@
 import { Hint } from '@/components/ui/tooltip'
 import { getPref } from '@/lib/prefs'
 import { diffLines } from 'diff'
-import { ArrowDown, Check, ChevronRight, Circle, CircleDashed, Copy, CornerDownRight, FileSymlink, History, ListTodo, Network, X } from 'lucide-react'
+import { ArrowDown, Check, ChevronRight, Circle, Copy, CornerDownRight, FileSymlink, History, ListTodo, Network, X } from 'lucide-react'
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
@@ -379,7 +379,7 @@ function ToolRun({ calls, live }: { calls: CallData[]; live: boolean }) {
 }
 
 /** Claude's task list, under the newest message of the turn that made it; it stays there when the turn ends. */
-function PlanCard({ tasks, spin }: { tasks: Task[]; spin: boolean }) {
+function PlanCard({ tasks }: { tasks: Task[] }) {
   const done = tasks.filter((t) => t.status === 'completed').length
   return (
     <div className="rounded-xl border border-line bg-surface px-3.5 py-2.5">
@@ -395,18 +395,14 @@ function PlanCard({ tasks, spin }: { tasks: Task[]; spin: boolean }) {
           <li key={i} className="flex items-start gap-2.5 text-[12.5px] leading-[1.45]">
             <span className="mt-[2px] grid size-3.5 shrink-0 place-items-center">
               {t.status === 'completed' ? (
-                <Check size={13} className="text-[var(--ok)]" />
+                <Check size={12} className="text-fg-3" />
               ) : t.status === 'in_progress' ? (
-                spin ? (
-                  <MiniLoader size={12} color="var(--warn)" />
-                ) : (
-                  <Circle size={11} className="text-[var(--warn)]" />
-                )
+                <span className="size-1.5 rounded-full bg-fg" />
               ) : (
-                <CircleDashed size={12} className="text-fg-3" />
+                <Circle size={10} className="text-fg-3" />
               )}
             </span>
-            <span className={t.status === 'completed' ? 'text-fg-3' : t.status === 'in_progress' ? 'text-fg' : 'text-fg-2'}>{t.content}</span>
+            <span className={t.status === 'completed' ? 'text-fg-3' : t.status === 'in_progress' ? 'font-medium text-fg' : 'text-fg-2'}>{t.content}</span>
           </li>
         ))}
       </ul>
@@ -686,7 +682,7 @@ export function ChatView({
                 </div>
               ) : r.k === 'plan' ? (
                 <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
-                  <PlanCard tasks={r.tasks} spin={r.live && working} />
+                  <PlanCard tasks={r.tasks} />
                 </div>
               ) : r.k === 'ask' ? (
                 <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
