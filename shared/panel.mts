@@ -174,7 +174,7 @@ export interface PanelCardData {
   note: string | null
   /** What a click opens: the target with what the tool resolved. */
   target: PanelTarget
-  /** changes: false when the repository is not the session's own (Changes cannot switch to it yet). */
+  /** changes: false when the repository is not the session's own: Changes opens on `target.repo` then. */
   own: boolean
 }
 
