@@ -20,7 +20,8 @@ import type { Task } from '../../../../shared/tasks.mts'
 import { chatRows, endedTurn, endOutOfView, lineStats, statsText, summarize, type CallData, type LineStats } from '../../../../shared/chat.mts'
 import { isHelperNote, withoutBrief } from '../../../../shared/subsessions.mts'
 import { toolPhrase } from '../../../../shared/tool-phrases.mts'
-import { useTranscript } from '@/lib/transcripts'
+import { useTranscript, useTranscriptLoaded } from '@/lib/transcripts'
+import { FreshRows } from '@/lib/fresh.mts'
 import { AgentCard } from './AgentCard'
 import { openImage, Thumb } from './ImageViewer'
 import { ActivityLoader, MiniLoader, type ActivityKind } from './Activity'
@@ -595,6 +596,7 @@ export function ChatView({
   foldLastTurn?: boolean
 }) {
   const all = useTranscript(id)
+  const loaded = useTranscriptLoaded(id)
   const briefText = brief?.text
   const items = useMemo(() => withoutBrief(all, briefText), [all, briefText])
   const { rows: list, images, agents, turnStart } = useMemo(() => chatRows(items, tasks), [items, tasks])
@@ -605,16 +607,15 @@ export function ChatView({
   const [below, setBelow] = useState(false)
   // Rows that were there when the pane opened appear at once; later ones fade in. By id, since the plan moves.
   // The same view can switch to another session (a tab in the pane): that one counts as just opened, at its end.
-  const initial = useRef<Set<string> | null>(null)
   const initialFor = useRef(id)
   if (initialFor.current !== id) {
     initialFor.current = id
-    initial.current = null
     atBottom.current = true
     if (below) setBelow(false)
   }
-  if (initial.current == null && list.length) initial.current = new Set(list.map((r) => r.id))
-  const fresh = (rid: string): boolean => initial.current != null && !initial.current.has(rid)
+  const seen = useRef(new FreshRows())
+  seen.current.update(id, loaded, list.map((r) => r.id))
+  const fresh = (rid: string): boolean => seen.current.fresh(rid)
   /** Shows the button exactly while the end is out of view, from the box as it is now. */
   const sync = useCallback((el: HTMLElement): boolean => {
     const away = endOutOfView(el.scrollHeight, el.scrollTop, el.clientHeight)

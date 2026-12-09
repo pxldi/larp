@@ -1,0 +1,60 @@
+// Which chat rows reveal or fade in: only those that come after the view showed the session's history.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { TranscriptItem } from '../shared/protocol.ts'
+import type { Task } from '../shared/tasks.mts'
+import { chatRows } from '../shared/chat.mts'
+import { FreshRows } from '../src/renderer/src/lib/fresh.mts'
+
+let n = 0
+const at = '2026-01-01T10:00:00Z'
+const user = (text: string): TranscriptItem => ({ k: 'user', id: `u${++n}`, at, text })
+const say = (text: string): TranscriptItem => ({ k: 'assistant', id: `m${++n}`, at, text })
+const tasks: Task[] = [{ content: 'Fix the limiter', status: 'in_progress' }]
+const ids = (items: TranscriptItem[], live?: Task[]): string[] => chatRows(items, live).rows.map((r) => r.id)
+const history = [user('one'), say('first answer'), user('two'), say('second answer')]
+
+test('a session with a task list has a plan row before its transcript is loaded', () => {
+  assert.deepEqual(
+    chatRows([], tasks).rows.map((r) => r.k),
+    ['plan']
+  )
+})
+
+test('the history that comes after a plan-only render shows at once', () => {
+  const f = new FreshRows()
+  f.update('s1', false, ids([], tasks))
+  f.update('s1', true, ids(history, tasks))
+  for (const id of ids(history, tasks)) assert.equal(f.fresh(id), false, id)
+})
+
+test('a row that comes after the history is fresh', () => {
+  const f = new FreshRows()
+  f.update('s1', true, ids(history, tasks))
+  const three = user('three')
+  const next = [...history, three, say('third answer')]
+  f.update('s1', true, ids(next, tasks))
+  // The live plan moves to the new turn, so it comes in again under that turn's id.
+  assert.deepEqual(ids(next, tasks).filter((id) => f.fresh(id)), [...next.slice(-2).map((it) => it.id), `plan-${three.id}`])
+})
+
+test('another session in the same view starts again from its own history', () => {
+  const f = new FreshRows()
+  f.update('s1', true, ids(history))
+  const other = [user('elsewhere'), say('an old answer')]
+  f.update('s2', false, [])
+  f.update('s2', true, ids(other))
+  for (const id of ids(other)) assert.equal(f.fresh(id), false, id)
+})
+
+test('a view that opens on a loaded session shows everything at once', () => {
+  const f = new FreshRows()
+  f.update('s1', true, ids(history, tasks))
+  assert.equal(ids(history, tasks).some((id) => f.fresh(id)), false)
+})
+
+test('nothing is fresh before the history has come in', () => {
+  const f = new FreshRows()
+  f.update('s1', false, ids([], tasks))
+  assert.equal(ids([], tasks).some((id) => f.fresh(id)), false)
+})
