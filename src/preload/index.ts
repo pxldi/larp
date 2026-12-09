@@ -8,6 +8,7 @@ import type { SetupApi } from '../../shared/setup'
 import type { FilesApi } from '../../shared/files.mts'
 import type { ReviewsApi } from '../../shared/review.mts'
 import type { PagesApi } from '../../shared/browser.mts'
+import type { WebAppsApi } from '../../shared/webapps.mts'
 import type { Session, TranscriptItem } from '../../shared/protocol'
 
 const on =
@@ -199,6 +200,16 @@ const pages: PagesApi = {
   onKey: on('page:key')
 }
 contextBridge.exposeInMainWorld('pages', pages)
+
+// Pinned web apps. Main keeps the list and decides what each app's page may do; their pages are pages as above.
+const webapps: WebAppsApi = {
+  list: () => ipcRenderer.invoke('webapps:list'),
+  save: (apps) => ipcRenderer.invoke('webapps:save', apps),
+  warm: (id, bg) => ipcRenderer.send('webapps:warm', id, bg),
+  onChanged: on('webapps'),
+  onShow: on('webapps:show')
+}
+contextBridge.exposeInMainWorld('webapps', webapps)
 
 // Extensions reach only their own `ext:<id>:<channel>` channels, never the app's.
 const extChannel = (id: string, channel: string): string => {

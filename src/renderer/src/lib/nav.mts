@@ -1,5 +1,5 @@
-// The entries at the top of the sidebar, under "New session": the boards, the ticket, the office and the
-// extension panels. Each one can be switched off (Settings → Sidebar, and a step of the setup); "New session"
+// The entries at the top of the sidebar, under "New session": the boards, the ticket, the office, the
+// extension panels and the pinned web apps. Each one can be switched off (Settings → Sidebar, and a step of the setup); "New session"
 // cannot. A choice is kept in localStorage as `pref:nav.<id>` ("true" or "false"), like the prefs in prefs.ts,
 // but outside its DEFAULTS: extension ids are not known in advance, and the board's default depends on whether
 // a board is set up. No stored value means the entry's default.
@@ -60,11 +60,18 @@ export interface NavPanel {
   nav?: boolean
 }
 
-/** Every entry that can be switched, in sidebar order: the built-in ones, then the running extensions' panels. */
-export const navItems = (panels: NavPanel[]): NavItem[] => [
+/**
+ * Every entry that can be switched, in sidebar order: the built-in ones, the running extensions' panels, then the
+ * web apps (lib/webapp-nav.mts makes their entries). A web app's entry is off until the person switches it on.
+ */
+export const navItems = (panels: NavPanel[], apps: NavPanel[] = []): NavItem[] => [
   ...BUILTIN,
-  ...panels.map((p) => ({ id: p.id, label: p.label, text: p.text ?? `The ${p.label} panel.`, Icon: p.Icon, on: p.nav ?? true }))
+  ...panels.map((p) => ({ id: p.id, label: p.label, text: p.text ?? `The ${p.label} panel.`, Icon: p.Icon, on: p.nav ?? true })),
+  ...apps.map((p) => ({ id: p.id, label: p.label, text: p.text ?? p.label, Icon: p.Icon, on: p.nav ?? false }))
 ]
+
+/** Whether an entry is a web app's (`app:<id>`); its tab is `@app:<id>`. */
+export const isAppNav = (id: string): boolean => id.startsWith('app:')
 
 /** The tabs an entry brings into view, with their names: one per board when there are several. */
 export function navTabs(item: NavItem, trackers: { id: string; name: string }[]): { tab: string; label: string }[] {

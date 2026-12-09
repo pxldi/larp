@@ -114,3 +114,35 @@ test('an entry brings its tabs: one per board when there are several', () => {
   // An extension without its own line gets a plain one.
   assert.equal(n.funk.text, 'The Funk panel.')
 })
+
+test('web apps: an entry each after the panels, off until switched on, also on an older profile', async () => {
+  const { PRESETS } = await import('../shared/webapps.mts')
+  const { appNav, appNavId } = await import('../src/renderer/src/lib/webapp-nav.mts')
+  const { appTab, isAppTab, isExtTab } = await import('../src/renderer/src/lib/layout.ts')
+  const apps = appNav([...PRESETS, { ...PRESETS[0], id: 'cal', name: 'Calendar', url: 'https://calendar.example.com/', preset: false, group: null }])
+  assert.deepEqual(
+    navItems([funk], apps).map((n) => n.id),
+    ['board', 'ticket', 'office', 'funk', 'app:outlook-mail', 'app:outlook-calendar', 'app:teams', 'app:cal']
+  )
+  const n = Object.fromEntries(navItems([], apps).map((x) => [x.id, x]))
+  assert.equal(n['app:teams'].label, 'Teams')
+  assert.equal(n['app:outlook-mail'].text, 'outlook.office.com/mail')
+  assert.equal(n['app:cal'].text, 'calendar.example.com')
+  // Fresh profile and an older one alike: no web app shows until chosen.
+  const fresh = fakeStore()
+  migrateNav(fresh)
+  assert.deepEqual(shown(fresh, 1, []).length, 2)
+  assert.ok(navItems([], apps).every((x) => !x.id.startsWith('app:') || !navOn(x, { boards: 1 }, fresh)))
+  const old = fakeStore({ 'board-added': '1' })
+  migrateNav(old)
+  adoptPanels(['funk'], old)
+  assert.ok(navItems([], apps).every((x) => !x.id.startsWith('app:') || !navOn(x, { boards: 0 }, old)))
+  setNav(appNavId('teams'), true, old)
+  assert.equal(navOn(n['app:teams'], { boards: 0 }, old), true)
+  // Its tab is `@app:<id>`, which a boot never takes for a stopped extension's tab.
+  assert.deepEqual(navTabs(n['app:teams'], []), [{ tab: '@app:teams', label: 'Teams' }])
+  assert.equal(appTab('teams'), '@app:teams')
+  assert.ok(isAppTab('@app:teams'))
+  assert.ok(!isExtTab('@app:teams'))
+  assert.ok(isExtTab('@funk'))
+})

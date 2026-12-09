@@ -35,7 +35,11 @@ export const isTicketTab = (id: string | null | undefined): boolean => !!id && i
  * whether or not an extension runs.
  */
 export const isExtTab = (id: string): boolean =>
-  isTool(id) && id !== BOARD && id !== TICKET && id !== OFFICE && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id)
+  isTool(id) && id !== BOARD && id !== TICKET && id !== OFFICE && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id) && !isAppTab(id)
+/** A pinned web app (Settings → Web apps): `@app:<id>`. */
+export const APP = '@app:'
+export const appTab = (id: string): string => `${APP}${id}`
+export const isAppTab = (id: string | null | undefined): boolean => !!id && id.startsWith(APP)
 /** A session's side panel popped out into a pane of its own: `@side:<session id>`. */
 export const SIDE = '@side:'
 export const sideTab = (session: string): string => `${SIDE}${session}`

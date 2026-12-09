@@ -32,6 +32,8 @@ export const DEFAULTS = {
   // Sidebar
   /** The number of unread tickets next to each board, in the sidebar and on its tab. */
   'sidebar.boardBadges': true,
+  /** The unread count a pinned web app puts in its title, next to its entry and on its tab. */
+  'sidebar.appBadges': true,
   'sidebar.usage': true,
   'sidebar.pr': true,
   'sidebar.agentMarks': true,
