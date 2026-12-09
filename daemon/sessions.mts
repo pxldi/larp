@@ -571,6 +571,9 @@ export class Sessions {
   }
 
   private changed(s: Session): void {
+    // A removed session's CLI exits after the removal, and timers and lookups can still hold it. Sending it
+    // again would put it back in every app, where the daemon no longer knows it.
+    if (!this.all.includes(s)) return
     void writeFile(REGISTRY, JSON.stringify(this.all, null, 2))
     this.emit({ type: 'session', session: s })
   }

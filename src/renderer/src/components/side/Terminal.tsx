@@ -2,6 +2,7 @@
 // It is the same xterm the pane shows in its terminal view; the host with the higher priority holds it.
 import { Maximize2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import type { Session } from '../../../../../shared/protocol'
 import { agentOf } from '../../../../../shared/agent-kind.mts'
 import { failedExit } from '../../../../../shared/exit.mts'
@@ -33,7 +34,7 @@ export function TerminalTab({ s, ctx }: { s: Session; ctx: SideCtx }) {
   if (!s.running && failedExit(s.exit))
     return (
       <div className="h-full overflow-y-auto p-4">
-        <ExitReport exit={s.exit} agent={agentOf(s)} onResume={() => void window.larp.resume(s.id, 120, 34).catch(() => {})} />
+        <ExitReport exit={s.exit} agent={agentOf(s)} onResume={() => void window.larp.resume(s.id, 120, 34).catch((e: Error) => toast.error('Could not resume', { description: e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '') }))} />
       </div>
     )
   if (!s.running) return <Note>The session has ended. Resume it to see its terminal.</Note>

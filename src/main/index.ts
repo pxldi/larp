@@ -42,6 +42,7 @@ import { checkAgents, claudeDirs, env as setupEnv, roots as setupRoots, setNoFol
 import { changes, defaultTextApp, editorCommand, locate, Mentions, readRef, Trees, type Where } from './files.mts'
 import { adapterOf, findRepo, hgWorktree, isNode, rangeChanges, type Repo, repoText, resolveRange, revisions } from '../../shared/vcs.mts'
 import { ReviewStore } from '../../shared/review-store.mts'
+import { SessionMirror, unknownSession } from '../../shared/session-mirror.mts'
 import { checkRoot, repoChoices } from './repo-choices.mts'
 import { setupForge } from './forge'
 import type { RangePick, Review } from '../../shared/review.mts'
@@ -56,7 +57,9 @@ let state: { theme: ThemeMode; bounds?: Electron.Rectangle; zoom?: number; notif
 let webApps: WebApp[] = normalizeApps([])
 let daemonError: string | null = null
 const attached = new Map<string, WebSocket>()
-const known = new Map<string, Session>()
+/** The daemon's sessions as this app knows them; a removed one cannot come back (see shared/session-mirror.mts). */
+const mirror = new SessionMirror()
+const known = mirror.known
 
 /** `--session=<id>` (Electron may reorder argv, so the value travels inside the switch). */
 const focusArg = (argv: string[]): string | null =>
@@ -203,12 +206,43 @@ function createWindow(): void {
   else void win.loadFile(join(__dirname, '../renderer/index.html'), { query })
 }
 
+/** The daemon does not know this session (any more): every window and store here lets go of it. */
+function drop(id: string): void {
+  mirror.forget(id)
+  mentions.forget(id)
+  trees.forget(id)
+  closePagesOf(id)
+  send('removed', id)
+}
+/** Line up with the daemon's own list: a removal this app missed (it was away, or the event got lost) is done now. */
+async function resync(): Promise<Session[]> {
+  const before = mirror.snapshot()
+  const list = await api<Session[]>('GET', '/sessions')
+  for (const id of mirror.sync(list, before)) drop(id)
+  return [...known.values()]
+}
+/**
+ * A call about one session. The daemon's 404 "no such session" means the entry here is stale: it goes from every
+ * window, and `gone` says what the caller gets instead (an Error is thrown, anything else is returned).
+ */
+async function onSession<T, G>(id: string, call: () => Promise<T>, gone: () => G): Promise<T | Exclude<G, Error>> {
+  try {
+    return await call()
+  } catch (e) {
+    if (!unknownSession(e)) throw e
+    drop(id)
+    const r = gone()
+    if (r instanceof Error) throw r
+    return r as Exclude<G, Error>
+  }
+}
+const goneError = (): Error => new Error('This session no longer exists in the daemon (removed elsewhere). It is gone from the list now.')
+
 ipcMain.handle('boot', async (): Promise<Boot> => {
   let sessions: Session[] = []
   let up = true
   try {
-    sessions = await api<Session[]>('GET', '/sessions')
-    for (const s of sessions) known.set(s.id, s)
+    sessions = await resync()
   } catch (e) {
     up = false
     daemonError = daemonError ?? (e as Error).message
@@ -219,17 +253,24 @@ ipcMain.handle('boot', async (): Promise<Boot> => {
 })
 ipcMain.handle('start', (_e, req: StartRequest) => startTicketSession(req))
 ipcMain.handle('resume', (_e, id: string, cols: number, rows: number) =>
-  api<Session>('POST', `/sessions/${encodeURIComponent(id)}/resume`, { cols, rows })
+  onSession(id, () => api<Session>('POST', `/sessions/${encodeURIComponent(id)}/resume`, { cols, rows }), goneError)
 )
-ipcMain.handle('kill', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/kill`))
-ipcMain.handle('restart', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/restart`))
+// Stopping a session the daemon does not have: it is stopped, and its entry goes.
+ipcMain.handle('kill', (_e, id: string) => onSession(id, () => api('POST', `/sessions/${encodeURIComponent(id)}/kill`), () => null))
+ipcMain.handle('restart', (_e, id: string) => onSession(id, () => api('POST', `/sessions/${encodeURIComponent(id)}/restart`), goneError))
 ipcMain.handle('config', () => api('GET', '/config'))
 ipcMain.handle('set-config', (_e, c: Record<string, unknown>) => api('PATCH', '/config', c))
+// Removing or archiving a session the daemon no longer has: it is gone already, so the entry goes without an error.
+// remove: true when the daemon removed it, false when only the stale entry went.
 ipcMain.handle('remove', (_e, id: string, worktree: boolean) =>
-  api('DELETE', `/sessions/${encodeURIComponent(id)}${worktree ? '?worktree=1' : ''}`)
+  onSession(
+    id,
+    () => api('DELETE', `/sessions/${encodeURIComponent(id)}${worktree ? '?worktree=1' : ''}`).then(() => true),
+    () => false
+  )
 )
 ipcMain.handle('archive', (_e, id: string, on: boolean, helpers: boolean) =>
-  api('PATCH', `/sessions/${encodeURIComponent(id)}`, { archived: !!on, helpers: !!helpers })
+  onSession(id, () => api<Session>('PATCH', `/sessions/${encodeURIComponent(id)}`, { archived: !!on, helpers: !!helpers }), () => null)
 )
 ipcMain.handle('archive-helpers', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/archive-helpers`))
 // Orchestrator crews: the app acts for the user (no x-larp-caller), so the daemon notes a gate opened here as the user's.
@@ -244,7 +285,7 @@ ipcMain.handle('archive-helper', (_e, id: string, force: boolean, reason: string
 )
 ipcMain.handle('say', (_e, id: string, text: string) => api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text }))
 ipcMain.handle('rename', (_e, id: string, name: string, key: string | null) =>
-  api('PATCH', `/sessions/${encodeURIComponent(id)}`, { name, key })
+  onSession(id, () => api<Session>('PATCH', `/sessions/${encodeURIComponent(id)}`, { name, key }), goneError)
 )
 /** Sizes asked for while the attach socket was still connecting; sent once it is open. */
 const pendingSize = new Map<string, { cols: number; rows: number }>()
@@ -268,6 +309,8 @@ ipcMain.handle('attach', (_e, id: string, cols: number, rows: number) => {
     ws.on('message', (d) => send('data', id, String(d)))
     ws.on('close', (_code, reason) => {
       if (attached.get(id) === ws) attached.delete(id)
+      // The daemon has no such session (daemon.mts closes with 4004): a stale entry, gone from the list now.
+      if (String(reason) === 'no such session') drop(id)
       send('detached', id, String(reason))
     })
     ws.on('error', (e) => fail(e))
@@ -297,7 +340,10 @@ ipcMain.handle('follow', (_e, id: string) => {
     noteMentions(sid, items)
     send('transcript', id, items)
   })
-  ws.on('close', () => following.get(id) === ws && following.delete(id))
+  ws.on('close', (_code, reason) => {
+    if (following.get(id) === ws) following.delete(id)
+    if (!agent && String(reason) === 'no such session') drop(sid)
+  })
   ws.on('error', () => ws.close())
 })
 ipcMain.handle('unfollow', (_e, id: string) => {
@@ -610,18 +656,18 @@ app.whenReady().then(async () => {
   followEvents(
     (e) => {
       if (e.type === 'session') {
-        notify(known.get(e.session.id), e.session)
-        known.set(e.session.id, e.session)
+        const was = known.get(e.session.id)
+        // An update about a removed session (a daemon from before the fix sends one when its CLI exits late).
+        if (!mirror.apply(e)) return
+        notify(was, e.session)
         send('session', e.session)
-      } else {
-        known.delete(e.id)
-        mentions.forget(e.id)
-        trees.forget(e.id)
-        closePagesOf(e.id)
-        send('removed', e.id)
-      }
+      } else drop(e.id)
     },
-    (up) => send('daemon', up)
+    (up) => {
+      send('daemon', up)
+      // Back in touch: what the daemon removed meanwhile goes now.
+      if (up) void resync().catch(() => {})
+    }
   )
 })
 

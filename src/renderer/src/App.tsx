@@ -728,7 +728,7 @@ export function App() {
               variant="destructive"
               onSelect={() =>
                 void act('Worktree kept', async () => {
-                  await window.larp.remove(s.id, true)
+                  if (!(await window.larp.remove(s.id, true))) return
                   toast('Session and worktree removed', { description: `${base(s.worktree!.path)} · branch ${s.worktree!.branch} stays` })
                 })
               }
