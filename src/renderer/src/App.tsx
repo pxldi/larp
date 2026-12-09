@@ -1029,7 +1029,9 @@ export function App() {
       <ExtensionOverlays shown={shownTabs} />
       <Toaster
         theme={document.documentElement.classList.contains('dark') ? 'dark' : 'light'}
-        position="bottom-center"
+        // Top right, under the title bar and the pane tabs: at the bottom the toast lay over the chat box and hid what was typed.
+        position="top-right"
+        offset={{ top: 80, right: 16 }}
         style={
           {
             '--normal-bg': 'var(--surface)',
