@@ -125,6 +125,8 @@ export function getSide(id: string): SideState {
 export function setSide(id: string, f: (s: SideState) => Partial<SideState>): void {
   const cur = getSide(id)
   const next = normal({ ...cur, ...f(cur) })
+  // A card's task stays marked while Tasks shows it; a later visit to Tasks starts unmarked.
+  if (next.task && (!next.open || next.tab !== 'tasks')) next.task = null
   try {
     localStorage.setItem(KEY(id), JSON.stringify(next))
   } catch {
