@@ -56,6 +56,7 @@ import { remoteOf } from '@/lib/transcripts'
 import { NodeView, type PaneActions } from './components/Panes'
 import { justDragged, pressToDrag, setDropHandler } from '@/lib/drag'
 import { StatusIcon } from './components/StatusIcon'
+import { Countdown } from './components/Countdown'
 import { WindowControls } from './components/WindowControls'
 import {
   ContextMenu,
@@ -94,11 +95,17 @@ function projectPrefix(t: Record<string, unknown>): string {
 
 /** One line under a session in the list: what it waits for, the step it works on, its recap, or how its last answer
  * began. */
-function subline(s: Session): { text: string; recap?: boolean; progress?: string } | null {
-  if (s.running && s.status === 'attention' && s.ask) {
+function subline(s: Session): { text: string; recap?: boolean; progress?: string; blocks?: { at: number; about: boolean } } | null {
+  // A prompt on screen waits for me whatever the status file says: another tool call's hook, such as a background
+  // agent's, can write "working" over the Notification hook's "attention".
+  if (s.running && s.ask) {
     // "Do you want to proceed?" says less than the command it is about.
     const generic = !s.ask.question || /proceed\?$/.test(s.ask.question)
-    return { text: [s.ask.title, generic ? (s.ask.detail ?? s.ask.question) : s.ask.question].filter(Boolean).join(' · ') }
+    const from = s.ask.from ? `from ${s.ask.from}` : null
+    return {
+      text: [s.ask.title, from, generic ? (s.ask.detail ?? s.ask.question) : s.ask.question].filter(Boolean).join(' · '),
+      blocks: s.ask.blocks ?? undefined
+    }
   }
   if (s.running && s.status === 'working') return stepOf(s)
   return s.last ? { text: s.last.text, recap: s.last.recap } : null
@@ -774,6 +781,11 @@ export function App() {
             {sub.recap && <span className="text-background/60">Recap · </span>}
             {sub.progress && <span className="text-background/60">{sub.progress} · </span>}
             {sub.text}
+          </span>
+        )}
+        {sub?.blocks && (
+          <span className="text-[11px] font-medium text-background">
+            <Countdown at={sub.blocks.at} about={sub.blocks.about} prefix="Blocks in" />
           </span>
         )}
       </div>

@@ -10,7 +10,8 @@ export const branchFor = (key: string, title: string | null): string => branchNa
 
 export function groupOf(s: Session): Group {
   if (!s.running) return 'stopped'
-  if (s.status === 'attention') return 'attention'
+  // A prompt on screen counts too: a hook can write "working" after the one that said it needs me.
+  if (s.status === 'attention' || s.ask) return 'attention'
   // A helper stopped at a gate waits for a go, which the user may give on its gate card.
   if (s.asking?.gate && s.asking.answer == null) return 'attention'
   if (s.status === 'working') return 'working'

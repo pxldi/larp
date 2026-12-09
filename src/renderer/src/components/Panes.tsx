@@ -33,7 +33,7 @@ import { ChatView } from "./ChatView";
 import { CrewView } from "./CrewView";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
 import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
-import { Armchair } from "lucide-react";
+import { Armchair, Timer } from "lucide-react";
 import { Office } from "../office/Office";
 import { StatusIcon } from "./StatusIcon";
 import { BoardPane, PagePane, TicketPane } from "../board/Panes";
@@ -78,11 +78,14 @@ import { AnimatePresence, motion } from "motion/react";
 import { base, COLOR, groupOf, home, LABEL, stepOf } from "@/lib/session";
 import {
   type Choice,
+  deadline,
   keysFor,
   type Prompt,
   readScreen,
   type ScreenState,
 } from "../../../../shared/screen.mts";
+import { Countdown } from "./Countdown";
+import { fits, type PendingCall } from "../../../../shared/pending.mts";
 import { agyKeysFor, readAgyScreen } from "../../../../shared/agy-screen.mts";
 import { agentOf, AGENT_SHORT, FEATURES } from "../../../../shared/agent-kind.mts";
 import { failedExit } from "../../../../shared/exit.mts";
@@ -504,33 +507,104 @@ function saveDraft(id: string, text: string): void {
 
 
 /** A prompt of Claude Code's (permission, question, plan, folder trust) as a card with its choices. */
+/** A command's first lines before "Show all". */
+const COMMAND_LINES = 8;
+
 function PromptCard({
   p,
+  call,
+  all,
+  setAll,
   onPick,
   typed,
 }: {
   p: Prompt;
+  /** The command the prompt is about, whole, from the transcript; null: show what the screen holds. */
+  call: PendingCall | null;
+  /** The whole command is unfolded. */
+  all: boolean;
+  setAll: (all: boolean) => void;
   onPick: (c: Choice) => void;
   typed: boolean;
 }) {
+  const lines = call ? call.command.replace(/\n+$/, "").split("\n") : [];
+  const more = !all && lines.length > COMMAND_LINES;
+  const title = call?.description ?? p.title;
+  // A prompt cut at the top has lost the row that names its agent; the call's transcript still does.
+  const from = p.from ?? (call?.agent ? `the ${call.agent} agent` : null);
   const other = p.choices.find((c) => c.other);
   const list = p.choices.filter((c) => !c.other || !typed);
+  // The screen redraws the countdown every second; the card keeps one deadline and ticks on its own.
+  const blocks = useRef<{ at: number; about: boolean } | null>(null);
+  blocks.current = deadline(p, blocks.current);
   return (
     <div className="mb-2 overflow-hidden rounded-xl border border-[var(--bad)]/35 bg-surface shadow-[var(--shadow-lift)]">
       <div className="border-b border-line/70 bg-[var(--bad)]/[0.05] px-3.5 py-2.5">
-        {p.title && (
-          <div className="text-[12px] font-medium text-fg-2">{p.title}</div>
+        {title && (
+          <div className="text-[12px] font-medium text-fg-2">
+            {title}
+            {from && (
+              <span className="font-normal text-fg-3"> · from {from}</span>
+            )}
+          </div>
         )}
-        {p.body.length > 0 && (
+        {call && (
+          <div className="mt-1.5 overflow-hidden rounded-md bg-surface-2/70">
+            <pre
+              className={[
+                "overflow-y-auto px-2.5 py-1.5 font-mono text-[11.5px] leading-[1.5] whitespace-pre-wrap break-all text-fg-2",
+                all ? "max-h-96" : "max-h-48",
+              ].join(" ")}
+            >
+              {(more ? lines.slice(0, COMMAND_LINES) : lines).join("\n")}
+            </pre>
+            {lines.length > COMMAND_LINES && (
+              <button
+                onClick={() => setAll(!all)}
+                className="w-full border-t border-line/60 px-2.5 py-1 text-left text-[11px] text-fg-3 hover:bg-surface-2 hover:text-fg-2"
+              >
+                {all ? "Show fewer lines" : `Show all ${lines.length} lines`}
+              </button>
+            )}
+          </div>
+        )}
+        {!call && p.cut && !!p.hidden && (
+          <div className="mt-1 text-[11.5px] text-fg-3">
+            This prompt is taller than Claude Code's screen: {p.hidden} lines
+            above are cut off. Read it whole in the terminal.
+          </div>
+        )}
+        {!call && p.body.length > 0 && (
           <pre className="mt-1.5 max-h-48 overflow-y-auto rounded-md bg-surface-2/70 px-2.5 py-1.5 font-mono text-[11.5px] leading-[1.5] whitespace-pre-wrap text-fg-2">
             {p.body.join("\n")}
           </pre>
+        )}
+        {p.reason && (
+          <div className="mt-2 border-l-2 border-[var(--warn)]/60 pl-2.5 text-[12px] leading-[1.45] text-fg-2">
+            {p.reason}
+          </div>
+        )}
+        {blocks.current && (
+          <div className="mt-2 flex items-start gap-1.5 text-[12px] leading-[1.45] text-[var(--warn-text)]">
+            <Timer className="mt-[2px] size-3.5 shrink-0" />
+            <span>
+              <span className="font-medium">
+                <Countdown
+                  at={blocks.current.at}
+                  about={blocks.current.about}
+                  prefix="Blocks in"
+                />
+              </span>
+              . If nobody answers, Claude Code refuses the request and tells
+              Claude.
+            </span>
+          </div>
         )}
         {p.question && (
           <div
             className={[
               "text-[13px] font-medium text-fg",
-              p.title || p.body.length ? "mt-2" : "",
+              title || call || p.body.length ? "mt-2" : "",
             ].join(" ")}
           >
             {p.question}
@@ -779,6 +853,9 @@ function ChatPane({
     [running, items, midTurn, now, left],
   );
   const ask = running ? live.prompt : null;
+  const call = ask && s.ask?.call && fits(ask, s.ask.call) ? s.ask.call : null;
+  // Which command the card shows whole. Kept here: the card goes while the screen redraws and comes back.
+  const [unfolded, setUnfolded] = useState<string | null>(null);
   const other = ask?.choices.find((c) => c.other) ?? null;
   // Picking a permission mode: Claude Code only cycles them (Shift+Tab), so press it until the footer shows
   // the one picked. A mode this session does not offer comes round again without being reached.
@@ -983,7 +1060,16 @@ function ChatPane({
 
       <div className="shrink-0 px-4 pb-2.5">
         <div className="mx-auto max-w-[760px]">
-          {ask && <PromptCard p={ask} onPick={answer} typed={!!text.trim()} />}
+          {ask && (
+            <PromptCard
+              p={ask}
+              call={call}
+              all={!!call && unfolded === call.command}
+              setAll={(on) => setUnfolded(on && call ? call.command : null)}
+              onPick={answer}
+              typed={!!text.trim()}
+            />
+          )}
           {running && matches.length > 0 && (
             <div className="mb-1.5 overflow-hidden rounded-xl border border-line-strong bg-surface shadow-[var(--shadow-lift)]">
               {matches.map((c, i) => (

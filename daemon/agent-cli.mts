@@ -4,6 +4,7 @@
 // "provider" is a tracker and "agents" are subagents.
 import type { AgentKind } from '../shared/agent-kind.mts'
 import type { HelperMode } from '../shared/orchestrator.mts'
+import type { AgentCalls } from '../shared/pending.mts'
 import type { Session, Status, TranscriptItem } from '../shared/protocol.ts'
 import type { ScreenState } from '../shared/screen.mts'
 import type { LineParser } from './transcript.mts'
@@ -90,6 +91,8 @@ export interface AgentCli {
   followAgents(s: Session, onItems: (items: TranscriptItem[]) => void): () => void
   /** One subagent's own transcript, when the CLI keeps one wusel can show. */
   agentFile(s: Session, agentId: string): string | null
+  /** The end of each subagent's transcript at work, to find the call one of them asks permission for. */
+  agentTails?(s: Session): Promise<AgentCalls[]>
   readScreen(lines: string[]): ScreenState
   /** One status line update (the JSON the status line command saved). */
   readLine(json: unknown, s: Session): LineInfo
