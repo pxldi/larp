@@ -1,0 +1,116 @@
+// The sidebar's switchable entries (lib/nav.mts): defaults, choices, and what an older profile keeps.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+/** A stand-in for localStorage. */
+function fakeStore(init: Record<string, string> = {}) {
+  const m = new Map(Object.entries(init))
+  return {
+    m,
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, String(v)),
+    removeItem: (k: string) => void m.delete(k),
+    key: (i: number) => [...m.keys()][i] ?? null,
+    get length() {
+      return m.size
+    }
+  }
+}
+
+const events = new EventTarget()
+Object.assign(globalThis, {
+  localStorage: fakeStore(),
+  addEventListener: events.addEventListener.bind(events),
+  removeEventListener: events.removeEventListener.bind(events),
+  dispatchEvent: events.dispatchEvent.bind(events)
+})
+const { adoptPanels, BUILTIN, chosen, migrateNav, NAV_MARK, navItems, navOn, navTabs, resetNav, setNav } = await import('../src/renderer/src/lib/nav.mts')
+
+const Icon = () => null
+const funk = { id: 'funk', label: 'Funk', Icon }
+const quiet = { id: 'quiet', label: 'Quiet', Icon, text: 'Off unless asked for.', nav: false }
+const byId = (panels: Parameters<typeof navItems>[0] = []) => Object.fromEntries(navItems(panels).map((n) => [n.id, n]))
+const shown = (s: ReturnType<typeof fakeStore>, boards: number, panels: Parameters<typeof navItems>[0] = []) =>
+  navItems(panels)
+    .filter((n) => navOn(n, { boards }, s))
+    .map((n) => n.id)
+
+test('a fresh profile: board only with a board set up, ticket off, office on, extensions as they declare', () => {
+  const s = fakeStore()
+  migrateNav(s)
+  assert.equal(s.getItem(NAV_MARK), 'done')
+  assert.deepEqual(shown(s, 0), ['office'])
+  assert.deepEqual(shown(s, 1), ['board', 'office'])
+  assert.deepEqual(shown(s, 2, [funk, quiet]), ['board', 'office', 'funk'])
+  // Nothing stored: the board follows the boards until the person chooses.
+  assert.equal(s.m.size, 1)
+  // Adopting panels does nothing on a fresh profile.
+  adoptPanels(['quiet'], s)
+  assert.equal(chosen('quiet', s), undefined)
+})
+
+test('an older profile keeps every entry it showed, extension panels included', () => {
+  const s = fakeStore({ 'board-added': '1' })
+  migrateNav(s)
+  assert.equal(s.getItem(NAV_MARK), 'legacy')
+  assert.deepEqual(shown(s, 0), BUILTIN.map((b) => b.id))
+  // Main lists the running extensions at boot; a panel that declares itself off for fresh installs still stays.
+  adoptPanels(['funk', 'quiet'], s)
+  assert.equal(s.getItem(NAV_MARK), 'done')
+  assert.deepEqual(shown(s, 0, [funk, quiet]), ['board', 'ticket', 'office', 'funk', 'quiet'])
+  // A panel that arrives later gets its declared default.
+  const later = { id: 'later', label: 'Later', Icon, nav: false }
+  adoptPanels(['later'], s)
+  assert.equal(navOn(byId([later]).later, { boards: 0 }, s), false)
+})
+
+test('the migration runs once: a fresh profile stays fresh after its first boot writes board-added', () => {
+  const s = fakeStore()
+  migrateNav(s)
+  s.setItem('board-added', '1')
+  migrateNav(s)
+  assert.equal(s.getItem(NAV_MARK), 'done')
+  assert.equal(chosen('ticket', s), undefined)
+  // A choice made before is not overwritten by a later migration either.
+  const t = fakeStore({ 'board-added': '1', 'pref:nav.office': 'false' })
+  migrateNav(t)
+  assert.equal(chosen('office', t), false)
+  assert.equal(chosen('ticket', t), true)
+})
+
+test('a choice is stored, announced, and wins over the default; reset clears every entry', () => {
+  const s = globalThis.localStorage as unknown as ReturnType<typeof fakeStore>
+  let heard = 0
+  const h = () => heard++
+  addEventListener('wusel:nav', h)
+  setNav('board', false)
+  setNav('office', false)
+  setNav('funk', false)
+  assert.equal(heard, 3)
+  assert.equal(s.getItem('pref:nav.board'), 'false')
+  assert.deepEqual(shown(s, 3, [funk]), [])
+  setNav('ticket', true)
+  assert.deepEqual(shown(s, 0, [funk]), ['ticket'])
+  s.setItem('pref:card.cover', 'false')
+  resetNav()
+  assert.equal(heard, 5)
+  assert.deepEqual(shown(s, 1, [funk]), ['board', 'office', 'funk'])
+  // Only the sidebar's entries are reset.
+  assert.equal(s.getItem('pref:card.cover'), 'false')
+  removeEventListener('wusel:nav', h)
+})
+
+test('an entry brings its tabs: one per board when there are several', () => {
+  const n = byId([funk])
+  assert.deepEqual(navTabs(n.board, []), [{ tab: '@board', label: 'Board' }])
+  assert.deepEqual(navTabs(n.board, [{ id: 'a', name: 'Team' }]), [{ tab: '@board', label: 'Board' }])
+  assert.deepEqual(navTabs(n.board, [{ id: 'a', name: 'Team' }, { id: 'b', name: 'Ops' }]), [
+    { tab: '@board', label: 'Team' },
+    { tab: '@board:b', label: 'Ops' }
+  ])
+  assert.deepEqual(navTabs(n.ticket, []), [{ tab: '@ticket', label: 'Ticket' }])
+  assert.deepEqual(navTabs(n.office, []), [{ tab: '@office', label: 'Office' }])
+  assert.deepEqual(navTabs(n.funk, []), [{ tab: '@funk', label: 'Funk' }])
+  // An extension without its own line gets a plain one.
+  assert.equal(n.funk.text, 'The Funk panel.')
+})

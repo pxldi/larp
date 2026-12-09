@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '@/lib/utils'
 import { type Look, LookContext, type Nav } from './parts'
-import { AccountsStep, AgentsStep, BoardsStep, DoneStep, ProjectsStep, SessionsStep } from './step-bodies'
+import { AccountsStep, AgentsStep, BoardsStep, DoneStep, ProjectsStep, SessionsStep, SidebarStep } from './step-bodies'
 import { markSetupDone, type StepId, STEPS } from './store'
 
 export function Steps({ look, start = 'agents', finish }: { look: Look; start?: StepId; finish: () => void }) {
@@ -40,7 +40,7 @@ export function Steps({ look, start = 'agents', finish }: { look: Look; start?: 
     back: at > 0 ? () => go(STEPS[at - 1].id) : undefined,
     next: () => (at < STEPS.length - 1 ? go(STEPS[at + 1].id) : done())
   }
-  const Body = { agents: AgentsStep, accounts: AccountsStep, projects: ProjectsStep, boards: BoardsStep, sessions: SessionsStep }[
+  const Body = { agents: AgentsStep, accounts: AccountsStep, projects: ProjectsStep, boards: BoardsStep, sessions: SessionsStep, sidebar: SidebarStep }[
     step as Exclude<StepId, 'done'>
   ]
   return (

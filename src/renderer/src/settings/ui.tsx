@@ -29,15 +29,16 @@ export function Item({ label, text, children }: { label: string; text?: ReactNod
   )
 }
 
-export function Switch({ on, onChange, label }: { on: boolean; onChange: (on: boolean) => void; label: string }) {
+export function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (on: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button
       role="switch"
       aria-checked={on}
       aria-label={label}
+      disabled={disabled}
       onClick={() => onChange(!on)}
       className={cn(
-        'relative h-5 w-9 rounded-full outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-[var(--ring)]',
+        'relative h-5 w-9 rounded-full outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-[var(--ring)] disabled:opacity-50',
         on ? 'bg-brand' : 'bg-fg-3/30'
       )}
     >

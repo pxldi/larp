@@ -5,9 +5,6 @@ import {
   Bot,
   ChevronRight,
   Network,
-  Armchair,
-  Columns3,
-  FileText,
   Columns2,
   Copy,
   Eye,
@@ -24,6 +21,7 @@ import {
   Trash2
 } from 'lucide-react'
 import { getPref, usePref } from '@/lib/prefs'
+import { adoptPanels, navItems, navTabs, useNavOn } from '@/lib/nav.mts'
 import { animate, AnimatePresence, motion, useMotionValue } from 'motion/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -229,6 +227,8 @@ export function App() {
 
   useEffect(() => {
     void Promise.all([window.wusel.boot(), window.ext.list().catch(() => [])]).then(([b, ext]) => {
+      // Before the panels show: a profile from before the sidebar switches keeps their entries.
+      adoptPanels(ext)
       setExtIds(ext)
       setTheme(b.theme)
       document.documentElement.classList.toggle('dark', resolveDark(b.theme))
@@ -1115,24 +1115,19 @@ function OpenInTracker({ ticket }: { ticket: string }) {
   )
 }
 
-/** Boards, ticket and extension panels at the top of the list: a click brings them into view. */
+/** New session, then the boards, ticket, office and extension panels that are switched on (lib/nav.mts), at the top
+ * of the list: a click brings them into view. */
 function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<string>; onShow: (id: string) => void; onNew: () => void }) {
   const all = useBoards()
   const x = useExtensions()
-  // One board: "Board", as always. Several: each by its tracker's name.
-  const boards = all.trackers.length > 1 ? all.trackers : [null]
+  const isOn = useNavOn()
+  const facts = { boards: all.trackers.length }
   const items = [
-    { id: NEW, label: 'New session', icon: <Plus size={14} />, extra: 'drag anywhere', badge: 0 },
-    ...boards.map((t, i) => ({
-      id: t ? L.boardTab(t.id, i === 0) : L.BOARD,
-      label: t ? t.name : 'Board',
-      icon: <Columns3 size={14} />,
-      extra: null,
-      badge: 0
-    })),
-    { id: L.TICKET, label: 'Ticket', icon: <FileText size={14} />, extra: all.ticketBoard?.focusKey ?? null, badge: 0 },
-    { id: L.OFFICE, label: 'Office', icon: <Armchair size={14} />, extra: null, badge: 0 },
-    ...x.panels.map((p) => ({ id: extTab(p.id), label: p.label, icon: <p.Icon size={14} />, extra: null, badge: x.unread[p.id] ?? 0 }))
+    { id: NEW, label: 'New session', icon: <Plus size={14} />, badge: 0 },
+    ...navItems(x.panels)
+      .filter((n) => isOn(n, facts))
+      // One board: "Board", as always. Several: each by its tracker's name.
+      .flatMap((n) => navTabs(n, all.trackers).map(({ tab, label }) => ({ id: tab, label, icon: <n.Icon size={14} />, badge: x.unread[n.id] ?? 0 })))
   ]
   return (
     <div className="mb-2 border-b border-line/70 pb-2">

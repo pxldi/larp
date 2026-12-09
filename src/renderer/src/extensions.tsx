@@ -1,5 +1,6 @@
 // Optional extension panels (src/extensions/<id>/). Each is one line in PANELS; it shows only when main
-// started its part (see src/main/extensions.ts), as a tab `@<id>` and an entry in the sidebar.
+// started its part (see src/main/extensions.ts), as a tab `@<id>` and an entry in the sidebar. That entry gets a
+// switch in Settings → Sidebar and in the setup by itself (lib/nav.mts).
 import { type ComponentType, createContext, type ReactNode, useContext, useMemo, useState } from 'react'
 import { useBoards } from './board/store'
 import { isExtTab } from './lib/layout'
@@ -15,6 +16,10 @@ export interface PanelExtension {
   id: string
   label: string
   Icon: ComponentType<{ size?: number }>
+  /** One line under its sidebar switch in Settings and the setup. */
+  text?: string
+  /** Whether its sidebar entry is on for a fresh install; on when left out. */
+  nav?: boolean
   Panel: ComponentType<PanelProps>
   /** Stay mounted, hidden, while no tab shows the panel (to keep counting unread). */
   background?: boolean
