@@ -159,6 +159,10 @@ describe('a comment found again in the current text', () => {
     assert.deepEqual(relocate(r3, text(UNCOMMITTED)).state, 'gone')
     assert.equal(relocate(r2, text(['something', 'else entirely'])).state, 'gone')
     assert.equal(relocate(r4, null).state, 'gone')
+    // A lone closing brace whose function was taken out: another `}` in the file is not it.
+    const brace = comment({ n: 6, start: 19, end: 19, lines: [{ kind: 'add', text: '}', old: null, new: 19 }], before: STOCK.slice(15, 18), after: STOCK.slice(19, 22) })
+    assert.equal(relocate(brace, text(STOCK.slice(0, 15))).state, 'gone')
+    assert.deepEqual(relocate(brace, text(FIXED)), { state: 'moved', start: 21, end: 21 })
   })
 
   test('a comment on removed lines stays in place while they stay removed', () => {

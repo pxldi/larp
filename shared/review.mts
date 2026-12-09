@@ -455,8 +455,13 @@ export function relocate(c: Pick<ReviewComment, 'side' | 'start' | 'end' | 'line
   if (file[file.length - 1] === '') file.pop()
   const want = c.lines.filter((l) => (c.side === 'new' ? l.kind !== 'del' : l.kind !== 'add')).map((l) => l.text)
   const old = c.side === 'old'
-  // The lines themselves, the run nearest their old place.
-  const exact = runs(file, want)
+  // The lines themselves, the run nearest their old place. Lines with little in them (a lone `}`) are
+  // everywhere: those count only where a line of their context still sits next to them.
+  const ctx = (k: number): number =>
+    c.before.filter((t, j) => t.trim() && same(file[k - c.before.length + j] ?? '\0', t)).length +
+    c.after.filter((t, j) => t.trim() && same(file[k + want.length + j] ?? '\0', t)).length
+  const weak = want.join('').replace(/\s/g, '').length < 12
+  const exact = runs(file, want).filter((k) => !weak || ctx(k) > 0)
   if (exact.length) {
     const k = nearest(exact, c.start - 1)
     const at = { start: k + 1, end: k + want.length }
