@@ -1,11 +1,11 @@
 <p align="center"><img src="build/larp.png" width="96" alt=""></p>
 
-<h1 align="center">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="build/wordmark-dark.svg">
     <img src="build/wordmark-light.svg" height="40" alt="LARP">
   </picture>
-</h1>
+</p>
 
 <p align="center"><b>Live Agent Runtime Panel</b></p>
 
