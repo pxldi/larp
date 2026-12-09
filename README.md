@@ -247,6 +247,8 @@ sessions that run like any other (visible in the app, with their own worktree if
 `start_helper`, `message_helper`, `read_session`, `wait_for_helpers`, `stop_helper`. Every session, helpers
 included, also gets `archive_self`: asked by the user, it archives that session alone once its turn ends
 (a new message calls it off, a daemon restart too), and the app offers Undo.
+Every session also gets `show_in_panel`: it puts a card into the session's chat that opens a file at its
+lines, a commit range in Changes, a web page or a background task in the side panel when clicked.
 
 Helpers sit under their lead in the sidebar, in a group that folds, each with its state, branch and pull
 request (looked up with `gh` when a turn ends; nothing shows without it). A folded group shows the state of
