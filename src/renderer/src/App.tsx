@@ -137,6 +137,7 @@ export function App() {
   const showPr = usePref('sidebar.pr')
   const agentMarks = usePref('sidebar.agentMarks')
   const dimStopped = usePref('sidebar.dimStopped')
+  const sortBy = usePref('sidebar.sort')
   // null until boot says: the first 'daemon' event goes out before this window listens, so it cannot tell.
   const [online, setOnline] = useState<boolean | null>(null)
   const [creating, setCreating] = useState(false)
@@ -566,12 +567,12 @@ export function App() {
 
   const list = useMemo(
     () =>
-      Object.values(sessions).sort(
-        (a, b) =>
-          RANK[groupOf(a)] - RANK[groupOf(b)] ||
-          Date.parse(b.statusAt ?? b.createdAt) - Date.parse(a.statusAt ?? a.createdAt)
+      Object.values(sessions).sort((a, b) =>
+        sortBy === 'new'
+          ? Date.parse(b.createdAt) - Date.parse(a.createdAt)
+          : RANK[groupOf(a)] - RANK[groupOf(b)] || Date.parse(b.statusAt ?? b.createdAt) - Date.parse(a.statusAt ?? a.createdAt)
       ),
-    [sessions]
+    [sessions, sortBy]
   )
   const shown = new Set(L.panes(layout).flatMap((p) => p.tabs))
   const needs = list.filter((s) => s.running && s.status === 'attention').length

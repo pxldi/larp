@@ -34,6 +34,8 @@ export const DEFAULTS = {
   'sidebar.pr': true,
   'sidebar.agentMarks': true,
   'sidebar.dimStopped': true,
+  /** The session list: newest first (a calm order; the dots show the state), or by state, then the latest change. */
+  'sidebar.sort': 'new' as 'new' | 'status',
   // Sessions
   'pane.view': 'chat' as 'chat' | 'terminal',
   'chat.toolsOpen': false,

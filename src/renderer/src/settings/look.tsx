@@ -138,6 +138,15 @@ export function Sidebar({ sidebar, onSidebarReset, onRail }: SettingsProps) {
         </Item>
       </Group>
       <Group title="Session rows">
+        <PrefSeg
+          k="sidebar.sort"
+          label="Order"
+          text="Newest first keeps each session in its place; by state puts the ones that need you on top."
+          options={[
+            { v: 'new', label: 'Newest first' },
+            { v: 'status', label: 'By state' }
+          ]}
+        />
         <PrefSwitch k="sidebar.agentMarks" label="Agent logos" text="Claude Code or Antigravity at the end of each row." />
         <PrefSwitch k="sidebar.pr" label="Pull request icons" text="A session's pull request and its state; a click opens it." />
         <PrefSwitch k="sidebar.dimStopped" label="Dim stopped sessions" />
