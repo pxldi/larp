@@ -125,7 +125,8 @@ export function claudeCli(o: ClaudeOptions): AgentCli {
       if (model) args.push('--model', model)
       if (effort) args.push('--effort', effort)
       args.push('--settings', await settings(s, o, role), ...remoteArgs(s), ...roleArgs(role))
-      if (s.prompt) args.push(s.prompt)
+      // --add-dir takes several folders, so without the -- an orchestrator's prompt was read as one more folder.
+      if (s.prompt) args.push('--', s.prompt)
       return { command: o.claude, args: [...o.args, ...args], env: o.env ?? {} }
     },
     async resume(s, role) {
