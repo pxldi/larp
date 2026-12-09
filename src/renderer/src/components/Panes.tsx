@@ -1401,7 +1401,6 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
         a={a}
         icon={<ConfluenceGlyph size={12} />}
         label={pageTitle ?? "Confluence"}
-        wide
       />
     );
   if (isTicketTab(id)) {
@@ -1414,11 +1413,7 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
         icon={<FileText size={12} />}
         label={key}
         keyLike
-        sub={
-          id === pane.session
-            ? (all.boardFor(key)?.issueFor(key)?.summary ?? null)
-            : null
-        }
+        sub={all.boardFor(key)?.issueFor(key)?.summary ?? null}
         title={`${key} · ${all.boardFor(key)?.issueFor(key)?.summary ?? ""}`}
       />
     );
@@ -1495,7 +1490,7 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
       icon={<StatusIcon group={g} size={10} />}
       label={t.key ?? t.name}
       keyLike={!!t.key}
-      sub={id === pane.session ? (a.title(t) ?? base(t.dir)) : null}
+      sub={a.title(t) ?? base(t.dir)}
       step={step}
       color={COLOR[g]}
       agents={t.agents ?? 0}
@@ -1505,8 +1500,9 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
 }
 
 /**
- * One tab, the way editors do it: the close button sits in a slot of its own (no text under it), visible on
- * the active tab and on hover; middle click closes; dragging moves it.
+ * One tab, the way browsers do it: every tab has the same width and shows the same text, active or not, so
+ * switching moves nothing; they shrink evenly when the strip runs out of room. The close button sits in a slot
+ * of its own (no text under it), visible on the active tab and on hover; middle click closes; dragging moves it.
  */
 function Tab({
   id,
@@ -1521,7 +1517,6 @@ function Tab({
   agents = 0,
   color = null,
   title,
-  wide,
 }: {
   id: string;
   pane: Pane;
@@ -1536,13 +1531,11 @@ function Tab({
   agents?: number;
   color?: string | null;
   title?: string;
-  wide?: boolean;
 }) {
   const drag = useDrag();
   const active = id === pane.session;
   const session = a.sessions[id];
   const accounts = useAccounts();
-  const tagged = !!session && (agentOf(session) !== "claude" || !!accountName(session, accounts));
   return (
     <ContextMenu modal={false}>
       {/* The tab shows its label; the tooltip is only for tabs that have more to say. */}
@@ -1567,9 +1560,11 @@ function Tab({
           }}
           onClick={() => !justDragged() && a.activate(pane.id, id)}
           className={[
-            "group/tab relative flex h-7 min-w-0 shrink cursor-default items-center gap-1.5 rounded-lg pr-1 pl-2.5 transition-[background-color,color,opacity] duration-150",
-            // An account or agent tag gets its own room, so it does not cut the session's name.
-            wide ? "max-w-[260px]" : tagged ? "max-w-[400px]" : "max-w-[320px]",
+            // One basis and one maximum for every tab: the width comes from the strip, never from the text, so
+            // the active tab is as wide as the others. Size containment keeps the content out of the sizing. The
+            // minimum still fits a ticket key; below it the strip scrolls, as tabs cut to a few letters of their
+            // key cannot be told apart.
+            "group/tab @container/tab relative flex h-7 max-w-[240px] min-w-[96px] shrink grow-0 basis-[240px] cursor-default items-center gap-1.5 overflow-hidden rounded-lg pr-1 pl-2.5 transition-[background-color,color,opacity] duration-150",
             drag?.item.id === id ? "opacity-35" : "",
             active
               ? "bg-surface-2 text-fg shadow-[inset_0_0_0_1px_var(--border)]"
@@ -1584,32 +1579,31 @@ function Tab({
           >
             {icon}
           </span>
-          <span
-            className={[
-              "text-[12px] font-medium",
-              keyLike ? "shrink-0 whitespace-nowrap" : "min-w-0 truncate",
-            ].join(" ")}
-          >
-            {label}
+          {/* The label keeps its room first; the title or step gets what is left and truncates. */}
+          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+            <span className="min-w-0 truncate text-[12px] font-medium">
+              {label}
+            </span>
+            {step ? (
+              <span className="min-w-0 flex-1 truncate text-[11.5px] text-fg-3">
+                <span className="tabular-nums">{step.progress}</span> {step.text}
+              </span>
+            ) : sub && (
+              <span
+                className={[
+                  "min-w-0 flex-1 truncate text-fg-3",
+                  keyLike ? "text-[11.5px]" : "font-mono text-[11px]",
+                ].join(" ")}
+              >
+                {sub}
+              </span>
+            )}
           </span>
-          {step ? (
-            <span className="min-w-0 max-w-[200px] truncate text-[11.5px] text-fg-3">
-              <span className="tabular-nums">{step.progress}</span> {step.text}
-            </span>
-          ) : sub && (
-            <span
-              className={[
-                "min-w-0 truncate text-[11.5px] text-fg-3",
-                keyLike
-                  ? "hidden max-w-[170px] @[520px]/pane:inline"
-                  : "font-mono text-[11px]",
-              ].join(" ")}
-            >
-              {sub}
-            </span>
-          )}
-          <AccountTag name={accountName(session, accounts)} />
-          <AgentTag agent={agentOf(session)} />
+          {/* A narrow tab gives the room of its account and agent tags to the key. */}
+          <span className="flex shrink-0 items-center gap-1.5 empty:hidden @max-[200px]/tab:hidden">
+            <AccountTag name={accountName(session, accounts)} />
+            <AgentTag agent={agentOf(session)} />
+          </span>
           {agents > 0 && (
             <Hint label={`${agents} subagent${agents > 1 ? "s" : ""} at work`}>
             <span
@@ -1634,7 +1628,9 @@ function Tab({
               a.closeTab(pane.id, id);
             }}
             className={[
-              "grid size-5 shrink-0 place-items-center rounded-md text-fg-3 transition-opacity hover:bg-[var(--border)] hover:text-fg",
+              // A tab too narrow for its key and the close slot drops the slot, active or not: middle click and
+              // the context menu still close it.
+              "grid size-5 shrink-0 place-items-center rounded-md text-fg-3 transition-opacity hover:bg-[var(--border)] hover:text-fg @max-[120px]/tab:hidden",
               active ? "opacity-70" : "opacity-0 group-hover/tab:opacity-100",
             ].join(" ")}
           >

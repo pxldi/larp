@@ -23,7 +23,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { toast } from 'sonner'
 import type { Activity, AgentSession, Column as Col, Issue, Snapshot, StatusCategory, TrackerInfo, TrackerList } from '../../../../shared/board'
 import { isTicketKey, keyInHref, routeKey } from '../../../../shared/keys.mts'
-import { byUrgency } from './AgentBadge'
+import { agentsByTicket, agentsOnCards as agentsOnCardsOf } from './agents.mts'
 import { isConfluence } from './Confluence'
 import { boardTab, isTicketTab, TICKET, TICKET_TAB } from '@/lib/layout'
 import { statusLook } from './icons'
@@ -836,21 +836,9 @@ function TrackerStore({
     setRecent((r) => (r && r.key !== focusKey ? null : r))
   }, [focusKey])
 
-  /** Sessions per ticket key, most urgent first; a sub-task's sessions also show on its parent card. */
-  const agentsByKey = useMemo(() => {
-    const m: Record<string, AgentSession[]> = {}
-    for (const s of Object.values(sessions)) if (s.key) (m[s.key] ??= []).push(s)
-    for (const list of Object.values(m)) list.sort(byUrgency)
-    return m
-  }, [sessions])
-  const agentsOnCards = useMemo(() => {
-    const m: Record<string, AgentSession[]> = {}
-    for (const [k, list] of Object.entries(agentsByKey)) {
-      const card = subs[k]?.parent?.key ?? k
-      m[card] = [...(m[card] ?? []), ...list].sort(byUrgency)
-    }
-    return m
-  }, [agentsByKey, subs])
+  /** Sessions per ticket key, most urgent first, archived ones left out; a sub-task's also show on its parent card. */
+  const agentsByKey = useMemo(() => agentsByTicket(Object.values(sessions)), [sessions])
+  const agentsOnCards = useMemo(() => agentsOnCardsOf(agentsByKey, (k) => subs[k]?.parent?.key), [agentsByKey, subs])
   const unreadCards = useMemo(() => {
     const m: Record<string, boolean> = {}
     for (const k of Object.keys(unread)) m[subs[k]?.parent?.key ?? k] = true

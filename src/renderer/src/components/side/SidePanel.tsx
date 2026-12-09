@@ -102,7 +102,8 @@ export function SidePanel({
                 data-side-tab={id}
                 className={[
                   // Tabs shrink before they scroll: a strip that scrolled hid the last tab and the + behind its edge.
-                  'group/st relative flex h-7 min-w-0 items-center rounded-md transition-colors',
+                  // Every tab has the same basis and the same content, active or not, so switching moves nothing.
+                  'group/st @container/st relative flex h-7 max-w-[150px] min-w-[44px] shrink grow-0 basis-[150px] items-center overflow-hidden rounded-md transition-colors',
                   on ? 'bg-surface-2 text-fg' : 'text-fg-3 hover:bg-surface-2 hover:text-fg-2'
                 ].join(' ')}
               >
@@ -110,7 +111,7 @@ export function SidePanel({
                 <button
                   // Files again while it shows a file goes back to the tree.
                   onClick={() => setSide(s.id, (c) => (c.tab === id && id === 'files' ? { tree: true } : { tab: id }))}
-                  className={['flex h-7 min-w-0 items-center gap-1.5 pl-2 text-[12px]', on ? 'pr-1 font-medium' : 'pr-2'].join(' ')}
+                  className="flex h-7 min-w-0 flex-1 items-center gap-1.5 pr-1 pl-2 text-[12px] font-medium"
                 >
                   <t.Icon size={12} className="shrink-0" />
                   <span className="truncate">{t.label}</span>
@@ -120,9 +121,9 @@ export function SidePanel({
                   aria-label={`Close ${t.label}`}
                   onClick={() => closeTab(s.id, id)}
                   className={[
-                    'grid size-5 shrink-0 place-items-center rounded-md text-fg-3 transition-opacity hover:bg-[var(--border)] hover:text-fg focus-visible:opacity-100',
-                    // An inactive tab's close lies over the end of its label on hover, so it takes no room in the strip.
-                    on ? 'mr-1 opacity-70' : 'absolute right-1 bg-surface-2 opacity-0 group-hover/st:opacity-100'
+                    // The close slot keeps its room on every tab; a tab too narrow for it drops it, active or not.
+                    'mr-1 grid size-5 shrink-0 place-items-center rounded-md text-fg-3 transition-opacity hover:bg-[var(--border)] hover:text-fg focus-visible:opacity-100 @max-[88px]/st:hidden',
+                    on ? 'opacity-70' : 'opacity-0 group-hover/st:opacity-100'
                   ].join(' ')}
                 >
                   <X size={11} />

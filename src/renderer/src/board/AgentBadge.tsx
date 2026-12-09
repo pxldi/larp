@@ -3,26 +3,15 @@ import { agentOf, AGENT_NAMES } from '../../../../shared/agent-kind.mts'
 import type { AgentSession } from '../../../../shared/board'
 import { StatusIcon } from '../components/StatusIcon'
 import { COLOR, type Group } from '../lib/status.mts'
+import { agentGroup } from './agents.mts'
 
-export function agentGroup(s: AgentSession): Group {
-  if (!s.running) return 'stopped'
-  if (s.status === 'attention') return 'attention'
-  if (s.status === 'working') return 'working'
-  return 'waiting'
-}
+export { agentGroup, byUrgency } from './agents.mts'
 
 export const AGENT_LABEL: Record<Group, string> = {
   attention: 'needs you',
   waiting: 'your turn',
   working: 'working',
   stopped: 'stopped'
-}
-
-const RANK: Record<Group, number> = { attention: 0, waiting: 1, working: 2, stopped: 3 }
-
-/** The most urgent session first. */
-export function byUrgency(a: AgentSession, b: AgentSession): number {
-  return RANK[agentGroup(a)] - RANK[agentGroup(b)]
 }
 
 /** The session's status dot (see StatusIcon), with how many more sessions the ticket has. */
