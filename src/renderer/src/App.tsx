@@ -21,7 +21,9 @@ import {
   Trash2
 } from 'lucide-react'
 import { getPref, usePref } from '@/lib/prefs'
-import { adoptPanels, navItems, navTabs, useNavOn } from '@/lib/nav.mts'
+import { adoptPanels, isAppNav, navItems, navTabs, useNavOn } from '@/lib/nav.mts'
+import { useAppBadges, useWarmApps, useWebApps } from '@/lib/webapps'
+import { appNav } from '@/lib/webapp-nav.mts'
 import { animate, AnimatePresence, motion, useMotionValue } from 'motion/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -233,6 +235,15 @@ export function App() {
     addEventListener('wusel:side-show', h)
     return () => removeEventListener('wusel:side-show', h)
   }, [])
+  // A removed web app takes its tab along; a link of one app that belongs to another shows that app's tab.
+  const webApps = useWebApps()
+  useWarmApps()
+  useEffect(() => {
+    if (!webApps) return
+    const ids = new Set(webApps.map((a) => L.appTab(a.id)))
+    setLayout((l) => L.prune(l, (id) => !L.isAppTab(id) || ids.has(id)))
+  }, [webApps])
+  useEffect(() => window.webapps.onShow((id) => show(L.appTab(id))), [show])
   // After the setup: the board, when it has one now.
   useEffect(() => {
     const onDone = (): void => void window.board.trackers().then((l) => l.trackers.length && show(L.BOARD))
@@ -1174,16 +1185,20 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
   const x = useExtensions()
   const isOn = useNavOn()
   const boardBadges = usePref('sidebar.boardBadges')
+  const apps = useWebApps()
+  const appBadge = useAppBadges()
   const facts = { boards: all.trackers.length }
-  // A board's entry counts its own unread tickets; an extension's, what its panel reports.
+  // A board's entry counts its own unread tickets; an extension's, what its panel reports; a web app's, the
+  // count in its page's title.
   const badgeOf = (id: string, tab: string): number => {
+    if (isAppNav(id)) return appBadge(id.slice('app:'.length))
     if (id !== 'board') return x.unread[id] ?? 0
     const t = L.trackerOfBoardTab(tab)
     return boardBadge((t ? all.boards[t] : all.primary)?.unreadCount ?? 0, boardBadges)
   }
   const items = [
     { id: NEW, label: 'New session', icon: <Plus size={14} />, badge: 0 },
-    ...navItems(x.panels)
+    ...navItems(x.panels, appNav(apps ?? []))
       .filter((n) => isOn(n, facts))
       // One board: "Board", as always. Several: each by its tracker's name.
       .flatMap((n) => navTabs(n, all.trackers).map(({ tab, label }) => ({ id: tab, label, icon: <n.Icon size={14} />, badge: badgeOf(n.id, tab) })))

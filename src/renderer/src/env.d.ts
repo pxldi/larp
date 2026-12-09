@@ -7,6 +7,7 @@ import type { AgentApi } from '../../../shared/app'
 import type { FilesApi } from '../../../shared/files.mts'
 import type { ReviewsApi } from '../../../shared/review.mts'
 import type { PagesApi } from '../../../shared/browser.mts'
+import type { WebAppsApi } from '../../../shared/webapps.mts'
 
 declare global {
   interface Window {
@@ -19,6 +20,7 @@ declare global {
     files: FilesApi
     reviews: ReviewsApi
     pages: PagesApi
+    webapps: WebAppsApi
   }
 }
 

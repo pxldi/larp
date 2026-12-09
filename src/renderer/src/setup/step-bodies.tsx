@@ -790,9 +790,10 @@ export function DoneStep({ nav, finish }: { nav: Nav; finish: () => void }) {
       window.setup.roots().catch(() => null),
       window.board.trackers().then((l) => l.trackers.map((t) => ({ name: t.name, kind: t.kind })), () => []),
       window.setup.mcp().catch(() => null),
-      window.ext.list().then(enabledPanels, () => [])
-    ]).then(([agents, accounts, roots, boards, mcp, panels]) => {
-      setS({ agents, accounts, roots, boards, mcp, sidebar: navSummary({ boards: boards.length, panels }) })
+      window.ext.list().then(enabledPanels, () => []),
+      window.webapps.list().catch(() => [])
+    ]).then(([agents, accounts, roots, boards, mcp, panels, apps]) => {
+      setS({ agents, accounts, roots, boards, mcp, sidebar: navSummary({ boards: boards.length, panels, apps }) })
       void look.react('cheer')
     })
   }, [look])

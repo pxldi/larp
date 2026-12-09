@@ -1,9 +1,13 @@
 // The switches for the sidebar's entries (lib/nav.mts), shared by Settings → Sidebar and the setup's Sidebar step.
 // Both live outside the boards' and extensions' providers, so this asks main which boards and panels there are.
+// The web apps' switches follow under a heading of their own.
 import { Plus } from 'lucide-react'
 import { type ComponentType, type ReactNode, useEffect, useState } from 'react'
 import { enabledPanels, type PanelExtension } from '../extensions'
-import { navItems, navOn, setNav, useNavOn } from '@/lib/nav.mts'
+import { isAppNav, navItems, navOn, setNav, useNavOn } from '@/lib/nav.mts'
+import { appNav } from '@/lib/webapp-nav.mts'
+import { useWebApps } from '@/lib/webapps'
+import type { WebApp } from '../../../../shared/webapps.mts'
 import { Switch } from './ui'
 
 /** How many boards are set up and which extension panels run; null until main answers. */
@@ -23,8 +27,8 @@ export function useNavFacts(): { boards: number; panels: PanelExtension[] } | nu
 }
 
 /** The labels of the entries that are on, for the setup's summary. */
-export const navSummary = (f: { boards: number; panels: PanelExtension[] }): string[] =>
-  navItems(f.panels)
+export const navSummary = (f: { boards: number; panels: PanelExtension[]; apps?: WebApp[] }): string[] =>
+  navItems(f.panels, appNav(f.apps ?? []))
     .filter((n) => navOn(n, f))
     .map((n) => n.label)
 
@@ -46,17 +50,29 @@ function Row({ Icon, label, text, children }: { Icon: ComponentType<{ size?: num
 /** "New session" first, always on; then a switch per entry. Rows only: Settings puts them in a Group. */
 export function NavSwitches() {
   const f = useNavFacts()
+  const apps = useWebApps()
   const isOn = useNavOn()
+  const items = navItems(f?.panels ?? [], appNav(apps ?? []))
+  const row = (n: (typeof items)[number]) => (
+    <Row key={n.id} Icon={n.Icon} label={n.label} text={n.text}>
+      <Switch label={n.label} on={isOn(n, f ?? { boards: 0 })} onChange={(v) => setNav(n.id, v)} />
+    </Row>
+  )
+  const own = items.filter((n) => isAppNav(n.id))
   return (
     <>
       <Row Icon={Plus} label="New session" text="Always there, with your sessions under it.">
         <Switch label="New session" on disabled onChange={() => {}} />
       </Row>
-      {navItems(f?.panels ?? []).map((n) => (
-        <Row key={n.id} Icon={n.Icon} label={n.label} text={n.text}>
-          <Switch label={n.label} on={isOn(n, f ?? { boards: 0 })} onChange={(v) => setNav(n.id, v)} />
-        </Row>
-      ))}
+      {items.filter((n) => !isAppNav(n.id)).map(row)}
+      {own.length > 0 && (
+        <>
+          <div data-nav-webapps className="px-3.5 pt-3 pb-1.5 text-[11.5px] font-medium text-fg-3">
+            Web apps <span className="font-normal text-fg-3/80">· each opens as a tab and keeps its login</span>
+          </div>
+          {own.map(row)}
+        </>
+      )}
     </>
   )
 }

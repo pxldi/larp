@@ -18,6 +18,8 @@ import { base, groupOf } from '@/lib/session'
 import { openSettings } from '../settings/store'
 import { useBoards } from '../board/store'
 import { navItems, navTabs } from '@/lib/nav.mts'
+import { appNav } from '@/lib/webapp-nav.mts'
+import { useWebApps } from '@/lib/webapps'
 import { useExtensions } from '../extensions'
 import type { SideTab } from '@/lib/sidepanel'
 import { SIDE_TABS } from './side/SidePanel'
@@ -64,6 +66,7 @@ const SEARCH: Record<string, string> = {
 export function Palette(p: PaletteProps) {
   const all = useBoards()
   const x = useExtensions()
+  const apps = useWebApps()
   // The demo never writes trackers.json.
   const demo = all.trackers.some((t) => t.kind === 'demo')
   const run = (f: () => void) => () => {
@@ -171,9 +174,9 @@ export function Palette(p: PaletteProps) {
             <Plus /> New session <CommandShortcut>{keyText(KEYS.newSession)}</CommandShortcut>
           </CommandItem>
           {/* Every view, also those switched off in the sidebar: here they stay reachable. */}
-          {navItems(x.panels).flatMap((n) =>
+          {navItems(x.panels, appNav(apps ?? [])).flatMap((n) =>
             navTabs(n, all.trackers).map(({ tab, label }) => (
-              <CommandItem key={tab} value={`${label} ${SEARCH[n.id] ?? ''} view`} onSelect={run(() => p.onShow(tab))}>
+              <CommandItem key={tab} value={`${label} ${SEARCH[n.id] ?? (n.id.startsWith('app:') ? 'web app' : '')} view`} onSelect={run(() => p.onShow(tab))}>
                 <n.Icon /> {label}
               </CommandItem>
             ))
