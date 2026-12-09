@@ -33,6 +33,25 @@ export interface RootsInfo {
   defaults: string[]
 }
 
+/** A folder the New session dialog offers. */
+export interface Folder {
+  dir: string
+  /** For a linked git worktree: its main checkout (the listed folder when that is in the list too). */
+  repo: string | null
+}
+
+/** Where a session started with "No folder" runs. */
+export interface NoFolder {
+  /** The folder it runs in: the one set in Settings if it exists, else `auto`. */
+  path: string
+  /** What config.json `noFolderDir` says, or null when it is not set. */
+  custom: string | null
+  /** The default: the common parent of the projects found, else ~/projects, else home. */
+  auto: string
+  /** The folder set in Settings does not exist (so `path` is `auto`). */
+  missing: boolean
+}
+
 export interface McpConnection {
   url: string
   via: 'oauth' | 'token'
@@ -45,6 +64,8 @@ export interface SetupApi {
   setRoots(list: string[]): Promise<RootsInfo>
   /** The folder picker; null when cancelled. */
   pickRoot(): Promise<string | null>
+  /** Set config.json `noFolderDir`; null goes back to the default. */
+  setNoFolder(path: string | null): Promise<NoFolder>
   /** schnipsel's tools for sessions: the connection, or null. Throws when the daemon is too old to have it. */
   mcp(): Promise<McpConnection | null>
   /** Log in for the sessions in the browser (a login of its own, "wusel sessions"). */
