@@ -1,13 +1,13 @@
 // The commit ranges Changes can show, for git and Mercurial: which repository a folder is in, recent commits,
 // what a range the user typed means, and the diff of a range as data. Read only: git without optional locks,
 // hg with HGPLAIN and no pager. Mercurial prints git-style diffs with --git, so shared/files.mts parses both.
-// No electron import, so node --test loads it.
+// Main (Changes) and the daemon's MCP review tools use it; it runs git and hg, so the renderer must not import it.
 import { execFile } from 'node:child_process'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative } from 'node:path'
-import { type Changes, type DiffFile, parseDiff, type RepoText, type Revisions } from '../../shared/files.mts'
-import { type RangePick, type ReviewRange, type Rev, rootParent, type Vcs } from '../../shared/review.mts'
-import { findVcsRoot } from '../../shared/vcs-root.mts'
+import { type Changes, type DiffFile, parseDiff, type RepoText, type Revisions } from './files.mts'
+import { type RangePick, type ReviewRange, type Rev, rootParent, type Vcs } from './review.mts'
+import { findVcsRoot } from './vcs-root.mts'
 
 export interface Repo {
   vcs: Vcs

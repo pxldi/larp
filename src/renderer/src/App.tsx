@@ -39,6 +39,8 @@ import { NewSession } from './components/NewSession'
 import { Palette } from './components/Palette'
 import { RenameDialog } from './components/RenameDialog'
 import { EndSessionDialog } from './components/EndSessionDialog'
+import { type ArchiveAsk, ArchiveReviewDialog } from './components/ArchiveReviewDialog'
+import { openCount } from '../../../shared/review.mts'
 import { Settings as SettingsDialog } from './settings/Settings'
 import { openSettings } from './settings/store'
 import * as SidePanel from './lib/sidepanel'
@@ -624,6 +626,16 @@ export function App() {
   // button is the one for a turn.
   const [ending, setEnding] = useState<Session | null>(null)
   const endSession = (s: Session): void => (s.status === 'working' ? setEnding(s) : actions.stop(s.id))
+  // Archiving a session whose review still has open comments asks once first.
+  const [archiveAsk, setArchiveAsk] = useState<ArchiveAsk | null>(null)
+  const archiveChecked = (s: Session, ids: string[], go: () => void): void => {
+    if (s.archived) return go()
+    void Promise.all(ids.map((id) => window.reviews.list(id).catch(() => []))).then((lists) => {
+      const open = openCount(lists.flat())
+      if (open) setArchiveAsk({ session: s, open, archive: go })
+      else go()
+    })
+  }
   const sessionMenu = (s: Session): React.ReactNode => (
     <>
           <ContextMenuItem onSelect={() => show(s.id)}>
@@ -652,8 +664,13 @@ export function App() {
             <ContextMenuItem
               onSelect={() =>
                 void act('Could not send', async () => {
-                  await window.wusel.say(s.id, wrapUp(s.key!))
-                  toast('Wrap-up sent', { description: `${s.key}: commit, push, merge request, In Review` })
+                  // Open review comments come first: the wrap-up asks the session to answer them.
+                  const open = openCount(await window.reviews.list(s.id).catch(() => []))
+                  const first = open
+                    ? `. First check the code review: ${open === 1 ? '1 open comment' : `${open} open comments`} (review_get); answer the ones for you with review_reply`
+                    : ''
+                  await window.wusel.say(s.id, wrapUp(s.key!) + first)
+                  toast('Wrap-up sent', { description: `${s.key}: ${open ? `${open} open review ${open === 1 ? 'comment' : 'comments'}, ` : ''}commit, push, merge request, In Review` })
                 })
               }
             >
@@ -678,10 +695,12 @@ export function App() {
           <ContextMenuSeparator />
           <ContextMenuItem
             onSelect={() =>
-              void act(s.archived ? 'Could not unarchive' : 'Could not archive', async () => {
-                await window.wusel.archive(s.id, !s.archived)
-                if (!s.archived) setLayout((l) => L.prune(l, (x) => L.ownerOf(x) !== s.id))
-              })
+              archiveChecked(s, [s.id], () =>
+                void act(s.archived ? 'Could not unarchive' : 'Could not archive', async () => {
+                  await window.wusel.archive(s.id, !s.archived)
+                  if (!s.archived) setLayout((l) => L.prune(l, (x) => L.ownerOf(x) !== s.id))
+                })
+              )
             }
           >
             {s.archived ? <ArchiveRestore /> : <Archive />} {s.archived ? 'Unarchive' : 'Archive'}
@@ -729,11 +748,13 @@ export function App() {
         )}
         <ContextMenuItem
           onSelect={() =>
-            void act(s.archived ? 'Could not unarchive' : 'Could not archive', async () => {
-              await window.wusel.archive(s.id, !s.archived, true)
-              const ids = new Set([s.id, ...hs.map((x) => x.id)])
-              if (!s.archived) setLayout((l) => L.prune(l, (x) => !ids.has(L.ownerOf(x))))
-            })
+            archiveChecked(s, [s.id, ...hs.filter((x) => !x.archived).map((x) => x.id)], () =>
+              void act(s.archived ? 'Could not unarchive' : 'Could not archive', async () => {
+                await window.wusel.archive(s.id, !s.archived, true)
+                const ids = new Set([s.id, ...hs.map((x) => x.id)])
+                if (!s.archived) setLayout((l) => L.prune(l, (x) => !ids.has(L.ownerOf(x))))
+              })
+            )
           }
         >
           {s.archived ? <ArchiveRestore /> : <Archive />} {s.archived ? 'Unarchive with helpers' : 'Archive with helpers'}
@@ -1056,6 +1077,7 @@ export function App() {
       />
 
       <EndSessionDialog session={ending} onClose={() => setEnding(null)} onEnd={(id) => actions.stop(id)} />
+      <ArchiveReviewDialog ask={archiveAsk} onClose={() => setArchiveAsk(null)} />
 
       <RenameDialog
         session={renaming}

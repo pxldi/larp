@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import type { RepoChoice } from '../../shared/files.mts'
 import { projectRoots } from './repos.mts'
-import { findRepo } from './vcs.mts'
+import { findRepo } from '../../shared/vcs.mts'
 
 /** Claude Code's extra folders for a project: its project settings, local settings and the user's settings. */
 export async function additionalDirs(dir: string, configDir: string | null, home = homedir()): Promise<string[]> {

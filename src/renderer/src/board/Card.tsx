@@ -1,10 +1,11 @@
 import { Hint } from '@/components/ui/tooltip'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Archive, ArrowUpRight, Copy, CornerDownRight, ListChecks, PanelRight } from 'lucide-react'
+import { Archive, ArrowUpRight, Copy, CornerDownRight, ListChecks, MessageSquareCode, PanelRight } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { memo, useContext, useSyncExternalStore } from 'react'
 import { getPref, onPrefs, type PrefKey } from '@/lib/prefs'
+import { useOpenCount } from '@/lib/reviews'
 import type { AgentSession, Issue } from '../../../../shared/board'
 import { AgentBadge } from './AgentBadge'
 import { IconContext, useBoard } from './context'
@@ -91,6 +92,8 @@ export const CardView = memo(function CardView({
   if (!show.subtasks) progress = undefined
   const labels = issue.labels.slice(0, show.labels)
   const parent = show.parent ? issue.parent : null
+  // Open review comments in the ticket's sessions: the same count as the Changes tab's review toggle.
+  const reviewOpen = useOpenCount(show.agents && agents ? agents.map((a) => a.id) : [])
   return (
     <motion.div
       initial={false}
@@ -169,7 +172,7 @@ export const CardView = memo(function CardView({
       <div className={`mt-1.5 ${CLAMP[Math.min(6, Math.max(1, show.lines)) - 1]} text-[13px] leading-[1.42] font-[520] tracking-[-0.006em] text-fg`}>
         {issue.summary}
       </div>
-      {(parent || labels.length > 0 || progress || checklist) && (
+      {(parent || labels.length > 0 || progress || checklist || reviewOpen > 0) && (
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           {parent && issue.subtask && (
             <Hint label={`Sub-task of ${parent.key} · ${parent.summary}`}>
@@ -190,6 +193,23 @@ export const CardView = memo(function CardView({
               <span className="size-[7px] shrink-0 rounded-full" style={{ background: epicColor(parent.key) }} />
               <span className="truncate">{parent.summary}</span>
             </span>
+            </Hint>
+          )}
+          {reviewOpen > 0 && agents && (
+            <Hint label="Open code review comments in this ticket's sessions · open in wusel">
+              <span
+                role="button"
+                data-review-badge={reviewOpen}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  void window.board.agentOpen(agents[0].id)
+                }}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-brand-soft px-2 py-[1px] text-[11px] font-medium text-brand hover:brightness-95"
+              >
+                <MessageSquareCode size={11} className="shrink-0" />
+                Review: {reviewOpen} open
+              </span>
             </Hint>
           )}
           {labels.map((l) => (

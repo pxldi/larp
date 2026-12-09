@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test } from 'node:test'
 import { additionalDirs, checkRoot, repoChoices } from '../src/main/repo-choices.mts'
-import { findRepo, repoText } from '../src/main/vcs.mts'
+import { findRepo, repoText } from '../shared/vcs.mts'
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'wusel-repos-')))
 after(() => rmSync(tmp, { recursive: true, force: true }))

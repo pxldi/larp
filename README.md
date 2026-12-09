@@ -260,6 +260,14 @@ question on screen, and it is dropped if the lead has read that helper through t
 meantime. A lead's menu archives its finished helpers, or the lead with all of them. A note quotes up to
 2000 characters of the report and says when it cut it; `read_report` gives the lead the whole report.
 
+Every session also gets three code review tools, each on its own reviews only (the ones made in its side
+panel's Changes tab). `review_get` lists them: per comment its R number, status, where it sits in the file
+now, kind, text, quoted lines and replies. `review_reply` answers one comment and can mark it `addressed`
+(with the commit, a link in the panel) or `wontfix` (with the reason); the user then marks it done or asks to
+discuss further. `review_show` puts a review of a range into the chat as a card that opens it in Changes, with
+the agent's own comments on its lines if it passes any. Archiving a session with open comments asks first,
+and `archive_self` tells the agent about them.
+
 ### Orchestrator sessions
 
 An orchestrator is a lead started with the Orchestrator kind in New session. It plans, starts helpers,

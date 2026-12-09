@@ -36,8 +36,8 @@ import { openBrowser } from './browser'
 import { closePagesOf, hideAllPages, setupPages } from './pages'
 import { checkAgents, claudeDirs, env as setupEnv, roots as setupRoots, setNoFolder, setRoots } from './setup.mts'
 import { changes, defaultTextApp, editorCommand, locate, Mentions, readRef, Trees, type Where } from './files.mts'
-import { adapterOf, findRepo, hgWorktree, isNode, rangeChanges, type Repo, repoText, resolveRange, revisions } from './vcs.mts'
-import { ReviewStore } from './reviews.mts'
+import { adapterOf, findRepo, hgWorktree, isNode, rangeChanges, type Repo, repoText, resolveRange, revisions } from '../../shared/vcs.mts'
+import { ReviewStore } from '../../shared/review-store.mts'
 import { checkRoot, repoChoices } from './repo-choices.mts'
 import type { RangePick, Review } from '../../shared/review.mts'
 
@@ -345,6 +345,8 @@ ipcMain.handle('files:pick-repo', async () => {
   return r.canceled ? null : (r.filePaths[0] ?? null)
 })
 const reviews = new ReviewStore(join(DATA, 'reviews'))
+// A session's wusel MCP server writes reviews too (review_reply, review_show): the panel hears of those here.
+reviews.watch((session) => send('reviews', session))
 ipcMain.handle('reviews:list', (_e, session: string) => reviews.list(String(session)))
 ipcMain.handle('reviews:put', async (_e, review: Review) => {
   if (!known.has(review?.session)) throw new Error('Unknown session')
