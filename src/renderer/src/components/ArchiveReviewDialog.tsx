@@ -18,8 +18,8 @@ export function ArchiveReviewDialog({ ask, onClose }: { ask: ArchiveAsk | null; 
         <div className="space-y-2 px-5 pt-4 pb-3">
           <DialogTitle className="text-[15px] font-semibold tracking-[-0.01em]">Archive {s?.key ?? s?.name}?</DialogTitle>
           <DialogDescription className="text-[12.5px] leading-[1.5] text-fg-2">
-            Its code review has {n === 1 ? '1 open comment' : `${n} open comments`} that the session has not answered. The review stays in
-            wusel, and Unarchive brings the session back.
+            Its code reviews have {n === 1 ? '1 open comment' : `${n} open comments`}. The reviews stay in wusel, and Unarchive brings the
+            session back.
           </DialogDescription>
         </div>
         <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
