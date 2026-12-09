@@ -14,6 +14,7 @@ import type { DaemonEvent, PullRequest, Session, StartRequest, Status, Transcrip
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
 import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
+import { deadline, promptDetail } from '../shared/screen.mts'
 import {
   type Approval,
   askNote,
@@ -495,7 +496,7 @@ export class Sessions {
       const lines: string[] = []
       for (let y = 0; y < live.term.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '')
       const p = this.cli(s).readScreen(lines).prompt
-      const ask = p ? { title: p.title, question: p.question, detail: p.body.find((l) => l.trim())?.trim().slice(0, 160) ?? null } : null
+      const ask = p ? { title: p.title, question: p.question, detail: promptDetail(p), from: p.from ?? null, blocks: deadline(p, s.ask?.blocks) } : null
       this.signal(s, { prompt: !!p })
       if (JSON.stringify(ask) === JSON.stringify(s.ask ?? null)) return
       s.ask = ask

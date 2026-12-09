@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { keysFor, readScreen } from '../shared/screen.mts'
+import { clock, deadline, keysFor, promptDetail, readScreen } from '../shared/screen.mts'
 
 const fx = (name: string): string[] =>
   JSON.parse(readFileSync(new URL(`fixtures/${name}.json`, import.meta.url), 'utf8')) as string[]
@@ -91,4 +91,82 @@ test('a question that wraps onto two lines stays one question', () => {
   assert.equal(p?.question, 'The upload test failed in 3 of the last 10 CI runs. How should we handle it?')
   assert.equal(p?.title, 'Ask · Upload test')
   assert.deepEqual(p?.body, [])
+})
+
+// The screens below are reconstructed from Claude Code 2.1.33x's dialog layout, not recorded: a prompt taller than
+// the terminal, with the reason box, the auto mode countdown and the "↑ N more lines" note in a free row.
+
+test('a prompt taller than the screen: choices, a guessed title, the reason and the countdown', () => {
+  const last = `print(f"done: {len(drop)} removed, {len(keep)} kept, newest is {keep[0].name if keep else 'none'} in {root}")`
+  // The script's last print wraps onto two rows at 80 columns and fits one at 120.
+  for (const [name, rows] of [['long-bash-80', 2], ['long-bash-120', 1]] as const) {
+    const p = readScreen(fx(name)).prompt
+    assert.ok(p, name)
+    assert.deepEqual(p.choices.map((c) => [c.n, c.label]), [['1', 'Yes'], ['2', 'No']], name)
+    assert.deepEqual(keysFor(p, p.choices[0]), ['1'])
+    assert.equal(p.question, 'Do you want to proceed?')
+    assert.equal(p.title, 'Bash command', name)
+    assert.equal(p.cut, true)
+    assert.ok((p.hidden ?? 0) > 1)
+    // The body is what is left of the command; the box and the countdown are read apart.
+    assert.equal(p.body.at(-1), 'EOF')
+    assert.equal(p.body.slice(-1 - rows, -1).join(''), last, name)
+    assert.ok(!p.body.some((l) => /Claude Code/.test(l)), name)
+    assert.match(p.reason ?? '', /^Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal\. .* what it does\.$/)
+    assert.deepEqual(p.autoBlock, { ms: 96_000, about: false })
+    assert.equal(p.from, null)
+    // A row from the middle of a script says less than why Claude Code asks.
+    assert.match(promptDetail(p) ?? '', /^Claude Code can't be sure/)
+  }
+})
+
+test('the scroll note alone: a prompt whose title is still on screen keeps it', () => {
+  const p = readScreen(fx('scroll-one-line')).prompt!
+  assert.equal(p.hidden, 1)
+  assert.equal(p.cut, false)
+  assert.equal(p.title, 'Bash command')
+  assert.equal(p.body[0], 'Clean old build caches')
+  assert.equal(p.choices.length, 2)
+  assert.equal(promptDetail(p), 'Clean old build caches')
+})
+
+test("a subagent's prompt says which agent asks", () => {
+  const p = readScreen(fx('subagent-bash')).prompt!
+  assert.equal(p.title, 'Bash command')
+  assert.equal(p.from, 'the general-purpose agent')
+  assert.ok(p.body.some((l) => l.includes('rm -rf "$CACHE_DIR"/old')))
+  assert.equal(p.choices.length, 2)
+  // Beside a long title it gets its own row; the countdown in rounded minutes is the screen reader form.
+  const f = readScreen(fx('denial-fallback')).prompt!
+  assert.equal(f.title, 'Bash command')
+  assert.equal(f.from, 'a subagent')
+  assert.equal(f.body[0], 'Rebuild the bundle')
+  assert.match(f.reason ?? '', /^Auto mode needs your confirmation for this command\. 3 consecutive actions were blocked\./)
+  assert.deepEqual(f.autoBlock, { ms: 120_000, about: true })
+  // With the title cut off, the hint to stop background agents is all that is left.
+  const cut = fx('long-bash-80').map((l) => l.replace('Tab to amend · Esc to cancel', 'Tab to amend · ctrl+x ctrl+k twice to stop background agents · Esc to cancel'))
+  assert.equal(readScreen(cut).prompt?.from, 'a background agent')
+})
+
+test('recorded prompts have no reason, countdown or agent', () => {
+  for (const name of ['bash-permission', 'write-permission', 'question', 'plan', 'trust']) {
+    const p = readScreen(fx(name)).prompt!
+    assert.equal(p.cut, false, name)
+    assert.equal(p.reason, null, name)
+    assert.equal(p.autoBlock, null, name)
+    assert.equal(p.from, null, name)
+  }
+  assert.equal(promptDetail(readScreen(fx('bash-permission')).prompt!), 'Write current date into now.txt')
+})
+
+test('the deadline holds still while the countdown ticks, and moves when it starts again', () => {
+  const p = readScreen(fx('long-bash-80')).prompt!
+  const first = deadline(p, null, 1_000_000)
+  assert.deepEqual(first, { at: 1_096_000, about: false })
+  // A second later the screen says 1:35: the same deadline, so the session does not change.
+  assert.equal(deadline({ ...p, autoBlock: { ms: 95_000, about: false } }, first, 1_001_000), first)
+  assert.deepEqual(deadline({ ...p, autoBlock: { ms: 120_000, about: false } }, first, 1_010_000), { at: 1_130_000, about: false })
+  assert.equal(deadline({ ...p, autoBlock: null }, first), null)
+  assert.equal(clock(96_000), '1:36')
+  assert.equal(clock(4_200), '0:05')
 })

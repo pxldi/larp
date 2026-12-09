@@ -52,8 +52,18 @@ export interface Session {
   remote: string | null
   /** The git worktree it works in, when it got one for its ticket. */
   worktree?: Worktree | null
-  /** What it waits for right now (permission, question), read from its screen. */
-  ask?: { title: string | null; question: string | null; detail: string | null } | null
+  /**
+   * What it waits for right now (permission, question), read from its screen. `from`: the agent that asks, as
+   * Claude Code names it. `blocks`: when Claude Code refuses the request itself if nobody answers (epoch ms;
+   * `about` when the screen gave it in rounded minutes).
+   */
+  ask?: {
+    title: string | null
+    question: string | null
+    detail: string | null
+    from?: string | null
+    blocks?: { at: number; about: boolean } | null
+  } | null
   /** Put away: not in the main list (stopped when archived). */
   archived?: boolean
   /** The session asked to be archived (archive_self): wusel archives it once this turn ends (shared/self-archive.mts). */

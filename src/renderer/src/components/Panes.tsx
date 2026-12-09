@@ -33,7 +33,7 @@ import { ChatView } from "./ChatView";
 import { CrewView } from "./CrewView";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
 import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
-import { Armchair } from "lucide-react";
+import { Armchair, Timer } from "lucide-react";
 import { Office } from "../office/Office";
 import { StatusIcon } from "./StatusIcon";
 import { BoardPane, PagePane, TicketPane } from "../board/Panes";
@@ -77,11 +77,13 @@ import { AnimatePresence, motion } from "motion/react";
 import { base, COLOR, groupOf, home, LABEL, stepOf } from "@/lib/session";
 import {
   type Choice,
+  deadline,
   keysFor,
   type Prompt,
   readScreen,
   type ScreenState,
 } from "../../../../shared/screen.mts";
+import { Countdown } from "./Countdown";
 import { agyKeysFor, readAgyScreen } from "../../../../shared/agy-screen.mts";
 import { agentOf, AGENT_SHORT, FEATURES } from "../../../../shared/agent-kind.mts";
 import { failedExit } from "../../../../shared/exit.mts";
@@ -512,16 +514,51 @@ function PromptCard({
 }) {
   const other = p.choices.find((c) => c.other);
   const list = p.choices.filter((c) => !c.other || !typed);
+  // The screen redraws the countdown every second; the card keeps one deadline and ticks on its own.
+  const blocks = useRef<{ at: number; about: boolean } | null>(null);
+  blocks.current = deadline(p, blocks.current);
   return (
     <div className="mb-2 overflow-hidden rounded-xl border border-[var(--bad)]/35 bg-surface shadow-[var(--shadow-lift)]">
       <div className="border-b border-line/70 bg-[var(--bad)]/[0.05] px-3.5 py-2.5">
         {p.title && (
-          <div className="text-[12px] font-medium text-fg-2">{p.title}</div>
+          <div className="text-[12px] font-medium text-fg-2">
+            {p.title}
+            {p.from && (
+              <span className="font-normal text-fg-3"> · from {p.from}</span>
+            )}
+          </div>
+        )}
+        {p.cut && !!p.hidden && (
+          <div className="mt-1 text-[11.5px] text-fg-3">
+            This prompt is taller than Claude Code's screen: {p.hidden} lines
+            above are cut off. Read it whole in the terminal.
+          </div>
         )}
         {p.body.length > 0 && (
           <pre className="mt-1.5 max-h-48 overflow-y-auto rounded-md bg-surface-2/70 px-2.5 py-1.5 font-mono text-[11.5px] leading-[1.5] whitespace-pre-wrap text-fg-2">
             {p.body.join("\n")}
           </pre>
+        )}
+        {p.reason && (
+          <div className="mt-2 border-l-2 border-[var(--warn)]/60 pl-2.5 text-[12px] leading-[1.45] text-fg-2">
+            {p.reason}
+          </div>
+        )}
+        {blocks.current && (
+          <div className="mt-2 flex items-start gap-1.5 text-[12px] leading-[1.45] text-[var(--warn-text)]">
+            <Timer className="mt-[2px] size-3.5 shrink-0" />
+            <span>
+              <span className="font-medium">
+                <Countdown
+                  at={blocks.current.at}
+                  about={blocks.current.about}
+                  prefix="Blocks in"
+                />
+              </span>
+              . If nobody answers, Claude Code refuses the request and tells
+              Claude.
+            </span>
+          </div>
         )}
         {p.question && (
           <div

@@ -26,6 +26,22 @@ export interface Prompt {
   choices: Choice[]
   cursor: number
   multi: boolean
+  /**
+   * Rows of a prompt taller than the screen that Claude Code scrolled off the top ("↑ 29 more lines"). With
+   * more than one, the title is gone too and `title` is a guess ("Bash command", "Permission").
+   */
+  hidden?: number
+  /** Why Claude Code asks, from the box above the question (a safety check, auto mode's limit, an ask rule). */
+  reason?: string | null
+  /**
+   * Claude Code's own deadline in auto mode: it refuses the request when nobody answers in time. `ms` is what
+   * was left when the screen was read; `about` when the screen rounds it ("about 2 minutes").
+   */
+  autoBlock?: { ms: number; about: boolean } | null
+  /** Who asks, as Claude Code names it after "from": "the general-purpose agent", "a subagent", "a workflow" … */
+  from?: string | null
+  /** The head of the prompt is off screen: `title` is a guess and `body` starts part way into the command. */
+  cut?: boolean
 }
 
 export interface ScreenState {
@@ -46,11 +62,25 @@ const EFFORT = /[○◔◑◕●◐◒◓]\s+(low|medium|high|xhigh|max|ultracod
 const MODE = /(?:⏵⏵|⏸)\s+([a-z][a-z ]*?)(?: mode)? on\b/
 const NUM = /^(\d{1,2})[.)]\s+(.*)$/
 const BOX = /^\s*[│┃]\s?|\s?[│┃]\s*$/g
+/** A reason box has a bar on the left only; a dialog drawn in a full frame has one on both sides. */
+const REASON = /^\s*[│┃]\s/
+const RIGHT_BAR = /[│┃]\s*$/
+/** A prompt taller than its space says how much is above, in a free row near its end. */
+const SCROLL = /^\s*↑\s*(\d+)\s+more\s+lines?\b/
+const BLOCK = /^\s*⚠\s*Claude Code will automatically block this request\b/
+const BLOCK_IN = /block this request in (?:(\d+):(\d{2})|about (\d+) (minute|second)s?)\b/
+/** "· from the general-purpose agent", beside the title or on its own row under it. */
+const FROM = /(?:^|\s)·\s+from\s+((?:the|a|an)\s.+)$/
+const BACKGROUND = /to stop background agents/
 
 const indent = (l: string): number => l.length - l.trimStart().length
 
 export function readScreen(raw: string[]): ScreenState {
   const lines = raw.map((l) => l.replace(BOX, '').replace(/\s+$/, ''))
+  // Rows the reader treats apart: the reason box, and the scroll note that takes a free row inside the prompt.
+  const boxed = raw.map((l) => REASON.test(l) && !RIGHT_BAR.test(l))
+  const scroll = lines.map((l) => Number(l.match(SCROLL)?.[1] ?? 0))
+  for (let k = 0; k < lines.length; k++) if (scroll[k]) lines[k] = ''
   let end = lines.length
   while (end > 0 && !lines[end - 1].trim()) end--
 
@@ -65,10 +95,10 @@ export function readScreen(raw: string[]): ScreenState {
     const ef = l.match(EFFORT)
     if (ef) effort = ef[1]
   }
-  return { working, mode, effort, prompt: readPrompt(lines, end) }
+  return { working, mode, effort, prompt: readPrompt(lines, end, boxed, scroll) }
 }
 
-function readPrompt(lines: string[], end: number): Prompt | null {
+function readPrompt(lines: string[], end: number, boxed: boolean[], scroll: number[]): Prompt | null {
   // A prompt that waits for me ends with its key hints, as the last (or almost last) thing on screen.
   let foot = -1
   for (let k = end - 1, seen = 0; k >= 0 && seen < 2; k--) {
@@ -143,11 +173,28 @@ function readPrompt(lines: string[], end: number): Prompt | null {
   }
   if (choices.length < 2 && !choices.some((c) => c.submit)) return null
 
-  // Everything between the rule and the first choice says what this is about.
+  // Everything between the rule and the first choice says what this is about. The reason box and the
+  // countdown are read apart from it.
   const firstAt = rows.length ? rows[0].at : cursorAt
-  const ctx = lines
-    .slice(top, firstAt)
-    .map((l) => (DASHED.test(l) ? '' : l.replace(/^\s/, '')))
+  const ctx: string[] = []
+  const reason: string[] = []
+  let block = ''
+  let dashed = false
+  for (let k = top; k < firstAt; k++) {
+    const l = lines[k]
+    if (boxed[k]) {
+      reason.push(l.trim())
+      continue
+    }
+    if (BLOCK.test(l)) {
+      // The countdown wraps on a narrow screen ("… block this request" / "in 1:36, to avoid …").
+      block = l.trim()
+      while (k + 1 < firstAt && lines[k + 1].trim() && !boxed[k + 1] && !/unattended session/.test(block)) block += ` ${lines[++k].trim()}`
+      continue
+    }
+    if (DASHED.test(l)) dashed = true
+    ctx.push(DASHED.test(l) ? '' : l.replace(/^\s/, ''))
+  }
   while (ctx.length && !ctx[0].trim()) ctx.shift()
   while (ctx.length && !ctx[ctx.length - 1].trim()) ctx.pop()
   const minIndent = Math.min(...ctx.filter((l) => l.trim()).map(indent), 99)
@@ -161,11 +208,67 @@ function readPrompt(lines: string[], end: number): Prompt | null {
     question = q.map((l) => l.trim()).join(' ')
   }
   while (text.length && !text[text.length - 1].trim()) text.pop()
+  // A prompt taller than the screen loses its top rows, title first. Without a rule on screen and with more
+  // than the rule scrolled away, the first row is part of the command, not a heading.
+  const hidden = Math.max(0, ...scroll.slice(top, foot + 1))
+  const cut = top === 0 && hidden > 1
+  let title: string | null
+  if (cut) title = dashed && question === 'Do you want to proceed?' ? 'Bash command' : 'Permission'
   // A lone short line ("Ask · Color", "Bash command") is a heading, not content.
-  const title = text.length > 1 || (text.length === 1 && text[0].length < 60) ? text.shift()!.trim() : null
+  else title = text.length > 1 || (text.length === 1 && text[0].length < 60) ? text.shift()!.trim() : null
+  let from: string | null = null
+  const fm = title?.match(FROM)
+  if (title && fm) {
+    from = fm[1]
+    title = title.slice(0, fm.index).trim()
+  } else if (title && text.length && /^·\s/.test(text[0].trim())) {
+    // A title too long to have it beside puts it on its own row.
+    from = text[0].trim().match(FROM)?.[1] ?? null
+    if (from) text.shift()
+  }
+  // An agent in the background adds its stop key to the hints, the one sign left when the title is cut.
+  if (!from && BACKGROUND.test(lines[foot])) from = 'a background agent'
   while (text.length && !text[0].trim()) text.shift()
   const body = text.filter((l, k) => l.trim() || (k > 0 && text[k - 1].trim()))
-  return { title, body, question, choices, cursor, multi }
+  const bm = block.match(BLOCK_IN)
+  const autoBlock = !bm
+    ? null
+    : bm[1]
+      ? { ms: (Number(bm[1]) * 60 + Number(bm[2])) * 1000, about: false }
+      : { ms: Number(bm[3]) * (bm[4] === 'minute' ? 60_000 : 1000), about: true }
+  return { title, body, question, choices, cursor, multi, hidden, cut, reason: reason.join(' ') || null, autoBlock, from }
+}
+
+/**
+ * What a prompt is about in one line, for the session list and notes. The command's first row says that, unless
+ * the head of the command is off screen: a row from the middle of a script says less than the reason Claude Code
+ * gives for asking.
+ */
+export function promptDetail(p: Prompt): string | null {
+  const first = p.body.find((l) => l.trim())?.trim() ?? null
+  return (p.cut ? (p.reason ?? first) : (first ?? p.reason ?? null))?.slice(0, 160) ?? null
+}
+
+/**
+ * Claude Code's deadline as a point in time. Its countdown ticks on screen every second; a reading close to the
+ * last deadline keeps that one, so the session does not change with every tick. A reading further off (Claude Code
+ * starts the wait again after another dialog) replaces it.
+ */
+export function deadline(
+  p: Prompt,
+  prev: { at: number; about: boolean } | null | undefined,
+  now = Date.now()
+): { at: number; about: boolean } | null {
+  if (!p.autoBlock) return null
+  const at = now + p.autoBlock.ms
+  const slack = p.autoBlock.about ? 60_000 : 3000
+  return prev && prev.about === p.autoBlock.about && Math.abs(prev.at - at) < slack ? prev : { at, about: p.autoBlock.about }
+}
+
+/** "1:36" from milliseconds, as Claude Code shows its countdown. */
+export function clock(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
 const DOWN = '\x1b[B'
