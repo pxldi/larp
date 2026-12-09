@@ -188,7 +188,7 @@ export function Palette(p: PaletteProps) {
             <Settings /> Settings… <CommandShortcut>{keyText(KEYS.settings)}</CommandShortcut>
           </CommandItem>
           {!demo && (
-            <CommandItem value="add board jira schnipsel tracker" onSelect={run(() => openSettings('boards'))}>
+            <CommandItem value="add board jira quest tracker" onSelect={run(() => openSettings('boards'))}>
               <KanbanSquare /> Add a board…
             </CommandItem>
           )}

@@ -14,6 +14,7 @@ import { SetupHost } from './setup/SetupHost'
 import { Steps } from './setup/Steps'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { guardMiddlePaste } from '@/lib/middlepaste.mts'
+import { renameBoards } from '@/lib/quest-rename.mts'
 
 guardMiddlePaste(window)
 
@@ -25,6 +26,13 @@ try {
       if (localStorage.getItem(n) == null) localStorage.setItem(n, localStorage.getItem(k)!)
       localStorage.removeItem(k)
     }
+} catch {
+  /* storage off */
+}
+
+// Board entries and tabs from when QUEST was called schnipsel.
+try {
+  renameBoards(localStorage)
 } catch {
   /* storage off */
 }

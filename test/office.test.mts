@@ -36,7 +36,7 @@ test('each kind of tool has its pose', () => {
   assert.equal(poseOfTool('Bash'), 'command')
   assert.equal(poseOfTool(null), 'think')
   assert.equal(poseOfTool('mcp__wusel__message_helper'), 'think')
-  assert.equal(poseOfTool('mcp__schnipsel__card'), 'type')
+  assert.equal(poseOfTool('mcp__quest__card'), 'type')
 })
 
 test('the session state wins over the tool', () => {

@@ -7,16 +7,16 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import type { Activity, Boot, Issue, JiraAddRequest, SchnipselAddRequest, Tracker, TrackerList } from '../../../shared/board'
+import type { Activity, Boot, Issue, JiraAddRequest, QuestAddRequest, Tracker, TrackerList } from '../../../shared/board'
 import { isTicketKey, issueUrl, keyInHref } from '../../../shared/keys.mts'
 import type { Session, StartRequest } from '../../../shared/protocol'
 import { api } from '../daemon-client'
 import { pickerStart, recentRepos } from '../repos.mts'
 import { DEMO } from '../jira/demo'
 import { startExtensions, stopExtensions } from '../extensions'
-import { addJira, addSchnipsel, jiraProbe, loadSetup, removeTracker, schnipselLogin, type Setup } from './config'
+import { addJira, addQuest, jiraProbe, loadSetup, removeTracker, questLogin, type Setup } from './config'
 import { openBrowser } from '../browser'
-import { probe } from '../schnipsel/tracker.mts'
+import { probe } from '../quest/tracker.mts'
 import { TrackerRegistry } from './registry.mts'
 import { setupAttachments } from './attachments'
 import { readFrame } from '../../../shared/cursors.mts'
@@ -133,7 +133,7 @@ export function openInApp(url: string): boolean {
 }
 
 /**
- * Start a session through the daemon; for a ticket of a tracker that has its own first prompt (schnipsel) that
+ * Start a session through the daemon; for a ticket of a tracker that has its own first prompt (QUEST) that
  * prompt replaces `/ticket KEY`, and a tracker that shows who works on a ticket gets the session and its branch.
  * Every start from the app goes through here (Claude button, a card dropped on a pane, the new-session box).
  */
@@ -323,7 +323,7 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
     r.refresh(id).catch(() => {})
   })
   setupAttachments(r, getWin)
-  ipcMain.handle('board:schnipsel-probe', async (_e, url: string, token: string) => {
+  ipcMain.handle('board:quest-probe', async (_e, url: string, token: string) => {
     if (DEMO) throw new Error('Not in demo mode')
     return probe(String(url).trim().replace(/\/+$/, ''), String(token).trim())
   })
@@ -338,18 +338,18 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
     onTickets()
     return list
   }
-  ipcMain.handle('board:schnipsel-add', async (_e, req: SchnipselAddRequest) => added(await addSchnipsel(req)))
+  ipcMain.handle('board:quest-add', async (_e, req: QuestAddRequest) => added(await addQuest(req)))
   let login: AbortController | null = null
-  ipcMain.handle('board:schnipsel-login', async (_e, url: string) => {
+  ipcMain.handle('board:quest-login', async (_e, url: string) => {
     login?.abort()
     const ctl = (login = new AbortController())
     try {
-      return await schnipselLogin(String(url), openBrowser, ctl.signal)
+      return await questLogin(String(url), openBrowser, ctl.signal)
     } finally {
       if (login === ctl) login = null
     }
   })
-  ipcMain.handle('board:schnipsel-cancel-login', () => login?.abort())
+  ipcMain.handle('board:quest-cancel-login', () => login?.abort())
   ipcMain.handle('board:jira-probe', (_e, site: string, email: string, token: string) => jiraProbe(site, email, token))
   ipcMain.handle('board:jira-add', async (_e, req: JiraAddRequest) => added(await addJira(req)))
   /** A tracker the settings removed: out of trackers.json, stopped, and gone from the window. */

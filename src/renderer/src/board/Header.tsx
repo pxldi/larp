@@ -61,7 +61,7 @@ const SEG = { done: 'var(--ok)', active: 'var(--warn)', todo: 'var(--border-stro
 
 interface Props {
   sprint: Sprint | null
-  /** Shown when there is no sprint (a kanban board such as schnipsel's). */
+  /** Shown when there is no sprint (a kanban board such as QUEST's). */
   boardName?: string
   issues: Issue[]
   fetchedAt?: string

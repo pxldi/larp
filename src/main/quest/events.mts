@@ -1,4 +1,4 @@
-// schnipsel's event stream on wusel's side: the events seen so far, the catch-up over GET /events?since=, and the
+// QUEST's event stream on wusel's side: the events seen so far, the catch-up over GET /events?since=, and the
 // WebSocket /api/v1/live that reconnects by itself. The socket comes from outside, so the tests use a fake one.
 import type * as S from './api.mts'
 import { readCursorMessage, type CursorMessage } from '../../../shared/cursors.mts'
@@ -6,7 +6,7 @@ import { readCursorMessage, type CursorMessage } from '../../../shared/cursors.m
 /** The events seen so far (catch-up and live), oldest first, and the id to continue after. */
 export class EventLog {
   cursor: number | null
-  #events: S.SchnipselEvent[] = []
+  #events: S.QuestEvent[] = []
   #ids = new Set<number>()
   #max: number
 
@@ -16,7 +16,7 @@ export class EventLog {
   }
 
   /** Keep the events not seen yet; returns them. Ids only grow, so the cursor is the largest one. */
-  add(list: readonly S.SchnipselEvent[]): S.SchnipselEvent[] {
+  add(list: readonly S.QuestEvent[]): S.QuestEvent[] {
     const fresh = list.filter((e) => !this.#ids.has(e.id))
     for (const e of fresh) {
       this.#ids.add(e.id)
@@ -33,7 +33,7 @@ export class EventLog {
     if (this.cursor == null || id > this.cursor) this.cursor = id
   }
 
-  forCard(key: string): S.SchnipselEvent[] {
+  forCard(key: string): S.QuestEvent[] {
     return this.#events.filter((e) => e.cardKey === key)
   }
 
@@ -53,8 +53,8 @@ export async function catchUp(
   fetchPage: (since: number) => Promise<S.EventsPage>,
   since: number,
   maxPages = 20
-): Promise<{ events: S.SchnipselEvent[]; cursor: number; complete: boolean }> {
-  const events: S.SchnipselEvent[] = []
+): Promise<{ events: S.QuestEvent[]; cursor: number; complete: boolean }> {
+  const events: S.QuestEvent[] = []
   let cursor = since
   for (let n = 0; n < maxPages; n++) {
     const page = await fetchPage(cursor)
@@ -83,7 +83,7 @@ export interface LiveOptions {
   /** The id to continue after, read at every (re)connect. */
   cursor(): number | null
   onHello(me: S.Me, lastEventId: number): void
-  onEvent(e: S.SchnipselEvent): void
+  onEvent(e: S.QuestEvent): void
   /** Someone else's pointer on the board this feed joined. */
   onCursor?(m: CursorMessage): void
   /** The socket that said hello closed: the others' pointers went with it, and they send theirs again after the reconnect. */

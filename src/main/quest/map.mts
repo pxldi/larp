@@ -1,4 +1,4 @@
-// schnipsel's API objects as wusel's board model: cards as issues, columns with their category, markdown as
+// QUEST's API objects as wusel's board model: cards as issues, columns with their category, markdown as
 // HTML, events as activity. No Electron and no network in here, so node --test runs it.
 import { micromark } from 'micromark'
 import { gfm, gfmHtml } from 'micromark-extension-gfm'
@@ -69,7 +69,7 @@ export function toIssue(c: S.Card, ctx: MapContext): Issue {
     labels: c.labels,
     updated: later(c.updatedAt, ctx.touched.get(c.key)),
     descriptionHtml: c.description.trim() ? markdown(c.description) : null,
-    // schnipsel has no sprints: every card on the board is in play.
+    // QUEST has no sprints: every card on the board is in play.
     inSprint: true,
     subtask: c.parentKey != null,
     assignee: c.assignee?.name ?? null,
@@ -107,7 +107,7 @@ export const toChecklists = (lists: S.Checklist[]): Checklist[] =>
  * Done by someone other than wusel's own user, as far as notifications go: another person, or my own account
  * through another token (an agent). My clicks in the browser and wusel's own writes are not news.
  */
-export const byOthers = (e: S.SchnipselEvent, me: S.Me): boolean => !(e.actor.id === me.id && (e.via === null || e.via === me.via))
+export const byOthers = (e: S.QuestEvent, me: S.Me): boolean => !(e.actor.id === me.id && (e.via === null || e.via === me.via))
 
 const FIELD: Record<S.CardField, string> = {
   title: 'Title',
@@ -121,7 +121,7 @@ const FIELD: Record<S.CardField, string> = {
 }
 
 /** What an event tells me about a card, or nothing when it is not worth a notification. */
-export function toActivity(e: S.SchnipselEvent, summary: string): Activity[] {
+export function toActivity(e: S.QuestEvent, summary: string): Activity[] {
   if (!e.cardKey) return []
   const base = { key: e.cardKey, summary, who: e.via ? `${e.actor.name} · ${e.via}` : e.actor.name, at: e.at }
   switch (e.type) {

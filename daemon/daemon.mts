@@ -13,7 +13,7 @@ import { migrateFromAgentdash } from '../shared/migrate.mts'
 import { agentInfo, agyUsage } from './agent-info.mts'
 import { search } from './search.mts'
 import { follow } from './transcript.mts'
-import { SchnipselMcp } from './schnipsel-mcp.mts'
+import { QuestMcp } from './quest-mcp.mts'
 
 export { SOCKET }
 
@@ -156,7 +156,7 @@ export async function runDaemon(): Promise<void> {
     emit
   )
   await sessions.load()
-  const schnipselMcp = new SchnipselMcp()
+  const questMcp = new QuestMcp()
 
   const body = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
     let raw = ''
@@ -248,22 +248,22 @@ export async function runDaemon(): Promise<void> {
         return send(res, 200, await search(sessions.list(), url.searchParams.get('q') ?? '', (s) => sessions.cli(s)))
       if (parts[0] === 'agents' && parts[1] === 'agy' && parts[2] === 'usage' && req.method === 'GET') return send(res, 200, await agyUsage(cfg.agy))
       if (parts[0] === 'agents' && req.method === 'GET') return send(res, 200, await agentInfo(cfg.agy))
-      if (parts[0] === 'schnipsel-mcp') {
-        if (parts[1] === 'tools' && req.method === 'GET') return send(res, 200, { tools: await schnipselMcp.tools() })
+      if (parts[0] === 'quest-mcp') {
+        if (parts[1] === 'tools' && req.method === 'GET') return send(res, 200, { tools: await questMcp.tools() })
         if (parts[1] === 'call' && req.method === 'POST') {
           const b = await body(req)
-          return send(res, 200, await schnipselMcp.call(String(b.name ?? ''), b.arguments))
+          return send(res, 200, await questMcp.call(String(b.name ?? ''), b.arguments))
         }
-        if (parts.length === 1 && req.method === 'GET') return send(res, 200, { connection: await schnipselMcp.status() })
+        if (parts.length === 1 && req.method === 'GET') return send(res, 200, { connection: await questMcp.status() })
         if (parts.length === 1 && req.method === 'PUT') {
           try {
-            return send(res, 200, { connection: await schnipselMcp.set(await body(req)) })
+            return send(res, 200, { connection: await questMcp.set(await body(req)) })
           } catch (e) {
             return send(res, 400, { error: (e as Error).message })
           }
         }
         if (parts.length === 1 && req.method === 'DELETE') {
-          await schnipselMcp.off()
+          await questMcp.off()
           return send(res, 200, { connection: null })
         }
       }

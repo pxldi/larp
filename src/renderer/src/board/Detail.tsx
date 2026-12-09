@@ -144,8 +144,8 @@ export function IssueDetail(p: DetailProps) {
     issueUrl: '',
     capabilities: { confluence: false }
   }
-  // schnipsel has no story points and no epics: those rows would only ever show a dash.
-  const sn = tracker.kind === 'schnipsel'
+  // QUEST has no story points and no epics: those rows would only ever show a dash.
+  const sn = tracker.kind === 'quest'
   const icons = useContext(IconContext)
   const {
     issue,

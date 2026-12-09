@@ -1,5 +1,5 @@
-// Live cursors in schnipsel's format: frames inside the server's limits, anchors to cards and columns and back,
-// the played track, and the frames the schnipsel tracker puts on its socket.
+// Live cursors in QUEST's format: frames inside the server's limits, anchors to cards and columns and back,
+// the played track, and the frames the QUEST tracker puts on its socket.
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { test } from 'node:test'
@@ -19,9 +19,9 @@ import {
   type Lookup,
   type Rect
 } from '../shared/cursors.mts'
-import type * as S from '../src/main/schnipsel/api.mts'
-import type { SocketLike } from '../src/main/schnipsel/events.mts'
-import { SchnipselTracker } from '../src/main/schnipsel/tracker.mts'
+import type * as S from '../src/main/quest/api.mts'
+import type { SocketLike } from '../src/main/quest/events.mts'
+import { QuestTracker } from '../src/main/quest/tracker.mts'
 
 const rect = (left: number, top: number, width: number, height: number): Rect => ({
   left,
@@ -153,7 +153,7 @@ test('a track plays the sender’s positions a little late, in between', () => {
 })
 
 test('a person has the colour the web client gives them', () => {
-  // schnipsel's hue(): h = h * 31 + code, over [28, 42, 160, 200, 225, 265, 300, 340].
+  // QUEST's hue(): h = h * 31 + code, over [28, 42, 160, 200, 225, 265, 300, 340].
   let h = 0
   for (const ch of 'mara') h = (h * 31 + ch.charCodeAt(0)) >>> 0
   assert.equal(cursorColor('mara'), `oklch(0.64 0.15 ${[28, 42, 160, 200, 225, 265, 300, 340][h % 8]})`)
@@ -183,11 +183,11 @@ class FakeSocket extends EventEmitter implements SocketLike {
 const me: S.Me = { id: 1, username: 'mara', name: 'Mara', email: null, avatarUrl: null, via: 'wusel' }
 const tick = (ms = 5): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
-test('the schnipsel tracker joins the board it shows and relays pointers both ways', async () => {
+test('the QUEST tracker joins the board it shows and relays pointers both ways', async () => {
   const sockets: FakeSocket[] = []
-  const t = new SchnipselTracker({
+  const t = new QuestTracker({
     id: 'sn',
-    name: 'schnipsel',
+    name: 'QUEST',
     url: 'https://kanban.example',
     board: 3,
     prefixes: ['SN'],
@@ -236,9 +236,9 @@ test('the schnipsel tracker joins the board it shows and relays pointers both wa
 
 test('a tracker that has not been shown never joins', () => {
   const sockets: FakeSocket[] = []
-  const t = new SchnipselTracker({
+  const t = new QuestTracker({
     id: 'sn',
-    name: 'schnipsel',
+    name: 'QUEST',
     url: 'https://kanban.example',
     board: 3,
     prefixes: ['SN'],

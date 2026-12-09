@@ -1,10 +1,10 @@
-// The browser login against a pretend schnipsel, and the token source that keeps one connection fresh.
+// The browser login against a pretend QUEST, and the token source that keeps one connection fresh.
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { type Grant, loopbackLogin, needsLogin, TokenSource } from '../shared/schnipsel-oauth.mts'
-import { fakeSchnipsel } from './fixtures/fake-servers.mts'
+import { type Grant, loopbackLogin, needsLogin, TokenSource } from '../shared/quest-oauth.mts'
+import { fakeQuest } from './fixtures/fake-servers.mts'
 
-const server = await fakeSchnipsel({ accessSeconds: 3600 })
+const server = await fakeQuest({ accessSeconds: 3600 })
 after(() => server.close())
 
 /** The browser: follow the authorize redirect to the loopback callback. */
@@ -71,31 +71,31 @@ test('a dead connection asks for a new login', async () => {
   await assert.rejects(src.token(), (e) => needsLogin(e))
 })
 
-test("the daemon's schnipsel connection lists schnipsel's tools with a prefix and calls them", async () => {
+test("the daemon's QUEST connection lists QUEST's tools with a prefix and calls them", async () => {
   const { mkdtempSync, rmSync, statSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
-  const { SchnipselMcp } = await import('../daemon/schnipsel-mcp.mts')
+  const { QuestMcp } = await import('../daemon/quest-mcp.mts')
   const dir = mkdtempSync(join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), 'wusel-mcp-'))
   try {
-    const file = join(dir, 'schnipsel-mcp.json')
-    const mcp = new SchnipselMcp({ file })
+    const file = join(dir, 'quest-mcp.json')
+    const mcp = new QuestMcp({ file })
     assert.equal(await mcp.status(), null)
     assert.deepEqual(await mcp.tools(), [])
     const { grant, tokens } = await loopbackLogin({ url: server.url, name: 'wusel sessions', open: browser })
     assert.deepEqual(await mcp.set({ url: server.url, grant, tokens }), { url: server.url, via: 'oauth' })
     assert.equal(statSync(file).mode & 0o777, 0o600)
     const tools = (await mcp.tools()) as { name: string }[]
-    assert.deepEqual(tools.map((t) => t.name), ['schnipsel_card'])
+    assert.deepEqual(tools.map((t) => t.name), ['quest_card'])
     server.expireAll()
-    const r = (await mcp.call('schnipsel_card', { key: 'GARDEN-1' })) as { content: { text: string }[] }
+    const r = (await mcp.call('quest_card', { key: 'GARDEN-1' })) as { content: { text: string }[] }
     assert.match(r.content[0].text, /GARDEN-1/)
     // A fresh daemon reads the rotated refresh token from the file.
-    const again = new SchnipselMcp({ file })
+    const again = new QuestMcp({ file })
     server.expireAll()
-    assert.ok(await again.call('schnipsel_card', { key: 'GARDEN-2' }))
+    assert.ok(await again.call('quest_card', { key: 'GARDEN-2' }))
     assert.equal(server.stats.reused, 0)
-    await assert.rejects(new SchnipselMcp({ file: join(dir, 'x.json') }).set({ url: server.url, token: 'sn_wrong' }), /refused/)
+    await assert.rejects(new QuestMcp({ file: join(dir, 'x.json') }).set({ url: server.url, token: 'sn_wrong' }), /refused/)
     await again.off()
     assert.equal(await again.status(), null)
   } finally {

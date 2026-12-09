@@ -1,11 +1,13 @@
-// Where the board keeps its config and data, and the one-time move from jiradash's config.toml to
-// trackers.json. No Electron in here: encryption comes in as a function, so node --test can run it.
+// Where the board keeps its config and data, the one-time move from jiradash's config.toml to trackers.json,
+// and the one from schnipsel's names to QUEST's. No Electron in here: encryption comes in as a function, so
+// node --test can run it.
 import { existsSync } from 'node:fs'
-import { chmod, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { parse } from 'smol-toml'
 import { fromJiradash } from '../../../shared/trackers-config.mts'
+import { OLD_KIND, renamedId } from '../../../shared/quest-rename.mts'
 
 export interface Paths {
   home: string
@@ -90,4 +92,68 @@ export async function migrateJiradash(p: Paths, encrypt: ((plain: string) => str
     }
   }
   return { token: stored }
+}
+
+/** Moves `from` to `to` unless `to` exists already; nothing when `from` is gone. */
+async function moveOnce(from: string, to: string): Promise<void> {
+  if (existsSync(from) && !existsSync(to)) await rename(from, to)
+}
+
+/**
+ * QUEST boards from when it was called schnipsel get the new kind, and the ids the setup gave them get the new
+ * names: `schnipsel` → `quest`. The tracker's secret in secrets.json, a token file wusel wrote, the board cache
+ * and the event cursor move along, and so do the browser logins (schnipsel-oauth/). The secrets keep their
+ * ciphertext; a login is keyed by its URL, so it stays valid. trackers.json is written last, so a run that
+ * stops halfway is done again on the next start. Returns the ids that changed, old → new.
+ */
+export async function migrateSchnipsel(p: Paths): Promise<Record<string, string> | null> {
+  const file = trackersPath(p)
+  if (!existsSync(file)) return null
+  const raw = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>
+  const list = Array.isArray(raw.trackers) ? (raw.trackers as Record<string, unknown>[]) : []
+  if (!list.some((t) => t?.kind === OLD_KIND)) return null
+  const taken = new Set(list.map((t) => t?.id))
+  const ids: Record<string, string> = {}
+  for (const t of list) {
+    if (t?.kind !== OLD_KIND || typeof t.id !== 'string') continue
+    const to = renamedId(t.id)
+    if (to !== t.id && !taken.has(to)) {
+      ids[t.id] = to
+      taken.add(to)
+    }
+  }
+
+  const secrets = await readSecrets(p)
+  let rekeyed = false
+  for (const [from, to] of Object.entries(ids))
+    if (secrets[from]) {
+      secrets[to] ??= secrets[from]
+      delete secrets[from]
+      rekeyed = true
+    }
+  if (rekeyed) await writeSecrets(p, secrets)
+
+  const own = (id: string): string => join(dirname(file), `${id}.token`)
+  const data = boardDataDir(p)
+  for (const [from, to] of Object.entries(ids)) {
+    await moveOnce(own(from), own(to))
+    await moveOnce(join(data, `${from}.json`), join(data, `${to}.json`))
+    await moveOnce(join(data, `${from}.cursor`), join(data, `${to}.cursor`))
+  }
+  await moveOnce(join(p.config, 'wusel/schnipsel-oauth'), join(p.config, 'wusel/quest-oauth'))
+
+  const trackers = list.map((t) => {
+    if (t?.kind !== OLD_KIND) return t
+    const id = ids[t.id as string] ?? t.id
+    return {
+      ...t,
+      id,
+      kind: 'quest',
+      ...(t.name === OLD_KIND ? { name: 'QUEST' } : {}),
+      ...(t.tokenFile === own(t.id as string) ? { tokenFile: own(id as string) } : {})
+    }
+  })
+  await writeFile(`${file}.tmp`, `${JSON.stringify({ ...raw, trackers }, null, 2)}\n`)
+  await rename(`${file}.tmp`, file)
+  return ids
 }

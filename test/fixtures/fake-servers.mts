@@ -1,4 +1,4 @@
-// A pretend schnipsel (OAuth, API v1, MCP) and a pretend Jira Cloud on localhost, for the tests and for
+// A pretend QUEST (OAuth, API v1, MCP) and a pretend Jira Cloud on localhost, for the tests and for
 // recording the onboarding. Every name in here is made up. The authorize page approves at once and redirects,
 // so "the browser" can be a plain fetch that follows redirects.
 import { createHash, randomBytes } from 'node:crypto'
@@ -14,7 +14,7 @@ const json = (res: ServerResponse, code: number, body: unknown): void => {
   res.writeHead(code, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
 }
 
-export interface FakeSchnipsel {
+export interface FakeQuest {
   url: string
   server: Server
   /** Refresh grants done, and how often a replaced refresh token came back (would end the connection). */
@@ -70,7 +70,7 @@ function snapshot(boardId: number): unknown {
   return { project, board, columns, cards, subtasks: [], members: [ME], labels: [], lastEventId: 1, fetchedAt: new Date().toISOString() }
 }
 
-export async function fakeSchnipsel(o: { accessSeconds?: number; port?: number } = {}): Promise<FakeSchnipsel> {
+export async function fakeQuest(o: { accessSeconds?: number; port?: number } = {}): Promise<FakeQuest> {
   const clients = new Set<string>()
   const codes = new Map<string, { client: string; redirect: string; challenge: string }>()
   const access = new Map<string, number>()

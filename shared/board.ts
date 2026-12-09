@@ -1,4 +1,4 @@
-// The board side of wusel, whatever tracker is behind it (Jira, the demo, later schnipsel): tickets,
+// The board side of wusel, whatever tracker is behind it (Jira, the demo, later QUEST): tickets,
 // columns, comments, activity, and the Tracker interface every provider implements.
 import type { ConfluencePage } from './jira.ts'
 import type { Session as AgentSession } from './protocol.ts'
@@ -30,9 +30,9 @@ export interface Issue {
   typeIcon: string | null
   priorityIcon: string | null
   avatar: string | null
-  /** The card's cover image, a key into Snapshot.icons (schnipsel). */
+  /** The card's cover image, a key into Snapshot.icons (QUEST). */
   cover?: string | null
-  /** Items over all of the ticket's checklists (schnipsel). */
+  /** Items over all of the ticket's checklists (QUEST). */
   checklist?: { done: number; total: number } | null
 }
 
@@ -152,7 +152,7 @@ export interface TrackerCapabilities {
   cursors?: boolean
 }
 
-/** Live pointers on a board (capabilities.cursors), in schnipsel's format (shared/cursors.mts). */
+/** Live pointers on a board (capabilities.cursors), in QUEST's format (shared/cursors.mts). */
 export interface TrackerCursors {
   /** Whether a window shows this board: joins its pointers, or leaves them. */
   show(on: boolean): void
@@ -281,14 +281,14 @@ export interface BoardApi {
   openAttachment(tracker: string, key: string, id: string): Promise<void>
   /** Save a file attachment where the user picks. */
   saveAttachment(tracker: string, key: string, id: string): Promise<void>
-  /** Try a schnipsel server with a token: who it belongs to and the boards it sees. */
-  schnipselProbe(url: string, token: string): Promise<SchnipselProbe>
-  /** Add a schnipsel board to trackers.json and start it. */
-  schnipselAdd(req: SchnipselAddRequest): Promise<TrackerList>
-  /** Log in to a schnipsel server in the browser (loopback OAuth); the handle goes to schnipselAdd. */
-  schnipselLogin(url: string): Promise<{ login: string; probe: SchnipselProbe }>
+  /** Try a QUEST server with a token: who it belongs to and the boards it sees. */
+  questProbe(url: string, token: string): Promise<QuestProbe>
+  /** Add a QUEST board to trackers.json and start it. */
+  questAdd(req: QuestAddRequest): Promise<TrackerList>
+  /** Log in to a QUEST server in the browser (loopback OAuth); the handle goes to questAdd. */
+  questLogin(url: string): Promise<{ login: string; probe: QuestProbe }>
   /** Stop waiting for a browser login. */
-  schnipselCancelLogin(): Promise<void>
+  questCancelLogin(): Promise<void>
   /** Try a Jira site with an email and API token: who it is and the boards it sees. */
   jiraProbe(site: string, email: string, token: string): Promise<JiraProbe>
   /** Add a Jira board to trackers.json and start it. */
@@ -303,14 +303,14 @@ export interface BoardApi {
   onCursor(cb: (tracker: string, m: CursorMessage | null) => void): () => void
 }
 
-export interface SchnipselProbe {
+export interface QuestProbe {
   me: string
   boards: { id: number; name: string; project: string; projectKey: string }[]
 }
 
-export interface SchnipselAddRequest {
+export interface QuestAddRequest {
   url: string
-  /** A personal token, or `login` from schnipselLogin. */
+  /** A personal token, or `login` from questLogin. */
   token?: string
   login?: string
   board: number

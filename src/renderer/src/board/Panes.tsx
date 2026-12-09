@@ -46,7 +46,7 @@ export function BoardPane({ tracker }: { tracker: string | null }) {
 }
 
 function BoardOf({ b }: { b: Board }) {
-  // The others' pointers, and mine to them, only where the tracker relays them (schnipsel).
+  // The others' pointers, and mine to them, only where the tracker relays them (QUEST).
   const live = !!b.tracker.capabilities.cursors && !!b.snap
   const area = useRef<HTMLElement>(null)
   useCursorSender(b.tracker.id, area, live)
@@ -243,7 +243,7 @@ export function BoardOverlays() {
   )
 }
 
-/** A ticket over the board (Settings → Board → Open tickets: popup), like on schnipsel's own site. */
+/** A ticket over the board (Settings → Board → Open tickets: popup), like on QUEST's own site. */
 function TicketPopup() {
   const t = useTicketPopup()
   const all = useBoards()

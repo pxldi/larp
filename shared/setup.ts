@@ -66,7 +66,7 @@ export interface SetupApi {
   pickRoot(): Promise<string | null>
   /** Set config.json `noFolderDir`; null goes back to the default. */
   setNoFolder(path: string | null): Promise<NoFolder>
-  /** schnipsel's tools for sessions: the connection, or null. Throws when the daemon is too old to have it. */
+  /** QUEST's tools for sessions: the connection, or null. Throws when the daemon is too old to have it. */
   mcp(): Promise<McpConnection | null>
   /** Log in for the sessions in the browser (a login of its own, "wusel sessions"). */
   mcpLogin(url: string): Promise<McpConnection>

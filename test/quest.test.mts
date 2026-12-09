@@ -1,12 +1,12 @@
-// The schnipsel tracker: cards as issues, the event catch-up, the live socket and its reconnects, all against
+// The QUEST tracker: cards as issues, the event catch-up, the live socket and its reconnects, all against
 // fakes (no server, no network).
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { test } from 'node:test'
-import type * as S from '../src/main/schnipsel/api.mts'
-import { catchUp, EventLog, LiveFeed, type SocketLike } from '../src/main/schnipsel/events.mts'
-import { byOthers, columnsOf, markdown, toActivity, toAttachment, toComment, toIssue, type MapContext } from '../src/main/schnipsel/map.mts'
-import { SchnipselTracker } from '../src/main/schnipsel/tracker.mts'
+import type * as S from '../src/main/quest/api.mts'
+import { catchUp, EventLog, LiveFeed, type SocketLike } from '../src/main/quest/events.mts'
+import { byOthers, columnsOf, markdown, toActivity, toAttachment, toComment, toIssue, type MapContext } from '../src/main/quest/map.mts'
+import { QuestTracker } from '../src/main/quest/tracker.mts'
 import { freeId, parseTrackersFile, withTracker } from '../shared/trackers-config.mts'
 
 const person = (id: number, name: string): S.Person => ({ id, username: name.toLowerCase(), name, email: null, avatarUrl: null })
@@ -50,7 +50,7 @@ const card = (n: number, extra: Partial<S.Card> = {}): S.Card => ({
 })
 
 let nextId = 100
-const event = (payload: S.EventPayload, extra: Partial<S.EventMeta> = {}): S.SchnipselEvent =>
+const event = (payload: S.EventPayload, extra: Partial<S.EventMeta> = {}): S.QuestEvent =>
   ({
     id: nextId++,
     at: '2026-12-02T10:00:00.000Z',
@@ -61,7 +61,7 @@ const event = (payload: S.EventPayload, extra: Partial<S.EventMeta> = {}): S.Sch
     cardKey: 'SN-1',
     ...extra,
     ...payload
-  }) as S.SchnipselEvent
+  }) as S.QuestEvent
 
 const comment = (body: string, author = SAM, via: string | null = null): S.Comment => ({
   id: 7,
@@ -89,7 +89,7 @@ test('columns come in board order with their category', () => {
   ])
 })
 
-test('a card becomes an issue with what only schnipsel has', () => {
+test('a card becomes an issue with what only QUEST has', () => {
   const i = toIssue(
     card(1, {
       columnId: 11,
@@ -196,7 +196,7 @@ test('events become activity like Jira changes', () => {
   assert.deepEqual(toActivity(event({ type: 'board.updated', board: { id: 3, projectKey: 'SN', name: 'B', position: 0 } }, { cardKey: null }), ''), [])
 })
 
-const page = (events: S.SchnipselEvent[], lastEventId: number, more: boolean): S.EventsPage => ({ events, lastEventId, more })
+const page = (events: S.QuestEvent[], lastEventId: number, more: boolean): S.EventsPage => ({ events, lastEventId, more })
 
 test('catch-up follows `more` until the end and never moves the cursor back', async () => {
   const asked: number[] = []
@@ -324,8 +324,8 @@ test('a silent socket counts as dead and is replaced', async () => {
   assert.equal(sockets[0].closed, true)
 })
 
-/** A schnipsel server in memory: just the routes the tracker calls. */
-function fakeServer(state: { board: S.BoardSnapshot; events: S.SchnipselEvent[]; calls: string[]; bodies: unknown[] }): typeof fetch {
+/** A QUEST server in memory: just the routes the tracker calls. */
+function fakeServer(state: { board: S.BoardSnapshot; events: S.QuestEvent[]; calls: string[]; bodies: unknown[] }): typeof fetch {
   return (async (input: string | URL | Request, init?: RequestInit) => {
     const u = new URL(String(input))
     const path = u.pathname.replace('/api/v1', '')
@@ -371,9 +371,9 @@ test('after a restart the tracker catches up from its saved cursor and reports w
     bodies: [] as unknown[]
   }
   let saved: number | null = null
-  const t = new SchnipselTracker({
+  const t = new QuestTracker({
     id: 'sn',
-    name: 'schnipsel',
+    name: 'QUEST',
     url: 'https://kanban.example/',
     board: 3,
     prefixes: [],
@@ -402,7 +402,7 @@ test('after a restart the tracker catches up from its saved cursor and reports w
 
 test('a first start begins at the board cursor without old news', async () => {
   const state = { board: boardSnap(60, [card(1)]), events: [], calls: [] as string[], bodies: [] as unknown[] }
-  const t = new SchnipselTracker({ id: 'sn', name: 'schnipsel', url: 'https://kanban.example', board: 3, prefixes: ['SN'], token: 't', fetch: fakeServer(state) })
+  const t = new QuestTracker({ id: 'sn', name: 'QUEST', url: 'https://kanban.example', board: 3, prefixes: ['SN'], token: 't', fetch: fakeServer(state) })
   await t.snapshot()
   assert.ok(!state.calls.some((c) => c.startsWith('GET /events')))
   assert.equal(t.log.cursor, 60)
@@ -410,7 +410,7 @@ test('a first start begins at the board cursor without old news', async () => {
 
 test('a session started from a card links itself and its branch', async () => {
   const state = { board: boardSnap(1, []), events: [], calls: [] as string[], bodies: [] as unknown[] }
-  const t = new SchnipselTracker({ id: 'sn', name: 'schnipsel', url: 'https://kanban.example', board: 3, prefixes: ['SN'], token: 't', fetch: fakeServer(state) })
+  const t = new QuestTracker({ id: 'sn', name: 'QUEST', url: 'https://kanban.example', board: 3, prefixes: ['SN'], token: 't', fetch: fakeServer(state) })
   await t.linkSession('SN-1', { id: 's-123', name: 'SN-1 tidy up', branch: 'feat/sn-1-tidy-up' })
   assert.deepEqual(state.calls, ['POST /cards/SN-1/links', 'POST /cards/SN-1/links'])
   assert.deepEqual(state.bodies, [
@@ -419,24 +419,24 @@ test('a session started from a card links itself and its branch', async () => {
   ])
 })
 
-test('trackers.json takes a schnipsel board and keeps everything else', () => {
+test('trackers.json takes a QUEST board and keeps everything else', () => {
   const raw = {
     trackers: [{ id: 'jira', kind: 'jira', site: 'https://x.example', email: 'a@x.example', board: 1, jql: 'project = PROJ' }],
     projectsDir: '~/code',
     extensions: { chat: { agent: 'me' } },
     note: 'kept'
   }
-  const id = freeId(raw, 'schnipsel')
-  assert.equal(id, 'schnipsel')
-  const next = withTracker(raw, { id, kind: 'schnipsel', name: 'Side', url: 'https://kanban.example/', board: 3, prefixes: ['SN'] })
+  const id = freeId(raw, 'quest')
+  assert.equal(id, 'quest')
+  const next = withTracker(raw, { id, kind: 'quest', name: 'Side', url: 'https://kanban.example/', board: 3, prefixes: ['SN'] })
   assert.equal(next.note, 'kept')
   assert.deepEqual(next.extensions, raw.extensions)
   const parsed = parseTrackersFile(next)
-  assert.deepEqual(parsed.trackers[1], { id: 'schnipsel', kind: 'schnipsel', name: 'Side', url: 'https://kanban.example', board: 3, prefixes: ['SN'] })
-  assert.equal(freeId(next, 'schnipsel'), 'schnipsel-2')
-  assert.throws(() => withTracker(next, { id: 'schnipsel-2', kind: 'schnipsel', url: 'https://k.example', prefixes: ['SN'] }), /SN belongs to both/)
-  assert.throws(() => parseTrackersFile({ trackers: [{ id: 's', kind: 'schnipsel', url: 'kanban.example' }] }), /http/)
-  assert.equal((parseTrackersFile({ trackers: [{ id: 's', kind: 'schnipsel', url: 'http://localhost:3000' }] }).trackers[0] as { board: unknown }).board, null)
+  assert.deepEqual(parsed.trackers[1], { id: 'quest', kind: 'quest', name: 'Side', url: 'https://kanban.example', board: 3, prefixes: ['SN'] })
+  assert.equal(freeId(next, 'quest'), 'quest-2')
+  assert.throws(() => withTracker(next, { id: 'quest-2', kind: 'quest', url: 'https://k.example', prefixes: ['SN'] }), /SN belongs to both/)
+  assert.throws(() => parseTrackersFile({ trackers: [{ id: 's', kind: 'quest', url: 'kanban.example' }] }), /http/)
+  assert.equal((parseTrackersFile({ trackers: [{ id: 's', kind: 'quest', url: 'http://localhost:3000' }] }).trackers[0] as { board: unknown }).board, null)
 })
 
 test('attachment bytes come from the file route with the token; anything but an id is refused', async () => {
@@ -445,7 +445,7 @@ test('attachment bytes come from the file route with the token; anything but an 
     seen.push({ url: String(input), auth: new Headers(init?.headers).get('authorization') })
     return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } })
   }) as typeof fetch
-  const t = new SchnipselTracker({ id: 'sn', name: 'schnipsel', url: 'https://kanban.example', board: 3, prefixes: ['SN'], token: 't0k', fetch: f })
+  const t = new QuestTracker({ id: 'sn', name: 'QUEST', url: 'https://kanban.example', board: 3, prefixes: ['SN'], token: 't0k', fetch: f })
   const got = await t.attachment('SN-1', '14')
   assert.deepEqual([...got!.data], [1, 2, 3])
   assert.equal(got!.type, 'image/png')

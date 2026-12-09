@@ -1,5 +1,5 @@
-// Logging in to schnipsel through the browser (OAuth 2.1, authorization code with PKCE, loopback redirect as
-// RFC 8252 describes for desktop apps), and keeping the access token fresh afterwards. schnipsel is its own OAuth
+// Logging in to QUEST through the browser (OAuth 2.1, authorization code with PKCE, loopback redirect as
+// RFC 8252 describes for desktop apps), and keeping the access token fresh afterwards. QUEST is its own OAuth
 // server: access tokens last an hour, refresh tokens 30 days and change on every use. A replaced refresh token
 // used again ends the connection, so exactly one TokenSource may hold a connection's refresh token.
 // No Electron in here: main uses it for the boards, the daemon for the sessions' MCP tools, the tests directly.
@@ -11,7 +11,7 @@ type Fetch = typeof fetch
 
 /** What a login leaves behind; enough to get access tokens for 30 days after the last refresh. */
 export interface Grant {
-  /** The schnipsel URL the person logged in on, without a trailing slash. */
+  /** The QUEST URL the person logged in on, without a trailing slash. */
   url: string
   clientId: string
   refreshToken: string
@@ -56,7 +56,7 @@ async function answer(res: Response): Promise<Record<string, unknown>> {
   }
   if (!res.ok) {
     const code = typeof body.error === 'string' ? body.error : `http_${res.status}`
-    throw new OAuthError(code, typeof body.error_description === 'string' ? body.error_description : `schnipsel answered ${res.status}`)
+    throw new OAuthError(code, typeof body.error_description === 'string' ? body.error_description : `QUEST answered ${res.status}`)
   }
   return body
 }
@@ -66,7 +66,7 @@ async function post(f: Fetch, url: string, init: RequestInit): Promise<Record<st
   try {
     res = await f(url, { ...init, method: 'POST', signal: AbortSignal.timeout(20_000) })
   } catch (e) {
-    throw new Error(`schnipsel at ${new URL(url).origin} not reachable: ${(e as Error).message}`)
+    throw new Error(`QUEST at ${new URL(url).origin} not reachable: ${(e as Error).message}`)
   }
   return answer(res)
 }
@@ -77,7 +77,7 @@ export async function register(url: string, name: string, f: Fetch = fetch): Pro
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ client_name: name, redirect_uris: [LOOPBACK_REDIRECT], token_endpoint_auth_method: 'none' })
   })
-  if (typeof b.client_id !== 'string') throw new Error('schnipsel did not return a client id')
+  if (typeof b.client_id !== 'string') throw new Error('QUEST did not return a client id')
   return b.client_id
 }
 
@@ -94,7 +94,7 @@ export function authorizeUrl(url: string, o: { clientId: string; redirect: strin
 }
 
 function tokens(b: Record<string, unknown>, now: number): TokenSet {
-  if (typeof b.access_token !== 'string' || typeof b.refresh_token !== 'string') throw new Error('schnipsel returned no tokens')
+  if (typeof b.access_token !== 'string' || typeof b.refresh_token !== 'string') throw new Error('QUEST returned no tokens')
   const secs = typeof b.expires_in === 'number' ? b.expires_in : 3600
   return { accessToken: b.access_token, refreshToken: b.refresh_token, expiresAt: now + secs * 1000 }
 }
@@ -123,7 +123,7 @@ export async function refresh(g: Grant, f: Fetch = fetch, now = Date.now): Promi
   return tokens(b, now())
 }
 
-/** Ends the connection on schnipsel's side; failures are ignored (the token may be gone already). */
+/** Ends the connection on QUEST's side; failures are ignored (the token may be gone already). */
 export async function revoke(g: Grant, f: Fetch = fetch): Promise<void> {
   await post(f, `${clean(g.url)}/oauth/revoke`, form({ token: g.refreshToken, client_id: g.clientId })).catch(() => {})
 }
@@ -133,7 +133,7 @@ const PAGE = (title: string, text: string): string =>
 
 export interface LoginOptions {
   url: string
-  /** Shown on schnipsel's consent page and in its Connected apps. */
+  /** Shown on QUEST's consent page and in its Connected apps. */
   name: string
   /** Opens the authorize URL in the person's browser. */
   open: (url: string) => void | Promise<void>
@@ -171,7 +171,7 @@ export async function loopbackLogin(o: LoginOptions): Promise<{ grant: Grant; to
     res
       .writeHead(code ? 200 : 400, { 'Content-Type': 'text/html' })
       .end(code ? PAGE('wusel is connected', 'You can close this tab and go back to wusel.') : PAGE('Not connected', 'You can close this tab.'))
-    settle(code ? { code } : { error: error === 'access_denied' ? 'You declined the login in the browser.' : `schnipsel said: ${error ?? 'no code'}` })
+    settle(code ? { code } : { error: error === 'access_denied' ? 'You declined the login in the browser.' : `QUEST said: ${error ?? 'no code'}` })
   })
   await new Promise<void>((ok, fail) => {
     server.once('error', fail)

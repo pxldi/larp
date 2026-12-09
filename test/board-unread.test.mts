@@ -1,11 +1,11 @@
 // The unread count next to a board in the sidebar and on its tab (board/unread.mts): the tickets whose card shows
-// the unread dot, among the cards the board shows. The events come from a real schnipsel tracker over a fake
+// the unread dot, among the cards the board shows. The events come from a real QUEST tracker over a fake
 // server, so "someone else" is decided where the app decides it.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Activity } from '../shared/board.ts'
-import type * as S from '../src/main/schnipsel/api.mts'
-import { SchnipselTracker } from '../src/main/schnipsel/tracker.mts'
+import type * as S from '../src/main/quest/api.mts'
+import { QuestTracker } from '../src/main/quest/tracker.mts'
 import { addActivity, boardBadge, readTicket, unreadCards, unreadCount, type Unread } from '../src/renderer/src/board/unread.mts'
 
 const person = (id: number, name: string): S.Person => ({ id, username: name.toLowerCase(), name, email: null, avatarUrl: null })
@@ -14,28 +14,28 @@ const SAM = person(2, 'Sam')
 const SINCE = '2026-12-01T10:00:00.000Z'
 
 let nextId = 100
-const event = (cardKey: string, payload: Partial<S.SchnipselEvent>, extra: Partial<S.SchnipselEvent> = {}): S.SchnipselEvent =>
-  ({ id: nextId++, at: '2026-12-02T10:00:00.000Z', actor: SAM, via: null, projectKey: 'SN', boardId: 3, cardKey, ...extra, ...payload }) as S.SchnipselEvent
-const commented = (cardKey: string, body: string, extra: Partial<S.SchnipselEvent> = {}): S.SchnipselEvent =>
+const event = (cardKey: string, payload: Partial<S.QuestEvent>, extra: Partial<S.QuestEvent> = {}): S.QuestEvent =>
+  ({ id: nextId++, at: '2026-12-02T10:00:00.000Z', actor: SAM, via: null, projectKey: 'SN', boardId: 3, cardKey, ...extra, ...payload }) as S.QuestEvent
+const commented = (cardKey: string, body: string, extra: Partial<S.QuestEvent> = {}): S.QuestEvent =>
   event(
     cardKey,
-    { type: 'comment.created', comment: { id: nextId, cardKey, body, author: SAM, via: null, createdAt: '', updatedAt: '' } } as Partial<S.SchnipselEvent>,
+    { type: 'comment.created', comment: { id: nextId, cardKey, body, author: SAM, via: null, createdAt: '', updatedAt: '' } } as Partial<S.QuestEvent>,
     extra
   )
-const retitled = (cardKey: string, extra: Partial<S.SchnipselEvent> = {}): S.SchnipselEvent =>
-  event(cardKey, { type: 'card.updated', changes: [{ field: 'title', from: 'a', to: 'b' }] } as Partial<S.SchnipselEvent>, extra)
+const retitled = (cardKey: string, extra: Partial<S.QuestEvent> = {}): S.QuestEvent =>
+  event(cardKey, { type: 'card.updated', changes: [{ field: 'title', from: 'a', to: 'b' }] } as Partial<S.QuestEvent>, extra)
 
-/** A schnipsel tracker whose server only says who I am; its event log is filled by hand. */
-function tracker(events: S.SchnipselEvent[]): SchnipselTracker {
+/** A QUEST tracker whose server only says who I am; its event log is filled by hand. */
+function tracker(events: S.QuestEvent[]): QuestTracker {
   const me: S.Me = { ...ME, via: 'wusel' } as S.Me
   const fetch = (async () => new Response(JSON.stringify(me), { headers: { 'Content-Type': 'application/json' } })) as typeof globalThis.fetch
-  const t = new SchnipselTracker({ id: 'sn', name: 'schnipsel', url: 'https://kanban.example', board: 3, prefixes: ['SN'], token: 't0k', fetch })
+  const t = new QuestTracker({ id: 'sn', name: 'QUEST', url: 'https://kanban.example', board: 3, prefixes: ['SN'], token: 't0k', fetch })
   t.log.add(events)
   return t
 }
 
 /** What main reports for these cards after a refresh: the tracker's own activity per changed card. */
-async function report(t: SchnipselTracker, keys: string[]): Promise<Activity[]> {
+async function report(t: QuestTracker, keys: string[]): Promise<Activity[]> {
   return (await Promise.all(keys.map((k) => t.activity(k, `Card ${k}`, SINCE)))).flat()
 }
 
