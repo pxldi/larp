@@ -433,8 +433,9 @@ function PlanCard({ tasks }: { tasks: Task[] }) {
   )
 }
 
-const clock = (iso: string): string =>
-  iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''
+// One formatter for every row: toLocaleTimeString with options builds a new one on each call.
+const CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
+const clock = (iso: string): string => (iso ? CLOCK.format(new Date(iso)) : '')
 
 export function duration(ms: number): string {
   const s = Math.round(ms / 1000)
@@ -768,6 +769,92 @@ export function ChatView({
     setSeek(null)
   }, [seek, id, list])
 
+  // The rows as elements, made again only when what they show changes: the pane around the chat re-renders
+  // on every terminal draw and every key typed in the composer, and must not take hundreds of rows with it.
+  const rows = useMemo(
+    () =>
+      list.map((r, i) => {
+        // Calls of the turn Claude is still in may be running; older ones without a result were cut off.
+        const live = working && i > turnStart
+        return r.k === 'user' && isHelperNote(r.text) ? (
+          <div key={r.id} data-row={r.id} className="rounded-md">
+            <HelperNote text={r.text} fresh={fresh(r.id)} />
+          </div>
+        ) : r.k === 'user' ? (
+          <div key={r.id} data-row={r.id} className="rounded-md">
+            <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} />
+          </div>
+        ) : r.k === 'note' ? (
+          <div key={r.id} className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
+            <span className="h-px flex-1 bg-[var(--border)]" />
+            {r.text}
+            <span className="h-px flex-1 bg-[var(--border)]" />
+          </div>
+        ) : r.k === 'turn' ? (
+          r.id === folded ? null : <Turn key={r.id} ms={r.ms} at={r.at} />
+        ) : r.k === 'compact' ? (
+          <div key={r.id} data-row={r.id}>
+            <Compacted text={r.text} at={r.at} fresh={fresh(r.id)} />
+          </div>
+        ) : r.k === 'recap' ? (
+          <div key={r.id} data-row={r.id}>
+            <Recap text={r.text} at={r.at} fresh={fresh(r.id)} />
+          </div>
+        ) : r.k === 'assistant' ? (
+          <div
+            key={r.id}
+            data-row={r.id}
+            className={['rounded-md', fresh(r.id) ? 'chat-reveal' : ''].join(' ')}
+            // The transcript has whole messages only, so a new one is revealed top to bottom, faster when short.
+            style={{ '--reveal-dur': `${Math.min(2.4, Math.max(0.5, r.text.length / 900))}s` } as React.CSSProperties}
+          >
+            <Text text={r.text} />
+          </div>
+        ) : r.k === 'plan' ? (
+          <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+            <PlanCard tasks={r.tasks} />
+          </div>
+        ) : r.k === 'ask' ? (
+          <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+            <Call c={r.call} live={live} />
+          </div>
+        ) : r.k === 'review' ? (
+          <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+            <ReviewShowCard session={id.split('/')[0]} call={r.call} fallback={<ToolRun calls={[r.call]} live={live} />} />
+          </div>
+        ) : r.k === 'panel' ? (
+          <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+            <PanelCallCard session={id.split('/')[0]} call={r.call} fallback={<ToolRun calls={[r.call]} live={live} />} />
+          </div>
+        ) : r.k === 'agents' ? (
+          <div key={r.id} className={['grid gap-2', r.calls.length > 1 ? '@[640px]/pane:grid-cols-2' : '', fresh(r.id) ? 'chat-in' : ''].join(' ')}>
+            {r.calls.map((c) => (
+              <AgentCard
+                key={c.id}
+                sid={id.split('/')[0]}
+                desc={str(c.args.description)}
+                type={str(c.args.subagent_type) || 'general-purpose'}
+                info={agents.get(c.id)}
+                result={c.result}
+                launched={c.launched}
+                live={live}
+                at={c.at}
+                background={background && !nested ? <RunInBackground key={c.id} session={background} tool={c.tool} at={c.at} /> : null}
+                renderTranscript={(k) => <ChatView id={k} working={false} nested />}
+              />
+            ))}
+          </div>
+        ) : (
+          <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+            <ToolRun calls={r.calls} live={live} />
+          </div>
+        )
+      }),
+    // fresh() changes only with the session and its history loading, both in here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [list, working, turnStart, folded, images, agents, id, background, nested, loaded]
+  )
+
   return (
     <FileSession.Provider value={id.split('/')[0]}>
     <Hold.Provider value={hold}>
@@ -803,83 +890,7 @@ export function ChatView({
                 {starting ? `Starting ${AGENT_NAMES[agent]} …` : 'Nothing yet'}
               </p>
             )}
-            {list.map((r, i) => {
-              // Calls of the turn Claude is still in may be running; older ones without a result were cut off.
-              const live = working && i > turnStart
-              return r.k === 'user' && isHelperNote(r.text) ? (
-                <div key={r.id} data-row={r.id} className="rounded-md">
-                  <HelperNote text={r.text} fresh={fresh(r.id)} />
-                </div>
-              ) : r.k === 'user' ? (
-                <div key={r.id} data-row={r.id} className="rounded-md">
-                  <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} />
-                </div>
-              ) : r.k === 'note' ? (
-                <div key={r.id} className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
-                  <span className="h-px flex-1 bg-[var(--border)]" />
-                  {r.text}
-                  <span className="h-px flex-1 bg-[var(--border)]" />
-                </div>
-              ) : r.k === 'turn' ? (
-                r.id === folded ? null : <Turn key={r.id} ms={r.ms} at={r.at} />
-              ) : r.k === 'compact' ? (
-                <div key={r.id} data-row={r.id}>
-                  <Compacted text={r.text} at={r.at} fresh={fresh(r.id)} />
-                </div>
-              ) : r.k === 'recap' ? (
-                <div key={r.id} data-row={r.id}>
-                  <Recap text={r.text} at={r.at} fresh={fresh(r.id)} />
-                </div>
-              ) : r.k === 'assistant' ? (
-                <div
-                  key={r.id}
-                  data-row={r.id}
-                  className={['rounded-md', fresh(r.id) ? 'chat-reveal' : ''].join(' ')}
-                  // The transcript has whole messages only, so a new one is revealed top to bottom, faster when short.
-                  style={{ '--reveal-dur': `${Math.min(2.4, Math.max(0.5, r.text.length / 900))}s` } as React.CSSProperties}
-                >
-                  <Text text={r.text} />
-                </div>
-              ) : r.k === 'plan' ? (
-                <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
-                  <PlanCard tasks={r.tasks} />
-                </div>
-              ) : r.k === 'ask' ? (
-                <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
-                  <Call c={r.call} live={live} />
-                </div>
-              ) : r.k === 'review' ? (
-                <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
-                  <ReviewShowCard session={id.split('/')[0]} call={r.call} fallback={<ToolRun calls={[r.call]} live={live} />} />
-                </div>
-              ) : r.k === 'panel' ? (
-                <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
-                  <PanelCallCard session={id.split('/')[0]} call={r.call} fallback={<ToolRun calls={[r.call]} live={live} />} />
-                </div>
-              ) : r.k === 'agents' ? (
-                <div key={r.id} className={['grid gap-2', r.calls.length > 1 ? '@[640px]/pane:grid-cols-2' : '', fresh(r.id) ? 'chat-in' : ''].join(' ')}>
-                  {r.calls.map((c) => (
-                    <AgentCard
-                      key={c.id}
-                      sid={id.split('/')[0]}
-                      desc={str(c.args.description)}
-                      type={str(c.args.subagent_type) || 'general-purpose'}
-                      info={agents.get(c.id)}
-                      result={c.result}
-                      launched={c.launched}
-                      live={live}
-                      at={c.at}
-                      background={background && !nested ? <RunInBackground key={c.id} session={background} tool={c.tool} at={c.at} /> : null}
-                      renderTranscript={(k) => <ChatView id={k} working={false} nested />}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
-                  <ToolRun calls={r.calls} live={live} />
-                </div>
-              )
-            })}
+            {rows}
             {pending?.map((p) => (
               <div key={p.id} className="chat-in mt-5 ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-surface-2/60 px-3.5 py-2.5 text-[13px] whitespace-pre-wrap text-fg-3">
                 <PendingImages images={p.images} />

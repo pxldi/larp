@@ -808,11 +808,13 @@ function ChatPane({
         const next = (agent === "agy" ? readAgyScreen : readScreen)(
           screen(s.id),
         );
-        return {
+        const live = {
           ...next,
           mode: next.mode ?? prev.mode,
           effort: next.effort ?? prev.effort,
         };
+        // Most draws change nothing this reads (output scrolling by): keep the old state, so the pane does not render.
+        return JSON.stringify(live) === JSON.stringify(prev) ? prev : live;
       });
     update();
     return onDraw(s.id, update);
