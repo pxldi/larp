@@ -40,6 +40,7 @@ import { BoardPane, PagePane, TicketPane } from "../board/Panes";
 import { ExtensionPane, useExtensions } from "../extensions";
 import { ConfluenceGlyph, usePageTitle } from "../board/Confluence";
 import { useBoards, useTicketDrag } from "../board/store";
+import { boardBadge } from "../board/unread.mts";
 import { KEY } from "../../../../shared/keys.mts";
 import {
   ContextMenu,
@@ -1540,6 +1541,7 @@ function TicketDropHint({ pane, s }: { pane: Pane; s: Session | undefined }) {
 function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
   const all = useBoards();
   const x = useExtensions();
+  const boardBadges = usePref("sidebar.boardBadges");
   const pageTitle = usePageTitle(isPage(id) ? id.slice(PAGE.length) : "");
   if (isPage(id))
     return (
@@ -1580,7 +1582,7 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
         a={a}
         icon={TOOL[BOARD].icon}
         label={name}
-        badge={0}
+        badge={boardBadge((t ? all.boards[t] : all.primary)?.unreadCount ?? 0, boardBadges)}
       />
     );
   }
