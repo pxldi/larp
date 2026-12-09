@@ -10,6 +10,8 @@ import { onReveal, revealTarget } from '@/lib/reveal'
 import { linkTickets, TicketContext } from '@/lib/tickets'
 import { FileSession, linkFiles, urlTransform } from '@/lib/filelinks'
 import { openFile } from '@/lib/sidepanel'
+import { openLink } from '@/lib/browser'
+import { splitLocal } from '../../../../shared/browser.mts'
 import { hrefRef } from '../../../../shared/files.mts'
 import { type AgentKind, AGENT_NAMES } from '../../../../shared/agent-kind.mts'
 import { keyInHref } from '../../../../shared/keys.mts'
@@ -89,6 +91,25 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
   )
 }
 
+/** Output a tool printed, with the dev server addresses in it as links to the side panel's browser. */
+function Printed({ text }: { text: string }) {
+  const session = useContext(FileSession)
+  const parts = useMemo(() => (session ? splitLocal(text) : [text]), [session, text])
+  return (
+    <>
+      {parts.map((p, i) =>
+        typeof p === 'string' ? (
+          p
+        ) : (
+          <a key={i} href={p.url} className="page-link" onClick={(e) => openLink(session, p.url, e) && e.preventDefault()} onAuxClick={(e) => e.button === 1 && openLink(session, p.url, e) && e.preventDefault()}>
+            {p.text}
+          </a>
+        )
+      )}
+    </>
+  )
+}
+
 /** A link in an answer; links to a ticket of a tracker look like one. */
 function Link({ href, title, children }: { href?: string; title?: string; children?: React.ReactNode }) {
   const { links } = useContext(TicketContext)
@@ -110,7 +131,15 @@ function Link({ href, title, children }: { href?: string; title?: string; childr
     )
   return (
     <Hint label={title}>
-      <a href={href} target="_blank" rel="noreferrer" className={ticket ? 'ticket-link' : undefined}>
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        className={ticket ? 'ticket-link' : undefined}
+        // Web pages open in the side panel's browser; Ctrl, Shift or the middle button: the person's browser.
+        onClick={(e) => openLink(session, href, e) && e.preventDefault()}
+        onAuxClick={(e) => e.button === 1 && openLink(session, href, e) && e.preventDefault()}
+      >
         {children}
       </a>
     </Hint>
@@ -164,7 +193,7 @@ function Diff({ before, after }: { before: string; after: string }) {
 
 function Detail({ c }: { c: CallData }) {
   const res = c.result && (
-    <pre className={['chat-pre', c.result.ok ? '' : 'text-[var(--bad-text)]'].join(' ')}>{c.result.text || '(no output)'}</pre>
+    <pre className={['chat-pre', c.result.ok ? '' : 'text-[var(--bad-text)]'].join(' ')}>{c.result.text ? <Printed text={c.result.text} /> : '(no output)'}</pre>
   )
   if (c.tool === 'Edit') return <Diff before={str(c.args.old_string)} after={str(c.args.new_string)} />
   if (c.tool === 'MultiEdit' && Array.isArray(c.args.edits))

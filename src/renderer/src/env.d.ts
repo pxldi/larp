@@ -4,6 +4,7 @@ import type { ExtApi } from '../../../shared/extensions.mts'
 import type { JiraApi } from '../../../shared/jira'
 import type { AgentApi } from '../../../shared/app'
 import type { FilesApi } from '../../../shared/files.mts'
+import type { PagesApi } from '../../../shared/browser.mts'
 
 declare global {
   interface Window {
@@ -13,6 +14,7 @@ declare global {
     jira: JiraApi
     ext: ExtApi
     files: FilesApi
+    pages: PagesApi
   }
 }
 

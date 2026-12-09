@@ -93,6 +93,8 @@ export interface AgentApi {
   tickets(): Promise<{ links: Record<string, string>; tickets: Record<string, { summary: string; status: string }> }>
   onTickets(cb: () => void): () => void
   openUrl(url: string): void
+  /** Show a tracker's ticket or Confluence page in the app; false for any other address. */
+  openInApp(url: string): Promise<boolean>
   /** The browser, also for Jira/Confluence (only for explicit "Open in …" buttons). */
   openExternal(url: string): void
   copy(text: string): void

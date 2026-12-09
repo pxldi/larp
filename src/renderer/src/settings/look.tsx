@@ -182,6 +182,16 @@ export function Sessions() {
           label="Open by default"
           text="For sessions you have not opened or closed the panel in yet."
         />
+        <PrefSeg
+          k="browser.links"
+          label="Web links open in"
+          text="Links in a session's chat and terminal. Ctrl+click opens a link in the other one."
+          options={[
+            { v: 'panel', label: 'Side panel' },
+            { v: 'system', label: 'Your browser' }
+          ]}
+          width={220}
+        />
       </Group>
       <Group title="Chat">
         <PrefSeg

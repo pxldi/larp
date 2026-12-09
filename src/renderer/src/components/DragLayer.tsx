@@ -33,6 +33,7 @@ export function DragLayer() {
         {t && t.kind === 'zone' && (
           <motion.div
             key="zone"
+            data-overlay
             className="pointer-events-none fixed z-[90] grid place-items-center rounded-xl border border-brand/70 bg-brand/[0.08]"
             initial={{ opacity: 0, ...t.box, scale: 0.98 }}
             animate={{ opacity: 1, ...t.box, scale: 1 }}
@@ -52,6 +53,7 @@ export function DragLayer() {
         {t && t.kind === 'tab' && (
           <motion.div
             key="slot"
+            data-overlay
             className="pointer-events-none fixed z-[90] w-[3px] rounded-full bg-brand"
             initial={{ opacity: 0, left: t.x - 1, top: t.box.top + 6, height: t.box.height - 12 }}
             animate={{ opacity: 1, left: t.x - 1, top: t.box.top + 6, height: t.box.height - 12 }}
@@ -64,6 +66,7 @@ export function DragLayer() {
         {d && (
           <motion.div
             key="pill"
+            data-overlay
             className="pointer-events-none fixed top-0 left-0 z-[95] flex items-center gap-2 rounded-lg border border-line-strong bg-surface px-2.5 py-1.5 text-[12px] font-medium text-fg shadow-[var(--shadow-lift)]"
             style={{ x: sx, y: sy }}
             initial={{ opacity: 0, scale: 0.85, rotate: 0 }}
