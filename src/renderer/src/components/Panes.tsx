@@ -150,8 +150,11 @@ export interface PaneActions {
   sessionMenu: (s: Session) => React.ReactNode;
   stop: (session: string) => void;
   resume: (session: string) => void;
-  /** Bring a session into view (as a click in the list does). */
-  show: (session: string) => void;
+  /**
+   * Bring a session into view (as a click in the list does). `from`: the pane whose content asked, so a new tab
+   * there opens right after its current one.
+   */
+  show: (session: string, from?: string) => void;
   /** Move a session's side panel into a pane of its own, or back next to its chat. */
   popOut: (session: string) => void;
   popIn: (session: string) => void;
@@ -272,9 +275,12 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
   const popped = !!s && a.isPopped(s.id);
   const docked = !!s && !!side?.open && !popped;
   const sideOwner = tool && isSideTab(tool) ? a.sessions[ownerOf(tool)] : undefined;
+  // What this pane's content opens (a helper from its lead, a session from the office) is a tab opened from
+  // the current one.
+  const here: PaneActions = { ...a, show: (id) => a.show(id, pane.id) };
   const ctx: SideCtx = {
     sessions: a.sessions,
-    show: a.show,
+    show: here.show,
     paneTerminal: view === "terminal",
     toPaneTerminal: s
       ? () => {
@@ -370,7 +376,7 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
       {/* Its own container, so the chat's container queries measure the chat, not chat plus panel. */}
       <div className="@container/pane relative min-h-0 min-w-0 flex-1">
         {sideOwner ? (
-          <PoppedPanel s={sideOwner} ctx={{ sessions: a.sessions, show: a.show, paneTerminal: false }} onPopIn={() => a.popIn(sideOwner.id)} />
+          <PoppedPanel s={sideOwner} ctx={{ sessions: a.sessions, show: here.show, paneTerminal: false }} onPopIn={() => a.popIn(sideOwner.id)} />
         ) : tool && isSideTab(tool) ? (
           <div className="grid h-full place-items-center text-[12.5px] text-fg-3">That session is gone.</div>
         ) : tool && isBoardTab(tool) ? (
@@ -378,7 +384,7 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
         ) : tool === TICKET ? (
           <TicketPane />
         ) : tool === OFFICE ? (
-          <Office sessions={a.sessions} online={a.online} onOpen={a.show} />
+          <Office sessions={a.sessions} online={a.online} onOpen={here.show} />
         ) : ext ? (
           <ExtensionPane ext={ext} />
         ) : tool && isTicketTab(tool) ? (
@@ -386,7 +392,7 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
         ) : tool && isPage(tool) ? (
           <PagePane url={tool.slice(PAGE.length)} />
         ) : s && view === "crew" ? (
-          <CrewView lead={s} a={a} />
+          <CrewView lead={s} a={here} />
         ) : s && view === "chat" ? (
           <ChatPane
             pane={pane}
@@ -394,7 +400,7 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
             running={running}
             focused={focused}
             host={host}
-            a={a}
+            a={here}
           />
         ) : s && running ? (
           <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" />

@@ -198,9 +198,12 @@ export function App() {
       return next
     })
 
-  /** Show a session in the layout (split next to the focused pane when that one is taken). */
-  const show = useCallback((id: string) => {
-    const r = L.open(layoutRef.current, id, focusedRef.current)
+  /**
+   * Show a session in the layout (split next to the focused pane when that one is taken). `from`: the pane whose
+   * content asked for it, so a new tab there opens right after its current one.
+   */
+  const show = useCallback((id: string, from: string | null = null) => {
+    const r = L.open(layoutRef.current, id, focusedRef.current, from)
     setLayout(r.root)
     setFocused(r.pane)
     setMaximized((m) => (m && m !== r.pane ? null : m))
@@ -271,7 +274,7 @@ export function App() {
       if (!up) wasDown = true
       else if (wasDown) location.reload()
     })
-    const offF = window.wusel.onFocus(show)
+    const offF = window.wusel.onFocus((id) => show(id))
     void window.wusel.repos().then(setRepos)
     // The settings changed the project folders.
     const onRoots = (): void => void window.wusel.repos().then(setRepos)
@@ -437,7 +440,7 @@ export function App() {
     isPopped: (id) => !!L.paneOf(layout, L.sideTab(id)),
     stop: (id) => void act('Could not stop', () => window.wusel.kill(id)),
     resume: (id) => void act('Could not resume', () => window.wusel.resume(id, 120, 34)),
-    show
+    show: (id, from) => show(id, from)
   }
 
   // Ctrl+N new · Ctrl+B sidebar · Ctrl+Enter maximize · Ctrl+Shift+W close pane · Alt+←→↑↓ move focus
@@ -810,9 +813,10 @@ export function App() {
       onShowTicket={(origin) => {
         // The ticket tab comes forward where it is; without one it opens as a tab where the click came from.
         const cur = layoutRef.current
+        // A new tab where the click came from goes right after the tab it came from.
         const where = L.paneOf(cur, L.TICKET)
         const target = where ?? (origin ? L.findPane(cur, origin) : undefined) ?? L.paneOf(cur, L.BOARD) ?? L.panes(cur)[0]
-        setLayout((l) => L.setSession(l, target.id, L.TICKET))
+        setLayout((l) => (target.id === origin ? L.openNext(l, target.id, L.TICKET) : L.setSession(l, target.id, L.TICKET)))
       }}
       onOpenTicketTab={(key, origin) => {
         const id = `${L.TICKET_TAB}${key}`
@@ -823,7 +827,7 @@ export function App() {
           L.paneOf(cur, L.TICKET) ??
           (focusedRef.current ? L.findPane(cur, focusedRef.current) : undefined) ??
           L.panes(cur)[0]
-        setLayout((l) => L.setSession(l, target.id, id))
+        setLayout((l) => (target.id === origin ? L.openNext(l, target.id, id) : L.setSession(l, target.id, id)))
       }}
       onNewSession={(key, epic) => {
         setStartFor({ key, epic })
@@ -857,7 +861,7 @@ export function App() {
           (origin ? L.findPane(cur, origin) : undefined) ??
           (focusedRef.current ? L.findPane(cur, focusedRef.current) : undefined) ??
           L.panes(cur)[0]
-        setLayout((l) => L.setSession(l, target.id, id))
+        setLayout((l) => (target.id === origin ? L.openNext(l, target.id, id) : L.setSession(l, target.id, id)))
         setFocused(target.id)
       }}
     >
