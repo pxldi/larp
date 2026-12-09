@@ -23,7 +23,8 @@ import { toolPhrase } from '../../../../shared/tool-phrases.mts'
 import { useTranscript } from '@/lib/transcripts'
 import { AgentCard } from './AgentCard'
 import { openImage, Thumb } from './ImageViewer'
-import { MiniLoader } from './Activity'
+import { ActivityLoader, MiniLoader, type ActivityKind } from './Activity'
+import { currentKind } from './WorkingLine'
 
 const md = { remarkPlugins: [remarkGfm, linkFiles], rehypePlugins: [[rehypeHighlight, { detect: true, ignoreMissing: true }]] as never, urlTransform }
 /** Text of a rendered node tree (for copying a code block). */
@@ -526,10 +527,10 @@ function HelperNote({ text, fresh }: { text: string; fresh: boolean }) {
 }
 
 /**
- * Back to the end of the chat. Shown while the end is out of view; while the session works it shows three dots
- * (more is being written below), which turn into the arrow on hover or keyboard focus.
+ * Back to the end of the chat. Shown while the end is out of view; while the session works it shows the working
+ * line's spinner (more is being written below), which turns into the arrow on hover or keyboard focus.
  */
-function JumpToEnd({ show, working, onJump }: { show: boolean; working: boolean; onJump: () => void }) {
+function JumpToEnd({ show, working, kind, onJump }: { show: boolean; working: boolean; kind: ActivityKind; onJump: () => void }) {
   // Under reduced motion it only fades, from the first frame on.
   const rise = useReducedMotionConfig() ? 0 : 6
   return (
@@ -544,22 +545,18 @@ function JumpToEnd({ show, working, onJump }: { show: boolean; working: boolean;
           transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
           className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center"
         >
-          <Hint label="Jump to latest" keys={['End']}>
-            <button
-              type="button"
-              onClick={onJump}
-              aria-label={working ? 'Jump to latest, still working' : 'Jump to latest'}
-              data-working={working || undefined}
-              className="jump-end pointer-events-auto grid size-9 place-items-center rounded-full border border-line-strong bg-surface text-fg-2 shadow-[var(--shadow-card)] transition-colors hover:bg-surface-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:outline-none"
-            >
-              <span className="jump-dots" aria-hidden>
-                <i />
-                <i />
-                <i />
-              </span>
-              <ArrowDown size={16} strokeWidth={2} className="jump-arrow" aria-hidden />
-            </button>
-          </Hint>
+          <button
+            type="button"
+            onClick={onJump}
+            aria-label={working ? 'Jump to latest, still working' : 'Jump to latest'}
+            data-working={working || undefined}
+            className="jump-end pointer-events-auto grid size-9 place-items-center rounded-full border border-line-strong bg-surface text-fg-2 shadow-[var(--shadow-card)] transition-colors hover:bg-surface-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:outline-none"
+          >
+            <span className="jump-dots" aria-hidden>
+              <ActivityLoader kind={kind} size={18} />
+            </span>
+            <ArrowDown size={16} strokeWidth={2} className="jump-arrow" aria-hidden />
+          </button>
         </motion.div>
       )}
     </AnimatePresence>
@@ -794,7 +791,7 @@ export function ChatView({
             {tail}
           </div>
         </div>
-        <JumpToEnd show={below} working={working} onJump={jump} />
+        <JumpToEnd show={below} working={working} kind={currentKind(items)} onJump={jump} />
       </div>
     </Hold.Provider>
     </FileSession.Provider>
