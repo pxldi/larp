@@ -131,6 +131,7 @@ smaller board (SIDE) to try two trackers side by side.
   "autoCompactWindow": 250000,
   "taskList": true,
   "projectRoots": ["~/projects"],
+  "noFolderDir": "~/projects",
   "args": ["--permission-mode", "acceptEdits"],
   "accounts": [
     { "id": "personal", "name": "Personal", "provider": "claude", "configDir": "~/.claude" },
@@ -141,6 +142,9 @@ smaller board (SIDE) to try two trackers side by side.
 
 `projectRoots` are the folders whose git repos the start screens offer, newest first. Without it wusel
 looks in `~/projects`, `~/work/projects`, `~/code`, `~/src`, `~/dev`, `~/git`, `~/repos` and `~/Projects`.
+
+New sessions start with "No folder". Such a session runs in `noFolderDir` (Settings → Projects). Without
+it wusel uses the folder the repos found share below your home, else `~/projects`, else your home.
 
 `accounts` are the Claude logins sessions can run on; without it there is one, "Default", on
 `~/.claude`. Each one is a Claude Code config dir: a session on it runs with `CLAUDE_CONFIG_DIR` set to

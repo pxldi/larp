@@ -12,6 +12,7 @@ import { createInterface } from 'node:readline'
 import { ASK_TIMEOUT_MS, crewState, type Delegation, type Kind, kindOf } from '../shared/orchestrator.mts'
 import type { Session, TranscriptItem } from '../shared/protocol.ts'
 import { errorLine, failedExit } from '../shared/exit.mts'
+import { noWorktreeLine } from '../shared/branch.mts'
 import { findTask, PANEL_TOOL, panelArgs } from '../shared/panel.mts'
 import { checkTarget } from './panel.mts'
 
@@ -51,6 +52,8 @@ const brief = (s: Session) => ({
   dir: short(s.dir),
   agent: s.agent ?? 'claude',
   branch: s.worktree?.branch ?? null,
+  // The lead must know a helper on an hg repo shares the working copy with every other session there.
+  ...(s.noWorktree ? { noWorktree: noWorktreeLine(s.noWorktree) } : {}),
   status: s.archived ? 'archived' : s.queued ? 'queued' : s.running ? s.status : 'stopped',
   kind: kindOf(s),
   ...(s.parent ? { crew: crewState(s) } : {}),
@@ -85,7 +88,7 @@ const TOOLS: Tool[] = [
   {
     name: 'start_helper',
     description:
-      'Start a helper session that works on its own, visible to the user as its own pane. It runs the same CLI as this session unless `agent` says otherwise. With a ticket key it works in that ticket\'s git worktree next to the repo (branch feat/<key>-<title>). Use it to run independent tasks in parallel; give each a complete, self-contained prompt. Returns the session id.',
+      'Start a helper session that works on its own, visible to the user as its own pane. It runs the same CLI as this session unless `agent` says otherwise. With a ticket key it works in that ticket\'s git worktree next to the repo (branch feat/<key>-<title>); in a Mercurial repo or a folder outside version control it works in `dir` itself, shared with every other session there. Use it to run independent tasks in parallel; give each a complete, self-contained prompt. Returns the session id.',
     inputSchema: {
       type: 'object',
       required: ['dir', 'prompt'],

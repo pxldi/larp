@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { type Changes, type DiffFile, type FileView, IMAGE_MIME, kindOf, mentionedPaths, parseDiff } from '../../shared/files.mts'
-import { buildIndex, childrenOf, type DirIndex, filterPaths, type FindResult, type Mark, parseStatus, type TreeData, type TreeEntry } from '../../shared/tree.mts'
+import { buildIndex, childrenOf, type DirIndex, entriesOf, filterPaths, type FindResult, type Mark, parseStatus, type TreeData, type TreeEntry } from '../../shared/tree.mts'
 
 /** Text above this shows as "too large"; the reader is for reading, not for logs of gigabytes. */
 export const TEXT_MAX = 2_000_000
@@ -199,11 +199,15 @@ export function defaultTextApp(): Promise<string | null> {
 
 // ---- The file explorer
 
-/** Files the explorer lists at most; a folder with more (an unignored build output) is cut off. */
+/** Files the explorer lists at most in git; a folder with more (an unignored build output) is cut off. */
 export const TREE_MAX = 200_000
+/** Outside git a folder is read when it is opened; one with more entries than this is cut off. */
+export const DIR_MAX = 5_000
 
 interface Snapshot {
   root: string
+  /** The root with links resolved: outside git a folder is only read if it lies inside it. */
+  real: string
   git: boolean
   paths: string[]
   index: DirIndex
@@ -218,25 +222,102 @@ interface Snapshot {
   sorted: Map<string, TreeEntry[] | null>
 }
 
-/** How often a folder outside git is walked again at most. */
-export const WALK_MS = 15_000
+/**
+ * One folder outside git, read when the explorer opens it: `.git` left out, links listed as files, at most
+ * DIR_MAX entries. Null for a path that is not a folder inside the root (`..`, a link pointing out).
+ */
+export async function listDir(root: string, real: string, dir: string, max = DIR_MAX): Promise<{ entries: TreeEntry[]; truncated: boolean } | null> {
+  if (dir && (isAbsolute(dir) || dir.split('/').some((p) => !p || p === '.' || p === '..'))) return null
+  const abs = dir ? join(root, dir) : root
+  const at = await realpath(abs).catch(() => null)
+  if (!at || (at !== real && !at.startsWith(real + sep))) return null
+  const ents = await readdir(abs, { withFileTypes: true }).catch(() => null)
+  if (!ents) return null
+  const dirs: string[] = []
+  const files: string[] = []
+  for (const e of ents) if (e.name !== '.git') (e.isDirectory() ? dirs : files).push(e.name)
+  const entries = entriesOf(dir, dirs, files)
+  return entries.length > max ? { entries: entries.slice(0, max), truncated: true } : { entries, truncated: false }
+}
 
-/** Every file under `root` without git: a walk that skips `.git` and stops at `max` files. */
-async function walk(root: string, max: number): Promise<{ paths: string[]; truncated: boolean }> {
+/** Folders a search outside git does not go into: dependencies, build output, caches, virtual environments. */
+export const SKIP_DIRS = new Set([
+  '.git', '.hg', '.svn', 'node_modules', 'bower_components', 'vendor', 'dist', 'build', 'out', 'target', '.next', '.nuxt',
+  '.svelte-kit', '.turbo', '.parcel-cache', '.cache', 'coverage', '.venv', 'venv', '__pycache__', '.pytest_cache',
+  '.mypy_cache', '.tox', '.gradle', '.idea', '.godot', '.import'
+])
+/** A search outside git collects at most this many paths, for at most this long. */
+export const FIND_MAX = 200_000
+export const FIND_MS = 1_000
+
+/**
+ * The paths a search outside git looks through, gathered when a search asks: a breadth-first walk that skips
+ * SKIP_DIRS, and for a repo below the folder (the projects folder holds nothing else) that repo's own
+ * `git ls-files`, which leaves out what it ignores and needs no walk. Eight folders at a time; it stops after
+ * `max` paths or `ms`, kills the git processes still running, and says it stopped (`partial`).
+ */
+export async function collect(root: string, max = FIND_MAX, ms = FIND_MS): Promise<{ paths: string[]; partial: boolean }> {
   const paths: string[] = []
   const queue = ['']
-  while (queue.length) {
-    const dir = queue.shift()!
-    const ents = await readdir(dir ? join(root, dir) : root, { withFileTypes: true }).catch(() => [])
-    for (const e of ents) {
+  const stop = new AbortController()
+  const deadline = Date.now() + ms
+  let partial = false
+  const add = (p: string): void => {
+    if (paths.length >= max) partial = true
+    else paths.push(p)
+  }
+  const visit = async (dir: string): Promise<void> => {
+    const abs = dir ? join(root, dir) : root
+    if (dir && (await stat(join(abs, '.git')).then(() => true, () => false))) {
+      const out = await lsFiles(abs, stop.signal)
+      if (out != null) {
+        for (const p of out.split('\0')) if (p) add(`${dir}/${p}`)
+        return
+      }
+      if (stop.signal.aborted) return
+    }
+    for (const e of await readdir(abs, { withFileTypes: true }).catch(() => [])) {
       const p = dir ? `${dir}/${e.name}` : e.name
-      if (e.isDirectory()) {
-        if (e.name !== '.git') queue.push(p)
-      } else if (paths.push(p) >= max) return { paths, truncated: true }
+      if (!e.isDirectory()) add(p)
+      else if (!SKIP_DIRS.has(e.name)) queue.push(p)
     }
   }
-  return { paths, truncated: false }
+  await new Promise<void>((done) => {
+    let active = 0
+    const pump = (): void => {
+      if (!partial && (Date.now() > deadline || paths.length >= max) && (queue.length || active)) {
+        partial = true
+        stop.abort()
+      }
+      while (!partial && active < 8 && queue.length) {
+        active++
+        void visit(queue.shift()!).finally(() => {
+          active--
+          pump()
+        })
+      }
+      if (!active) done()
+    }
+    pump()
+  })
+  return { paths, partial }
 }
+
+/** A repo's files as the explorer lists them in git: tracked and untracked, ignored ones left out. */
+function lsFiles(cwd: string, signal: AbortSignal): Promise<string | null> {
+  return new Promise((ok) => {
+    execFile(
+      'git',
+      ['-c', 'core.quotePath=false', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+      { cwd, signal, timeout: 15_000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } },
+      (err, out) => ok(err ? null : out)
+    )
+  })
+}
+
+/** A search's paths outside git are gathered again once unused this long, or once this old. */
+export const FIND_IDLE_MS = 30_000
+export const FIND_AGE_MS = 5 * 60_000
 
 /** The status marks and what the file list depends on, for a folder in a git repository. */
 async function gitState(root: string): Promise<{ marks: Record<string, Mark>; key: string } | null> {
@@ -256,18 +337,19 @@ async function gitState(root: string): Promise<{ marks: Record<string, Mark>; ke
 /**
  * Each session's file list, kept in main. The renderer names folders and gets their entries, so it can only see
  * what git lists in the session's folder (tracked and untracked files, `.gitignore` respected, no `.git`), or
- * outside git what a walk of the folder finds. Reading a file still goes through readRef.
+ * outside git the folders it opens, read one at a time (a folder such as the projects folder can hold millions of
+ * files, so it is never walked whole for the tree). Reading a file still goes through readRef.
  */
 export class Trees {
   private snaps = new Map<string, Snapshot>()
   private busy = new Map<string, Promise<Snapshot>>()
+  private searches = new Map<string, { root: string; made: number; used: number; list: Promise<{ paths: string[]; partial: boolean }> }>()
 
   /** The session's snapshot: the cached one unless `fresh`, else a new one (one build at a time per session). */
   private async snapshot(session: string, root: string, fresh: boolean): Promise<Snapshot> {
     const cur = this.snaps.get(session)
-    // Outside git a fresh list is a walk of the whole folder; while the session works that would run every
-    // tick, so it runs at most every WALK_MS.
-    if (cur && cur.root === root && (!fresh || (!cur.git && Date.now() - cur.at < WALK_MS))) return cur
+    // Outside git a fresh snapshot only forgets the folders read; the explorer asks again for the open ones.
+    if (cur && cur.root === root && !fresh) return cur
     const run = this.busy.get(session)
     if (run) return run
     const p = this.build(root, cur?.root === root ? cur : undefined).finally(() => this.busy.delete(session))
@@ -279,41 +361,66 @@ export class Trees {
 
   private async build(root: string, prev: Snapshot | undefined): Promise<Snapshot> {
     const st = await gitState(root)
-    if (!st) {
-      const { paths, truncated } = await walk(root, TREE_MAX)
-      return { root, git: false, paths, index: buildIndex(paths), marks: {}, key: '', truncated, error: null, at: Date.now(), sorted: new Map() }
-    }
+    const real = prev?.real ?? (await realpath(root).catch(() => root))
+    if (!st) return { root, real, git: false, paths: [], index: buildIndex([]), marks: {}, key: '', truncated: false, error: null, at: Date.now(), sorted: new Map() }
     if (prev?.git && prev.key === st.key) return { ...prev, marks: st.marks, at: Date.now() }
     const out = await git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'])
-    if (out == null) return { root, git: true, paths: [], index: buildIndex([]), marks: st.marks, key: '', truncated: false, error: 'git ls-files failed.', at: Date.now(), sorted: new Map() }
+    if (out == null) return { root, real, git: true, paths: [], index: buildIndex([]), marks: st.marks, key: '', truncated: false, error: 'git ls-files failed.', at: Date.now(), sorted: new Map() }
     const set = new Set(out.split('\0').filter(Boolean))
     // A staged deletion is gone from the index too; list it so its mark has a row.
     for (const [p, m] of Object.entries(st.marks)) if (m === 'deleted') set.add(p)
     const truncated = set.size > TREE_MAX
     const paths = truncated ? [...set].slice(0, TREE_MAX) : [...set]
-    return { root, git: true, paths, index: buildIndex(paths), marks: st.marks, key: st.key, truncated, error: null, at: Date.now(), sorted: new Map() }
+    return { root, real, git: true, paths, index: buildIndex(paths), marks: st.marks, key: st.key, truncated, error: null, at: Date.now(), sorted: new Map() }
   }
 
   /** The entries of `dirs` (relative, `''` is the root). `fresh` runs git again; otherwise the last list is used. */
   async tree(session: string, root: string, dirs: string[], fresh: boolean): Promise<TreeData> {
     const snap = await this.snapshot(session, root, fresh)
     const children: Record<string, TreeEntry[]> = {}
-    for (const d of dirs) {
-      // Sorted once per list: a tick with every folder open asks for all of them every 3 s.
-      let c = snap.sorted.get(String(d))
-      if (c === undefined) snap.sorted.set(String(d), (c = childrenOf(snap.index, String(d))))
-      if (c) children[d] = c
-    }
+    await Promise.all(
+      dirs.map(async (raw) => {
+        const d = String(raw)
+        // Sorted once per list: a tick with every folder open asks for all of them every 3 s.
+        let c = snap.sorted.get(d)
+        if (c === undefined) {
+          if (snap.git) c = childrenOf(snap.index, d)
+          else {
+            const l = await listDir(snap.root, snap.real, d)
+            if (l?.truncated) snap.truncated = true
+            c = l?.entries ?? null
+          }
+          snap.sorted.set(d, c)
+        }
+        if (c) children[d] = c
+      })
+    )
     return { root: snap.root, git: snap.git, children, marks: snap.marks, truncated: snap.truncated, error: snap.error }
   }
 
-  /** The files whose path matches the query, best first. */
+  /**
+   * The files whose path matches the query, best first. In git: every file git lists. Outside git: the paths
+   * `collect` gathers when a search first asks; the keys typed after that search the same list.
+   */
   async find(session: string, root: string, query: string, limit: number): Promise<FindResult> {
     const snap = await this.snapshot(session, root, false)
-    return filterPaths(snap.paths, String(query).slice(0, 200), Math.max(1, Math.min(2000, limit | 0)))
+    const q = String(query).slice(0, 200)
+    const n = Math.max(1, Math.min(2000, limit | 0))
+    if (snap.git) return filterPaths(snap.paths, q, n)
+    const now = Date.now()
+    let s = this.searches.get(session)
+    if (!s || s.root !== root || now - s.used > FIND_IDLE_MS || now - s.made > FIND_AGE_MS) {
+      s = { root, made: now, used: now, list: collect(root) }
+      this.searches.set(session, s)
+    }
+    s.used = now
+    const list = await s.list
+    const r = filterPaths(list.paths, q, n)
+    return list.partial ? { ...r, partial: true } : r
   }
 
   forget(session: string): void {
     this.snaps.delete(session)
+    this.searches.delete(session)
   }
 }

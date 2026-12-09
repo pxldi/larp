@@ -25,7 +25,7 @@ import type { AccountChoice, AgentInfo, DaemonConfig, Session, StartRequest } fr
 import { type AccountUsage, DEFAULT_ACCOUNTS } from '../../shared/accounts.mts'
 import { api, ensureDaemon, followEvents, SOCKET, socket } from './daemon-client'
 import { listAgyCommands, listCommands } from './commands'
-import { pickerStart, recentRepos } from './repos.mts'
+import { noFolder, pickerStart, recentFolders, recentRepos } from './repos.mts'
 import { demoUsage, UsagePoller } from './usage.mts'
 import { DEMO } from './jira/demo'
 import { boardTickets, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
@@ -34,7 +34,7 @@ import { loopbackLogin, revoke } from '../../shared/schnipsel-oauth.mts'
 import type { McpConnection } from '../../shared/setup'
 import { openBrowser } from './browser'
 import { closePagesOf, hideAllPages, setupPages } from './pages'
-import { checkAgents, claudeDirs, env as setupEnv, roots as setupRoots, setRoots } from './setup.mts'
+import { checkAgents, claudeDirs, env as setupEnv, roots as setupRoots, setNoFolder, setRoots } from './setup.mts'
 import { changes, defaultTextApp, editorCommand, locate, Mentions, readRef, Trees, type Where } from './files.mts'
 import { adapterOf, findRepo, hgWorktree, isNode, rangeChanges, type Repo, resolveRange, revisions } from './vcs.mts'
 import { ReviewStore } from './reviews.mts'
@@ -366,6 +366,8 @@ ipcMain.handle('files:open-editor', async (_e, id: string, ref: string, line: nu
 })
 ipcMain.handle('search', (_e, q: string) => api('GET', `/search?q=${encodeURIComponent(String(q))}`))
 ipcMain.handle('repos', () => recentRepos())
+ipcMain.handle('folders', () => recentFolders())
+ipcMain.handle('no-folder', () => noFolder())
 // Usage per account: the last numbers right away, fresh ones through 'usage' when they arrive.
 const USAGE_CACHE = join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'wusel/usage.json')
 const usage = new UsagePoller(
@@ -411,6 +413,7 @@ ipcMain.handle('setup:agents', (_e, fresh: boolean) => checkAgents(setupEnv(), !
 ipcMain.handle('setup:claude-dirs', () => claudeDirs(setupEnv()))
 ipcMain.handle('setup:roots', () => setupRoots(setupEnv()))
 ipcMain.handle('setup:set-roots', (_e, list: string[]) => setRoots(setupEnv(), Array.isArray(list) ? list.map(String) : []))
+ipcMain.handle('setup:set-no-folder', (_e, path: unknown) => setNoFolder(setupEnv(), typeof path === 'string' ? path : null))
 ipcMain.handle('setup:pick-root', async () => {
   if (!win) return null
   const r = await dialog.showOpenDialog(win, { title: 'A folder your repos are in', defaultPath: homedir(), properties: ['openDirectory'] })

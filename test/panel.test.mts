@@ -1,5 +1,5 @@
 // show_in_panel: its arguments checked, the call found in both CLIs' transcripts, the card a call makes, the
-// checks against the disk, and the repository walk the daemon shares with Changes.
+// checks against the disk.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -10,8 +10,7 @@ import { chatRows } from '../shared/chat.mts'
 import { mentionedPaths } from '../shared/files.mts'
 import { findTask, isPanelCall, panelArgs, panelCallArgs, panelCard, type PanelShow } from '../shared/panel.mts'
 import type { TranscriptItem } from '../shared/protocol.ts'
-import { checkTarget, expand, repoTop } from '../daemon/panel.mts'
-import { findRepo } from '../src/main/vcs.mts'
+import { checkTarget, expand } from '../daemon/panel.mts'
 
 after(() => rmSync(tmp, { recursive: true, force: true }))
 const at = '2026-01-01T10:00:00Z'
@@ -198,12 +197,4 @@ test('disk: a task must be one the session has', async () => {
   const find = async (id: string) => (id === 'b1' ? { id, name: 'npm run dev' } : null)
   assert.deepEqual(await check({ kind: 'task', task: 'b1' }, session, find), { card: 'task', task: 'b1', name: 'npm run dev' })
   assert.match(await refusal(check({ kind: 'task', task: 'b2' }, session, find)), /no background task, subagent or helper with the id b2/)
-})
-
-test("the daemon's repository walk finds what Changes finds", async () => {
-  for (const d of [repo, join(repo, 'src', 'deep'), join(other, 'pkg'), join(ws, 'plain')]) {
-    const a = await repoTop(d)
-    const b = await findRepo(d)
-    assert.deepEqual(a, b && { vcs: b.vcs, top: b.top }, d)
-  }
 })

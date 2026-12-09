@@ -99,11 +99,15 @@ const byName = (a: string, b: string): number => collator.compare(a, b) || (a < 
 /** A folder's entries: folders first, then files, each in natural order (`a2` before `a10`). Null if no such folder. */
 export function childrenOf(index: DirIndex, dir: string): TreeEntry[] | null {
   const ds = index.dirs.get(dir)
-  if (!ds) return null
+  return ds ? entriesOf(dir, ds, index.files.get(dir) ?? []) : null
+}
+
+/** A folder's entries from the names of its folders and files, in the explorer's order (see childrenOf). */
+export function entriesOf(dir: string, dirs: Iterable<string>, files: Iterable<string>): TreeEntry[] {
   const at = (name: string): string => (dir ? `${dir}/${name}` : name)
   return [
-    ...[...ds].sort(byName).map((name) => ({ name, path: at(name), dir: true })),
-    ...[...(index.files.get(dir) ?? [])].sort(byName).map((name) => ({ name, path: at(name), dir: false }))
+    ...[...dirs].sort(byName).map((name) => ({ name, path: at(name), dir: true })),
+    ...[...files].sort(byName).map((name) => ({ name, path: at(name), dir: false }))
   ]
 }
 
@@ -234,7 +238,7 @@ export interface TreeData {
   children: Record<string, TreeEntry[]>
   /** Files git sees as changed against HEAD, by path. Empty outside git. */
   marks: Record<string, Mark>
-  /** More files than the explorer lists; the rest are left out. */
+  /** More files than the explorer lists (in git), or a folder with more entries than it lists (outside git). */
   truncated: boolean
   error: string | null
 }
@@ -242,4 +246,6 @@ export interface TreeData {
 export interface FindResult {
   hits: Hit[]
   total: number
+  /** Outside git: the search stopped early (time or count), so there may be more matches. */
+  partial?: boolean
 }
