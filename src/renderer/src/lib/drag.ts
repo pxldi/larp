@@ -103,13 +103,15 @@ function hit(x: number, y: number): Target | null {
   const pane = el?.closest<HTMLElement>('[data-pane]')
   if (!pane) return null
   const id = pane.dataset.pane!
-  const bar = el!.closest<HTMLElement>('[data-tabbar]')
+  // The pane's buttons at the end of the strip count as its end: a drop there adds the tab after the last one.
+  const end = !el!.closest('[data-tabbar]') && !!el!.closest('[data-pane-tools]')
+  const bar = end ? pane.querySelector<HTMLElement>('[data-tabbar]') : el!.closest<HTMLElement>('[data-tabbar]')
   if (bar) {
     const b = bar.getBoundingClientRect()
     const tabs = [...bar.querySelectorAll<HTMLElement>('[data-tab]')]
     let index = tabs.length
-    let mark = tabs.length ? tabs[tabs.length - 1].getBoundingClientRect().right + 2 : b.left + 6
-    for (let i = 0; i < tabs.length; i++) {
+    let mark = tabs.length ? Math.min(tabs[tabs.length - 1].getBoundingClientRect().right + 2, b.right - 2) : b.left + 6
+    for (let i = 0; i < tabs.length && !end; i++) {
       const r = tabs[i].getBoundingClientRect()
       if (x < r.left + r.width / 2) {
         index = i
