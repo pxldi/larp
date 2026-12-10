@@ -58,3 +58,16 @@ test('nothing is fresh before the history has come in', () => {
   f.update('s1', false, ids([], tasks))
   assert.equal(ids([], tasks).some((id) => f.fresh(id)), false)
 })
+
+test('rows that came while the view was hidden show at once when it shows again', () => {
+  const f = new FreshRows()
+  f.update('s1', true, ids(history))
+  const later = [...history, user('three'), say('third answer')]
+  f.update('s1', true, ids(later))
+  f.settle(ids(later))
+  for (const id of ids(later)) assert.equal(f.fresh(id), false, id)
+  // What comes after that is new again.
+  const more = [...later, say('fourth answer')]
+  f.update('s1', true, ids(more))
+  assert.equal(f.fresh(ids(more).at(-1)!), true)
+})

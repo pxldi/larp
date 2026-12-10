@@ -1,6 +1,7 @@
 // Transcripts per session, kept outside React; panes subscribe while visible.
-import { useCallback, useSyncExternalStore } from 'react'
+import { useCallback, useRef, useSyncExternalStore } from 'react'
 import type { TranscriptItem } from '../../../../shared/protocol'
+import { useShown } from './shown'
 
 const items = new Map<string, TranscriptItem[]>()
 const subs = new Map<string, Set<() => void>>()
@@ -55,17 +56,30 @@ function subscribe(id: string, f: () => void): () => void {
   }
 }
 
-export function useTranscript(id: string): TranscriptItem[] {
+/**
+ * A value of the store that holds still while its tab is hidden: the subscription (and with it the follow) stays,
+ * so the transcript is there when the tab shows again, but new batches do not render a chat nobody sees.
+ */
+function useHeld<T>(id: string, read: () => T): T {
+  const shown = useShown()
+  const last = useRef<{ id: string; v: T } | null>(null)
   const sub = useCallback((f: () => void) => subscribe(id, f), [id])
-  const get = useCallback(() => items.get(id) ?? EMPTY, [id])
+  const get = (): T => {
+    if (!shown && last.current?.id === id) return last.current.v
+    const v = read()
+    last.current = { id, v }
+    return v
+  }
   return useSyncExternalStore(sub, get)
+}
+
+export function useTranscript(id: string): TranscriptItem[] {
+  return useHeld(id, () => items.get(id) ?? EMPTY)
 }
 
 /** Whether the session's history has come in. Until then its chat shows only what comes from elsewhere (the task list). */
 export function useTranscriptLoaded(id: string): boolean {
-  const sub = useCallback((f: () => void) => subscribe(id, f), [id])
-  const get = useCallback(() => loaded.has(id), [id])
-  return useSyncExternalStore(sub, get)
+  return useHeld(id, () => loaded.has(id))
 }
 
 /** The session's latest Remote Control link, from what is loaded. Only a session shown in a pane has it loaded. */

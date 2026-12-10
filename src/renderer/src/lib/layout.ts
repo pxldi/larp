@@ -281,6 +281,17 @@ export function resize(root: Node, splitId: string, sizes: number[]): Node {
   return replace(root, splitId, (s) => ({ ...(s as Split), sizes }))!
 }
 
+/**
+ * The session tabs a pane keeps mounted, most recently shown first: the one it shows now and up to `max - 1`
+ * before it, hidden, so a switch back shows them at once. Only tabs still in the pane and still sessions stay;
+ * a closed tab drops out and its view goes with it.
+ */
+export function keptTabs(prev: readonly string[], shown: string | null, tabs: readonly string[], max: number, isSession: (id: string) => boolean): string[] {
+  const session = (t: string | null): t is string => !!t && !isTool(t) && isSession(t)
+  const next = [...(session(shown) ? [shown] : []), ...prev.filter((t) => t !== shown && tabs.includes(t) && session(t))].slice(0, Math.max(1, max))
+  return next.length === prev.length && next.every((t, i) => t === prev[i]) ? (prev as string[]) : next
+}
+
 /** Drop sessions that no longer exist; panes that showed them close. */
 export function prune(root: Node, exists: (session: string) => boolean): Node {
   let r = root

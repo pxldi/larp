@@ -11,6 +11,7 @@ const FADE_MS = 220
 let clock = (): number => performance.now()
 let manual = false
 const live = new Set<DotGrid>()
+const all = new Set<DotGrid>()
 let raf = 0
 
 function frame(): void {
@@ -27,7 +28,13 @@ function wake(g: DotGrid): void {
 /** Draw every grid that is still moving once; grids that have come to rest leave the loop. */
 export function drawAll(): void {
   const now = clock()
-  for (const g of live) if (!g.draw(now)) live.delete(g)
+  // A grid in a tab its pane keeps hidden leaves the loop; wakeIn() brings it back when the tab shows.
+  for (const g of live) if (g.hidden() || !g.draw(now)) live.delete(g)
+}
+
+/** A hidden tab shows again: the grids in it that still move go back into the loop. */
+export function wakeIn(el: Element): void {
+  for (const g of all) if (g.inside(el)) wake(g)
 }
 
 /** For recordings: replace the clock and stop the frame loop, so frames are drawn only by drawAll(). */
@@ -77,6 +84,15 @@ export class DotGrid {
     this.hueAt = new Float32Array(n * n).fill(1)
     this.from = new Float32Array(n * n) // all dark: the first kind lights up from the centre
     reducedQuery?.addEventListener('change', this.onReduced)
+    all.add(this)
+  }
+
+  hidden(): boolean {
+    return !!this.root.closest('[data-tab-hidden]')
+  }
+
+  inside(el: Element): boolean {
+    return el.contains(this.root)
   }
 
   /** Show a kind. A new kind morphs in dot by dot; the same kind again changes nothing. */
@@ -132,6 +148,7 @@ export class DotGrid {
 
   destroy(): void {
     live.delete(this)
+    all.delete(this)
     reducedQuery?.removeEventListener('change', this.onReduced)
     for (const d of this.dots) d.remove()
     this.dots = []
