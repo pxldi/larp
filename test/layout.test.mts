@@ -1,7 +1,7 @@
 // The pane layout: which saved tabs belong to an extension, and the tab operations the keys and opens use.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { findPane, isExtTab, type Node, open, openNext, type Pane, setSession, shiftTab, stepTab, tabToPane } from '../src/renderer/src/lib/layout.ts'
+import { dropNew, fillDraft, findPane, isDraftTab, isExtTab, type Node, open, openNext, type Pane, setSession, shiftTab, stepTab, tabToPane } from '../src/renderer/src/lib/layout.ts'
 
 test('the office and the other built-in tabs are not extension tabs', () => {
   for (const tab of ['@board', '@board:jira', '@ticket', '@office', '@forge', '@cf:https://wiki.example.com/x', '@t:PROJ-123', '@side:abc'])
@@ -108,4 +108,72 @@ test('a tab does not move into its own pane, a missing pane or from an empty one
   assert.equal(tabToPane(root, 'l', 'l'), root)
   assert.equal(tabToPane(root, 'l', 'nope'), root)
   assert.equal(tabToPane(root, 'r', 'l'), root)
+})
+
+// "New session" dragged from the sidebar onto a pane.
+test('"New session" dropped on a tab bar is a new tab there, at that spot, and the active one', () => {
+  const root = pane('p', ['a', 'b'], 'a')
+  for (const [drop, at] of [
+    [{ pane: 'p', kind: 'tab', index: 2 }, 2],
+    [{ pane: 'p', kind: 'tab', index: 1 }, 1],
+    [{ pane: 'p', kind: 'zone', zone: 'center' }, 2]
+  ] as const) {
+    const r = dropNew(root, drop)
+    assert.equal(r.root.t, 'pane', JSON.stringify(drop))
+    assert.equal(r.pane, 'p')
+    const p = findPane(r.root, 'p')!
+    assert.equal(p.tabs.length, 3)
+    assert.ok(isDraftTab(p.tabs[at]), JSON.stringify(p.tabs))
+    assert.equal(p.session, p.tabs[at])
+  }
+  // Two in a row are two tabs.
+  const two = dropNew(dropNew(root, { pane: 'p', kind: 'tab', index: 2 }).root, { pane: 'p', kind: 'tab', index: 3 }).root
+  assert.equal(new Set(findPane(two, 'p')!.tabs).size, 4)
+})
+
+test('"New session" dropped on a side of a pane splits it; on an empty pane it changes nothing', () => {
+  const r = dropNew(pane('p', ['a', 'b'], 'a'), { pane: 'p', kind: 'zone', zone: 'left' })
+  assert.equal(r.root.t, 'split')
+  assert.deepEqual(tabsOf(r.root, r.pane), { tabs: [], session: null })
+  assert.deepEqual(tabsOf(r.root, 'p').tabs, ['a', 'b'])
+  const empty = pane('e', [])
+  for (const drop of [{ pane: 'e', kind: 'tab', index: 0 }, { pane: 'e', kind: 'zone', zone: 'center' }, { pane: 'e', kind: 'zone', zone: 'right' }] as const) {
+    const e = dropNew(empty, drop)
+    assert.equal(e.root, empty)
+    assert.equal(e.pane, 'e')
+  }
+})
+
+test('a session started in a new-session tab takes that tab\'s place', () => {
+  const d = '@draft:x1'
+  const root = pane('p', ['a', d, 'b'], d)
+  assert.deepEqual(tabsOf(fillDraft(root, 'p', d, 'n'), 'p'), { tabs: ['a', 'n', 'b'], session: 'n' })
+  // The user went to another tab while it started: the tab is replaced where it is, and the active tab stays.
+  assert.deepEqual(tabsOf(fillDraft(pane('p', ['a', d, 'b'], 'b'), 'p', d, 'n'), 'p'), { tabs: ['a', 'n', 'b'], session: 'b' })
+  // The tab was moved to another pane meanwhile: the session goes there.
+  const moved = row(pane('l', ['a'], 'a'), pane('r', ['x', d], d))
+  const m = fillDraft(moved, 'l', d, 'n')
+  assert.deepEqual(tabsOf(m, 'r'), { tabs: ['x', 'n'], session: 'n' })
+  assert.deepEqual(tabsOf(m, 'l').tabs, ['a'])
+  // The tab was closed meanwhile: a new tab in the pane it was started from.
+  assert.deepEqual(tabsOf(fillDraft(pane('p', ['a'], 'a'), 'p', d, 'n'), 'p'), { tabs: ['a', 'n'], session: 'n' })
+})
+
+test('a running session picked in a new-session tab moves there, out of its old pane', () => {
+  const d = '@draft:x1'
+  const root = row(pane('l', ['a', d], d), pane('r', ['x', 'y'], 'x'))
+  const r = fillDraft(root, 'l', d, 'y')
+  assert.deepEqual(tabsOf(r, 'l'), { tabs: ['a', 'y'], session: 'y' })
+  assert.deepEqual(tabsOf(r, 'r').tabs, ['x'])
+  // One of the pane's own tabs: the new-session tab goes away and that tab comes forward.
+  assert.deepEqual(tabsOf(fillDraft(pane('p', ['a', d, 'b'], d), 'p', d, 'b'), 'p'), { tabs: ['a', 'b'], session: 'b' })
+})
+
+test('a pane with a new-session tab still takes sessions, and the tab is no extension tab', () => {
+  const d = '@draft:x1'
+  const root = row(pane('board', ['@board'], '@board'), pane('s', ['a', d], d))
+  const r = open(root, 'n', 'board')
+  assert.equal(r.pane, 's')
+  assert.deepEqual(tabsOf(r.root, 's').tabs, ['a', d, 'n'])
+  assert.equal(isExtTab(d), false)
 })
