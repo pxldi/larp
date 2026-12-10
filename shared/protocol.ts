@@ -281,7 +281,10 @@ export type TranscriptItem =
       model: string | null
       description: string
       background: boolean
+      /** Not at work any more: its meta says it finished, or it was stopped. */
       finished: boolean
+      /** It was stopped (TaskStop, Esc) and did not finish its work. Claude Code marks no such end in the meta. */
+      stopped?: boolean
       /** Tool calls so far, and the latest one in words ("Reading stock.ts"; see activity() in shared/tool-phrases.mts). */
       tools: number
       last: string | null

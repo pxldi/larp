@@ -1,0 +1,1 @@
+{"agentType": "general-purpose", "description": "Shop audit", "toolUseId": "toolu_main_parent", "spawnDepth": 1, "requestShape": "background", "model": "claude-demo", "finished": true}
