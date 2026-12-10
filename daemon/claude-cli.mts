@@ -10,6 +10,7 @@ import { hookItems } from '../shared/tasks.mts'
 import type { AgentCli, Role } from './agent-cli.mts'
 import { agentFile, agentTails, followAgents, runningAgents } from './agents.mts'
 import { STATE } from './state.mts'
+import { VOICE_SETTINGS } from './voice.mts'
 import { claudeParser, lastReply, transcriptPath } from './transcript.mts'
 
 /** The daemon options Claude Code sessions start with (read at every start, so a config change applies). */
@@ -96,7 +97,8 @@ async function settings(s: Session, o: ClaudeOptions, role?: Role | null): Promi
   // The crew's notes folder goes in as a workspace folder here, not with --add-dir: Claude Code asks about every
   // --add-dir folder it has not seen in that session, and the dialog's default answer "No, exit" ends the process.
   const dirs = role?.addDirs.length ? { permissions: { additionalDirectories: role.addDirs } } : {}
-  await writeFile(path, JSON.stringify({ hooks, statusLine, ...compact, ...dirs }))
+  // Dictation from the chat view drives Claude Code's voice mode (see voice.mts).
+  await writeFile(path, JSON.stringify({ hooks, statusLine, ...compact, ...dirs, voice: VOICE_SETTINGS }))
   return path
 }
 

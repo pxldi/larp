@@ -344,6 +344,15 @@ export async function runDaemon(): Promise<void> {
         sessions.say(s, b.text)
         return send(res, 200, {})
       }
+      if (parts[2] === 'voice' && req.method === 'POST') {
+        const b = await body(req)
+        if (b.action !== 'start' && b.action !== 'stop' && b.action !== 'cancel') return send(res, 400, { error: 'action is start, stop or cancel' })
+        try {
+          return send(res, 200, await sessions.voice(s, b.action))
+        } catch (e) {
+          return send(res, 409, { error: (e as Error).message })
+        }
+      }
       if (parts[2] === 'archive-helpers' && req.method === 'POST') return send(res, 200, sessions.archiveFinished(s))
       // Orchestrator tools. The MCP server names its session in x-larp-caller; a call without it comes from
       // the app, which acts for the user.

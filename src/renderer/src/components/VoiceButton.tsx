@@ -1,0 +1,159 @@
+// The composer's microphone: on, Claude Code's voice mode records (the daemon holds Space for it); off, the
+// words go into the composer at the cursor. Esc while it records drops them. What Claude Code shows on the
+// row above its prompt box tells how far it is (see shared/voice.mts).
+import { Hint } from "@/components/ui/tooltip";
+import { onDraw, screen } from "@/lib/terms";
+import { Loader2, Mic } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { insertAt, readVoice } from "../../../../shared/voice.mts";
+
+type Phase = "off" | "starting" | "listening" | "finishing";
+
+/** Claude Code shows "listening…" about 0.6 s after Space starts repeating, up to 2 s more without a network. */
+const START_MS = 4000;
+
+export function VoiceButton({
+  id,
+  disabled,
+  input,
+  setText,
+}: {
+  id: string;
+  /** A dialog takes Claude Code's prompt box: Space would answer it. */
+  disabled: boolean;
+  input: React.RefObject<HTMLTextAreaElement | null>;
+  setText: (text: string) => void;
+}) {
+  const onText = (t: string): void => {
+    const el = input.current;
+    if (!el) return;
+    const r = insertAt(el.value, el.selectionStart, el.selectionEnd, t);
+    setText(r.value);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(r.caret, r.caret);
+    });
+  };
+  const [phase, setPhase] = useState<Phase>("off");
+  const [words, setWords] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const phaseRef = useRef<Phase>("off");
+  // finish() runs from screen and key listeners made earlier: they must reach the composer as it is now.
+  const textRef = useRef(onText);
+  textRef.current = onText;
+  const set = (p: Phase): void => {
+    phaseRef.current = p;
+    setPhase(p);
+  };
+
+  const finish = async (keep: boolean): Promise<void> => {
+    if (phaseRef.current === "off" || phaseRef.current === "finishing") return;
+    set("finishing");
+    try {
+      const r = await window.larp.voice(id, keep ? "stop" : "cancel");
+      if (keep && r.text) textRef.current(r.text);
+      if (keep && r.text === null) setError("Could not read the words from Claude Code");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setWords("");
+    set("off");
+  };
+
+  const begin = async (): Promise<void> => {
+    setError(null);
+    setWords("");
+    const before = readVoice(screen(id)).note;
+    set("starting");
+    try {
+      await window.larp.voice(id, "start");
+    } catch (e) {
+      setError((e as Error).message);
+      set("off");
+      return;
+    }
+    // Claude Code may refuse (no microphone, not signed in to claude.ai): it says so on that row.
+    window.setTimeout(() => {
+      if (phaseRef.current !== "starting") return;
+      const note = readVoice(screen(id)).note;
+      setError(note && note !== before ? note : "Claude Code did not start recording");
+      void finish(false);
+    }, START_MS);
+  };
+
+  // Follow Claude Code's screen while on: the words so far, and an end it decided itself (its 10 minute cap,
+  // a lost microphone). Then the words go in as if the button went off.
+  useEffect(() => {
+    if (phase !== "starting" && phase !== "listening") return;
+    const read = (): void => {
+      const v = readVoice(screen(id));
+      if (v.state === "listening") {
+        if (phaseRef.current === "starting") set("listening");
+        setWords(v.words ?? "");
+      } else if (phaseRef.current === "listening") void finish(true);
+    };
+    read();
+    return onDraw(id, read);
+  }, [id, phase]);
+
+  // Esc drops the words; it goes no further, so it does not stop Claude's turn.
+  useEffect(() => {
+    if (phase !== "starting" && phase !== "listening") return;
+    const esc = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      void finish(false);
+    };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [phase]);
+
+  // A session that goes away while recording: the daemon lets go when its process ends.
+  useEffect(() => () => void (phaseRef.current !== "off" && window.larp.voice(id, "cancel").catch(() => {})), [id]);
+
+  useEffect(() => {
+    if (!error) return;
+    const t = window.setTimeout(() => setError(null), 6000);
+    return () => clearTimeout(t);
+  }, [error]);
+
+  const on = phase === "starting" || phase === "listening";
+  const label = on ? "Stop dictation (Esc drops the words)" : phase === "finishing" ? "Reading the words …" : "Dictate";
+  return (
+    <div className="relative">
+      {(on || error) && (
+        <div
+          className={[
+            "pointer-events-none absolute right-0 bottom-full mb-2 max-w-[420px] truncate rounded-lg border px-2.5 py-1 text-[12px] shadow-[var(--shadow-lift)]",
+            error ? "border-destructive/50 bg-surface text-fg-2" : "border-line bg-surface text-fg-2",
+          ].join(" ")}
+          style={{ direction: words && !error ? "rtl" : undefined }}
+        >
+          {/* The end of a long text is the part that moves: cut at the start. */}
+          <bdi>{error ?? (phase === "starting" ? "Starting …" : words || "Listening …")}</bdi>
+        </div>
+      )}
+      <Hint label={label}>
+        <button
+          onClick={() => (on ? void finish(true) : phase === "off" && void begin())}
+          disabled={(disabled && !on) || phase === "finishing"}
+          aria-label={label}
+          aria-pressed={on}
+          className={[
+            "grid size-8 place-items-center rounded-xl transition-colors disabled:opacity-40",
+            on
+              ? "bg-destructive text-white"
+              : "text-fg-3 hover:bg-surface hover:text-fg",
+          ].join(" ")}
+        >
+          {phase === "finishing" ? (
+            <Loader2 size={14} className="animate-spin" />
+          ) : (
+            <Mic size={15} className={phase === "listening" ? "animate-pulse" : undefined} />
+          )}
+        </button>
+      </Hint>
+    </div>
+  );
+}

@@ -21,6 +21,7 @@ import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/sel
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
 import { type AgentCalls, callDetail, matchCall } from '../shared/pending.mts'
 import { deadline, type Prompt, promptDetail } from '../shared/screen.mts'
+import { Dictation, voiceEnv, writeVoiceEditor } from './voice.mts'
 import {
   type Approval,
   askNote,
@@ -225,6 +226,7 @@ function title(prompt: string): string {
 export class Sessions {
   private all: Session[] = []
   private live = new Map<string, Live>()
+  private dictations = new Map<string, Dictation>()
   private opts: Options
   private emit: (e: DaemonEvent) => void
   /** Shutting down: sessions end because of us, so they stay marked running and resume on the next start. */
@@ -714,7 +716,11 @@ export class Sessions {
   }
 
   private spawn(s: Session, l: Launch, cols = 120, rows = 34): void {
-    const p = pty.spawn(l.command, l.args, { name: 'xterm-256color', cols, rows, cwd: s.dir, env: sessionEnv(process.env, l.env, s) })
+    const cli = this.cli(s)
+    // A claude session gets the editor that hands a dictated prompt to the chat view (see voice.mts).
+    const voice = cli.kind === 'claude' ? voiceEnv(s.id, process.env) : {}
+    if (cli.kind === 'claude') void writeVoiceEditor()
+    const p = pty.spawn(l.command, l.args, { name: 'xterm-256color', cols, rows, cwd: s.dir, env: { ...sessionEnv(process.env, l.env, s), ...voice } })
     // A little scrollback, so an exit keeps the lines above the last screen (see exitLines).
     const term = new headless.Terminal({ cols, rows, scrollback: 100, allowProposedApi: true })
     const sig: Signals = { state: null, pending: false, osc: null, prompt: false, children: 0, started: !!s.agentId }
@@ -722,7 +728,6 @@ export class Sessions {
     const live: Live = { pty: p, buffer: '', listeners: new Set(), term, since, sig, children: new Set(), ...this.followTasks(s, since) }
     this.live.set(s.id, live)
     // agy says through OSC 9 that a tool waits for confirmation or that its turn is over.
-    const cli = this.cli(s)
     if (cli.osc)
       term.parser.registerOscHandler(9, (text) => {
         const osc = cli.osc!(text)
@@ -739,6 +744,8 @@ export class Sessions {
     })
     p.onExit(({ exitCode, signal }) => {
       clearTimeout(live.check)
+      this.dictations.get(s.id)?.release()
+      this.dictations.delete(s.id)
       live.unfollow()
       if (this.live.get(s.id) === live) this.live.delete(s.id)
       s.ask = null
@@ -1524,6 +1531,38 @@ export class Sessions {
   input(s: Session, d: string): void {
     if (sends(d)) this.cancelSelfArchive(s)
     this.live.get(s.id)?.pty.write(d)
+  }
+
+  /**
+   * Dictation from the chat view: `start` holds Space in Claude Code's voice mode, `stop` lets go and returns
+   * the words (taken out of Claude Code's prompt box), `cancel` lets go and drops them.
+   */
+  async voice(s: Session, action: 'start' | 'stop' | 'cancel'): Promise<{ text: string | null }> {
+    const live = this.live.get(s.id)
+    if (!live) throw new Error('session is not running')
+    if (this.cli(s).kind !== 'claude') throw new Error('dictation needs a Claude Code session')
+    let d = this.dictations.get(s.id)
+    if (action === 'start') {
+      if (!d) {
+        const b = live.term.buffer
+        d = new Dictation(s.id, {
+          write: (x) => live.pty.write(x),
+          screen: () => Array.from({ length: live.term.rows }, (_, y) => b.active.getLine(b.active.viewportY + y)?.translateToString(true) ?? '')
+        })
+        this.dictations.set(s.id, d)
+      }
+      try {
+        d.start()
+      } catch (e) {
+        if (!d.on) this.dictations.delete(s.id)
+        throw e
+      }
+      return { text: null }
+    }
+    if (!d) return { text: null }
+    this.dictations.delete(s.id)
+    const text = await d.finish()
+    return { text: action === 'stop' ? text : null }
   }
 
   /** A message typed in and sent, as if at the prompt (multi-line text goes in as a paste). */
