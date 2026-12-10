@@ -1,6 +1,7 @@
 import { Hint } from "@/components/ui/tooltip";
 import { getPref, sendKey, sendKeys, usePref } from "@/lib/prefs";
-import { layoutTransition } from "@/lib/zen.mts";
+import { actedWithin, layoutTransition } from "@/lib/zen.mts";
+import { dockInstant } from "@/lib/sidedock.mts";
 import {
   ArrowUp,
   Check,
@@ -24,6 +25,8 @@ import {
   PanelRight,
   PanelLeft,
   Plus,
+  SquareArrowOutDownLeft,
+  SquareArrowOutUpRight,
 } from "lucide-react";
 import { memo, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -335,6 +338,15 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
   const defaults = useSideDefaults();
   const popped = !!s && a.isPopped(s.id);
   const docked = !!s && !!side?.open && !popped;
+  // The panel slides only when it opens or closes on the session the pane already shows.
+  const zen = usePref("zen");
+  const was = useRef(s?.id);
+  const instant = dockInstant({ was: was.current, now: s?.id, popped, zen, acted: actedWithin(performance.now()) });
+  useEffect(() => {
+    was.current = s?.id;
+  });
+  // The pane of a popped-out panel has the button that puts it back next to its chat.
+  const sideOf = tool && isSideTab(tool) ? a.sessions[ownerOf(tool)] : undefined;
   // What this pane's content opens (a helper from its lead, a session from the office) is a tab opened from
   // the current one. The same object for the pane's life: its other fields read App's latest actions when used.
   const paneId = useLatest({ id: pane.id });
@@ -427,6 +439,17 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
               : "opacity-0 group-hover/pane:opacity-100 focus-within:opacity-100",
           ].join(" ")}
         >
+          {/* Pop-out sits left of the panel's toggle, and only while the panel is open beside the chat. */}
+          {s && docked && (
+            <Icon label="Pop out the side panel into its own pane" onClick={() => a.popOut(s.id)}>
+              <SquareArrowOutUpRight size={12} />
+            </Icon>
+          )}
+          {sideOf && (
+            <Icon label="Put the side panel back next to the chat" onClick={() => a.popIn(sideOf.id)}>
+              <SquareArrowOutDownLeft size={12} />
+            </Icon>
+          )}
           {s && (
             <Icon
               label={docked ? "Close side panel" : popped ? "Show side panel" : "Side panel"}
@@ -469,10 +492,13 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
         </div>
       </header>
       <TicketDropHint pane={pane} s={s} />
-      <div className="flex min-h-0 flex-1">
-      {docked && s && side && defaults.side === "left" && (
-        <DockedPanel s={s} state={side} ctx={ctx} side="left" onPop={() => a.popOut(s.id)} />
-      )}
+      {/* Positioned: a closing panel leaves the layout at once and slides out over the chat from here. */}
+      <div className="relative flex min-h-0 flex-1">
+      <AnimatePresence initial={false} mode="popLayout" custom={instant}>
+        {docked && s && side && defaults.side === "left" && (
+          <DockedPanel key="dock" s={s} state={side} ctx={ctx} side="left" instant={instant} />
+        )}
+      </AnimatePresence>
       {/* Its own container, so the chat's container queries measure the chat, not chat plus panel. */}
       <div className="@container/pane relative min-h-0 min-w-0 flex-1">
         {!tool && !s && (
@@ -502,9 +528,11 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
           );
         })}
       </div>
-      {docked && s && side && defaults.side === "right" && (
-        <DockedPanel s={s} state={side} ctx={ctx} side="right" onPop={() => a.popOut(s.id)} />
-      )}
+      <AnimatePresence initial={false} mode="popLayout" custom={instant}>
+        {docked && s && side && defaults.side === "right" && (
+          <DockedPanel key="dock" s={s} state={side} ctx={ctx} side="right" instant={instant} />
+        )}
+      </AnimatePresence>
       </div>
     </section>
   );
@@ -683,7 +711,7 @@ const ToolBody = memo(
           {isDraftTab(tool) ? (
             a.online === false ? <DaemonDown /> : <QuickStart paneId={paneId} draft={tool} big={false} a={a} />
           ) : sideOwner ? (
-            <PoppedPanel s={sideOwner} ctx={{ sessions: a.sessions, show: a.show, paneTerminal: false }} onPopIn={() => a.popIn(sideOwner.id)} />
+            <PoppedPanel s={sideOwner} ctx={{ sessions: a.sessions, show: a.show, paneTerminal: false }} />
           ) : isSideTab(tool) ? (
             <div className="grid h-full place-items-center text-[12.5px] text-fg-3">That session is gone.</div>
           ) : isAgentTab(tool) ? (
@@ -719,12 +747,17 @@ const ToolBody = memo(
   sameBody,
 );
 
-/** Room for the pane's buttons: maximize and close, plus the side panel, crew and chat view buttons its tabs bring. */
+/**
+ * Room for the pane's buttons: maximize and close, plus the side panel, crew and chat view buttons its tabs bring.
+ * A session tab needs the side panel's toggle and its pop-out. The pop-out shows only while the panel is open, but
+ * its place is kept, so opening the panel does not resize the tabs. A popped-out panel's tab needs the button
+ * that puts it back.
+ */
 function toolsWidth(pane: Pane, a: PaneActions, view: View): number {
   const sessions = pane.tabs.map((t) => a.sessions[t]).filter(Boolean);
   const n =
     2 +
-    (sessions.length ? 1 : 0) +
+    (sessions.length ? 2 : pane.tabs.some(isSideTab) ? 1 : 0) +
     (sessions.some((x) => x.kind === "orchestrator") ? 1 : 0) +
     (sessions.length && view === "terminal" ? 1 : 0);
   // size-6 buttons, gap-0.5 between them, pl-1 before them.
@@ -869,7 +902,7 @@ function PromptCard({
                 className={[
                   "grid size-3.5 shrink-0 translate-y-[2px] place-items-center rounded-[4px] border text-[10px]",
                   c.checked
-                    ? "border-brand bg-brand text-white"
+                    ? "border-brand bg-brand text-on-brand"
                     : "border-line-strong",
                 ].join(" ")}
               >
@@ -2181,7 +2214,7 @@ function Tab({
             </span>
           )}
           {badge > 0 && (
-            <span data-zen-hide className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
+            <span data-zen-hide className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand">
               {badge}
             </span>
           )}

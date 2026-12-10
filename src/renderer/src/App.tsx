@@ -510,6 +510,19 @@ export function App() {
     )
   }, [])
 
+  // Under System the window follows the desktop when it switches between light and dark, so a colour scheme
+  // switches its variant (or falls back to LARP's light palette) along with it.
+  useEffect(() => {
+    if (theme !== 'system') return
+    const mq = matchMedia('(prefers-color-scheme: dark)')
+    const follow = (): void => {
+      document.documentElement.classList.toggle('dark', mq.matches)
+      retheme()
+    }
+    mq.addEventListener('change', follow)
+    return () => mq.removeEventListener('change', follow)
+  }, [theme])
+
   const title = (s: Session): string | null => (s.key ? (tickets.tickets[s.key]?.summary ?? null) : null)
   const showBeside = (id: string, side: L.Side): void => {
     const root = layoutRef.current
@@ -968,6 +981,19 @@ export function App() {
   // Remote Control for the focused session: the palette is the one place that opens it.
   const focusedSession = list.find((x) => x.id === focusedTab) ?? null
   const remote = focusedSession && FEATURES[agentOf(focusedSession)].remoteControl ? remoteOf(focusedSession.id) : null
+  // The session whose side panel the palette opens, closes or pops out: the focused one, or the owner of a
+  // popped-out panel in the focused pane (as for the side panel keys).
+  const sideOwner = focusedTab && L.isSideTab(focusedTab) ? L.ownerOf(focusedTab) : (focusedSession?.id ?? null)
+  const sidePanel =
+    sideOwner && sessions[sideOwner]
+      ? {
+          popped: !!L.paneOf(layout, L.sideTab(sideOwner)),
+          open: SidePanel.getSide(sideOwner).open,
+          toggle: () => SidePanel.togglePanel(sideOwner),
+          popOut: () => actions.popOut(sideOwner),
+          popIn: () => actions.popIn(sideOwner)
+        }
+      : null
 
   return (
     <TicketContext.Provider value={tickets}>
@@ -1143,6 +1169,7 @@ export function App() {
         onEndSession={(s) => endSession(s)}
         onResume={(id) => actions.resume(id)}
         onSideView={(v) => focusedSession && SidePanel.showTab(focusedSession.id, v)}
+        sidePanel={sidePanel}
         onToggleView={() => {
           const p = focused && L.findPane(layoutRef.current, focused)
           if (p) setLayout((l) => L.setView(l, p.id, (p.view ?? getPref('pane.view')) === 'chat' ? 'terminal' : 'chat'))
@@ -1298,7 +1325,7 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
             <>
               <span className="text-[12.5px] font-medium">{it.label}</span>
               {it.badge > 0 && (
-                <span data-zen-hide className="ml-auto grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
+                <span data-zen-hide className="ml-auto grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand">
                   {it.badge}
                 </span>
               )}
