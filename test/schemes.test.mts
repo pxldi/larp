@@ -114,6 +114,6 @@ test('the schemes stylesheet gives every --s- value styles.css reads, and none f
   // Tokens derived in styles.css or kept from the mode have no --s- value to drift from.
   for (const t of [...FROM_ACCENT, ...FROM_MODE]) assert.ok(!wanted.has(t), `--s-${t} should not be read`)
   // The intro and the setup keep LARP's own colours.
-  assert.match(css, /:root\[data-scheme\] \[data-arrival\]\{--bg:#f6f6f7;/)
-  assert.match(css, /:root\.dark\[data-scheme\] \[data-arrival\]\{--bg:#0c0d0f;/)
+  assert.match(css, /:where\(:root\[data-scheme\]\) \[data-arrival\]\{--bg:#f6f6f7;/)
+  assert.match(css, /:where\(:root\.dark\[data-scheme\]\) \[data-arrival\]\{--bg:#0c0d0f;/)
 })

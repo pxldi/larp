@@ -133,7 +133,7 @@ html:root[data-scheme] .office {
   --color-on-brand: var(--on-accent);
 }
 /* Zen turns the accent into the text colour (on body), so text on an accent fill takes the background's. */
-:root[data-zen] body {
+:root[data-zen] :is(body, [data-arrival]) {
   --on-accent: var(--bg);
 }
 
@@ -1414,8 +1414,9 @@ body.dragging-tab * {
   --zen-bad-text: var(--bad-text);
 }
 /* Set on body: a value declared there wins over the one body inherits from :root, whichever theme or scheme
-   set it and with whatever specificity. The greys are mixed from that theme's own text and background. */
-:root[data-zen] body {
+   set it and with whatever specificity. The greys are mixed from that theme's own text and background.
+   The intro and the setup ([data-arrival]) re-declare LARP's tokens under a colour scheme, so zen is set there too. */
+:root[data-zen] :is(body, [data-arrival]) {
   --zen-grey: color-mix(in oklab, var(--text) 45%, var(--bg));
   --accent: var(--text);
   --accent-soft: color-mix(in oklab, var(--text) 9%, transparent);

@@ -685,7 +685,7 @@ export const SCHEMES: Scheme[] = [
       blue: '#61afef',
       code: ['#c678dd', '#98c379', '#d19a66', '#61afef', '#e5c07b', '#56b6c2'],
       ansi: '#2c323c #e06c75 #98c379 #e5c07b #61afef #c678dd #56b6c2 #5c6370 #3e4452 #e06c75 #98c379 #e5c07b #61afef #c678dd #56b6c2 #abb2bf',
-      cursor: '#5c6370',
+      cursor: '#528bff', // the editor's cursor (Atom's syntax accent); the port's #5c6370 reads at 2.3:1
       selection: '#3e4452'
     })
   }
@@ -731,7 +731,8 @@ export function schemeCss(): string {
     }
   }
   const pin = (t: Record<Token, string>): [string, string][] => TOKENS.map((k) => [`--${k}`, t[k]])
-  out.push(block(':root[data-scheme] [data-arrival]', pin(LARP_LIGHT)))
-  out.push(block(':root.dark[data-scheme] [data-arrival]', pin(LARP_DARK)))
+  // Kept at the specificity of one attribute, so zen's block in styles.css still applies to these screens.
+  out.push(block(':where(:root[data-scheme]) [data-arrival]', pin(LARP_LIGHT)))
+  out.push(block(':where(:root.dark[data-scheme]) [data-arrival]', pin(LARP_DARK)))
   return out.join('\n')
 }
