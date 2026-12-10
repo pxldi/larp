@@ -87,6 +87,23 @@ export function shortcutGroups(send: Keys): ShortcutGroup[] {
       ]
     },
     {
+      title: 'Changes',
+      text: 'In the side panel’s Changes, while it steps through commits.',
+      items: [
+        { label: 'Earlier commit', keys: [['←']] },
+        { label: 'Later commit', keys: [['→']] }
+      ]
+    },
+    {
+      title: 'Pipeline log',
+      text: 'In the search box of a job’s log.',
+      items: [
+        { label: 'Next match', keys: [['Enter']] },
+        { label: 'Previous match', keys: [['Shift', 'Enter']] },
+        { label: 'Clear the search', keys: [['Esc']] }
+      ]
+    },
+    {
       title: 'Side panel browser',
       text: 'While a page has the keyboard.',
       items: [

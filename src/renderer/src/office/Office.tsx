@@ -184,7 +184,7 @@ const Desk = memo(function Desk({
   return (
     <>
       {follow && <Follow id={s.id} lead={leads ? s.id : null} all={all} walker={walker} onTool={setTool} />}
-      <Hint label={label} side="top" delay={250}>
+      <Hint label={label} side="top">
         <button
           ref={(el) => walker.desk(s.id, el)}
           type="button"

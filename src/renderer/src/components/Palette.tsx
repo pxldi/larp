@@ -1,4 +1,3 @@
-import { Hint } from '@/components/ui/tooltip'
 import { Columns2, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, PanelRight, Play, Plus, Power, Rows2, Settings, Smartphone, SquareArrowOutDownLeft, SquareArrowOutUpRight, SquareTerminal, Sun, Trash2, X } from 'lucide-react'
 import { KEYS, keyText } from '@/lib/shortcuts'
 import { useEffect, useState } from 'react'
@@ -122,7 +121,6 @@ export function Palette(p: PaletteProps) {
               </span>
               <span className="min-w-0 shrink-[3] truncate text-fg-3">{p.title(s) ?? base(s.dir)}</span>
               <span className="ml-auto flex gap-0.5 opacity-0 group-data-[selected=true]:opacity-100">
-                <Hint label="Open on the right">
                 <button
                   aria-label="Open on the right"
                   onClick={(e) => {
@@ -133,8 +131,6 @@ export function Palette(p: PaletteProps) {
                 >
                   <Columns2 className="size-3" />
                 </button>
-                </Hint>
-                <Hint label="Open below">
                 <button
                   aria-label="Open below"
                   onClick={(e) => {
@@ -145,7 +141,6 @@ export function Palette(p: PaletteProps) {
                 >
                   <Rows2 className="size-3" />
                 </button>
-                </Hint>
               </span>
             </CommandItem>
           ))}

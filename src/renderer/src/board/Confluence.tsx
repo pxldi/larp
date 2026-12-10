@@ -149,7 +149,7 @@ export function ConfluencePage({ url, site, tracker }: { url: string; site: stri
                   (page.author.avatar ? (
                     <img src={page.author.avatar} alt="" className="size-5 rounded-full" />
                   ) : (
-                    <UserAvatar name={page.author.name} size={20} />
+                    <UserAvatar name={page.author.name} size={20} hint={false} />
                   ))}
                 {page.author && <span className="text-fg-2">{page.author.name}</span>}
                 {page.updated && <span>· last changed {ago(page.updated)}</span>}

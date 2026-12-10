@@ -92,7 +92,8 @@ function JiraImg({
   round
 }: {
   url: string | null | undefined
-  title: string
+  /** The tooltip; null where the name or level is written beside the icon. */
+  title: string | null
   size: number
   round?: boolean
 }) {
@@ -134,19 +135,23 @@ const PRIO: Record<string, number> = { highest: 4, urgent: 4, high: 3, medium: 2
 export function PriorityIcon({
   priority,
   url,
-  size = 14
+  size = 14,
+  hint = true
 }: {
   priority: string | null
   url?: string | null
   size?: number
+  /** false where the priority is written beside the icon. */
+  hint?: boolean
 }) {
   const icons = useContext(IconContext)
   if (!priority) return null
-  if (url && icons[url]) return <JiraImg url={url} title={priority} size={size} />
+  const tip = hint ? priority : null
+  if (url && icons[url]) return <JiraImg url={url} title={tip} size={size} />
   const level = PRIO[priority.toLowerCase()] ?? 2
   if (level === 4)
     return (
-      <Hint label={priority}>
+      <Hint label={tip}>
       <span data-zen-grey className="inline-flex">
         <svg width={size} height={size} viewBox="0 0 14 14">
           <rect x="1" y="1" width="12" height="12" rx="3" fill="#f2683c" />
@@ -157,7 +162,7 @@ export function PriorityIcon({
       </Hint>
     )
   return (
-    <Hint label={priority}>
+    <Hint label={tip}>
     <span className="inline-flex">
       <svg width={size} height={size} viewBox="0 0 14 14">
         {[0, 1, 2].map((i) => (
@@ -184,12 +189,12 @@ export function epicColor(key: string): string {
   return `oklch(0.68 0.14 ${(h * 47) % 360})`
 }
 
-/** Jira avatar, or a coloured initial. */
-export function UserAvatar({ name, url, size = 20 }: { name: string; url?: string | null; size?: number }) {
+/** Jira avatar, or a coloured initial. `hint` false where the name is written beside it. */
+export function UserAvatar({ name, url, size = 20, hint = true }: { name: string; url?: string | null; size?: number; hint?: boolean }) {
   const icons = useContext(IconContext)
-  if (url && icons[url]) return <JiraImg url={url} title={name} size={size} round />
+  if (url && icons[url]) return <JiraImg url={url} title={hint ? name : null} size={size} round />
   return (
-    <Hint label={name}>
+    <Hint label={hint ? name : null}>
     <span
       data-zen-grey
       className="grid shrink-0 place-items-center rounded-full font-semibold text-white"

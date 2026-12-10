@@ -118,7 +118,7 @@ export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx
                   on ? 'bg-surface-2 text-fg' : 'text-fg-3 hover:bg-surface-2 hover:text-fg-2'
                 ].join(' ')}
               >
-                <Hint label={t.label} keys={t.keys}>
+                <Hint label={t.label} cut>
                 <button
                   // Files again while it shows a file goes back to the tree.
                   onClick={() => setSide(s.id, (c) => (c.tab === id && id === 'files' ? { tree: true } : { tab: id }))}

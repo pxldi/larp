@@ -164,11 +164,9 @@ export const CardView = memo(function CardView({
             <PriorityIcon priority={issue.priority} url={issue.priorityIcon} size={14} />
           )}
           {show.assignee && issue.assignee && (
-            <Hint label={issue.mine ? `${issue.assignee} (you)` : issue.assignee}>
-              <span className="inline-flex">
-                <UserAvatar name={issue.assignee} url={issue.avatar} size={16} />
-              </span>
-            </Hint>
+            <span className="inline-flex">
+              <UserAvatar name={issue.assignee} url={issue.avatar} size={16} />
+            </span>
           )}
         </span>
       </div>
@@ -178,7 +176,7 @@ export const CardView = memo(function CardView({
       {(parent || labels.length > 0 || progress || checklist || reviewOpen > 0) && (
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           {parent && issue.subtask && (
-            <Hint label={`Sub-task of ${parent.key} · ${parent.summary}`}>
+            <Hint label={`${parent.key} · ${parent.summary}`} cut>
             <span
               className="inline-flex max-w-full items-center gap-1 rounded-full border border-line px-2 py-[1px] text-[11px] text-fg-2"
             >
@@ -189,7 +187,7 @@ export const CardView = memo(function CardView({
             </Hint>
           )}
           {parent && !issue.subtask && (
-            <Hint label={`${parent.key} · ${parent.summary}`}>
+            <Hint label={`${parent.key} · ${parent.summary}`} cut>
             <span
               className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line px-2 py-[1px] text-[11px] text-fg-2"
             >
@@ -199,7 +197,6 @@ export const CardView = memo(function CardView({
             </Hint>
           )}
           {reviewOpen > 0 && agents && (
-            <Hint label="Open code review comments in this ticket's sessions · open in LARP">
               <span
                 role="button"
                 data-review-badge={reviewOpen}
@@ -213,7 +210,6 @@ export const CardView = memo(function CardView({
                 <MessageSquareCode size={11} className="shrink-0" />
                 Review: {reviewOpen} open
               </span>
-            </Hint>
           )}
           {labels.map((l) => (
             <span key={l} className="rounded-full border border-line px-2 py-[1px] text-[11px] text-fg-3">
@@ -221,7 +217,6 @@ export const CardView = memo(function CardView({
             </span>
           ))}
           {checklist && (
-            <Hint label={`${checklist.done} of ${checklist.total} checklist items done`}>
             <span
               className={[
                 'inline-flex items-center gap-1 text-[11px] font-medium tabular-nums',
@@ -232,17 +227,14 @@ export const CardView = memo(function CardView({
               <ListChecks size={12} />
               {checklist.done}/{checklist.total}
             </span>
-            </Hint>
           )}
           {progress && (
-            <Hint label={`${progress.done} of ${progress.total} sub-tasks done`}>
             <span
               className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium tabular-nums text-fg-3"
             >
               <ProgressPie done={progress.done} total={progress.total} />
               {progress.done}/{progress.total}
             </span>
-            </Hint>
           )}
         </div>
       )}

@@ -117,7 +117,7 @@ export function CommentEditor({
           data-comment-save
           disabled={!body.trim()}
           onClick={save}
-          className="h-7 rounded-md bg-brand px-2.5 text-[12px] font-medium text-white transition-opacity disabled:opacity-40"
+          className="h-7 rounded-md bg-brand px-2.5 text-[12px] font-medium text-on-brand transition-opacity disabled:opacity-40"
         >
           {reply ? 'Reply' : initial ? 'Save' : 'Comment'}
         </button>
@@ -215,7 +215,6 @@ function Replies({ review, replies }: { review: Review; replies: ReviewReply[] }
               <span>{ago(new Date(r.at).toISOString())}</span>
             </Hint>
             {r.commit && (
-              <Hint label={`Open commit ${r.commit.slice(0, 12)} in Changes`}>
                 <button
                   data-reply-commit={r.commit}
                   onClick={() => void openChanges(review.session, { root: review.root || null, range: { kind: 'commit', a: r.commit! } })}
@@ -223,7 +222,6 @@ function Replies({ review, replies }: { review: Review; replies: ReviewReply[] }
                 >
                   {r.commit.slice(0, review.vcs === 'hg' ? 12 : 7)}
                 </button>
-              </Hint>
             )}
           </div>
           <div className="chat-md review-md mt-0.5">
@@ -453,7 +451,6 @@ export function CommentList({
             </Hint>
           )}
           {onBack && (
-            <Hint label="Back to the range this review was made on">
               <button
                 data-review-back
                 onClick={onBack}
@@ -461,16 +458,13 @@ export function CommentList({
               >
                 <ArrowLeft size={12} /> Review
               </button>
-            </Hint>
           )}
           <DropdownMenu>
-            <Hint label="More">
               <DropdownMenuTrigger asChild>
                 <button data-comment-menu aria-label="More" className="grid size-7 shrink-0 place-items-center rounded-md text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg">
                   <Ellipsis size={13} />
                 </button>
               </DropdownMenuTrigger>
-            </Hint>
             <DropdownMenuContent align="end">
               <DropdownMenuItem
                 data-copy-markdown
@@ -494,7 +488,7 @@ export function CommentList({
               data-send-review
               onClick={send}
               aria-disabled={!ticked.length}
-              className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-brand px-2.5 text-[12px] font-medium text-white transition-opacity aria-disabled:opacity-40"
+              className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-brand px-2.5 text-[12px] font-medium text-on-brand transition-opacity aria-disabled:opacity-40"
             >
               <Send size={12} /> {followUp ? 'Send follow-up' : 'Send review'}
               {ticked.length ? ` (${ticked.length})` : ''}
@@ -554,7 +548,7 @@ export function CommentList({
                         }}
                         className={[
                           'grid size-4 shrink-0 place-items-center rounded border transition-colors',
-                          off.has(c.n) ? 'border-line-strong text-transparent' : 'border-brand bg-brand text-white'
+                          off.has(c.n) ? 'border-line-strong text-transparent' : 'border-brand bg-brand text-on-brand'
                         ].join(' ')}
                       >
                         <Check size={10} strokeWidth={3} />
