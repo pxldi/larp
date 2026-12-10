@@ -9,6 +9,7 @@ import { groupOf, labelOf } from '@/lib/session'
 import type { Group } from '@/lib/status.mts'
 import { reducedMotion, usePref } from '@/lib/prefs'
 import { useTranscript } from '@/lib/transcripts'
+import { useShown } from '@/lib/shown'
 import { currentTool, doing, fit, poseOf, POSE_WORDS, seating, visitsIn, type Pose } from './plan.mts'
 import { BlobFigure, kindOf } from './figure'
 import { Pan } from './pan'
@@ -94,8 +95,9 @@ export function Office({ sessions, online, onOpen }: { sessions: Record<string, 
   )
 }
 
-/** Hidden while the window is hidden or the office is scrolled out of view. */
+/** Hidden while the window is hidden, the office is scrolled out of view, or its tab is one its pane keeps hidden. */
 function useHidden(root: React.RefObject<HTMLDivElement | null>): boolean {
+  const shown = useShown()
   const [doc, setDoc] = useState(document.hidden)
   const [out, setOut] = useState(false)
   useEffect(() => {
@@ -110,7 +112,7 @@ function useHidden(root: React.RefObject<HTMLDivElement | null>): boolean {
     io.observe(el)
     return () => io.disconnect()
   }, [root])
-  return doc || out
+  return doc || out || !shown
 }
 
 const desync = (id: string): string => {
@@ -231,7 +233,14 @@ function Follow({
 
 /** The back wall: windows, a clock that keeps the time on its own, and who is doing what. */
 function Wall({ counts }: { counts: Record<Group, number> }) {
-  const [t] = useState(() => new Date())
+  const [t, setT] = useState(() => new Date())
+  // The hands keep time by running. In a tab kept hidden they stood still, so they start again from the time now.
+  const shown = useShown()
+  const was = useRef(shown)
+  useEffect(() => {
+    if (shown && !was.current) setT(new Date())
+    was.current = shown
+  }, [shown])
   const sec = t.getMinutes() * 60 + t.getSeconds()
   const min = (sec / 3600) * 360
   const hour = (((t.getHours() % 12) * 3600 + sec) / 43200) * 360
@@ -242,8 +251,8 @@ function Wall({ counts }: { counts: Record<Group, number> }) {
         <span className="o-cloud" style={{ left: 40, top: 22, animationDelay: '-19s' }} />
       </div>
       <div className="o-clock" aria-hidden>
-        <span className="o-hand" style={{ height: 8, width: 2.5, '--a': `${hour}deg`, '--t': '43200s' } as React.CSSProperties} />
-        <span className="o-hand" style={{ height: 13, width: 1.5, opacity: 0.8, '--a': `${min}deg`, '--t': '3600s' } as React.CSSProperties} />
+        <span key={`h${t.getTime()}`} className="o-hand" style={{ height: 8, width: 2.5, '--a': `${hour}deg`, '--t': '43200s' } as React.CSSProperties} />
+        <span key={`m${t.getTime()}`} className="o-hand" style={{ height: 13, width: 1.5, opacity: 0.8, '--a': `${min}deg`, '--t': '3600s' } as React.CSSProperties} />
         <span className="absolute top-1/2 left-1/2 size-1 -translate-1/2 rounded-full bg-fg" />
       </div>
       <div className="o-window">

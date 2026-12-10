@@ -752,8 +752,8 @@ body {
   animation: pane-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* A session tab its pane keeps mounted but hidden (Panes.tsx) paints nothing. Running animations in it would still
-   ask for a frame each, so they wait where they are until it shows. */
+/* A tab its pane keeps mounted but hidden, or a pane under a maximized one (Panes.tsx), paints nothing. Running
+   animations in it would still ask for a frame each, so they wait where they are until it shows. */
 [data-tab-hidden],
 [data-tab-hidden] *,
 [data-tab-hidden] *::before,

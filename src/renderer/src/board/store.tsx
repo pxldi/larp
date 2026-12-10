@@ -2,6 +2,7 @@
 // columns with local order, optimistic moves, sub-tasks, unread activity by others, which ticket is in
 // focus, and the sessions per ticket. The stores are chained, so any pane reaches any board; a bare key
 // (chat, a panel, a link) finds its board by prefix. Ported from jiradash's App; the layout is LARP's now.
+import { useShown } from '@/lib/shown'
 import {
   closestCenter,
   type CollisionDetection,
@@ -254,6 +255,18 @@ export interface Boards {
 const BoardsCtx = createContext<Boards | null>(null)
 /** The board of the pane a component is in (TrackerScope). */
 const ScopeCtx = createContext<Board | null>(null)
+
+/**
+ * Inside a tab its pane keeps hidden, the boards hold the value they had when it hid: a new snapshot does not
+ * render a board or ticket nobody sees. It renders with what changed once the tab shows.
+ */
+export function HoldBoards({ children }: { children: ReactNode }) {
+  const shown = useShown()
+  const now = useContext(BoardsCtx)
+  const held = useRef(now)
+  if (shown || !held.current) held.current = now
+  return <BoardsCtx.Provider value={held.current}>{children}</BoardsCtx.Provider>
+}
 
 export function useBoards(): Boards {
   const b = useContext(BoardsCtx)
@@ -540,7 +553,8 @@ function TrackerStore({
       .elementsFromPoint(x, y)
       .map((e) => e.closest<HTMLElement>('[data-pane]'))
       .find((e): e is HTMLElement => !!e)
-    if (!el || el.querySelector('[data-board]')) return null
+    // A board the pane keeps hidden behind another tab does not make it a board pane.
+    if (!el || [...el.querySelectorAll('[data-board]')].some((b) => !b.closest('[data-tab-hidden]'))) return null
     return el.dataset.pane ?? null
   }
   // While a card is dragged: the pane outside the board under the pointer (it shows where the card goes).

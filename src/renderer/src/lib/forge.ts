@@ -1,20 +1,22 @@
 // The Forge panel on the renderer's side: asking main for a session's pull request and pipelines while the panel
 // shows, and the pipeline dots on tabs and board cards. Main says when to ask again (faster while a pipeline
 // runs, slower when the rate limit runs low); nothing is asked while the window is hidden.
+import { useShown } from './shown'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { DotStatus, ForgeJob, ForgeLog, ForgeView } from '../../../../shared/forge.mts'
 import type { Session } from '../../../../shared/protocol'
 import { getPref, onPrefs } from './prefs'
 
-/** Calls `f` once now and then whenever the window becomes visible; returns whether it is visible. */
+/** Whether the window is visible and the tab this sits in is not one its pane keeps hidden. */
 function useVisible(): boolean {
+  const shown = useShown()
   const [v, setV] = useState(() => document.visibilityState === 'visible')
   useEffect(() => {
     const h = (): void => setV(document.visibilityState === 'visible')
     document.addEventListener('visibilitychange', h)
     return () => document.removeEventListener('visibilitychange', h)
   }, [])
-  return v
+  return v && shown
 }
 
 /**
@@ -125,7 +127,10 @@ export function useJobLog(session: string, job: number, again: string): { log: F
 }
 
 /** A clock that ticks every second while `on`. */
-export function useNow(on: boolean): number {
+export function useNow(want: boolean): number {
+  // Not in a tab kept hidden.
+  const shown = useShown()
+  const on = want && shown
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     if (!on) return

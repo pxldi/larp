@@ -201,8 +201,8 @@ test('the Vault tab: one per window, opens where I am, survives the boot prune, 
   assert.deepEqual(panes(prune(solo, (id) => id !== VAULT)).map((p) => p.id), ['a'])
 })
 
-// The session tabs a pane keeps mounted while hidden: the shown one first, then the ones shown before it.
-test('a pane keeps the session tabs shown last, the shown one first, up to the cap', () => {
+// The tabs a pane keeps mounted while hidden: the shown one first, then the ones shown before it.
+test('a pane keeps the tabs shown last, the shown one first, up to the cap', () => {
   const tabs = ['a', 'b', 'c', 'd', 'e', 'f', '@board']
   const all = (): boolean => true
   let kept: string[] = []
@@ -214,11 +214,31 @@ test('a pane keeps the session tabs shown last, the shown one first, up to the c
   // A fourth: the one shown longest ago goes.
   kept = keptTabs(kept, 'd', tabs, 3, all)
   assert.deepEqual(kept, ['d', 'a', 'c'])
-  // A board, a draft or a page is not kept, and keeps what is there.
-  assert.deepEqual(keptTabs(kept, '@board', tabs, 3, all), ['d', 'a', 'c'])
-  assert.deepEqual(keptTabs(kept, '@new:1', [...tabs, '@new:1'], 3, all), ['d', 'a', 'c'])
   // The same list again when nothing changed, so a render does not make a new one.
   assert.equal(keptTabs(kept, 'd', tabs, 3, all), kept)
+})
+
+test('boards, the vault, drafts and pages count against the cap like sessions', () => {
+  const tabs = ['a', 'b', '@board', VAULT, '@draft:x', '@cf:https://wiki.example.com/p']
+  const all = (): boolean => true
+  let kept: string[] = []
+  for (const shown of ['a', '@board', VAULT, 'b']) kept = keptTabs(kept, shown, tabs, 4, all)
+  assert.deepEqual(kept, ['b', VAULT, '@board', 'a'])
+  // A fifth kind pushes out the one shown longest ago, a session here.
+  kept = keptTabs(kept, '@draft:x', tabs, 4, all)
+  assert.deepEqual(kept, ['@draft:x', 'b', VAULT, '@board'])
+  kept = keptTabs(kept, '@cf:https://wiki.example.com/p', tabs, 4, all)
+  assert.deepEqual(kept, ['@cf:https://wiki.example.com/p', '@draft:x', 'b', VAULT])
+})
+
+test('a status or name update of a session does not drop its kept view', () => {
+  // The predicate runs on every render: a session map that changes (new status, new name) still has the tab.
+  const tabs = ['a', 'b', 'c']
+  let kept: string[] = []
+  for (const shown of ['a', 'b', 'c']) kept = keptTabs(kept, shown, tabs, 5, () => true)
+  const before = kept
+  for (let i = 0; i < 10; i++) kept = keptTabs(kept, 'c', tabs, 5, (t) => ({ a: { i }, b: { i }, c: { i } })[t as 'a'] != null)
+  assert.equal(kept, before)
 })
 
 test('closing a tab or losing its session frees its kept view', () => {

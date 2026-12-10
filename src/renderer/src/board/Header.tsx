@@ -3,6 +3,7 @@ import { usePref } from '@/lib/prefs'
 import { Archive, CircleCheckBig, RotateCw } from 'lucide-react'
 import { motion } from 'motion/react'
 import { type ReactNode, useEffect, useState } from 'react'
+import { useShown } from '@/lib/shown'
 import type { Issue, Sprint } from '../../../../shared/board'
 import {
   DropdownMenu,
@@ -116,10 +117,14 @@ export function SprintBar(p: Props) {
   const showCounts = usePref('board.header.counts')
   const showFetched = usePref('board.header.fetched')
   const [now, setNow] = useState(Date.now())
+  // A tab kept hidden does not tick; shown again, it reads the time at once.
+  const shown = useShown()
   useEffect(() => {
+    if (!shown) return
+    setNow(Date.now())
     const t = setInterval(() => setNow(Date.now()), 20_000)
     return () => clearInterval(t)
-  }, [])
+  }, [shown])
 
   const { sprint, issues } = p
   const total = issues.length || 1
@@ -240,8 +245,8 @@ export function SprintBar(p: Props) {
             className="grid size-7 place-items-center rounded-lg text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg active:scale-95"
           >
             <motion.span
-              animate={p.refreshing ? { rotate: 360 } : { rotate: 0 }}
-              transition={p.refreshing ? { repeat: Infinity, duration: 0.9, ease: 'linear' } : { duration: 0.3 }}
+              animate={p.refreshing && shown ? { rotate: 360 } : { rotate: 0 }}
+              transition={p.refreshing && shown ? { repeat: Infinity, duration: 0.9, ease: 'linear' } : { duration: 0.3 }}
               className="inline-flex"
             >
               <RotateCw size={14} strokeWidth={2} />

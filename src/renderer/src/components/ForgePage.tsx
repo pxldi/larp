@@ -2,10 +2,11 @@
 // asked of them, on github.com (gh search) and the GitLab in Settings. Asked when it shows and every few minutes
 // while the window is visible. A row whose PR belongs to a session opens that session.
 import { ArrowUpRight, GitPullRequest, GitPullRequestDraft, Inbox, RefreshCw, UserCheck } from 'lucide-react'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { ForgeInbox, ForgeItem } from '../../../../shared/forge.mts'
 import type { Session } from '../../../../shared/protocol'
 import { Hint } from '@/components/ui/tooltip'
+import { useShown } from '@/lib/shown'
 
 const EVERY_MS = 3 * 60_000
 
@@ -27,24 +28,31 @@ export function ForgePage({ sessions, onOpen }: { sessions: Record<string, Sessi
     document.addEventListener('visibilitychange', h)
     return () => document.removeEventListener('visibilitychange', h)
   }, [])
+  // A tab its pane keeps hidden does not ask; shown again, it asks when the last answer is due.
+  const shown = useShown()
+  const asked = useRef({ at: 0, n: -1 })
   useEffect(() => {
-    if (!visible) return
+    if (!visible || !shown) return
     let live = true
     let t: ReturnType<typeof setTimeout> | undefined
     const run = async (): Promise<void> => {
       setBusy(true)
       const r = await window.forge.inbox().catch((e: Error): ForgeInbox => ({ mine: [], review: [], notes: [e.message] }))
+      // An answer that came after the tab hid is dropped, and the next show asks again.
       if (!live) return
+      asked.current = { at: Date.now(), n }
       setBusy(false)
       setInbox(r)
       t = setTimeout(run, EVERY_MS)
     }
-    void run()
+    const due = asked.current.n === n ? asked.current.at + EVERY_MS - Date.now() : 0
+    if (due > 0) t = setTimeout(run, due)
+    else void run()
     return () => {
       live = false
       clearTimeout(t)
     }
-  }, [visible, n])
+  }, [visible, shown, n])
   const now = Date.now()
   // GitHub's PR of a session is in its record (the daemon reads it for the sidebar).
   const sessionOf = (it: ForgeItem): Session | undefined => Object.values(sessions).find((s) => s.pr?.url === it.url && !s.archived)

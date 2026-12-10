@@ -44,7 +44,7 @@ import { StatusIcon } from "./StatusIcon";
 import { BoardPane, PagePane, TicketPane } from "../board/Panes";
 import { ExtensionPane, useExtensions } from "../extensions";
 import { ConfluenceGlyph, usePageTitle } from "../board/Confluence";
-import { useBoards, useTicketDrag } from "../board/store";
+import { HoldBoards, useBoards, useTicketDrag } from "../board/store";
 import { boardBadge } from "../board/unread.mts";
 import { WebAppPane } from "./WebAppPane";
 import { useAppBadges, useWebApps } from "@/lib/webapps";
@@ -299,7 +299,6 @@ function maxSpot(e: React.SyntheticEvent<HTMLElement>): boolean {
 
 function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
   const tool = isTool(pane.session) ? pane.session : null;
-  const ext = useExtensions().panelOf(tool);
   const s = pane.session && !tool ? a.sessions[pane.session] : undefined;
   const ref = useRef<HTMLDivElement>(null);
   const focused = a.focused === pane.id;
@@ -308,16 +307,18 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
   // The crew view belongs to orchestrators; a pane that shows another session in it falls back to chat.
   const want = pane.view ?? defaultView;
   const view = want === "crew" && !orchestrator ? "chat" : want;
-  // The session tabs that stay mounted, hidden, after a switch away: in a stable order, since moving a kept
-  // view in the DOM would lose its scroll position.
+  // The tabs that stay mounted, hidden, after a switch away: in a stable order, since moving a kept view in the
+  // DOM would lose its scroll position. A session tab waits until its session is known.
   const kept = useRef<string[]>([]);
-  kept.current = keptTabs(kept.current, pane.session, pane.tabs, KEEP, (t) => !!a.sessions[t]);
+  kept.current = keptTabs(kept.current, pane.session, pane.tabs, KEEP, (t) => isTool(t) || !!a.sessions[t]);
   const keptOrder = [...kept.current].sort();
+  // Another pane is maximized: this one stays mounted under it, hidden, with every tab it keeps.
+  const covered = !!a.maximized && a.maximized !== pane.id;
+  const maxed = a.maximized === pane.id;
   const side = useSide(s?.id);
   const defaults = useSideDefaults();
   const popped = !!s && a.isPopped(s.id);
   const docked = !!s && !!side?.open && !popped;
-  const sideOwner = tool && isSideTab(tool) ? a.sessions[ownerOf(tool)] : undefined;
   // What this pane's content opens (a helper from its lead, a session from the office) is a tab opened from
   // the current one.
   const here: PaneActions = { ...a, show: (id) => a.show(id, pane.id) };
@@ -353,9 +354,15 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
     <section
       ref={ref}
       data-pane={pane.id}
+      data-pane-hidden={covered ? "" : undefined}
+      data-tab-hidden={covered ? "" : undefined}
+      inert={covered}
+      style={covered ? HIDDEN : undefined}
       onMouseDown={() => a.setFocused(pane.id)}
       className={[
-        "group/pane @container/pane pane-in relative flex h-full min-h-0 flex-col overflow-hidden rounded-xl border bg-surface transition-[border-color,box-shadow] duration-200",
+        "group/pane @container/pane pane-in flex min-h-0 flex-col overflow-hidden rounded-xl border bg-surface transition-[border-color,box-shadow] duration-200",
+        // Maximized: over the whole pane area (App's area is the positioned box), its place in the split left empty.
+        maxed ? "absolute inset-0 z-20" : "relative h-full",
         focused ? "border-line-strong" : "border-line",
       ].join(" ")}
     >
@@ -438,31 +445,7 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
       )}
       {/* Its own container, so the chat's container queries measure the chat, not chat plus panel. */}
       <div className="@container/pane relative min-h-0 min-w-0 flex-1">
-        {tool && isDraftTab(tool) ? (
-          a.online === false ? <DaemonDown /> : <QuickStart key={tool} paneId={pane.id} draft={tool} big={false} a={a} />
-        ) : sideOwner ? (
-          <PoppedPanel s={sideOwner} ctx={{ sessions: a.sessions, show: here.show, paneTerminal: false }} onPopIn={() => a.popIn(sideOwner.id)} />
-        ) : tool && isSideTab(tool) ? (
-          <div className="grid h-full place-items-center text-[12.5px] text-fg-3">That session is gone.</div>
-        ) : tool && isBoardTab(tool) ? (
-          <BoardPane tracker={trackerOfBoardTab(tool)} />
-        ) : tool === TICKET ? (
-          <TicketPane />
-        ) : tool === OFFICE ? (
-          <Office sessions={a.sessions} online={a.online} onOpen={here.show} />
-        ) : tool === FORGE ? (
-          <ForgePage sessions={a.sessions} onOpen={here.show} />
-        ) : tool === VAULT ? (
-          <VaultPane />
-        ) : ext ? (
-          <ExtensionPane ext={ext} />
-        ) : tool && isTicketTab(tool) ? (
-          <TicketPane fixed={tool.slice(TICKET_TAB.length)} />
-        ) : tool && isPage(tool) ? (
-          <PagePane url={tool.slice(PAGE.length)} />
-        ) : tool && isAppTab(tool) ? (
-          <WebAppPane id={tool.slice(APP.length)} />
-        ) : s ? null : (
+        {!tool && !s && (
           a.online === false ? (
             <DaemonDown />
           ) : a.online ? (
@@ -470,6 +453,8 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
           ) : null
         )}
         {keptOrder.map((id) => {
+          const active = id === pane.session && !covered;
+          if (isTool(id)) return <ToolBody key={id} tool={id} paneId={pane.id} active={active} a={here} />;
           const k = a.sessions[id];
           return (
             k && (
@@ -478,7 +463,7 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
                 s={k}
                 view={want === "crew" && k.kind !== "orchestrator" ? "chat" : want}
                 focused={focused}
-                active={id === pane.session}
+                active={active}
                 a={here}
               />
             )
@@ -493,8 +478,12 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
   );
 }
 
-/** How many session tabs a pane keeps mounted: the one it shows and the ones shown last before it. */
-const KEEP = 5;
+/**
+ * How many tabs a pane keeps mounted, of any kind: the one it shows and the ones shown last before it. A tab past
+ * it mounts again when it shows, from the transcripts the store still follows (lib/transcripts.ts) and the
+ * place its chat was scrolled to.
+ */
+const KEEP = 8;
 
 /** How a kept tab hides: it keeps its box and its layout (so its scroll position), but paints nothing. */
 const HIDDEN: React.CSSProperties = { visibility: "hidden", contentVisibility: "hidden", pointerEvents: "none" };
@@ -563,6 +552,63 @@ const SessionBody = memo(
     );
   },
   // A tab that stays hidden does not render; it does once it shows, with what changed meanwhile.
+  (prev, next) => !prev.active && !next.active,
+);
+
+/**
+ * A tool tab's content (a board, the ticket, the office, the Forge, the vault, a page, a web app, a popped-out
+ * side panel, a new-session form), kept mounted like a session tab: hidden, it does not render from its pane,
+ * and what runs in it holds still through `Shown` (polls, cursors, the web page's native view, loops).
+ */
+const ToolBody = memo(
+  function ToolBody({ tool, paneId, active, a }: { tool: string; paneId: string; active: boolean; a: PaneActions }) {
+    const box = useRef<HTMLDivElement>(null);
+    const ext = useExtensions().panelOf(tool);
+    const sideOwner = isSideTab(tool) ? a.sessions[ownerOf(tool)] : undefined;
+    useLayoutEffect(() => {
+      if (active && box.current) wakeIn(box.current);
+    }, [active]);
+    return (
+      <div
+        ref={box}
+        data-tab-body={tool}
+        data-tab-hidden={active ? undefined : ""}
+        inert={!active}
+        className="absolute inset-0"
+        style={active ? undefined : HIDDEN}
+      >
+        <Shown.Provider value={active}>
+          <HoldBoards>
+          {isDraftTab(tool) ? (
+            a.online === false ? <DaemonDown /> : <QuickStart paneId={paneId} draft={tool} big={false} a={a} />
+          ) : sideOwner ? (
+            <PoppedPanel s={sideOwner} ctx={{ sessions: a.sessions, show: a.show, paneTerminal: false }} onPopIn={() => a.popIn(sideOwner.id)} />
+          ) : isSideTab(tool) ? (
+            <div className="grid h-full place-items-center text-[12.5px] text-fg-3">That session is gone.</div>
+          ) : isBoardTab(tool) ? (
+            <BoardPane tracker={trackerOfBoardTab(tool)} />
+          ) : tool === TICKET ? (
+            <TicketPane />
+          ) : tool === OFFICE ? (
+            <Office sessions={a.sessions} online={a.online} onOpen={a.show} />
+          ) : tool === FORGE ? (
+            <ForgePage sessions={a.sessions} onOpen={a.show} />
+          ) : tool === VAULT ? (
+            <VaultPane />
+          ) : ext ? (
+            <ExtensionPane ext={ext} />
+          ) : isTicketTab(tool) ? (
+            <TicketPane fixed={tool.slice(TICKET_TAB.length)} />
+          ) : isPage(tool) ? (
+            <PagePane url={tool.slice(PAGE.length)} />
+          ) : isAppTab(tool) ? (
+            <WebAppPane id={tool.slice(APP.length)} />
+          ) : null}
+          </HoldBoards>
+        </Shown.Provider>
+      </div>
+    );
+  },
   (prev, next) => !prev.active && !next.active,
 );
 

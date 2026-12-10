@@ -644,6 +644,25 @@ function JumpToEnd({ show, working, kind, onJump }: { show: boolean; working: bo
 /** Rows a chat mounts from its end; scrolling near its top mounts this many more. */
 const ROWS_AT_ONCE = 150
 
+/**
+ * Where a session's chat was scrolled when its view went away: at the end, or a row and how far below the top of
+ * the box that row started, with the rows mounted then. A view made again for the session (a tab its pane let
+ * go, a maximized pane, chat after terminal) starts there. A row is steadier than a scrollTop: rows that came
+ * meanwhile or a new width change the heights.
+ */
+type Place = { atEnd: boolean; shown: number; row: string | null; offset: number }
+const places = new Map<string, Place>()
+
+function placeOf(el: HTMLElement, atEnd: boolean, shown: number): Place {
+  if (atEnd) return { atEnd, shown: ROWS_AT_ONCE, row: null, offset: 0 }
+  const top = el.getBoundingClientRect().top
+  for (const r of el.querySelectorAll<HTMLElement>('[data-row]')) {
+    const b = r.getBoundingClientRect()
+    if (b.bottom > top) return { atEnd, shown, row: r.dataset.row ?? null, offset: b.top - top }
+  }
+  return { atEnd: true, shown: ROWS_AT_ONCE, row: null, offset: 0 }
+}
+
 export function ChatView({
   id,
   brief,
@@ -695,19 +714,24 @@ export function ChatView({
   const folded = useMemo(() => (foldLastTurn ? (endedTurn(items)?.id ?? null) : null), [foldLastTurn, items])
   const box = useRef<HTMLDivElement>(null)
   // Whether the chat follows the end as it grows. The button below shows whether the end is out of view.
-  const atBottom = useRef(true)
+  const place = nested ? undefined : places.get(id)
+  const atBottom = useRef(place?.atEnd ?? true)
+  // The place to go back to once its row is mounted (see the layout effect below).
+  const restore = useRef(place && !place.atEnd ? place : null)
   const [below, setBelow] = useState(false)
   // A long chat mounts only its last rows; scrolling near the top mounts more (see onScroll). With all rows of a
   // 400-turn chat mounted, the working loader's frames alone kept the renderer at about 60 % of a core.
-  const [shown, setShown] = useState(ROWS_AT_ONCE)
+  const [shown, setShown] = useState(place?.shown ?? ROWS_AT_ONCE)
   // Rows that were there when the pane opened appear at once; later ones fade in. By id, since the plan moves.
   // The same view can switch to another session (a tab in the pane): that one counts as just opened, at its end.
   const initialFor = useRef(id)
   if (initialFor.current !== id) {
     initialFor.current = id
-    atBottom.current = true
+    const p = nested ? undefined : places.get(id)
+    atBottom.current = p?.atEnd ?? true
+    restore.current = p && !p.atEnd ? p : null
     if (below) setBelow(false)
-    if (shown !== ROWS_AT_ONCE) setShown(ROWS_AT_ONCE)
+    if (shown !== (p?.shown ?? ROWS_AT_ONCE)) setShown(p?.shown ?? ROWS_AT_ONCE)
   }
   const lastLen = useRef(list.length)
   if (list.length !== lastLen.current) {
@@ -751,9 +775,36 @@ export function ChatView({
     []
   )
 
+  // The view goes: keep where it was scrolled for the next view of this session. A layout effect, so the rows are
+  // still there to measure.
+  const shownNow = useRef(shown)
+  shownNow.current = shown
+  useLayoutEffect(() => {
+    if (nested) return
+    return () => {
+      const el = box.current
+      if (el) places.set(id, placeOf(el, atBottom.current, shownNow.current))
+    }
+  }, [id, nested])
+
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
+    const back = restore.current
+    if (back) {
+      const row = back.row ? el.querySelector<HTMLElement>(`[data-row="${CSS.escape(back.row)}"]`) : null
+      if (row) {
+        el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - back.offset
+        restore.current = null
+        atBottom.current = false
+        sync(el)
+        return
+      }
+      // Not there yet: wait for the history. Once it is in and the row is not, the chat starts at its end.
+      if (!loaded) return
+      restore.current = null
+      atBottom.current = true
+    }
     if (atBottom.current) {
       el.scrollTop = el.scrollHeight
       // Following the end again after reading older rows: let them go.
@@ -762,7 +813,7 @@ export function ChatView({
     // Only when the end is really out of view: with less than a screen of chat there is nothing to scroll to,
     // and no scroll event would ever take the button away again.
     else sync(el)
-  }, [list, pending, queued, id, sync, shown])
+  }, [list, pending, queued, id, sync, shown, loaded])
   // Pane resized, an image loaded, a tool run opened, the working line came: keep following the end if I was
   // there, else show or hide the button for the new height.
   useEffect(() => {
@@ -770,6 +821,8 @@ export function ChatView({
     const inner = el?.firstElementChild
     if (!el || !inner) return
     const ro = new ResizeObserver(() => {
+      // A place to go back to waits for its row; the empty chat before the history is not the end.
+      if (restore.current) return
       if (atBottom.current) el.scrollTop = el.scrollHeight
       // The chat shrank or the pane grew until the end is in view: following it again.
       else if (!sync(el)) atBottom.current = true

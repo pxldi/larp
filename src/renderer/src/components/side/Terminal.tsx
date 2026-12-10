@@ -1,5 +1,6 @@
 // The session's own terminal (Claude Code's TUI) in the side panel, so chat and TUI can sit side by side.
 // It is the same xterm the pane shows in its terminal view; the host with the higher priority holds it.
+import { useShown } from '@/lib/shown'
 import { Maximize2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -16,7 +17,9 @@ function Note({ children }: { children: React.ReactNode }) {
 
 export function TerminalTab({ s, ctx }: { s: Session; ctx: SideCtx }) {
   const host = useRef<HTMLDivElement>(null)
-  const show = s.running && !ctx.paneTerminal
+  // A popped-out panel its pane keeps hidden lets go of the terminal, so it cannot hold it over a shown one.
+  const shown = useShown()
+  const show = s.running && !ctx.paneTerminal && shown
   // Popped out, the pane's terminal view may hold the terminal; then this tab says so instead of an empty box.
   const [held, setHeld] = useState(true)
   useEffect(() => {
