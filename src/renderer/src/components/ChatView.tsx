@@ -563,8 +563,9 @@ const findAgent = (agents: Map<string, AgentInfo>, agentId: string): AgentInfo |
  * A message I sent a subagent through the session's Claude, or a stop I asked for: my bubble, with whom it is for
  * on top. The name opens the agent.
  */
-function ToAgent({ row, session, known, fresh }: { row: Extract<Row, { k: 'to-agent' }>; session: string; known: boolean; fresh: boolean }) {
-  const name = row.description || `agent ${row.agentId.slice(0, 8)}`
+function ToAgent({ row, session, known, fresh }: { row: Extract<Row, { k: 'to-agent' }>; session: string; known: AgentInfo | undefined | false; fresh: boolean }) {
+  // A stop request carries the id only; the agent's own record has its name.
+  const name = row.description || (known && known.description) || `agent ${row.agentId.slice(0, 8)}`
   return (
     <div data-to-agent={row.agentId} className={['mt-5 ml-auto w-fit max-w-[85%] first:mt-0', fresh ? 'chat-in' : ''].join(' ')}>
       <div className="mb-1 flex items-center justify-end gap-1 pr-1 text-[11px] text-fg-3">
@@ -922,6 +923,13 @@ export function ChatView({
           <div key={r.id} data-row={r.id} className="rounded-md">
             <HelperNote text={r.text} fresh={fresh(r.id)} />
           </div>
+        ) : r.k === 'user' && agentSession && /^\[Request interrupted by user/.test(r.text) ? (
+          // In an agent's own transcript this is where it was stopped, not something anyone typed.
+          <div key={r.id} data-row={r.id} data-agent-stopped-here className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
+            <span className="h-px flex-1 bg-[var(--border)]" />
+            Stopped here
+            <span className="h-px flex-1 bg-[var(--border)]" />
+          </div>
         ) : r.k === 'user' ? (
           <div key={r.id} data-row={r.id} className="rounded-md">
             {r.lead && (
@@ -1011,7 +1019,7 @@ export function ChatView({
           </div>
         ) : r.k === 'to-agent' ? (
           <div key={r.id} data-row={r.id} className="rounded-md">
-            <ToAgent row={r} session={agentSession ?? id.split('/')[0]} known={!!findAgent(agents, r.agentId)} fresh={fresh(r.id)} />
+            <ToAgent row={r} session={agentSession ?? id.split('/')[0]} known={findAgent(agents, r.agentId)} fresh={fresh(r.id)} />
           </div>
         ) : (
           // Zen hides a run of tool calls in the main chat unless one failed or it has images; an agent's own transcript
