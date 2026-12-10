@@ -58,6 +58,7 @@ import { PrIcon } from './components/PrIcon'
 import { useForgeDotsPoller } from './lib/forge'
 import { AGENT_NAMES, agentOf, FEATURES } from '../../../shared/agent-kind.mts'
 import { forgetTranscript, remoteOf } from '@/lib/transcripts'
+import { dropStrayCarets } from '@/lib/shown'
 import { NodeView, type PaneActions } from './components/Panes'
 import { justDragged, pressToDrag, setDropHandler } from '@/lib/drag'
 import { StatusIcon } from './components/StatusIcon'
@@ -177,6 +178,7 @@ export function App() {
   const area = useRef<HTMLDivElement>(null)
 
   useEffect(() => L.save(layout), [layout])
+  useEffect(dropStrayCarets, [])
   // Keyboard needs a pane to act on: without a click yet, it is the first one.
   useEffect(() => {
     if (!focused || !L.findPane(layout, focused)) setFocused(L.panes(layout)[0]?.id ?? null)
@@ -331,7 +333,9 @@ export function App() {
       const ids = new Set(l.trackers.slice(1).map((t) => t.id))
       setLayout((x) => L.prune(x, (id) => !id.startsWith(L.BOARD_OF) || ids.has(id.slice(L.BOARD_OF.length))))
     })
-    const loadTickets = (): void => void window.larp.tickets().then(setTickets)
+    // The same tickets again keep the old object: a new one renders every chat row that has Markdown.
+    const loadTickets = (): void =>
+      void window.larp.tickets().then((t) => setTickets((old) => (JSON.stringify(old) === JSON.stringify(t) ? old : t)))
     loadTickets()
     const offT = window.larp.onTickets(loadTickets)
     const t = setInterval(() => tick((n) => n + 1), 30_000)

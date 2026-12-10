@@ -144,6 +144,9 @@ export function setStrip(root: Node, paneId: string, strip: number): Node {
  * another one sits next to it, as in a browser. A tab the pane already has stays where it is.
  */
 export function setSession(root: Node, paneId: string, session: string | null, after?: string | null): Node {
+  // The pane shows it already: the same layout, so a click on the shown tab renders nothing.
+  const here = findPane(root, paneId)
+  if (here && here.session === session && (!session || here.tabs.includes(session))) return root
   let r = root
   if (session) {
     const other = paneOf(r, session)

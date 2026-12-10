@@ -18,6 +18,15 @@ const tabsOf = (n: Node, id: string): { tabs: string[]; session: string | null }
   return { tabs: p.tabs, session: p.session }
 }
 
+test('setting the tab a pane shows already keeps the same layout object', () => {
+  const root = row(pane('p', ['a', 'b'], 'b'), pane('q', ['c'], 'c'))
+  assert.equal(setSession(root, 'p', 'b'), root)
+  assert.equal(openNext(root, 'q', 'c'), root)
+  assert.notEqual(setSession(root, 'p', 'a'), root)
+  // A session shown in another pane still moves.
+  assert.deepEqual(tabsOf(setSession(root, 'p', 'c'), 'p'), { tabs: ['a', 'b', 'c'], session: 'c' })
+})
+
 test('a tab opened from another goes right after it; a plain open goes at the end', () => {
   const root = pane('p', ['a', 'b', 'c', 'd'], 'b')
   assert.deepEqual(tabsOf(openNext(root, 'p', '@ticket'), 'p'), { tabs: ['a', 'b', '@ticket', 'c', 'd'], session: '@ticket' })

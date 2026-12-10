@@ -753,11 +753,9 @@ body {
 }
 
 /* A tab its pane keeps mounted but hidden, or a pane under a maximized one (Panes.tsx), paints nothing. Running
-   animations in it would still ask for a frame each, so they wait where they are until it shows. */
-[data-tab-hidden],
-[data-tab-hidden] *,
-[data-tab-hidden] *::before,
-[data-tab-hidden] *::after {
+   animations in it would still ask for a frame each, so they wait where they are until it shows. Only the
+   endless ones, by class: a rule for every element under the attribute restyled the whole tab on each switch. */
+[data-tab-hidden] :is(.skeleton, .page-loading, .status-breathe, .shimmer, .skel, .animate-spin, .animate-pulse, .animate-ping) {
   animation-play-state: paused !important;
 }
 
