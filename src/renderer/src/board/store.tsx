@@ -21,6 +21,7 @@ import {
 } from '@dnd-kit/core'
 import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useStable } from '@/lib/stable'
 import { toast } from 'sonner'
 import type { Activity, AgentSession, Column as Col, Issue, Snapshot, StatusCategory, TrackerInfo, TrackerList } from '../../../../shared/board'
 import { isTicketKey, keyInHref, routeKey } from '../../../../shared/keys.mts'
@@ -353,6 +354,7 @@ function Join({
   cb: Callbacks
   children: ReactNode
 }) {
+  boards = useStable(boards)
   const primary = trackers.length ? (boards[trackers[0].id] ?? null) : null
   const boardFor = (key: string): Board | null => {
     // The board that has the card wins: two boards of one QUEST project share a prefix.
@@ -362,7 +364,7 @@ function Join({
     return (id ? boards[id] : null) ?? primary
   }
   const select = (key: string, origin: string | null = null): void => boardFor(key)?.select(key, origin)
-  const value: Boards = {
+  const value: Boards = useStable({
     trackers,
     error: list?.error ?? null,
     loading: list == null,
@@ -373,8 +375,8 @@ function Join({
     select,
     pages,
     setPages,
-    newSession: (key, epic) => cbRef.current.onNewSession(key, epic)
-  }
+    newSession: (key: string, epic: string | null) => cbRef.current.onNewSession(key, epic)
+  })
   const ref = useRef(value)
   ref.current = value
   const cbRef = useRef(cb)
@@ -445,6 +447,13 @@ function Join({
   }, [])
 
   return <BoardsCtx.Provider value={value}>{children}</BoardsCtx.Provider>
+}
+
+// Options made once: dnd-kit makes its sensors again whenever their options are new objects.
+const POINTER = { activationConstraint: { distance: 5 } }
+const KEYBOARD = {
+  coordinateGetter: sortableKeyboardCoordinates,
+  keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] }
 }
 
 /** One tracker's board. Renders `children` with it, so the next tracker's store sits inside. */
@@ -943,13 +952,7 @@ function TrackerStore({
   }, [keysActive, refresh, toggleBacklog, select, pages.length])
 
   // ---- drag & drop ----
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-      keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] }
-    })
-  )
+  const sensors = useSensors(useSensor(PointerSensor, POINTER), useSensor(KeyboardSensor, KEYBOARD))
   /** The order on screen: the drag's while one runs, else the store's. */
   const liveCols = useCallback((): Cols => drag.get().cols ?? colsRef.current, [drag])
   const findCol = useCallback((id: UniqueIdentifier): string | null => {
@@ -992,7 +995,7 @@ function TrackerStore({
     queued.current = null
     if (q) applySnapshot(q)
   }
-  const dnd: Board['dnd'] = {
+  const dnd: Board['dnd'] = useStable({
     sensors,
     collision,
     state: drag,
@@ -1058,7 +1061,7 @@ function TrackerStore({
       endDrag()
     },
     onDragCancel: endDrag
-  }
+  })
 
   const focus = focusKey ? (issues[focusKey] ?? subs[focusKey] ?? remote[focusKey] ?? null) : null
   const focusIsSub = focus != null && subs[focus.key] != null
@@ -1130,7 +1133,10 @@ function TrackerStore({
     actions,
     icons
   }
-  return <>{children(value)}</>
+  // The same board object while nothing in it changed: every board view and tab reads it, and the app renders
+  // this store on every tab switch.
+  const stable = useStable(value)
+  return <>{children(stable)}</>
 }
 
 const NO_ICONS: Record<string, string> = {}
