@@ -56,13 +56,19 @@ test('pictures wait for the session and name it after the prompt', () => {
   const r = startRequest(form({ prompt: 'what is wrong here', images: ['/tmp/a.png'] }))
   assert.equal(r.req.prompt, undefined)
   assert.equal(r.req.name, 'what is wrong here')
+  assert.equal(r.req.autoName, true, 'only the first words: an automatic title may replace it')
   assert.deepEqual(r.send, { text: 'what is wrong here', images: ['/tmp/a.png'] })
+  const typed = startRequest(form({ prompt: 'what is wrong here', images: ['/tmp/a.png'], name: 'Header bug' })).req
+  assert.equal(typed.name, 'Header bug')
+  assert.equal('autoName' in typed, false, 'a typed name is the user\'s')
+  assert.equal('autoName' in startRequest(form({ prompt: 'x' })).req, false)
 })
 
 test('with a ticket and pictures the key still names the session', () => {
   const r = startRequest(form({ key: 'SN-12', prompt: 'look at this', images: ['/tmp/a.png'] }))
   assert.equal(r.req.name, undefined)
   assert.equal(r.req.key, 'SN-12')
+  assert.equal('autoName' in r.req, false)
 })
 
 test('an orchestrator sends its kind and helper slots', () => {

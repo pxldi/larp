@@ -13,12 +13,13 @@
 //        GET    /quest-mcp/tools      -> {tools}   POST /quest-mcp/call {name, arguments} -> MCP result
 //        GET    /version                  -> {version, startedAt}   (the install it runs from)
 //        GET    /config                   -> DaemonConfig
-//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, delegation?, sharedGates?, approve?} -> DaemonConfig
+//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, delegation?, sharedGates?, approve?, autoTitles?} -> DaemonConfig
 //        GET    /accounts?dir=&key=       -> AccountChoice   (the accounts, and the one a start there would get)
 //        POST   /sessions/:id/send        {text} -> {}   (typed in and sent, as at the prompt)
 //        PATCH  /sessions/:id             {name?, key?, archived?, helpers?} -> Session   (helpers: archive its helpers too)
 //        POST   /sessions/:id/archive-helpers  -> Session[]   (its helpers that are done: archived)
 //        POST   /sessions/:id/archive-self     -> Session   (only the session itself: archived once its turn ends)
+//        POST   /sessions/:id/rename   {name} -> Session   (the session itself or its lead: rename_session)
 //        GET    /search?q=                -> SearchHit[]   (prompts and answers in all transcripts)
 //        DELETE /sessions/:id[?worktree=1] -> {}   (also removes the session's own worktree, if clean)
 // WS     /sessions/:id/attach?cols&rows   server: terminal output as text frames (first the scrollback)
@@ -29,6 +30,7 @@
 
 import type { Account } from './accounts.mts'
 import type { AgentKind } from './agent-kind.mts'
+import type { NameFrom } from './auto-title.mts'
 import type { NoWorktree } from './branch.mts'
 import type { Approval, Delegation, Gate, GateEvent, HelperMode, Kind, RepoRules, SharedGates } from './orchestrator.mts'
 import type { PendingArchive } from './self-archive.mts'
@@ -42,6 +44,14 @@ export interface Session {
   /** Free label, e.g. a ticket key; several sessions may share one. */
   key: string | null
   name: string
+  /**
+   * Where `name` came from: the user (the form, a rename, a lead's start_helper or rename_session, a ticket key),
+   * an automatic title, or the fallback (the prompt's first words, the folder). Only a fallback gets an automatic
+   * title (shared/auto-title.mts). Missing on sessions from before: they keep their name.
+   */
+  nameFrom?: NameFrom
+  /** When LARP asked for an automatic title (once per session, also across restarts). */
+  titleAsked?: string | null
   dir: string
   prompt: string | null
   createdAt: string
@@ -200,6 +210,8 @@ export interface StartRequest {
   /** Ticket title, for the branch name. */
   title?: string
   name?: string
+  /** `name` is the app's fallback (the prompt's first words when pictures hold the prompt back): an automatic title may replace it. */
+  autoName?: boolean
   prompt?: string
   cols?: number
   rows?: number
@@ -283,6 +295,8 @@ export interface DaemonConfig {
   delegation: Delegation
   sharedGates: SharedGates
   approve: Record<string, Approval>
+  /** A session named after its first message gets a short title from a small model (default on). */
+  autoTitles: boolean
 }
 
 export interface AccountChoice {

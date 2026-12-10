@@ -12,6 +12,7 @@ import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } f
 import { type AgentKind, agentOf, isAgentKind } from '../shared/agent-kind.mts'
 import type { DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem } from '../shared/protocol.ts'
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
+import { mayTitle, type NameFrom, nameFrom, wantsTitle } from '../shared/auto-title.mts'
 import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
 import { type AgentCalls, callDetail, matchCall } from '../shared/pending.mts'
@@ -53,6 +54,7 @@ import { commonDir, currentBranch, helperFacts, type HelperFacts, pullRequest } 
 import { TaskList } from '../shared/tasks.mts'
 import type { AgentCli, Launch, Role, Signals } from './agent-cli.mts'
 import { agyCli, type AgyOptions } from './agy-cli.mts'
+import { askTitle, signedInDir } from './auto-title.mts'
 import { claudeCli, type ClaudeOptions } from './claude-cli.mts'
 import { CONFIG_DIR, SOCKET, STATE } from './state.mts'
 import { follow, parseLines, readLines } from './transcript.mts'
@@ -90,6 +92,10 @@ export interface Options extends ClaudeOptions, AgyOptions {
   /** How long after its turn ended a session that asked to be archived is archived (ms): the reply reaches the
    * transcript a moment after the Stop hook. */
   selfArchiveMs?: number
+  /** Whether a session named after its first message gets a title from a small model (config.json `autoTitles`, read per use). Unset: never. */
+  autoTitles?: () => Promise<boolean>
+  /** How long a title call may take (ms; default shared/auto-title.mts TITLE_TIMEOUT_MS). */
+  titleTimeoutMs?: number
 }
 
 /** The crew's notes folder: orchestrator and helpers hand long material over here. */
@@ -726,7 +732,8 @@ export class Sessions {
     const track = (items: TranscriptItem[]): void => {
       let tool = false
       for (const i of items)
-        if (i.k === 'tool') {
+        if (i.k === 'user' && !i.queued) this.autoTitle(s, i.text)
+        else if (i.k === 'tool') {
           calls.set(i.id, i)
           tool = true
         } else if (i.k === 'result') calls.delete(i.id)
@@ -856,6 +863,7 @@ export class Sessions {
       id,
       key: req.key ?? null,
       name,
+      nameFrom: nameFrom(req),
       dir,
       prompt: req.prompt ?? null,
       createdAt: new Date().toISOString(),
@@ -899,6 +907,8 @@ export class Sessions {
     if (queued.worktree) await this.checkout(s, req.title, base)
     this.all.unshift(s)
     await this.launch(s, model, effort, req.cols, req.rows)
+    // The prompt is the first message; one typed later comes through the transcript (followTasks).
+    if (s.prompt) this.autoTitle(s, s.prompt)
     return s
   }
 
@@ -1279,7 +1289,7 @@ export class Sessions {
 
   /** `helpers`: archiving or unarchiving a lead does the same to all its helpers (an archived one is stopped). */
   rename(s: Session, name: string | undefined, key: string | null | undefined, archived?: boolean, helpers = false): Session {
-    if (name?.trim()) s.name = name.trim().slice(0, 80)
+    if (name?.trim()) this.setName(s, name, 'user')
     if (key !== undefined) s.key = key?.trim() || null
     if (archived !== undefined) {
       for (const x of helpers ? [s, ...this.helpers(s)] : [s]) {
@@ -1290,6 +1300,49 @@ export class Sessions {
     }
     this.changed(s)
     return s
+  }
+
+  /**
+   * A new name and where it came from. The same name again (a rename dialog confirmed unchanged, a key edited)
+   * keeps its source, so a fallback stays open to an automatic title.
+   */
+  private setName(s: Session, name: string, from: NameFrom): void {
+    const n = name.trim().replace(/\s+/g, ' ').slice(0, 80)
+    if (!n || n === s.name) return
+    s.name = n
+    s.nameFrom = from
+  }
+
+  /** rename_session: a session renames itself, or a lead one of its helpers. The name counts as the user's. */
+  renameBy(s: Session, name: string): Session {
+    const n = name.trim()
+    if (!n) throw new Error('name missing')
+    this.setName(s, n, 'user')
+    this.changed(s)
+    return s
+  }
+
+  /**
+   * After a session's first message: once, in the background, a short title from a small model. It replaces the
+   * name only while that is still the fallback it was when asked (shared/auto-title.mts mayTitle); a failure or a
+   * timeout leaves it as it is. A session without a Claude Code login of its own (agy) asks with a signed-in
+   * account, or not at all.
+   */
+  private autoTitle(s: Session, message: string): void {
+    const on = this.opts.autoTitles
+    if (!on || !wantsTitle(s, message) || !this.all.includes(s)) return
+    s.titleAsked = new Date().toISOString()
+    this.changed(s)
+    const asked = s.name
+    void (async () => {
+      if (!(await on().catch(() => false))) return
+      const configDir = agentOf(s) === 'claude' ? (s.configDir ?? null) : signedInDir(await this.opts.accounts().catch(() => []))
+      if (configDir === undefined) return
+      const { title } = await askTitle({ claude: this.opts.claude, configDir, message, cwd: join(STATE, 'title'), timeoutMs: this.opts.titleTimeoutMs })
+      if (!title || this.stopping || !this.all.includes(s) || !mayTitle(s, asked)) return
+      this.setName(s, title, 'auto')
+      this.changed(s)
+    })().catch(() => {})
   }
 
   private setArchived(s: Session, on: boolean): void {

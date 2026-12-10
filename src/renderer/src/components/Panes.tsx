@@ -1462,6 +1462,8 @@ function QuickStart({
       key,
       prompt: first.prompt,
       name: first.name,
+      // The prompt's first words only: the daemon may give the session a better title.
+      autoName: first.name ? true : undefined,
       // A ticket gets its own worktree and branch next to the repo; the projects folder is no repo.
       worktree: !!key && !!where,
       title: key ? (a.ticketTitle(key) ?? undefined) : undefined,

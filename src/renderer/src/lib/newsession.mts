@@ -68,6 +68,8 @@ export function startRequest(f: Form): { req: StartRequest; send: { text: string
     // Left out, the daemon names the session after the key or the prompt, as the dialog showed it. With
     // pictures the prompt waits, so the dialog passes the name the prompt would have given, unless a key names it.
     name: typed ?? (f.key ? undefined : first.name),
+    // That name is only the prompt's first words: the daemon may give the session a better title.
+    autoName: !typed && !f.key && first.name ? true : undefined,
     ...(f.key ? { key: f.key, worktree: f.dir != null && f.worktree, title: f.title ?? undefined } : {}),
     ...(claude
       ? { model: f.model, effort: f.effort, ...(f.account ? { account: f.account } : {}) }

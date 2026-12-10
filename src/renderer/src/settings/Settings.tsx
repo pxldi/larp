@@ -22,7 +22,7 @@ import { AccountsList, AgentsBody, ProjectsBody, RESTART_DAEMON, SessionsBody, p
 import { openSetup } from '../setup/store'
 import { closeSettings, type SectionId, useSettingsOpen } from './store'
 import { Board, General, Notifications, Sessions, type SettingsProps, Sidebar } from './look'
-import { Group, Item } from './ui'
+import { Group, Item, Switch } from './ui'
 import { Shortcuts } from './keys'
 import { ForgeSettings } from './forge'
 import { WebApps } from './webapps'
@@ -241,6 +241,9 @@ function Agents() {
           <div className="w-[228px]">
             <Seg options={COMPACT} value={cfg ? cfg.autoCompactWindow : undefined} onChange={(v) => change({ autoCompactWindow: v })} />
           </div>
+        </Item>
+        <Item label="Automatic titles" text="A session named after its first message gets a short title from Haiku, on the session's account.">
+          <Switch label="Automatic titles" on={cfg?.autoTitles !== false} disabled={!cfg} onChange={(autoTitles) => change({ autoTitles })} />
         </Item>
       </Group>
       {agyFound && (

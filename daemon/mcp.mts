@@ -208,6 +208,18 @@ const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: {} }
   },
   {
+    name: 'rename_session',
+    description: "Rename this session in LARP, or one of this session's helpers. The name shows in the sidebar, tabs and office.",
+    inputSchema: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string', description: 'The new name, short (at most 80 characters).' },
+        session: { type: 'string', description: "A helper's id or key. Default: this session." }
+      }
+    }
+  },
+  {
     name: PANEL_TOOL,
     description:
       "Put a card into this session's chat in LARP that opens something in the side panel when the user clicks it: a file at a line or line range (Files), a commit range or the working copy's changes (Changes), a web page (Browser), or a background task, subagent or helper (Tasks). Use it to point the user at something worth looking at: the code a finding is about, the diff to review, the page you built, the server you left running. Not for every file you read or edit; one card per thing you want looked at. It shows the card only; the panel opens when the user clicks. Give a short title and a one-line note saying why to look.",
@@ -258,12 +270,12 @@ const START_ORCHESTRATED: Tool = {
   }
 }
 
-const PLAIN = ['sessions', 'start_helper', 'message_helper', 'read_session', 'read_report', 'wait_for_helpers', 'stop_helper', 'archive_self', PANEL_TOOL]
+const PLAIN = ['sessions', 'start_helper', 'message_helper', 'read_session', 'read_report', 'wait_for_helpers', 'stop_helper', 'archive_self', 'rename_session', PANEL_TOOL]
 const TOOLS_FOR: Record<Kind, string[]> = {
   plain: PLAIN,
   orchestrator: [...PLAIN, 'crew', 'helper_status', 'mark_verified', 'archive_helper', 'answer_helper', 'open_gate'],
   // A helper may archive itself; its lead sees it as archived in the roster.
-  helper: ['sessions', 'read_session', 'ask_lead', 'archive_self', PANEL_TOOL]
+  helper: ['sessions', 'read_session', 'ask_lead', 'archive_self', 'rename_session', PANEL_TOOL]
 }
 
 /** The tool names a session gets: an orchestrator with subagents only has no start_helper. */
@@ -452,6 +464,15 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
         note: 'Finish your reply now and call no more tools. LARP archives this session once the turn ends; a new message from the user calls it off.',
         ...(reviews ? { reviews } : {})
       }
+    }
+    case 'rename_session': {
+      // The daemon allows the caller itself and its helpers only (x-larp-caller).
+      if (!ME) throw new Error('only sessions started by LARP can be renamed this way')
+      const name = str(a, 'name')
+      if (!name) throw new Error('name missing')
+      const target = str(a, 'session') || ME
+      const s = await api<Session>('POST', `/sessions/${encodeURIComponent(target)}/rename`, { name })
+      return { renamed: s.id === ME ? 'this session' : (s.key ?? s.id), name: s.name }
     }
     case PANEL_TOOL: {
       // Shows a card in the caller's own chat only: the card is this call as its transcript keeps it.
