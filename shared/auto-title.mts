@@ -80,7 +80,7 @@ export function parseTitleOutput(stdout: string): TitleOutput | null {
 
 /**
  * The model's answer as a session name: its first line, without a "Title:" label, markdown or quotes, without
- * trailing punctuation, cut at a word near TITLE_MAX characters. Null when nothing is left.
+ * trailing punctuation, cut at a clause break or a word near TITLE_MAX characters. Null when nothing is left.
  */
 export function cleanTitle(raw: string): string | null {
   const line = raw
@@ -98,9 +98,12 @@ export function cleanTitle(raw: string): string | null {
     .replace(/[\s.,;:!?…。、]+$/u, '')
   if (!t) return null
   if (t.length > TITLE_MAX) {
-    const cut = t.slice(0, TITLE_MAX)
+    // At the last clause break if there is one in the second half (a whole phrase), else at the last word.
+    const cut = t.slice(0, TITLE_MAX + 1)
+    const clause = Math.max(...[', ', '; ', ': ', ' – ', ' — ', ' - '].map((b) => cut.lastIndexOf(b)))
     const space = cut.lastIndexOf(' ')
-    t = (space > TITLE_MAX / 2 ? cut.slice(0, space) : cut).replace(/[\s.,;:!?…\-–—]+$/u, '')
+    const at = clause > TITLE_MAX / 2 ? clause : space > TITLE_MAX / 2 ? space : TITLE_MAX
+    t = t.slice(0, at).replace(/[\s.,;:!?…\-–—]+$/u, '')
   }
   return t || null
 }

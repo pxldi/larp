@@ -74,7 +74,10 @@ test('a title is one line without quotes, labels, markdown or trailing punctuati
   assert.equal(cleanTitle('Title: **Fix the login**'), 'Fix the login')
   assert.equal(cleanTitle('\n\n  Fix   the\tlogin  \nSecond line'), 'Fix the login')
   assert.equal(cleanTitle('# Refactor auth module!!'), 'Refactor auth module')
-  assert.equal(cleanTitle('Dashboard-Farben anpassen, CSV-Export reparieren'), 'Dashboard-Farben anpassen, CSV-Export')
+  // Haiku's real answer, twice: 48 characters. The cut keeps a whole phrase.
+  assert.equal(cleanTitle('Dashboard-Farben anpassen, CSV-Export reparieren'), 'Dashboard-Farben anpassen')
+  assert.equal(cleanTitle('Refactor the payment retry logic for idempotency'), 'Refactor the payment retry logic for')
+  assert.equal(cleanTitle('Exactly forty characters in this title x'), 'Exactly forty characters in this title x')
   const long = cleanTitle('Supercalifragilisticexpialidocious-and-more-and-more-words')!
   assert.ok(long.length <= TITLE_MAX)
   for (const t of ['A title that is far too long for the sidebar row of LARP', 'x'.repeat(100)]) assert.ok(cleanTitle(t)!.length <= TITLE_MAX)
@@ -169,7 +172,7 @@ const sessions = new Sessions(
     git: { branch: async () => null, pr: async () => null },
     settleMs: 0,
     autoTitles: async () => titlesOn,
-    titleTimeoutMs: 1500
+    titleTimeoutMs: 4000
   },
   () => {}
 )
@@ -253,8 +256,8 @@ test('daemon: a failing or slow CLI leaves the fallback, silently', async () => 
   mode('slow')
   const t0 = Date.now()
   const b = await sessions.start({ dir: repo, prompt: 'Find out why the nightly build got slower' })
-  await sleep(2200)
-  assert.ok(Date.now() - t0 >= 1500)
+  await sleep(4600)
+  assert.ok(Date.now() - t0 >= 4000)
   assert.equal(b.name, 'Find out why the nightly build got slower')
   assert.equal(b.nameFrom, 'fallback')
 })
