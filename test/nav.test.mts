@@ -24,7 +24,7 @@ Object.assign(globalThis, {
   removeEventListener: events.removeEventListener.bind(events),
   dispatchEvent: events.dispatchEvent.bind(events)
 })
-const { adoptPanels, BUILTIN, chosen, migrateNav, NAV_MARK, navItems, navOn, navTabs, resetNav, setNav } = await import('../src/renderer/src/lib/nav.mts')
+const { adoptPanels, BUILTIN, chosen, migrateNav, NAV_MARK, navExists, navItems, navOn, navTabs, resetNav, setNav } = await import('../src/renderer/src/lib/nav.mts')
 
 const Icon = () => null
 const funk = { id: 'funk', label: 'Funk', Icon }
@@ -136,7 +136,7 @@ test('web apps: an entry each after the panels, off until switched on, also on a
   const apps = appNav([...PRESETS, { ...PRESETS[0], id: 'cal', name: 'Calendar', url: 'https://calendar.example.com/', preset: false, group: null }])
   assert.deepEqual(
     navItems([funk], apps).map((n) => n.id),
-    ['board', 'ticket', 'office', 'forge', 'funk', 'app:outlook-mail', 'app:outlook-calendar', 'app:teams', 'app:cal']
+    ['board', 'ticket', 'office', 'forge', 'vault', 'funk', 'app:outlook-mail', 'app:outlook-calendar', 'app:teams', 'app:cal']
   )
   const n = Object.fromEntries(navItems([], apps).map((x) => [x.id, x]))
   assert.equal(n['app:teams'].label, 'Teams')
@@ -159,4 +159,29 @@ test('web apps: an entry each after the panels, off until switched on, also on a
   assert.ok(isAppTab('@app:teams'))
   assert.ok(!isExtTab('@app:teams'))
   assert.ok(isExtTab('@funk'))
+})
+
+test('the vault entry exists only with a vault folder; then it is on until switched off', () => {
+  const fresh = fakeStore()
+  migrateNav(fresh)
+  const old = fakeStore({ 'board-added': '1' })
+  migrateNav(old)
+  const v = byId().vault
+  for (const s of [fresh, old]) {
+    assert.equal(navOn(v, { boards: 1 }, s), false)
+    assert.equal(navOn(v, { boards: 1, vault: false }, s), false)
+    assert.equal(navOn(v, { boards: 0, vault: true }, s), true)
+    // The migration of an older profile stores nothing for it.
+    assert.equal(chosen('vault', s), undefined)
+  }
+  // A stored "on" does not bring the entry back without a vault.
+  setNav('vault', true, fresh)
+  assert.equal(navOn(v, { boards: 0 }, fresh), false)
+  setNav('vault', false, fresh)
+  assert.equal(navOn(v, { boards: 0, vault: true }, fresh), false)
+  // The palette and the switches in Settings ask navExists alone.
+  assert.equal(navExists(v, {}), false)
+  assert.equal(navExists(v, { vault: true }), true)
+  assert.ok(navItems([funk]).filter((n) => n.id !== 'vault').every((n) => navExists(n, {})))
+  assert.deepEqual(navTabs(v, []), [{ tab: '@vault', label: 'Vault' }])
 })

@@ -23,6 +23,7 @@ import {
 import { getPref, usePref } from '@/lib/prefs'
 import { adoptPanels, isAppNav, navItems, navTabs, useNavOn } from '@/lib/nav.mts'
 import { useAppBadges, useWarmApps, useWebApps } from '@/lib/webapps'
+import { useVaultRoot } from '@/lib/vault'
 import { appNav } from '@/lib/webapp-nav.mts'
 import { animate, AnimatePresence, motion, useMotionValue } from 'motion/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -246,6 +247,11 @@ export function App() {
     setLayout((l) => L.prune(l, (id) => !L.isAppTab(id) || ids.has(id)))
   }, [webApps])
   useEffect(() => window.webapps.onShow((id) => show(L.appTab(id))), [show])
+  // The Vault tab leaves with the vault folder (Settings → Vault). Not before main has answered: undefined is not yet.
+  const vaultRoot = useVaultRoot()
+  useEffect(() => {
+    if (vaultRoot === null) setLayout((l) => L.prune(l, (id) => id !== L.VAULT))
+  }, [vaultRoot])
   // After the setup: the board, when it has one now.
   useEffect(() => {
     const onDone = (): void => void window.board.trackers().then((l) => l.trackers.length && show(L.BOARD))
@@ -1183,7 +1189,8 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
   const boardBadges = usePref('sidebar.boardBadges')
   const apps = useWebApps()
   const appBadge = useAppBadges()
-  const facts = { boards: all.trackers.length }
+  const vault = !!useVaultRoot()
+  const facts = { boards: all.trackers.length, vault }
   // A board's entry counts its own unread tickets; an extension's, what its panel reports; a web app's, the
   // count in its page's title.
   const badgeOf = (id: string, tab: string): number => {

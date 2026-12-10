@@ -283,6 +283,14 @@ export function linkIndex(paths: Iterable<string>): LinkIndex {
   return { byKey, byName }
 }
 
+/** The link index of a file list, built once per list object however many views show it. */
+const indexes = new WeakMap<VaultList, LinkIndex>()
+export function linkIndexOf(l: VaultList): LinkIndex {
+  let ix = indexes.get(l)
+  if (!ix) indexes.set(l, (ix = linkIndex(l.files.map((f) => f.path))))
+  return ix
+}
+
 /** `a/b/../c` → `a/c`; null when it climbs out of the vault. */
 function normalizeRel(path: string): string | null {
   const out: string[] = []

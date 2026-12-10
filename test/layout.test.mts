@@ -1,10 +1,10 @@
 // The pane layout: which saved tabs belong to an extension, and the tab operations the keys and opens use.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dropNew, fillDraft, findPane, isDraftTab, isExtTab, type Node, open, openNext, type Pane, setSession, shiftTab, stepTab, tabToPane } from '../src/renderer/src/lib/layout.ts'
+import { dropNew, fillDraft, findPane, isDraftTab, isExtTab, isTool, type Node, open, openNext, type Pane, panes, prune, setSession, shiftTab, stepTab, tabToPane, VAULT } from '../src/renderer/src/lib/layout.ts'
 
 test('the office and the other built-in tabs are not extension tabs', () => {
-  for (const tab of ['@board', '@board:jira', '@ticket', '@office', '@forge', '@cf:https://wiki.example.com/x', '@t:PROJ-123', '@side:abc'])
+  for (const tab of ['@board', '@board:jira', '@ticket', '@office', '@forge', '@vault', '@cf:https://wiki.example.com/x', '@t:PROJ-123', '@side:abc'])
     assert.equal(isExtTab(tab), false, tab)
   assert.equal(isExtTab('@chat'), true)
   assert.equal(isExtTab('a1b2c3'), false)
@@ -176,4 +176,27 @@ test('a pane with a new-session tab still takes sessions, and the tab is no exte
   assert.equal(r.pane, 's')
   assert.deepEqual(tabsOf(r.root, 's').tabs, ['a', d, 'n'])
   assert.equal(isExtTab(d), false)
+})
+
+test('the Vault tab: one per window, opens where I am, survives the boot prune, leaves with the vault folder', () => {
+  assert.equal(VAULT, '@vault')
+  assert.ok(isTool(VAULT))
+  const root = row(pane('a', ['s1', 's2'], 's1'), pane('b', ['@office']))
+  // A tool tab opens in the focused pane, next to the tab it was asked from.
+  const r = open(root, VAULT, 'a', 'a')
+  assert.equal(r.pane, 'a')
+  assert.deepEqual(tabsOf(r.root, 'a'), { tabs: ['s1', VAULT, 's2'], session: VAULT })
+  // Asked for again from elsewhere: the tab it has comes to the front, no second one.
+  const again = open(setSession(r.root, 'a', 's2'), VAULT, 'b')
+  assert.equal(again.pane, 'a')
+  assert.equal(panes(again.root).flatMap((p) => p.tabs).filter((t) => t === VAULT).length, 1)
+  assert.equal(findPane(again.root, 'a')!.session, VAULT)
+  // The boot keeps tool tabs that belong to no extension (App.tsx: isTool && keepTab).
+  const kept = prune(r.root, (id) => (isTool(id) && !isExtTab(id)) || id.startsWith('s'))
+  assert.deepEqual(tabsOf(kept, 'a').tabs, ['s1', VAULT, 's2'])
+  // Without a vault folder App takes it out; the session tabs stay.
+  assert.deepEqual(tabsOf(prune(r.root, (id) => id !== VAULT), 'a').tabs, ['s1', 's2'])
+  // Alone in its pane, the pane goes with it.
+  const solo = row(pane('a', ['s1']), pane('v', [VAULT]))
+  assert.deepEqual(panes(prune(solo, (id) => id !== VAULT)).map((p) => p.id), ['a'])
 })

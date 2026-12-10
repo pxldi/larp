@@ -83,7 +83,9 @@ links to missing notes show as such, `![[picture.png]]` shows the picture, and e
 that link to it. When an agent or a sync tool writes into the folder, the tree, the open note and its
 backlinks change without a click. Notes are edited in a Markdown editor and drawings (`.excalidraw`) in
 Excalidraw, which follows the app's theme. Drawings of Obsidian's Excalidraw plugin (`.excalidraw.md`)
-open read only. Without a folder there is no Vault tab.
+open read only. The Vault entry in the sidebar (or the palette, or a drag onto a pane) opens the same
+vault as a tab of its own, with the tree beside the note; it keeps its own note and open folders, and a
+note in a side panel can be sent to it. Without a folder there is no Vault tab and no Vault entry.
 
 ![A note in the Vault tab, with its backlinks](docs/screenshots/vault.png)
 
@@ -170,8 +172,8 @@ looks in `~/projects`, `~/work/projects`, `~/code`, `~/src`, `~/dev`, `~/git`, `
 New sessions start with "No folder". Such a session runs in `noFolderDir` (Settings → Projects). Without
 it LARP uses the folder the repos found share below your home, else `~/projects`, else your home.
 
-`vault` is a folder of Markdown notes, such as an Obsidian vault, shown in the side panel's Vault tab;
-Settings → Vault sets it, and without it the tab does not exist. The main process does all reads and
+`vault` is a folder of Markdown notes, such as an Obsidian vault, shown in the side panel's Vault tab and
+in the Vault tab of a pane; Settings → Vault sets it, and without it neither exists. The main process does all reads and
 writes, only inside that folder: paths are resolved to their real location and a symlink that leads out
 of it is refused. LARP never writes into dot folders (`.obsidian`, `.git`, `.trash`). A save writes a
 temp file next to the note and renames it over the note, so a sync tool such as Self-hosted LiveSync only
