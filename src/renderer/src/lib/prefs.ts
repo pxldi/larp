@@ -40,8 +40,8 @@ export const DEFAULTS = {
   'forge.dots': true,
   'sidebar.agentMarks': true,
   'sidebar.dimStopped': true,
-  /** The session list: newest first (a calm order; the dots show the state), or by state, then the latest change. */
-  'sidebar.sort': 'new' as 'new' | 'status',
+  /** The session list: by my latest message (rows move only when I write), newest first, or by state, then the latest change. */
+  'sidebar.sort': 'latest' as 'latest' | 'new' | 'status',
   // Sessions
   'pane.view': 'chat' as 'chat' | 'terminal',
   'chat.toolsOpen': false,

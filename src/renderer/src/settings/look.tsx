@@ -154,8 +154,9 @@ export function Sidebar({ sidebar, onSidebarReset, onRail }: SettingsProps) {
         <PrefSeg
           k="sidebar.sort"
           label="Order"
-          text="Newest first keeps each session in its place; by state puts the ones that need you on top."
+          text="Latest message puts the session you last wrote to on top and moves a row only when you write; newest first keeps each session in its place; by state puts the ones that need you on top."
           options={[
+            { v: 'latest', label: 'Latest message' },
             { v: 'new', label: 'Newest first' },
             { v: 'status', label: 'By state' }
           ]}
