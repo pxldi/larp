@@ -3,7 +3,7 @@
 // buttons. Everything saves as soon as it changes (accounts have a Save, as names are typed). A dialog keeps the sessions in view and closes with Escape, as the
 // palette and New session do.
 import { AppWindow, Bell, Bot, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, Network, NotebookText, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, Workflow, X } from 'lucide-react'
-import { type ComponentType, type ReactNode, useEffect, useState } from 'react'
+import { type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AppInfo } from '../../../../shared/app'
 import type { DaemonConfig } from '../../../../shared/protocol'
 import { type Account, startDefaults } from '../../../../shared/accounts.mts'
@@ -92,6 +92,37 @@ const SETUP: Section[] = [
 const ABOUT: Section = { id: 'about', label: 'About', Icon: Info, title: 'About LARP', text: 'This app, the daemon that runs the sessions, and where their files are.' }
 const SECTIONS = [...LOOK, ...SETUP, ABOUT]
 
+/**
+ * How far each section was scrolled, for the next time it shows: a section mounts fresh on every pick and every
+ * open of the dialog. A section whose rows load later is tried again once they are in, until the user scrolls.
+ */
+const scrolled = new Map<SectionId, number>()
+
+function useSectionScroll(section: SectionId, open: boolean) {
+  const el = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const box = el.current
+    const want = scrolled.get(section) ?? 0
+    if (!open || !box || !want) return
+    box.scrollTop = want
+    if (box.scrollTop >= want - 1) return
+    const ro = new ResizeObserver(() => {
+      box.scrollTop = want
+      if (box.scrollTop >= want - 1) ro.disconnect()
+    })
+    ro.observe(box.firstElementChild ?? box)
+    const stop = () => ro.disconnect()
+    box.addEventListener('wheel', stop, { once: true, passive: true })
+    box.addEventListener('pointerdown', stop, { once: true })
+    const t = setTimeout(stop, 3000)
+    return () => {
+      ro.disconnect()
+      clearTimeout(t)
+    }
+  }, [section, open])
+  return { ref: el, onScroll: () => el.current && scrolled.set(section, el.current.scrollTop) }
+}
+
 export function Settings(p: SettingsProps) {
   const open = useSettingsOpen()
   // The last section stays while the dialog fades out.
@@ -101,6 +132,7 @@ export function Settings(p: SettingsProps) {
     if (open) preloadAgents()
   }, [open])
   const s = SECTIONS.find((x) => x.id === section)!
+  const scroll = useSectionScroll(section, !!open)
   return (
     <Dialog open={!!open} onOpenChange={(o) => !o && closeSettings()}>
       <DialogContent
@@ -133,7 +165,7 @@ export function Settings(p: SettingsProps) {
             </button>
           </Hint>
           {/* A key per section: each starts fresh (its own polls and drafts) when it shows. */}
-          <div key={section} data-settings-body className="min-h-0 flex-1 overflow-y-auto px-7 pt-6 pb-7">
+          <div key={section} ref={scroll.ref} onScroll={scroll.onScroll} data-settings-body className="min-h-0 flex-1 overflow-y-auto px-7 pt-6 pb-7">
             <div className="pr-8">
               <Head title={s.title}>{s.text}</Head>
             </div>
