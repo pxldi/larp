@@ -22,7 +22,7 @@ import { appNav } from '@/lib/webapp-nav.mts'
 import { useWebApps } from '@/lib/webapps'
 import { useExtensions } from '../extensions'
 import type { SideTab } from '@/lib/sidepanel'
-import { SIDE_TABS } from './side/SidePanel'
+import { useSideTabs } from './side/SidePanel'
 
 export interface PaletteProps {
   open: boolean
@@ -67,6 +67,7 @@ export function Palette(p: PaletteProps) {
   const all = useBoards()
   const x = useExtensions()
   const apps = useWebApps()
+  const sideTabs = useSideTabs()
   // The demo never writes trackers.json.
   const demo = all.trackers.some((t) => t.kind === 'demo')
   const run = (f: () => void) => () => {
@@ -212,7 +213,7 @@ export function Palette(p: PaletteProps) {
                 <SquareTerminal /> Chat / terminal view
               </CommandItem>
               {p.session &&
-                SIDE_TABS.filter((t) => !t.soon).map((t) => (
+                sideTabs.filter((t) => !t.soon).map((t) => (
                   <CommandItem key={t.id} value={`side panel ${t.label}`} onSelect={run(() => p.onSideView(t.id))}>
                     <t.Icon /> Side panel: {t.label}
                     {t.keys && <CommandShortcut>{keyText(t.keys)}</CommandShortcut>}

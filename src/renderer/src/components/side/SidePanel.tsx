@@ -3,6 +3,7 @@ import {
   FileDiff,
   FileText,
   Globe,
+  NotebookText,
   PanelLeftClose,
   PanelRightClose,
   Plus,
@@ -12,7 +13,7 @@ import {
   Workflow,
   X
 } from 'lucide-react'
-import { useRef } from 'react'
+import { lazy, Suspense, useRef } from 'react'
 import { Hint } from '@/components/ui/tooltip'
 import type { Session } from '../../../../../shared/protocol'
 import { setDragging } from '@/lib/terms'
@@ -25,6 +26,7 @@ import { ForgeTab } from './Forge'
 import { ReaderButton } from './Reader'
 import { TasksBadge, TasksTab } from './Tasks'
 import { TerminalTab } from './Terminal'
+import { useVaultRoot } from '@/lib/vault'
 
 /** What a panel tab may need beyond its session: the other sessions and a way to the pane around it. */
 export interface SideCtx {
@@ -49,6 +51,9 @@ export interface SideEntry {
   Badge?: (p: { s: Session }) => React.ReactNode
 }
 
+/** The vault tab is a chunk of its own: an install without a vault never loads it. */
+const VaultTab = lazy(() => import('./Vault'))
+
 /**
  * Everything the panel can show, in the launcher's order. Each entry brings its own icon, shortcut and body;
  * a new one plugs in here.
@@ -65,10 +70,29 @@ export const SIDE_TABS: SideEntry[] = [
     Body: FilesTab
   },
   { id: 'terminal', label: 'Terminal', Icon: SquareTerminal, keys: KEYS.sideTerminal, Body: TerminalTab },
-  { id: 'tasks', label: 'Background tasks', Icon: Activity, Body: TasksTab, Badge: TasksBadge }
+  { id: 'tasks', label: 'Background tasks', Icon: Activity, Body: TasksTab, Badge: TasksBadge },
+  {
+    id: 'vault',
+    label: 'Vault',
+    Icon: NotebookText,
+    Body: (p) => (
+      <Suspense fallback={null}>
+        <VaultTab {...p} />
+      </Suspense>
+    )
+  }
 ]
 
 export const sideEntry = (id: SideTab): SideEntry => SIDE_TABS.find((t) => t.id === id) ?? SIDE_TABS[0]
+
+/** Whether a view exists in this install: the vault only once its folder is set (Settings → Vault). */
+const available = (id: SideTab, vault: string | null | undefined): boolean => id !== 'vault' || !!vault
+
+/** The views the launcher, the tab strip and the palette offer. */
+export function useSideTabs(): SideEntry[] {
+  const vault = useVaultRoot()
+  return SIDE_TABS.filter((t) => available(t.id, vault))
+}
 
 /**
  * The side panel of one session: a strip of its open tabs with a + for the launcher, and the pop-out button.
@@ -94,12 +118,14 @@ export function SidePanel({
   onPop: () => void
   onClose?: () => void
 }) {
-  const Body = state.tab ? sideEntry(state.tab).Body : null
+  const vault = useVaultRoot()
+  const tabs = state.tabs.filter((id) => available(id, vault))
+  const Body = state.tab && available(state.tab, vault) ? sideEntry(state.tab).Body : null
   return (
     <div data-side-panel={s.id} className="flex h-full min-h-0 min-w-0 flex-col bg-surface">
       <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-line px-1.5">
         <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
-          {state.tabs.map((id) => {
+          {tabs.map((id) => {
             const t = sideEntry(id)
             const on = state.tab === id
             return (
@@ -158,10 +184,11 @@ export function SidePanel({
 
 /** The panel with nothing chosen: every view it can show, with its shortcut. */
 function Launcher({ s }: { s: Session }) {
+  const views = useSideTabs()
   return (
     <div data-side-launcher className="grid h-full place-items-center overflow-y-auto p-4">
       <div className="w-full max-w-[300px]">
-        {SIDE_TABS.map((t) => (
+        {views.map((t) => (
           <button
             key={t.id}
             data-launch={t.id}

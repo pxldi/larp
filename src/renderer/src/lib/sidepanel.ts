@@ -8,8 +8,8 @@ import type { ReviewRange } from '../../../../shared/review.mts'
 import { getPref, onPrefs, usePref } from './prefs'
 
 /** What the panel can show, one tab each. */
-export type SideTab = 'changes' | 'browser' | 'files' | 'terminal' | 'tasks' | 'forge'
-const TABS: SideTab[] = ['changes', 'browser', 'files', 'terminal', 'tasks', 'forge']
+export type SideTab = 'changes' | 'browser' | 'files' | 'terminal' | 'tasks' | 'forge' | 'vault'
+const TABS: SideTab[] = ['changes', 'browser', 'files', 'terminal', 'tasks', 'forge', 'vault']
 
 export interface OpenFile {
   path: string
@@ -63,6 +63,8 @@ export interface SideState {
   jump: { review: string; n: number; at: number } | null
   /** The task Tasks marks, from a show_in_panel card: a background task's, subagent's or helper's id. */
   task?: { id: string; at: number } | null
+  /** The vault tab's open note, as a vault path; `heading` scrolls to it. Null shows the tree. */
+  note?: { path: string; heading?: string | null; at: number } | null
 }
 
 export const SIDE_MIN = 280
@@ -167,6 +169,11 @@ export function openFile(session: string, path: string, line: number | null, end
     recent: [path, ...s.recent.filter((p) => p !== path)].slice(0, 12)
   }))
   dispatchEvent(new CustomEvent('larp:side-show', { detail: session }))
+}
+
+/** Show a vault file in the session's vault tab. */
+export function openNote(session: string, path: string, heading: string | null = null): void {
+  setSide(session, () => ({ open: true, tab: 'vault', note: { path, heading, at: Date.now() } }))
 }
 
 /** Open the panel on a tab, or close it when that tab is already showing (the shortcuts). */
