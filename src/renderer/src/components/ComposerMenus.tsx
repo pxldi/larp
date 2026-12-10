@@ -98,7 +98,7 @@ export function ContextMenu({
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
-        aria-label="Context"
+        aria-label={`Context: ${kTokens(usage.context)}`}
         className="flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-1.5 text-[11.5px] whitespace-nowrap text-fg-3 tabular-nums transition-colors outline-none hover:bg-surface hover:text-fg-2 data-[state=open]:bg-surface data-[state=open]:text-fg-2"
       >
         <svg width="16" height="16" viewBox="0 0 16 16" className="-rotate-90">

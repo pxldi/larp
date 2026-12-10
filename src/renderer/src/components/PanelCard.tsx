@@ -33,6 +33,7 @@ export function PanelCard({ kind, title, subtitle, detail, mono = true, note, op
         <span className="block max-w-80">
           <span className="block">{title}</span>
           {(detail ?? subtitle) && <span className="block font-mono break-all opacity-80">{detail ?? subtitle}</span>}
+          {note && <span className="block">{note}</span>}
         </span>
       }
       cut

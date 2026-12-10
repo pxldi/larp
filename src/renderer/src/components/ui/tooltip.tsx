@@ -107,16 +107,28 @@ function Hint({
   className?: string
   children: React.ReactNode
 }) {
-  const [open, setOpen] = React.useState(false)
-  const trigger = React.useRef<HTMLButtonElement>(null)
+  // Measured once per visit of the pointer. A trigger that fits cancels the event Radix opens on (as the
+  // nested-trigger guard does), so Radix never counts it as open: a controlled `open` kept at false would leave
+  // the provider thinking one is open, and the next tooltip anywhere would skip its delay.
+  const fits = React.useRef<boolean | null>(null)
   if (label == null || label === false || label === "") return <>{children}</>
   return (
-    <Tooltip
-      delayDuration={delay}
-      open={cut ? open : undefined}
-      onOpenChange={cut ? (o) => setOpen(o && isCut(trigger.current)) : undefined}
-    >
-      <TooltipTrigger asChild ref={trigger}>{children}</TooltipTrigger>
+    <Tooltip delayDuration={delay}>
+      <TooltipTrigger
+        asChild
+        onPointerLeave={cut ? () => void (fits.current = null) : undefined}
+        onPointerMove={
+          cut
+            ? (e) => {
+                fits.current ??= !isCut(e.currentTarget)
+                if (fits.current) e.preventDefault()
+              }
+            : undefined
+        }
+        onFocus={cut ? (e) => !isCut(e.currentTarget) && e.preventDefault() : undefined}
+      >
+        {children}
+      </TooltipTrigger>
       <TooltipContent
         side={side}
         align={align}

@@ -230,6 +230,8 @@ const SessionRow = memo(
                       role="button"
                       aria-expanded={open}
                       aria-label={open ? 'Fold helpers' : 'Show helpers'}
+                      // Its own trigger, so the row's name tooltip does not open over it (TooltipTrigger).
+                      data-tooltip-trigger=""
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation()

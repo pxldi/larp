@@ -2153,6 +2153,8 @@ function Tab({
           )}
           <button
             aria-label="Close tab"
+            // Marked as a trigger of its own, so the tab's name tooltip does not open over the × (TooltipTrigger).
+            data-tooltip-trigger=""
             data-zen-hover
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}

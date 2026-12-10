@@ -46,7 +46,7 @@ export function HoverPreview({ lookup, progress, trackerFor, iconsFor, keyIn }: 
       const hit = e.target instanceof Element ? keyOf(e.target, keyInRef.current) : null
       if (!hit) return
       window.clearTimeout(timer.current)
-      timer.current = window.setTimeout(() => setAt({ key: hit.key, rect: hit.el.getBoundingClientRect() }), 380)
+      timer.current = window.setTimeout(() => setAt({ key: hit.key, rect: hit.el.getBoundingClientRect() }), 700)
     }
     const out = (e: MouseEvent): void => {
       const from = e.target instanceof Element ? keyOf(e.target, keyInRef.current) : null
