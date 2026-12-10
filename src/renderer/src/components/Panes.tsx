@@ -39,6 +39,7 @@ import { Office } from "../office/Office";
 import { ForgePage } from "./ForgePage";
 import { NotebookText } from "lucide-react";
 import { VaultPane } from "./VaultPane";
+import { VoiceButton } from "./VoiceButton";
 import { ForgeDot } from "./ForgeDot";
 import { StatusIcon } from "./StatusIcon";
 import { BoardPane, PagePane, TicketPane } from "../board/Panes";
@@ -1304,6 +1305,9 @@ function ChatPane({
                   }
                   className="field-sizing-content block max-h-56 min-h-8 w-full min-w-0 flex-1 resize-none bg-transparent px-2.5 py-[6px] text-[13.5px] leading-[1.5] text-fg outline-none placeholder:text-fg-3 select-text focus-visible:outline-none"
                 />
+                {agent === "claude" && (
+                  <VoiceButton id={s.id} voice={!!s.voice} running={running} disabled={!!ask} input={input} setText={setText} />
+                )}
                 <div className="shrink-0">{sendButton}</div>
               </div>
             </div>

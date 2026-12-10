@@ -1,0 +1,10 @@
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Bitte prüfe die Datei über den Größenfehler und schreib einen kurzen Test für die Übersetzung der Größe.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Opus 5 (medium) │ demo
+  demo-project
+  ⏵⏵ auto mode on (shift+tab to cycle)
