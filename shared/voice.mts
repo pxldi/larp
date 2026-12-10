@@ -16,24 +16,30 @@ export interface VoiceScreen {
 }
 
 const RULE = /^[─━]{3,}/
+const RULE_END = /[─━]{12,}$/
 const PROMPT = /^❯(?:\s|$)/
 /** A long prompt shows its end only; its top rule then says "↑ 26 more". */
 const MORE = /^[─━]{3,}\s*↑\s*\d+\s+more\b/
 const METER = /\s*[▁▂▃▄▅▆▇█]$/
 
+/**
+ * The prompt box: the last pair of rules with the ❯ line, or a scrolled prompt, between them. An audio library
+ * error printed into the screen can cover the start of the bottom rule ("ALSA lib … Unknown PCM default────"),
+ * so a bottom rule only has to end in rule characters.
+ */
+function findBox(lines: string[]): { top: number; end: number } | null {
+  for (let top = lines.length - 2; top >= 0; top--) {
+    if (!RULE.test(lines[top]) || !(PROMPT.test(lines[top + 1] ?? '') || MORE.test(lines[top]))) continue
+    for (let end = top + 2; end < lines.length; end++) if (RULE.test(lines[end]) || RULE_END.test(lines[end])) return { top, end }
+  }
+  return null
+}
+
 export function readVoice(raw: string[]): VoiceScreen {
   const lines = raw.map((l) => l.replace(/\s+$/, ''))
-  // The box: the last pair of rules with the ❯ line, or a scrolled prompt, between them.
-  const rules = lines.flatMap((l, i) => (RULE.test(l) ? [i] : []))
-  let top = -1
-  let end = -1
-  for (let k = rules.length - 2; k >= 0; k--)
-    if (rules[k + 1] > rules[k] + 1 && (PROMPT.test(lines[rules[k] + 1]) || MORE.test(lines[rules[k]]))) {
-      top = rules[k]
-      end = rules[k + 1]
-      break
-    }
-  if (top < 0) return { box: false, state: null, note: null, words: null }
+  const b = findBox(lines)
+  if (!b) return { box: false, state: null, note: null, words: null }
+  const { top, end } = b
   const row = (lines[top - 1] ?? '').trim()
   const state: VoiceState | null = row === 'listening…' ? 'listening' : row === 'Transcribing…' ? 'transcribing' : null
   // The box wraps between words, so its lines join with a space; a cut word comes out with a space in it.
@@ -58,7 +64,29 @@ export function voiceProblem(raw: string[]): string | null {
     const m = l.match(/(Voice (?:mode|input) [^─]*|No audio detected[^─]*|Microphone access is denied[^─]*)/)
     if (m) return m[1].trim()
   }
+  // Claude Code's own message comes a few seconds later, if at all; ALSA's lines say it at once.
+  if (raw.some((l) => ALSA.test(l))) return NO_MIC
   return null
+}
+
+/** ALSA could not open the input (no sound card, no default device, PipeWire's ALSA plugin missing). */
+const ALSA = /ALSA lib [^:]*:\d+:\(snd_pcm_open|cannot find card|Unknown PCM default/
+export const NO_MIC = 'No microphone: Claude Code could not open an audio input. Check that a microphone is connected and set as the input device.'
+
+/**
+ * The text in Claude Code's prompt box, or '' when it is empty. Read off a screen without dim text: an empty
+ * box shows a dim suggestion ("Try …"). A long prompt scrolled in the box counts as text.
+ */
+export function promptText(raw: string[]): string {
+  const lines = raw.map((l) => l.replace(/\s+$/, ''))
+  const b = findBox(lines)
+  if (!b) return ''
+  if (MORE.test(lines[b.top])) return '…'
+  return lines
+    .slice(b.top + 1, b.end)
+    .map((l, i) => (i === 0 ? l.replace(PROMPT, '') : l.slice(2)))
+    .join('\n')
+    .trim()
 }
 
 /** Text into a textarea's value at its cursor (over a selection), a space either side where words would touch. */

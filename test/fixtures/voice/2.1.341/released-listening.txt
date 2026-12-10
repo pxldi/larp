@@ -1,0 +1,10 @@
+
+
+
+                                                                                                            listening…
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Bitte prüfe die Datei über den größten Fehler und schreib einen kurzen Test für die Übersetzung der Grüße.▁
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Opus 5 (medium) │ demo
+  demo-project
+  ⏵⏵ auto mode on (shift+tab to cycle)

@@ -1,7 +1,7 @@
 // Between the LARP app's main process and its window.
 import type { AccountUsage } from './accounts.mts'
 import type { Folder, NoFolder } from './setup.ts'
-import type { AccountChoice, AgentInfo, DaemonConfig, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem } from './protocol.ts'
+import type { AccountChoice, AgentInfo, DaemonConfig, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, VoiceCheck } from './protocol.ts'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 
@@ -68,6 +68,8 @@ export interface AgentApi {
    * the words (null: they could not be read), `cancel` drops them.
    */
   voice(id: string, action: 'start' | 'keep' | 'stop' | 'cancel'): Promise<{ text: string | null }>
+  /** Whether the composer shows the mic for that session, and why it cannot be used. */
+  voiceCheck(id: string): Promise<VoiceCheck>
   rename(id: string, name: string, key: string | null): Promise<Session>
   /** Archive (stops it) or bring back. */
   /** `helpers`: the same for the session's helpers. Null: the daemon did not know it, and its stale entry went. */

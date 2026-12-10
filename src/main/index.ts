@@ -290,6 +290,7 @@ ipcMain.handle('archive-helper', (_e, id: string, force: boolean, reason: string
 )
 ipcMain.handle('say', (_e, id: string, text: string) => api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text }))
 ipcMain.handle('voice', (_e, id: string, action: string) => api('POST', `${sid(id)}/voice`, { action }))
+ipcMain.handle('voice-check', (_e, id: string) => api('GET', `${sid(id)}/voice`))
 ipcMain.handle('rename', (_e, id: string, name: string, key: string | null) =>
   onSession(id, () => api<Session>('PATCH', `/sessions/${encodeURIComponent(id)}`, { name, key }), goneError)
 )

@@ -9,6 +9,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import headless from '@xterm/headless'
+import type { IBufferLine } from '@xterm/headless'
 import * as pty from 'node-pty'
 import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } from '../shared/accounts.mts'
 import { type AgentKind, agentOf, isAgentKind } from '../shared/agent-kind.mts'
@@ -21,7 +22,7 @@ import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/sel
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
 import { type AgentCalls, callDetail, matchCall } from '../shared/pending.mts'
 import { deadline, type Prompt, promptDetail } from '../shared/screen.mts'
-import { Dictation, voiceEnv, writeVoiceEditor } from './voice.mts'
+import { Dictation, voiceProbe } from './voice.mts'
 import {
   type Approval,
   askNote,
@@ -105,6 +106,8 @@ export interface Options extends ClaudeOptions, AgyOptions {
   autoTitles?: () => Promise<boolean>
   /** How long a title call may take (ms; default shared/auto-title.mts TITLE_TIMEOUT_MS). */
   titleTimeoutMs?: number
+  /** Why sessions cannot dictate on this Claude Code and login (default voice.mts voiceProbe; tests pass fakes). */
+  voiceProbe?: (claude: string, env: NodeJS.ProcessEnv) => Promise<string | null>
 }
 
 /** The crew's notes folder: orchestrator and helpers hand long material over here. */
@@ -213,6 +216,18 @@ export function sessionEnv(base: NodeJS.ProcessEnv, extra: Record<string, string
   // Its account's login, settings and transcripts.
   if (s.configDir) env.CLAUDE_CONFIG_DIR = s.configDir
   return env
+}
+
+/** A screen line with its dim cells as spaces: Claude Code draws the empty prompt's suggestion dim. */
+function undimmed(l: IBufferLine): string {
+  let out = ''
+  const cell = l.getCell(0)
+  for (let x = 0; x < l.length; x++) {
+    const c = l.getCell(x, cell)
+    if (!c || c.getWidth() === 0) continue
+    out += c.isDim() ? ' '.repeat(c.getWidth()) : c.getChars() || ' '
+  }
+  return out.replace(/\s+$/, '')
 }
 
 /** A short title from a prompt: its first line, cut at a word near 48 characters. */
@@ -716,11 +731,7 @@ export class Sessions {
   }
 
   private spawn(s: Session, l: Launch, cols = 120, rows = 34): void {
-    const cli = this.cli(s)
-    // A claude session gets the editor that hands a dictated prompt to the chat view (see voice.mts).
-    const voice = cli.kind === 'claude' ? voiceEnv(s.id, process.env) : {}
-    if (cli.kind === 'claude') void writeVoiceEditor()
-    const p = pty.spawn(l.command, l.args, { name: 'xterm-256color', cols, rows, cwd: s.dir, env: { ...sessionEnv(process.env, l.env, s), ...voice } })
+    const p = pty.spawn(l.command, l.args, { name: 'xterm-256color', cols, rows, cwd: s.dir, env: sessionEnv(process.env, l.env, s) })
     // A little scrollback, so an exit keeps the lines above the last screen (see exitLines).
     const term = new headless.Terminal({ cols, rows, scrollback: 100, allowProposedApi: true })
     const sig: Signals = { state: null, pending: false, osc: null, prompt: false, children: 0, started: !!s.agentId }
@@ -728,6 +739,7 @@ export class Sessions {
     const live: Live = { pty: p, buffer: '', listeners: new Set(), term, since, sig, children: new Set(), ...this.followTasks(s, since) }
     this.live.set(s.id, live)
     // agy says through OSC 9 that a tool waits for confirmation or that its turn is over.
+    const cli = this.cli(s)
     if (cli.osc)
       term.parser.registerOscHandler(9, (text) => {
         const osc = cli.osc!(text)
@@ -1541,15 +1553,19 @@ export class Sessions {
     const live = this.live.get(s.id)
     if (!live) throw new Error('session is not running')
     if (this.cli(s).kind !== 'claude') throw new Error('dictation needs a Claude Code session')
+    if (!s.voice) throw new Error('this session started without voice dictation; restart it to dictate')
     let d = this.dictations.get(s.id)
     if (action === 'start') {
       if (!d) {
         const b = live.term.buffer
+        const rows = (): IBufferLine[] =>
+          Array.from({ length: live.term.rows }, (_, y) => b.active.getLine(b.active.viewportY + y)).filter((l) => !!l)
         const made: Dictation = new Dictation(
           s.id,
           {
             write: (x) => live.pty.write(x),
-            screen: () => Array.from({ length: live.term.rows }, (_, y) => b.active.getLine(b.active.viewportY + y)?.translateToString(true) ?? '')
+            screen: () => rows().map((l) => l.translateToString(true)),
+            typed: () => rows().map(undimmed)
           },
           () => this.dictations.get(s.id) === made && this.dictations.delete(s.id)
         )
@@ -1557,7 +1573,7 @@ export class Sessions {
         this.dictations.set(s.id, d)
       }
       try {
-        d.start()
+        await d.start()
       } catch (e) {
         if (!d.on) this.dictations.delete(s.id)
         throw e
@@ -1575,6 +1591,18 @@ export class Sessions {
     } finally {
       if (this.dictations.get(s.id) === d) this.dictations.delete(s.id)
     }
+  }
+
+  /**
+   * Whether the chat view shows the mic for this session, and why it cannot be used (null: it can). Hidden with
+   * Settings > Voice dictation off and for other CLIs.
+   */
+  async voiceCheck(s: Session): Promise<{ show: boolean; reason: string | null }> {
+    if (this.cli(s).kind !== 'claude' || (await this.opts.voice?.()) !== true) return { show: false, reason: null }
+    const why = await (this.opts.voiceProbe ?? voiceProbe)(this.opts.claude, sessionEnv(process.env, this.opts.env ?? {}, s))
+    if (why) return { show: true, reason: why }
+    if (s.running && !s.voice) return { show: true, reason: 'This session started before Voice dictation was on. Restart it to dictate.' }
+    return { show: true, reason: null }
   }
 
   /** A message typed in and sent, as if at the prompt (multi-line text goes in as a paste). */

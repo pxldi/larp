@@ -59,6 +59,8 @@ interface Config {
   approve?: Record<string, string>
   /** A session named after its first message gets a short title from a small model (default true). */
   autoTitles?: boolean
+  /** Dictation in the chat view through Claude Code's voice mode (default false). */
+  voice?: boolean
 }
 
 const CONFIG = join(configDir(), 'config.json')
@@ -101,7 +103,8 @@ const configView = async (c: Config): Promise<DaemonConfig> => ({
   agyModel: agyModelOf(c),
   accounts: await accounts(),
   ...parseOrchestratorConfig(c as Record<string, unknown>),
-  autoTitles: c.autoTitles !== false
+  autoTitles: c.autoTitles !== false,
+  voice: c.voice === true
 })
 
 const taskListOn = (c: Config): boolean => c.taskList !== false
@@ -172,7 +175,8 @@ export async function runDaemon(): Promise<void> {
       mcp: cfg.mcp === false ? null : mcpServer(),
       maxHelpers: typeof cfg.maxHelpers === 'number' ? cfg.maxHelpers : undefined,
       orchestrator: async () => parseOrchestratorConfig((await config()) as Record<string, unknown>),
-      autoTitles: async () => (await config()).autoTitles !== false
+      autoTitles: async () => (await config()).autoTitles !== false,
+      voice: async () => (await config()).voice === true
     },
     emit
   )
@@ -240,6 +244,10 @@ export async function runDaemon(): Promise<void> {
           if ('autoTitles' in b) {
             if (typeof b.autoTitles !== 'boolean') return send(res, 400, { error: 'autoTitles: true or false' })
             next.autoTitles = b.autoTitles
+          }
+          if ('voice' in b) {
+            if (typeof b.voice !== 'boolean') return send(res, 400, { error: 'voice: true or false' })
+            next.voice = b.voice
           }
           if ('approve' in b) {
             // Gate name -> "ci-green" | "always"; null removes that gate's approval.
@@ -344,6 +352,7 @@ export async function runDaemon(): Promise<void> {
         sessions.say(s, b.text)
         return send(res, 200, {})
       }
+      if (parts[2] === 'voice' && req.method === 'GET') return send(res, 200, await sessions.voiceCheck(s))
       if (parts[2] === 'voice' && req.method === 'POST') {
         const b = await body(req)
         if (!['start', 'keep', 'stop', 'cancel'].includes(b.action as string)) return send(res, 400, { error: 'action is start, keep, stop or cancel' })

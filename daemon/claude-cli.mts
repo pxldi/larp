@@ -10,7 +10,7 @@ import { hookItems } from '../shared/tasks.mts'
 import type { AgentCli, Role } from './agent-cli.mts'
 import { agentFile, agentTails, followAgents, runningAgents } from './agents.mts'
 import { STATE } from './state.mts'
-import { VOICE_SETTINGS } from './voice.mts'
+import { VOICE_SETTINGS, voiceEnv, writeVoiceEditor } from './voice.mts'
 import { claudeParser, lastReply, transcriptPath } from './transcript.mts'
 
 /** The daemon options Claude Code sessions start with (read at every start, so a config change applies). */
@@ -23,6 +23,8 @@ export interface ClaudeOptions {
   env?: Record<string, string>
   /** Auto-compact window (tokens) for every claude process; null = Claude Code's default. */
   autoCompactWindow: number | null
+  /** Dictation from the chat view (config.json `voice`, read at every start; unset: off). */
+  voice?: () => Promise<boolean>
 }
 
 const HOME_CLAUDE = join(homedir(), '.claude')
@@ -46,7 +48,7 @@ export const callHookCommand = (file: string): string =>
   `if grep -q '"agent_id":"[^"]*","agent_type"'; then [ "$(cat '${file}' 2>/dev/null)" = attention ] || exit 0; fi; printf working > '${file}'`
 
 /** Hooks for exactly this claude process: they write its status into a file the daemon watches. */
-async function settings(s: Session, o: ClaudeOptions, role?: Role | null): Promise<string> {
+async function settings(s: Session, o: ClaudeOptions, role: Role | null | undefined, voice: boolean): Promise<string> {
   const id = s.id
   const file = join(STATE, `${id}.status`)
   const set = (st: Status) => [{ hooks: [{ type: 'command', command: `printf ${st} > '${file}'` }] }]
@@ -98,7 +100,8 @@ async function settings(s: Session, o: ClaudeOptions, role?: Role | null): Promi
   // --add-dir folder it has not seen in that session, and the dialog's default answer "No, exit" ends the process.
   const dirs = role?.addDirs.length ? { permissions: { additionalDirectories: role.addDirs } } : {}
   // Dictation from the chat view drives Claude Code's voice mode (see voice.mts).
-  await writeFile(path, JSON.stringify({ hooks, statusLine, ...compact, ...dirs, voice: VOICE_SETTINGS }))
+  const dictation = voice ? { voice: VOICE_SETTINGS } : {}
+  await writeFile(path, JSON.stringify({ hooks, statusLine, ...compact, ...dirs, ...dictation }))
   return path
 }
 
@@ -128,6 +131,14 @@ export function claudeCli(o: ClaudeOptions): AgentCli {
     return ['--remote-control', s.name]
   }
   const path = (s: Session): string => transcriptPath(s.dir, s.id, s.configDir)
+  /** Voice mode and the editor that hands a dictated prompt to the chat view, only with the switch on. */
+  const voice = async (s: Session): Promise<{ on: boolean; env: Record<string, string> }> => {
+    const on = (await o.voice?.()) === true
+    s.voice = on
+    if (!on) return { on, env: o.env ?? {} }
+    await writeVoiceEditor()
+    return { on, env: { ...o.env, ...voiceEnv(s.id, process.env) } }
+  }
   return {
     kind: 'claude',
     async start(s, { model, effort, role }) {
@@ -135,15 +146,17 @@ export function claudeCli(o: ClaudeOptions): AgentCli {
       const args = ['--session-id', s.id, '--name', s.name]
       if (model) args.push('--model', model)
       if (effort) args.push('--effort', effort)
-      args.push('--settings', await settings(s, o, role), ...remoteArgs(s), ...roleArgs(role))
+      const v = await voice(s)
+      args.push('--settings', await settings(s, o, role, v.on), ...remoteArgs(s), ...roleArgs(role))
       // Options such as --mcp-config take several values, so without the -- a prompt after one is read as a value.
       if (s.prompt) args.push('--', s.prompt)
-      return { command: o.claude, args: [...o.args, ...args], env: o.env ?? {} }
+      return { command: o.claude, args: [...o.args, ...args], env: v.env }
     },
     async resume(s, role) {
       s.compactAt = role?.window ?? o.autoCompactWindow
-      const args = ['--resume', s.id, '--name', s.name, '--settings', await settings(s, o, role), ...remoteArgs(s), ...roleArgs(role)]
-      return { command: o.claude, args: [...o.args, ...args], env: o.env ?? {} }
+      const v = await voice(s)
+      const args = ['--resume', s.id, '--name', s.name, '--settings', await settings(s, o, role, v.on), ...remoteArgs(s), ...roleArgs(role)]
+      return { command: o.claude, args: [...o.args, ...args], env: v.env }
     },
     transcriptPath: path,
     parser: (opts) => claudeParser(opts),

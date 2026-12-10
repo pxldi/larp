@@ -32,6 +32,7 @@ const api: AgentApi = {
   remove: (id, worktree) => ipcRenderer.invoke('remove', id, !!worktree),
   say: (id, text) => ipcRenderer.invoke('say', id, text),
   voice: (id, action) => ipcRenderer.invoke('voice', id, action),
+  voiceCheck: (id) => ipcRenderer.invoke('voice-check', id),
   rename: (id, name, key) => ipcRenderer.invoke('rename', id, name, key),
   archive: (id, on, helpers) => ipcRenderer.invoke('archive', id, on, !!helpers),
   archiveHelpers: (id) => ipcRenderer.invoke('archive-helpers', id),

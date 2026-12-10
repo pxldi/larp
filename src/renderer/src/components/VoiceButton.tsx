@@ -1,10 +1,12 @@
 // The composer's microphone: on, Claude Code's voice mode records (the daemon holds Space for it); off, the
 // words go into the composer at the cursor. Esc while it records drops them. What Claude Code shows on the
-// row above its prompt box tells how far it is (see shared/voice.mts).
+// row above its prompt box tells how far it is (see shared/voice.mts). Shown only with Settings > Voice
+// dictation on; off (greyed, with the reason) when this Claude Code or its login cannot dictate.
 import { Hint } from "@/components/ui/tooltip";
 import { onDraw, screen } from "@/lib/terms";
 import { Loader2, Mic } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { VoiceCheck } from "../../../../shared/protocol";
 import { insertAt, readVoice, voiceProblem } from "../../../../shared/voice.mts";
 
 type Phase = "off" | "starting" | "listening" | "finishing";
@@ -14,11 +16,16 @@ const START_MS = 4000;
 
 export function VoiceButton({
   id,
+  voice,
+  running,
   disabled,
   input,
   setText,
 }: {
   id: string;
+  /** Its claude process started with voice dictation. */
+  voice: boolean;
+  running: boolean;
   /** A dialog takes Claude Code's prompt box: Space would answer it. */
   disabled: boolean;
   input: React.RefObject<HTMLTextAreaElement | null>;
@@ -34,6 +41,17 @@ export function VoiceButton({
       el.setSelectionRange(r.caret, r.caret);
     });
   };
+  // Asked again when the session restarts and when the composer gets the focus (back from Settings).
+  const [check, setCheck] = useState<VoiceCheck | null>(null);
+  const recheck = useCallback(() => {
+    window.larp.voiceCheck(id).then(setCheck, () => setCheck(null));
+  }, [id]);
+  useEffect(recheck, [recheck, voice, running]);
+  useEffect(() => {
+    const el = input.current;
+    el?.addEventListener("focus", recheck);
+    return () => el?.removeEventListener("focus", recheck);
+  }, [input, recheck]);
   const [phase, setPhase] = useState<Phase>("off");
   const [words, setWords] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +65,9 @@ export function VoiceButton({
   };
 
   // The row above Claude Code's prompt box before recording: anything else there later is about the recording.
+  // The same for a message about the microphone (ALSA's lines stay on screen until Claude Code draws them over).
   const noteBefore = useRef<string | null>(null);
+  const problemBefore = useRef<string | null>(null);
 
   /** `ended`: Claude Code ended the recording itself. */
   const finish = async (keep: boolean, ended = false): Promise<void> => {
@@ -75,6 +95,7 @@ export function VoiceButton({
     setWords("");
     const before = readVoice(screen(id)).note;
     noteBefore.current = before;
+    problemBefore.current = voiceProblem(screen(id));
     set("starting");
     try {
       await window.larp.voice(id, "start");
@@ -98,8 +119,14 @@ export function VoiceButton({
   useEffect(() => {
     if (phase !== "starting" && phase !== "listening") return;
     const read = (): void => {
-      const v = readVoice(screen(id));
-      if (v.state === "listening") {
+      const lines = screen(id);
+      const v = readVoice(lines);
+      const problem = voiceProblem(lines);
+      if (problem && problem !== problemBefore.current && v.state !== "listening") {
+        // No microphone: Claude Code prints the audio library's error and never shows "listening…".
+        setError(problem);
+        void finish(false);
+      } else if (v.state === "listening") {
         if (phaseRef.current === "starting") set("listening");
         setWords(v.words ?? "");
       } else if (phaseRef.current === "listening") void finish(true, true);
@@ -143,7 +170,13 @@ export function VoiceButton({
   }, [error]);
 
   const on = phase === "starting" || phase === "listening";
-  const label = on ? "Stop dictation (Esc drops the words)" : phase === "finishing" ? "Reading the words …" : "Dictate";
+  if (!check?.show && !on) return null;
+  const reason = on ? null : (check?.reason ?? null);
+  const label = on
+    ? "Stop dictation (Esc drops the words)"
+    : phase === "finishing"
+      ? "Reading the words …"
+      : (reason ?? "Dictate");
   return (
     <div className="relative">
       {(on || error) && (
@@ -160,15 +193,19 @@ export function VoiceButton({
       )}
       <Hint label={label}>
         <button
-          onClick={() => (on ? void finish(true) : phase === "off" && void begin())}
+          onClick={() => (on ? void finish(true) : phase === "off" && !reason && void begin())}
           disabled={(disabled && !on) || phase === "finishing"}
+          // Not `disabled`: a disabled button gets no pointer events, so the tooltip with the reason would not show.
+          aria-disabled={!!reason || undefined}
           aria-label={label}
           aria-pressed={on}
           className={[
             "grid size-8 place-items-center rounded-xl transition-colors disabled:opacity-40",
             on
               ? "bg-destructive text-white"
-              : "text-fg-3 hover:bg-surface hover:text-fg",
+              : reason
+                ? "cursor-default text-fg-3 opacity-40"
+                : "text-fg-3 hover:bg-surface hover:text-fg",
           ].join(" ")}
         >
           {phase === "finishing" ? (
