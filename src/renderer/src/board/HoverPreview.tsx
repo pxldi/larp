@@ -157,7 +157,7 @@ function Body({
           <span className="flex min-w-0 items-center gap-1.5">
             ·
             {!issue.subtask && (
-              <span className="size-[7px] shrink-0 rounded-full" style={{ background: epicColor(issue.parent.key) }} />
+              <span data-zen-grey className="size-[7px] shrink-0 rounded-full" style={{ background: epicColor(issue.parent.key) }} />
             )}
             <span className="truncate">{issue.parent.summary}</span>
           </span>

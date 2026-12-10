@@ -57,7 +57,9 @@ export const DEFAULTS = {
   // Colour scheme: an id from themes/schemes.mts. theme-boot.ts reads it from storage before React.
   'look.scheme': 'larp' as string,
   // Appearance
-  'motion': 'system' as 'system' | 'reduce' | 'full'
+  'motion': 'system' as 'system' | 'reduce' | 'full',
+  // Zen mode (lib/zen.mts): greyscale chrome, fewer marks, nothing moving on its own. Off is LARP as it was.
+  'zen': false
 }
 
 export type PrefKey = keyof typeof DEFAULTS
@@ -119,6 +121,13 @@ export function resetPrefs(): void {
 export function reducedMotion(): boolean {
   const m = read('motion')
   return m === 'reduce' || (m === 'system' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+}
+
+/** Zen on if it is off, off if it is on (the logo, Ctrl+., the palette). Returns the new state. */
+export function toggleZen(): boolean {
+  const on = !read('zen')
+  setPref('zen', on)
+  return on
 }
 
 /** Whether this key press sends the composer's message (Settings → Sessions → Send with). */

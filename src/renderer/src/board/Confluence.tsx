@@ -22,7 +22,7 @@ export function isConfluence(href: string | null, site: string): boolean {
 
 export function ConfluenceGlyph({ size = 16 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden data-zen-grey>
       <defs>
         <linearGradient id="cf-a" x1="99%" x2="34%" y1="112%" y2="38%">
           <stop offset="0" stopColor="#0052cc" />

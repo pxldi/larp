@@ -24,7 +24,7 @@ export function statusLook(name: string, category?: StatusCategory): StatusLook 
 export function StatusIcon({ look, size = 14 }: { look: StatusLook; size?: number }) {
   const c = look.color
   const r = 5.25
-  const common = { width: size, height: size, viewBox: '0 0 14 14', fill: 'none' as const }
+  const common = { width: size, height: size, viewBox: '0 0 14 14', fill: 'none' as const, 'data-zen-grey': '' }
   switch (look.kind) {
     case 'proposed':
       return (
@@ -107,6 +107,8 @@ function JiraImg({
       width={size}
       height={size}
       draggable={false}
+      // A tracker's type and priority icons are chrome; a person's photo is a picture and keeps its colour.
+      data-zen-grey={round ? undefined : ''}
       className={['inline-block shrink-0', round ? 'rounded-full' : 'rounded-[3px]'].join(' ')}
       style={{ width: size, height: size }}
     />
@@ -120,7 +122,7 @@ export function TypeIcon({ type, url, size = 14 }: { type: string; url?: string 
   const t = TYPE[type.toLowerCase()] ?? TYPE.task
   return (
     <Hint label={type}>
-      <span className="inline-flex shrink-0">
+      <span data-zen-grey className="inline-flex shrink-0">
         <t.Icon size={size} color={t.color} strokeWidth={2.2} />
       </span>
     </Hint>
@@ -145,7 +147,7 @@ export function PriorityIcon({
   if (level === 4)
     return (
       <Hint label={priority}>
-      <span className="inline-flex">
+      <span data-zen-grey className="inline-flex">
         <svg width={size} height={size} viewBox="0 0 14 14">
           <rect x="1" y="1" width="12" height="12" rx="3" fill="#f2683c" />
           <path d="M7 3.8v3.9" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" />
@@ -189,6 +191,7 @@ export function UserAvatar({ name, url, size = 20 }: { name: string; url?: strin
   return (
     <Hint label={name}>
     <span
+      data-zen-grey
       className="grid shrink-0 place-items-center rounded-full font-semibold text-white"
       style={{ width: size, height: size, fontSize: size * 0.48, background: epicColor(name) }}
     >

@@ -68,6 +68,8 @@ export const Column = memo(function Column({
   const keys = useLive(drag, (d) => d.cols?.[id]) ?? stored
   const dragging = useLive(drag, (d) => d.activeKey != null)
   const showEmpty = usePref('board.emptyColumns')
+  // Zen: counts change without rolling digits; the remote changes behind them are not mine.
+  const zen = usePref('zen')
   const highlight = useLive(drag, (d) => d.activeKey != null && d.overCol === id && d.originCol !== id)
   const points = keys.reduce((s, k) => s + (issues[k]?.inSprint ? (issues[k].points ?? 0) : 0), 0)
   const sprintCount = keys.filter((k) => issues[k]?.inSprint).length
@@ -115,7 +117,7 @@ export const Column = memo(function Column({
         <StatusIcon look={look} />
         <span className="text-[13px] font-semibold tracking-[-0.005em] text-fg">{name}</span>
         <span className="flex items-center text-[12px] tabular-nums text-fg-3">
-          <NumberFlow value={sprintCount} animated={!dragging} />
+          <NumberFlow value={sprintCount} animated={!dragging && !zen} />
           <AnimatePresence initial={false}>
             {backlogCount > 0 && (
               <motion.span
@@ -124,14 +126,14 @@ export const Column = memo(function Column({
                 exit={{ opacity: 0, x: -4 }}
                 className="ml-1 flex items-center text-fg-3/60"
               >
-                +<NumberFlow value={backlogCount} animated={!dragging} />
+                +<NumberFlow value={backlogCount} animated={!dragging && !zen} />
               </motion.span>
             )}
           </AnimatePresence>
         </span>
         {points > 0 && (
           <span className="ml-auto flex items-center text-[11px] tabular-nums text-fg-3">
-            <NumberFlow value={points} animated={!dragging} />
+            <NumberFlow value={points} animated={!dragging && !zen} />
             &nbsp;SP
           </span>
         )}

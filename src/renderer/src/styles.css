@@ -1397,3 +1397,142 @@ body.dragging-tab * {
   animation: none;
   background: color-mix(in srgb, var(--bad) 14%, transparent);
 }
+
+/* ---- Zen mode (lib/zen.mts, <html data-zen>): the same layout, greyscale chrome, fewer marks, no motion of
+   its own. Everything here keys on [data-zen]; with it off none of it applies. ---- */
+
+/* The status and accent colours of the theme or scheme, saved on :root before body turns them grey. Content
+   that keeps its colour (diffs, ticket text) takes them back below. */
+:root[data-zen] {
+  --zen-ok: var(--ok);
+  --zen-warn: var(--warn);
+  --zen-bad: var(--bad);
+  --zen-blue: var(--blue);
+  --zen-amber: var(--amber);
+  --zen-ok-text: var(--ok-text);
+  --zen-warn-text: var(--warn-text);
+  --zen-bad-text: var(--bad-text);
+}
+/* Set on body: a value declared there wins over the one body inherits from :root, whichever theme or scheme
+   set it and with whatever specificity. The greys are mixed from that theme's own text and background. */
+:root[data-zen] body {
+  --zen-grey: color-mix(in oklab, var(--text) 45%, var(--bg));
+  --accent: var(--text);
+  --accent-soft: color-mix(in oklab, var(--text) 9%, transparent);
+  --ring: color-mix(in oklab, var(--text) 38%, transparent);
+  --glow: transparent;
+  --shimmer-band: currentColor;
+  --amber: var(--text-2);
+  --blue: var(--text-2);
+  /* Importance by contrast: a failure is as strong as text, a warning a step quieter, done is grey. */
+  --ok: var(--zen-grey);
+  --warn: var(--text-2);
+  --bad: var(--text);
+  --ok-text: var(--muted);
+  --warn-text: var(--text-2);
+  --bad-text: var(--text);
+  /* Thinner lines: the hairlines between parts fade further back. */
+  --border: color-mix(in oklab, var(--text) 5%, transparent);
+}
+:root[data-zen] ::selection {
+  background: color-mix(in oklab, var(--text) 20%, transparent);
+}
+/* Content stays in colour: diffs, the side panel's code, ticket and Confluence text, the Forge log. */
+:root[data-zen] :is(.chat-diff, .side-diff, .reader-code, .prose-jira, .ansi) {
+  --ok: var(--zen-ok);
+  --warn: var(--zen-warn);
+  --bad: var(--zen-bad);
+  --blue: var(--zen-blue);
+  --amber: var(--zen-amber);
+  --ok-text: var(--zen-ok-text);
+  --warn-text: var(--zen-warn-text);
+  --bad-text: var(--zen-bad-text);
+}
+/* Filled buttons: the accent is the text colour now, so their label takes the background's. */
+:root[data-zen] :is(.bg-brand, .bg-primary, .bg-destructive, [class~='bg-[var(--bad)]']):is(.text-white, .text-on-brand, .text-primary-foreground),
+:root[data-zen] [class~='hover:bg-[var(--bad)]']:hover {
+  color: var(--bg);
+}
+
+/* Nothing moves on its own: spinners, loaders, shimmer, pulsing dots, the fade-in of rows that arrive. */
+:root[data-zen] :is(.skeleton, .skel, .status-breathe, .chat-in, [class*='animate-pulse'], [class*='animate-ping']) {
+  animation: none !important;
+}
+:root[data-zen] .chat-reveal {
+  animation: none;
+  mask-image: none;
+}
+:root[data-zen] .shimmer {
+  animation: none;
+  background-image: none;
+  -webkit-text-fill-color: currentColor;
+}
+:root[data-zen] .page-loading {
+  animation: none;
+  width: 100%;
+  opacity: 0.6;
+}
+/* A spinner icon becomes a still grey dot in its place. */
+:root[data-zen] svg[class*='animate-spin'] {
+  animation: none;
+  border-radius: 50%;
+  background: radial-gradient(circle closest-side, var(--zen-grey) 0 42%, transparent 48%);
+}
+:root[data-zen] svg[class*='animate-spin'] > * {
+  display: none;
+}
+
+/* Fewer marks: badges, counters, run times and recaps go; meta rows of the chat step back. */
+:root[data-zen] [data-zen-hide] {
+  display: none !important;
+}
+:root[data-zen] [data-zen-meta] {
+  opacity: 0.55;
+}
+/* The chat keeps what was said: a run of tool calls goes, unless one of them failed or it shows images. */
+:root[data-zen] [data-zen-tools]:not(:has([data-tool-keep])) {
+  display: none;
+}
+/* Cards lose their frame and fill. */
+:root[data-zen] [data-zen-card] {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+/* Close buttons and decorative icons show under the pointer only. */
+:root[data-zen] [data-zen-hover-host]:not(:hover, :focus-within) [data-zen-hover] {
+  opacity: 0 !important;
+}
+/* Model, effort, mode and context under the composer: only while I am in the composer or over it, or its menu
+   is open. */
+:root[data-zen] [data-composer-status] {
+  transition: opacity 0.15s ease;
+}
+:root[data-zen] [data-composer-wrap]:not(:hover, :focus-within, :has([data-state='open'])) [data-composer-status] {
+  opacity: 0;
+}
+/* A permission prompt or question stays the loudest thing on screen: a full-contrast frame. */
+:root[data-zen] [data-prompt-card] {
+  border: 1.5px solid var(--text);
+}
+/* Icons drawn in fixed colours (tracker types and priorities, pull request states, initials): grey. */
+:root[data-zen] [data-zen-grey] {
+  filter: grayscale(1);
+}
+/* Links are text-coloured now, so an underline tells them apart. */
+:root[data-zen] :is(.chat-md, .prose-jira) a:not(.ticket-link, .review-chip, .file-link) {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--text) 35%, transparent);
+  text-underline-offset: 2px;
+}
+/* A switch that is on has a text-coloured track now; its knob takes the background's colour. */
+:root[data-zen] [role='switch'][aria-checked='true'] > span {
+  background: var(--bg);
+}
+:root[data-zen] [class~='bg-[var(--ok)]'].text-white {
+  color: var(--bg);
+}
+/* The office is a drawing of the sessions, not content: grey like the rest of the chrome. */
+:root[data-zen] .office {
+  filter: grayscale(1);
+}

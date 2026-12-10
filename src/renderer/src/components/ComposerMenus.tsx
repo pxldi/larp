@@ -226,7 +226,7 @@ export const effortColor = (e: string | null): string => EFFORT.find((x) => x.v 
 /** The effort as a small coloured word. */
 export function EffortWord({ level }: { level: string }) {
   return (
-    <span className="font-medium" style={{ color: effortColor(level) }}>
+    <span data-zen-grey className="font-medium" style={{ color: effortColor(level) }}>
       {level}
     </span>
   )
@@ -342,6 +342,7 @@ export function ModelMenu({
                       setPickedEffort(e.v)
                       onEffort(e.v)
                     }}
+                    data-zen-grey
                     className="h-7 flex-1 rounded-md text-[12px] font-medium transition-colors"
                     style={
                       on

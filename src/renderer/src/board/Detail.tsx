@@ -346,7 +346,7 @@ export function IssueDetail(p: DetailProps) {
                 }
                 className="flex min-w-0 items-center gap-1.5 hover:text-fg"
               >
-                <span className="size-2 shrink-0 rounded-full" style={{ background: epicColor(issue.parent.key) }} />
+                <span data-zen-grey className="size-2 shrink-0 rounded-full" style={{ background: epicColor(issue.parent.key) }} />
                 <span className="truncate">{issue.parent.summary}</span>
                 <span className="shrink-0 font-mono text-[11.5px] text-fg-3">{issue.parent.key}</span>
               </button>
@@ -949,7 +949,7 @@ function SessionButton({ issue, agents }: { issue: Issue; agents: AgentSession[]
           onClick={() => newSession(issue.key, epic)}
           className="flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[12px] font-medium text-fg-2 transition-colors hover:border-line-strong hover:bg-surface-2 hover:text-fg"
         >
-          <Sparkles size={13} className="text-[#d97757]" />
+          <Sparkles size={13} data-zen-grey className="text-[#d97757]" />
           New session
         </button>
       </Hint>
