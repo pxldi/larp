@@ -21,7 +21,7 @@ export const env = (): Env => ({ home: homedir(), config: process.env.XDG_CONFIG
 
 const configPath = (e: Env): string => join(e.config, APP_ID, 'config.json')
 
-async function readConfig(e: Env): Promise<Record<string, unknown>> {
+export async function readConfig(e: Env): Promise<Record<string, unknown>> {
   try {
     const c = JSON.parse(await readFile(configPath(e), 'utf8')) as unknown
     return c && typeof c === 'object' ? (c as Record<string, unknown>) : {}
