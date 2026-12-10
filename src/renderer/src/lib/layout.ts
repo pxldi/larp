@@ -144,6 +144,9 @@ export function setStrip(root: Node, paneId: string, strip: number): Node {
  * another one sits next to it, as in a browser. A tab the pane already has stays where it is.
  */
 export function setSession(root: Node, paneId: string, session: string | null, after?: string | null): Node {
+  // The pane shows it already: the same layout, so a click on the shown tab renders nothing.
+  const here = findPane(root, paneId)
+  if (here && here.session === session && (!session || here.tabs.includes(session))) return root
   let r = root
   if (session) {
     const other = paneOf(r, session)
@@ -282,13 +285,14 @@ export function resize(root: Node, splitId: string, sizes: number[]): Node {
 }
 
 /**
- * The session tabs a pane keeps mounted, most recently shown first: the one it shows now and up to `max - 1`
- * before it, hidden, so a switch back shows them at once. Only tabs still in the pane and still sessions stay;
- * a closed tab drops out and its view goes with it.
+ * The tabs a pane keeps mounted, most recently shown first: the one it shows now and up to `max - 1` before it,
+ * hidden, so a switch back shows them at once, scrolled where they were. Sessions, boards, the vault and every
+ * other kind count alike. Only tabs still in the pane for which `keep` holds stay (a session tab whose session
+ * is not known yet does not); a closed tab drops out and its view goes with it.
  */
-export function keptTabs(prev: readonly string[], shown: string | null, tabs: readonly string[], max: number, isSession: (id: string) => boolean): string[] {
-  const session = (t: string | null): t is string => !!t && !isTool(t) && isSession(t)
-  const next = [...(session(shown) ? [shown] : []), ...prev.filter((t) => t !== shown && tabs.includes(t) && session(t))].slice(0, Math.max(1, max))
+export function keptTabs(prev: readonly string[], shown: string | null, tabs: readonly string[], max: number, keep: (id: string) => boolean): string[] {
+  const ok = (t: string | null): t is string => !!t && keep(t)
+  const next = [...(ok(shown) ? [shown] : []), ...prev.filter((t) => t !== shown && tabs.includes(t) && ok(t))].slice(0, Math.max(1, max))
   return next.length === prev.length && next.every((t, i) => t === prev[i]) ? (prev as string[]) : next
 }
 

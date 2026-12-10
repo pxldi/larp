@@ -93,7 +93,8 @@ function entry(id: string): Entry {
 }
 
 function fit(e: Entry): void {
-  if (dragging) return
+  // A host out of layout (a hidden tab's) has no size: fitting to it would shrink the session's screen to 1 row.
+  if (dragging || !e.el.parentElement?.offsetWidth) return
   try {
     e.fit.fit()
   } catch {
@@ -174,6 +175,19 @@ export function mount(id: string, host: HTMLElement, prio = 1): () => void {
       if (e.el.parentElement === host) host.removeChild(e.el)
     }
   }
+}
+
+/**
+ * Change the priority of a host `mount` made, in place: a kept tab that shows again or hides. Taking the terminal
+ * out of the document and putting it back would remove and add its style sheets, and each of those makes Blink
+ * restyle every animated element of the page (about 20 ms per tab switch with 8 tabs and live sessions).
+ */
+export function reprioritize(id: string, host: HTMLElement, prio: number): void {
+  const h = hosts.get(id)?.find((x) => x.el === host)
+  if (!h || h.prio === prio) return
+  if (prio > h.prio) h.seq = ++seq
+  h.prio = prio
+  place(id)
 }
 
 /**

@@ -57,7 +57,8 @@ import { AgentMark } from './components/AgentBits'
 import { PrIcon } from './components/PrIcon'
 import { useForgeDotsPoller } from './lib/forge'
 import { AGENT_NAMES, agentOf, FEATURES } from '../../../shared/agent-kind.mts'
-import { remoteOf } from '@/lib/transcripts'
+import { forgetTranscript, remoteOf } from '@/lib/transcripts'
+import { dropStrayCarets } from '@/lib/shown'
 import { NodeView, type PaneActions } from './components/Panes'
 import { justDragged, pressToDrag, setDropHandler } from '@/lib/drag'
 import { StatusIcon } from './components/StatusIcon'
@@ -177,6 +178,7 @@ export function App() {
   const area = useRef<HTMLDivElement>(null)
 
   useEffect(() => L.save(layout), [layout])
+  useEffect(dropStrayCarets, [])
   // Keyboard needs a pane to act on: without a click yet, it is the first one.
   useEffect(() => {
     if (!focused || !L.findPane(layout, focused)) setFocused(L.panes(layout)[0]?.id ?? null)
@@ -310,6 +312,7 @@ export function App() {
     const offR = window.larp.onRemoved((id) => {
       delete known.current[id]
       dropTerm(id)
+      forgetTranscript(id)
       setSessions(({ [id]: _, ...rest }) => rest)
       setLayout((l) => L.prune(l, (x) => L.ownerOf(x) !== id))
     })
@@ -330,7 +333,9 @@ export function App() {
       const ids = new Set(l.trackers.slice(1).map((t) => t.id))
       setLayout((x) => L.prune(x, (id) => !id.startsWith(L.BOARD_OF) || ids.has(id.slice(L.BOARD_OF.length))))
     })
-    const loadTickets = (): void => void window.larp.tickets().then(setTickets)
+    // The same tickets again keep the old object: a new one renders every chat row that has Markdown.
+    const loadTickets = (): void =>
+      void window.larp.tickets().then((t) => setTickets((old) => (JSON.stringify(old) === JSON.stringify(t) ? old : t)))
     loadTickets()
     const offT = window.larp.onTickets(loadTickets)
     const t = setInterval(() => tick((n) => n + 1), 30_000)
@@ -422,7 +427,8 @@ export function App() {
       }
     },
     focused,
-    maximized,
+    // A maximized pane that closed or moved away maximizes nothing: the others show again.
+    maximized: maximized && L.findPane(layout, maximized) ? maximized : null,
     setFocused,
     drop: (item, t) => {
       // Middle: a tab in that pane; a side: a new pane there; the tab bar: a tab at that spot.
@@ -496,7 +502,7 @@ export function App() {
       const c = cur.getBoundingClientRect()
       const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key] ?? [0, 0]
       let best: { id: string; d: number } | null = null
-      for (const el of document.querySelectorAll<HTMLElement>('[data-pane]')) {
+      for (const el of document.querySelectorAll<HTMLElement>('[data-pane]:not([data-pane-hidden])')) {
         if (el === cur) continue
         const r = el.getBoundingClientRect()
         const vx = r.left + r.width / 2 - (c.left + c.width / 2)
@@ -562,7 +568,7 @@ export function App() {
         e.preventDefault()
         setRail((r) => !r)
       } else if (e.ctrlKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
-        const el = document.querySelectorAll<HTMLElement>('[data-pane]')[Number(e.key) - 1]
+        const el = document.querySelectorAll<HTMLElement>('[data-pane]:not([data-pane-hidden])')[Number(e.key) - 1]
         if (el) {
           e.preventDefault()
           setFocused(el.dataset.pane!)
@@ -621,7 +627,6 @@ export function App() {
   useEffect(() => {
     document.title = needs ? `(${needs}) ${APP_NAME}` : APP_NAME
   }, [needs])
-  const max = maximized ? L.findPane(layout, maximized) : undefined
 
   // Drops from the pointer drag (lib/drag) land here; the handler reads the layout through refs.
   setDropHandler(actions.drop)
@@ -1054,7 +1059,8 @@ export function App() {
         </div>
 
         <div ref={area} className="relative min-h-0 min-w-0 flex-1">
-          {max ? <NodeView node={max} a={actions} /> : <NodeView node={layout} a={actions} />}
+          {/* Maximized, the pane covers the others, which stay mounted and hidden, so no view in any pane starts over. */}
+          <NodeView node={layout} a={actions} />
         </div>
       </div>
 

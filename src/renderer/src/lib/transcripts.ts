@@ -10,13 +10,26 @@ const refs = new Map<string, number>()
 const loaded = new Set<string>()
 const EMPTY: TranscriptItem[] = []
 let listening = false
+/**
+ * Sessions no view shows any more, most recently left last. They stay followed, with their items, so a view
+ * that mounts again (a tab its pane let go, a pane maximized, chat after terminal) has the whole chat at once
+ * instead of reloading it from the daemon (120 kB to 1.1 MB) behind "Nothing yet". The oldest one past WARM lets go.
+ */
+const warm = new Set<string>()
+const WARM = 16
+
+function drop(id: string): void {
+  void window.larp.unfollow(id)
+  items.delete(id)
+  loaded.delete(id)
+}
 
 function listen(): void {
   if (listening) return
   listening = true
   window.larp.onTranscript((id, batch) => {
     // A batch still on its way when the last pane let go would start the next load with half a transcript.
-    if (!refs.get(id)) return
+    if (!refs.get(id) && !warm.has(id)) return
     // The first batch without subagents is the whole history: the daemon reads the file to its end in one go.
     if (batch.some((b) => b.k !== 'agent')) loaded.add(id)
     // A subagent's item comes again on every change: replace it instead of piling up.
@@ -39,7 +52,8 @@ function subscribe(id: string, f: () => void): () => void {
   subs.get(id)!.add(f)
   const n = (refs.get(id) ?? 0) + 1
   refs.set(id, n)
-  if (n === 1) {
+  // Still followed from the last time: its items are current, and a second follow would send the history again.
+  if (n === 1 && !warm.delete(id)) {
     items.delete(id)
     loaded.delete(id)
     void window.larp.follow(id)
@@ -49,11 +63,19 @@ function subscribe(id: string, f: () => void): () => void {
     const left = (refs.get(id) ?? 1) - 1
     refs.set(id, left)
     if (left === 0) {
-      void window.larp.unfollow(id)
-      items.delete(id)
-      loaded.delete(id)
+      warm.add(id)
+      for (const old of warm) {
+        if (warm.size <= WARM) break
+        warm.delete(old)
+        drop(old)
+      }
     }
   }
+}
+
+/** A session that is gone: nothing will show it again. */
+export function forgetTranscript(id: string): void {
+  if (warm.delete(id)) drop(id)
 }
 
 /**

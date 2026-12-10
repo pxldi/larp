@@ -24,7 +24,7 @@ import {
   PanelLeft,
   Plus,
 } from "lucide-react";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   Session,
   StartRequest,
@@ -45,7 +45,7 @@ import { StatusIcon } from "./StatusIcon";
 import { BoardPane, PagePane, TicketPane } from "../board/Panes";
 import { ExtensionPane, useExtensions } from "../extensions";
 import { ConfluenceGlyph, usePageTitle } from "../board/Confluence";
-import { useBoards, useTicketDrag } from "../board/store";
+import { HoldBoards, useBoards, useTicketDrag } from "../board/store";
 import { boardBadge } from "../board/unread.mts";
 import { WebAppPane } from "./WebAppPane";
 import { useAppBadges, useWebApps } from "@/lib/webapps";
@@ -108,6 +108,7 @@ import { SELF_ARCHIVED_LINE } from "../../../../shared/self-archive.mts";
 import { AgentTag, AgyModelSwitch, useAgents } from "./AgentBits";
 import {
   focus as focusTerm,
+  reprioritize,
   key,
   keys,
   mount,
@@ -117,11 +118,12 @@ import {
   submit,
 } from "@/lib/terms";
 import { onTicketContext, ticketContext } from "@/lib/ticketctx";
+import { TicketContext } from "@/lib/tickets";
 import { clearQuotes, onQuoteAdded, useQuotes } from "@/lib/quotes";
 import { withQuotes } from "../../../../shared/quotes.mts";
 import { QuoteChips } from "./Quotes";
 import { useTranscript } from "@/lib/transcripts";
-import { Shown } from "@/lib/shown";
+import { afterPaint, Shown, useShown } from "@/lib/shown";
 import { wakeIn } from "./dots/engine";
 import { sentAlive, shownWaiting, unsent, waiting, type Sent } from "../../../../shared/queue.mts";
 import {
@@ -300,7 +302,6 @@ function maxSpot(e: React.SyntheticEvent<HTMLElement>): boolean {
 
 function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
   const tool = isTool(pane.session) ? pane.session : null;
-  const ext = useExtensions().panelOf(tool);
   const s = pane.session && !tool ? a.sessions[pane.session] : undefined;
   const ref = useRef<HTMLDivElement>(null);
   const focused = a.focused === pane.id;
@@ -309,16 +310,18 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
   // The crew view belongs to orchestrators; a pane that shows another session in it falls back to chat.
   const want = pane.view ?? defaultView;
   const view = want === "crew" && !orchestrator ? "chat" : want;
-  // The session tabs that stay mounted, hidden, after a switch away: in a stable order, since moving a kept
-  // view in the DOM would lose its scroll position.
+  // The tabs that stay mounted, hidden, after a switch away: in a stable order, since moving a kept view in the
+  // DOM would lose its scroll position. A session tab waits until its session is known.
   const kept = useRef<string[]>([]);
-  kept.current = keptTabs(kept.current, pane.session, pane.tabs, KEEP, (t) => !!a.sessions[t]);
+  kept.current = keptTabs(kept.current, pane.session, pane.tabs, KEEP, (t) => isTool(t) || !!a.sessions[t]);
   const keptOrder = [...kept.current].sort();
+  // Another pane is maximized: this one stays mounted under it, hidden, with every tab it keeps.
+  const covered = !!a.maximized && a.maximized !== pane.id;
+  const maxed = a.maximized === pane.id;
   const side = useSide(s?.id);
   const defaults = useSideDefaults();
   const popped = !!s && a.isPopped(s.id);
   const docked = !!s && !!side?.open && !popped;
-  const sideOwner = tool && isSideTab(tool) ? a.sessions[ownerOf(tool)] : undefined;
   // What this pane's content opens (a helper from its lead, a session from the office) is a tab opened from
   // the current one.
   const here: PaneActions = { ...a, show: (id) => a.show(id, pane.id) };
@@ -340,23 +343,33 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
   // Whether the last two presses in the header were on a tab or the strip. A button that closes a tab or the pane
   // moves what is under the pointer, so the second press of a quick double-click on it lands on a tab.
   const presses = useRef<boolean[]>([]);
-  useEffect(() => {
-    const bar = strip.current;
-    const tab = pane.session ? bar?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(pane.session)}"]`) : null;
-    if (!bar || !tab) return;
-    const left = tab.offsetLeft;
-    const right = left + tab.offsetWidth;
-    if (left < bar.scrollLeft) bar.scrollLeft = left;
-    else if (right > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = right - bar.clientWidth;
-  }, [pane.session, pane.tabs]);
+  useEffect(
+    () =>
+      afterPaint(() => {
+        const bar = strip.current;
+        const tab = pane.session ? bar?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(pane.session)}"]`) : null;
+        if (!bar || !tab) return;
+        const left = tab.offsetLeft;
+        const right = left + tab.offsetWidth;
+        if (left < bar.scrollLeft) bar.scrollLeft = left;
+        else if (right > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = right - bar.clientWidth;
+      }),
+    [pane.session, pane.tabs],
+  );
 
+  useLetGo(ref, !covered);
   return (
     <section
       ref={ref}
       data-pane={pane.id}
+      data-pane-hidden={covered ? "" : undefined}
+      data-tab-hidden={covered ? "" : undefined}
+      style={covered ? HIDDEN : undefined}
       onMouseDown={() => a.setFocused(pane.id)}
       className={[
-        "group/pane @container/pane pane-in relative flex h-full min-h-0 flex-col overflow-hidden rounded-xl border bg-surface transition-[border-color,box-shadow] duration-200",
+        "group/pane @container/pane pane-in flex min-h-0 flex-col overflow-hidden rounded-xl border bg-surface transition-[border-color,box-shadow] duration-200",
+        // Maximized: over the whole pane area (App's area is the positioned box), its place in the split left empty.
+        maxed ? "absolute inset-0 z-20" : "relative h-full",
         focused ? "border-line-strong" : "border-line",
       ].join(" ")}
     >
@@ -439,31 +452,7 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
       )}
       {/* Its own container, so the chat's container queries measure the chat, not chat plus panel. */}
       <div className="@container/pane relative min-h-0 min-w-0 flex-1">
-        {tool && isDraftTab(tool) ? (
-          a.online === false ? <DaemonDown /> : <QuickStart key={tool} paneId={pane.id} draft={tool} big={false} a={a} />
-        ) : sideOwner ? (
-          <PoppedPanel s={sideOwner} ctx={{ sessions: a.sessions, show: here.show, paneTerminal: false }} onPopIn={() => a.popIn(sideOwner.id)} />
-        ) : tool && isSideTab(tool) ? (
-          <div className="grid h-full place-items-center text-[12.5px] text-fg-3">That session is gone.</div>
-        ) : tool && isBoardTab(tool) ? (
-          <BoardPane tracker={trackerOfBoardTab(tool)} />
-        ) : tool === TICKET ? (
-          <TicketPane />
-        ) : tool === OFFICE ? (
-          <Office sessions={a.sessions} online={a.online} onOpen={here.show} />
-        ) : tool === FORGE ? (
-          <ForgePage sessions={a.sessions} onOpen={here.show} />
-        ) : tool === VAULT ? (
-          <VaultPane />
-        ) : ext ? (
-          <ExtensionPane ext={ext} />
-        ) : tool && isTicketTab(tool) ? (
-          <TicketPane fixed={tool.slice(TICKET_TAB.length)} />
-        ) : tool && isPage(tool) ? (
-          <PagePane url={tool.slice(PAGE.length)} />
-        ) : tool && isAppTab(tool) ? (
-          <WebAppPane id={tool.slice(APP.length)} />
-        ) : s ? null : (
+        {!tool && !s && (
           a.online === false ? (
             <DaemonDown />
           ) : a.online ? (
@@ -471,6 +460,8 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
           ) : null
         )}
         {keptOrder.map((id) => {
+          const active = id === pane.session && !covered;
+          if (isTool(id)) return <ToolBody key={id} tool={id} paneId={pane.id} active={active} a={here} />;
           const k = a.sessions[id];
           return (
             k && (
@@ -479,7 +470,7 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
                 s={k}
                 view={want === "crew" && k.kind !== "orchestrator" ? "chat" : want}
                 focused={focused}
-                active={id === pane.session}
+                active={active}
                 a={here}
               />
             )
@@ -494,11 +485,52 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
   );
 }
 
-/** How many session tabs a pane keeps mounted: the one it shows and the ones shown last before it. */
-const KEEP = 5;
+/**
+ * How many tabs a pane keeps mounted, of any kind: the one it shows and the ones shown last before it. A tab past
+ * it mounts again when it shows, from the transcripts the store still follows (lib/transcripts.ts) and the
+ * place its chat was scrolled to.
+ */
+const KEEP = 8;
 
-/** How a kept tab hides: it keeps its box and its layout (so its scroll position), but paints nothing. */
-const HIDDEN: React.CSSProperties = { visibility: "hidden", contentVisibility: "hidden", pointerEvents: "none" };
+/**
+ * The terminal host of a hidden tab. Out of layout, xterm's own visibility check pauses its drawing, which it
+ * otherwise keeps doing for every line a hidden session prints. The terminal stays in the document (see
+ * reprioritize in terms.ts).
+ */
+const PARKED: React.CSSProperties = { display: "none" };
+
+/**
+ * How a kept tab hides: it keeps its box and its layout (so its scroll position), but paints nothing. Content
+ * that content-visibility hides is also out of the tab order, find-in-page and hit testing; the box itself sits
+ * under the shown tab. No inherited property changes (visibility, pointer-events, inert): each of those restyled
+ * every element of the tab on show and hide, 10 to 20 ms per switch for a chat of 150 rows.
+ */
+const HIDDEN: React.CSSProperties = { contentVisibility: "hidden", zIndex: -1 };
+
+/**
+ * The app-wide values a hidden tab keeps from when it hid: the tickets and the boards. A new one renders every
+ * consumer, and every chat row with Markdown is one: a board refresh re-rendered all rows of every kept chat,
+ * 1.7 s of work in one go while idle. A tab that shows again takes the current values.
+ */
+function HoldWhileHidden({ children }: { children: ReactNode }) {
+  const shown = useShown();
+  const now = useContext(TicketContext);
+  const held = useRef(now);
+  if (shown) held.current = now;
+  return (
+    <TicketContext.Provider value={held.current}>
+      <HoldBoards>{children}</HoldBoards>
+    </TicketContext.Provider>
+  );
+}
+
+/** A tab that hides with the focus inside gives it up, so keys do not go to what nobody sees. */
+function useLetGo(box: React.RefObject<HTMLElement | null>, active: boolean) {
+  useLayoutEffect(() => {
+    const f = document.activeElement;
+    if (!active && f instanceof HTMLElement && box.current?.contains(f)) f.blur();
+  }, [active, box]);
+}
 
 /**
  * A session tab's content: its chat, crew or terminal view, or the resume button. A pane keeps this mounted
@@ -524,11 +556,18 @@ const SessionBody = memo(
     const box = useRef<HTMLDivElement>(null);
     const host = useRef<HTMLDivElement>(null);
     const running = !!s.running;
+    // The chat's hidden host yields the terminal to the side panel's Terminal tab; the terminal view keeps it.
+    // A hidden tab keeps its host at the lowest priority: the terminal stays in the document across switches.
+    const prio = active && view !== "chat" ? 2 : 0;
+    const prioNow = useRef(prio);
+    prioNow.current = prio;
     useEffect(() => {
-      if (!active || !running || !host.current) return;
-      // The chat's hidden host yields the terminal to the side panel's Terminal tab; the terminal view keeps it.
-      return mount(s.id, host.current, view === "chat" ? 0 : 2);
-    }, [s.id, running, view, active]);
+      if (!running || !host.current) return;
+      return mount(s.id, host.current, prioNow.current);
+    }, [s.id, running, view]);
+    useEffect(() => {
+      if (running && host.current) reprioritize(s.id, host.current, prio);
+    }, [s.id, running, prio]);
     useEffect(() => {
       if (active && focused && running && view === "terminal") focusTerm(s.id);
     }, [active, focused, s.id, running, view]);
@@ -536,22 +575,23 @@ const SessionBody = memo(
     useLayoutEffect(() => {
       if (active && box.current) wakeIn(box.current);
     }, [active]);
+    useLetGo(box, active);
     return (
       <div
         ref={box}
         data-tab-body={s.id}
         data-tab-hidden={active ? undefined : ""}
-        inert={!active}
         className="absolute inset-0"
         style={active ? undefined : HIDDEN}
       >
         <Shown.Provider value={active}>
+          <HoldWhileHidden>
           {view === "crew" ? (
             <CrewView lead={s} a={a} />
           ) : view === "chat" ? (
             <ChatPane s={s} running={running} focused={focused} active={active} host={host} a={a} />
           ) : running ? (
-            <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" />
+            <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={active ? undefined : PARKED} />
           ) : (
             <div className="grid h-full place-items-center text-[12.5px] text-fg-3">
               <button onClick={() => a.resume(s.id)} className="flex items-center gap-1.5 hover:text-fg">
@@ -559,11 +599,69 @@ const SessionBody = memo(
               </button>
             </div>
           )}
+          </HoldWhileHidden>
         </Shown.Provider>
       </div>
     );
   },
   // A tab that stays hidden does not render; it does once it shows, with what changed meanwhile.
+  (prev, next) => !prev.active && !next.active,
+);
+
+/**
+ * A tool tab's content (a board, the ticket, the office, the Forge, the vault, a page, a web app, a popped-out
+ * side panel, a new-session form), kept mounted like a session tab: hidden, it does not render from its pane,
+ * and what runs in it holds still through `Shown` (polls, cursors, the web page's native view, loops).
+ */
+const ToolBody = memo(
+  function ToolBody({ tool, paneId, active, a }: { tool: string; paneId: string; active: boolean; a: PaneActions }) {
+    const box = useRef<HTMLDivElement>(null);
+    const ext = useExtensions().panelOf(tool);
+    const sideOwner = isSideTab(tool) ? a.sessions[ownerOf(tool)] : undefined;
+    useLayoutEffect(() => {
+      if (active && box.current) wakeIn(box.current);
+    }, [active]);
+    useLetGo(box, active);
+    return (
+      <div
+        ref={box}
+        data-tab-body={tool}
+        data-tab-hidden={active ? undefined : ""}
+        className="absolute inset-0"
+        style={active ? undefined : HIDDEN}
+      >
+        <Shown.Provider value={active}>
+          <HoldWhileHidden>
+          {isDraftTab(tool) ? (
+            a.online === false ? <DaemonDown /> : <QuickStart paneId={paneId} draft={tool} big={false} a={a} />
+          ) : sideOwner ? (
+            <PoppedPanel s={sideOwner} ctx={{ sessions: a.sessions, show: a.show, paneTerminal: false }} onPopIn={() => a.popIn(sideOwner.id)} />
+          ) : isSideTab(tool) ? (
+            <div className="grid h-full place-items-center text-[12.5px] text-fg-3">That session is gone.</div>
+          ) : isBoardTab(tool) ? (
+            <BoardPane tracker={trackerOfBoardTab(tool)} />
+          ) : tool === TICKET ? (
+            <TicketPane />
+          ) : tool === OFFICE ? (
+            <Office sessions={a.sessions} online={a.online} onOpen={a.show} />
+          ) : tool === FORGE ? (
+            <ForgePage sessions={a.sessions} onOpen={a.show} />
+          ) : tool === VAULT ? (
+            <VaultPane />
+          ) : ext ? (
+            <ExtensionPane ext={ext} />
+          ) : isTicketTab(tool) ? (
+            <TicketPane fixed={tool.slice(TICKET_TAB.length)} />
+          ) : isPage(tool) ? (
+            <PagePane url={tool.slice(PAGE.length)} />
+          ) : isAppTab(tool) ? (
+            <WebAppPane id={tool.slice(APP.length)} />
+          ) : null}
+          </HoldWhileHidden>
+        </Shown.Provider>
+      </div>
+    );
+  },
   (prev, next) => !prev.active && !next.active,
 );
 
@@ -900,7 +998,7 @@ function ChatPane({
     return onDraw(s.id, update);
   }, [s.id, running, agent, active]);
   useEffect(() => {
-    if (focused && running && active) input.current?.focus();
+    if (focused && running && active) return afterPaint(() => input.current?.focus());
   }, [focused, running, active]);
 
   const busy = running && (s.status === "working" || !!live.working);
@@ -1145,7 +1243,7 @@ function ChatPane({
         {/* The real Claude Code runs here, invisible; it keeps Remote Control and the rest. The pane's
             Terminal view shows it. */}
         <div className="pointer-events-none absolute inset-0 -z-10 opacity-0">
-          <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" />
+          <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={active ? undefined : PARKED} />
         </div>
         {dropping && (
           <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-xl border border-dashed border-brand/70 bg-brand/[0.06] text-[12.5px] text-fg-2">

@@ -1,3 +1,4 @@
+import { useShown } from '@/lib/shown'
 import { ArrowLeft, ArrowRight, ExternalLink, Globe, Plus, RotateCw, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { addressToUrl, localUrls, overlaps, type PageState, pageLabel, type Rect, shownUrl } from '../../../../../shared/browser.mts'
@@ -241,8 +242,12 @@ export function PageHost({ session, page }: { session: string; page: SidePage })
   const [snap, setSnap] = useState<string | null>(null)
   const url = useRef(page.url)
   url.current = page.url
+  // In a tab its pane keeps hidden: the native view goes and the checks stop until the tab shows. The page lives
+  // on in main, so showing it again does not load it again.
+  const shown = useShown()
 
   useEffect(() => {
+    if (!shown) return
     const id = page.id
     const owner = `${id}:${Math.random().toString(36).slice(2)}`
     let raf = 0
@@ -354,7 +359,7 @@ export function PageHost({ session, page }: { session: string; page: SidePage })
       window.pages.hide(id, owner)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page.id, session])
+  }, [page.id, session, shown])
 
   return (
     <div ref={box} data-page-host={page.id} className="absolute inset-0">

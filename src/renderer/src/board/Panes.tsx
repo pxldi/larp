@@ -1,5 +1,6 @@
 // The board's panes inside LARP's layout: a tracker's board, the ticket in focus, Confluence pages.
 // Plus what belongs to the boards once, wherever they are shown: hover previews, confetti.
+import { useShown } from '@/lib/shown'
 import { getPref, reducedMotion } from '@/lib/prefs'
 import { defaultDropAnimationSideEffects, DndContext, DragOverlay, type DropAnimation } from '@dnd-kit/core'
 import { motion } from 'motion/react'
@@ -47,7 +48,9 @@ export function BoardPane({ tracker }: { tracker: string | null }) {
 
 function BoardOf({ b }: { b: Board }) {
   // The others' pointers, and mine to them, only where the tracker relays them (QUEST).
-  const live = !!b.tracker.capabilities.cursors && !!b.snap
+  // A board tab its pane keeps hidden sends no pointer and draws none.
+  const shown = useShown()
+  const live = !!b.tracker.capabilities.cursors && !!b.snap && shown
   const area = useRef<HTMLElement>(null)
   useCursorSender(b.tracker.id, area, live)
   if (!b.snap)
