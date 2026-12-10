@@ -11,6 +11,7 @@ import { IconContext } from '../board/context'
 import { Btn } from '../setup/parts'
 import { DONE_DEFAULT, DONE_DEFAULT_EVENT } from './store'
 import { NavSwitches } from './nav'
+import { ZenRow } from './zen'
 import { Group, Item, PrefSeg, PrefSwitch, Switch } from './ui'
 
 /** What the App lends the settings: the theme and the sidebar live there. */
@@ -71,6 +72,7 @@ export function General({ theme, onTheme }: SettingsProps) {
             { v: 'full', label: 'Full' }
           ]}
         />
+        <ZenRow />
       </Group>
       <Group title="Start over">
         <Item label="Reset the look" text="Every setting on Sidebar, Sessions and Board goes back to how LARP came. Theme, zoom, notifications and your boards stay.">

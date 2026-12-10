@@ -9,6 +9,7 @@ import { background } from '../../../../shared/background.mts'
 import { waitingAgents } from '../../../../shared/waiting.mts'
 import { RunInBackground } from './RunInBackground'
 import { useShown } from '@/lib/shown'
+import { usePref } from '@/lib/prefs'
 
 type Tool = Extract<TranscriptItem, { k: 'tool' }>
 
@@ -122,12 +123,14 @@ export function WorkingLine({
   const [now, setNow] = useState(Date.now())
   const [open, setOpen] = useState(false)
   const shown = useShown()
+  // Zen: the line comes and goes and changes its words without motion, and no clock ticks while Claude works.
+  const zen = usePref('zen')
   useEffect(() => {
-    if (!shown) return
+    if (!shown || zen) return
     setNow(Date.now())
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
-  }, [shown])
+  }, [shown, zen])
 
   const tool = useMemo<Tool | null>(() => {
     const { from } = currentTurn(items)
@@ -194,10 +197,12 @@ export function WorkingLine({
       {show && (
         <motion.div
           key="working"
-          initial={{ opacity: 0, height: 0, y: 6 }}
+          initial={zen ? false : { opacity: 0, height: 0, y: 6 }}
           animate={{ opacity: 1, height: 'auto', y: 0 }}
-          exit={{ opacity: 0, height: 0, y: 6 }}
+          exit={zen ? undefined : { opacity: 0, height: 0, y: 6 }}
           transition={{ duration: 0.26, ease: [0.2, 0, 0, 1] }}
+          // Its done state ("Worked for …") is a meta row like the turns above it.
+          data-zen-meta={working ? undefined : ''}
           className="overflow-hidden px-1 text-[14px]"
         >
           <div className="flex items-center gap-3 pb-2">
@@ -211,9 +216,9 @@ export function WorkingLine({
                 <AnimatePresence mode="popLayout" initial={false}>
                   <motion.span
                     key={label}
-                    initial={{ opacity: 0, y: 8, filter: 'blur(2px)' }}
+                    initial={zen ? false : { opacity: 0, y: 8, filter: 'blur(2px)' }}
                     animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                    exit={{ opacity: 0, y: -8, filter: 'blur(2px)' }}
+                    exit={zen ? undefined : { opacity: 0, y: -8, filter: 'blur(2px)' }}
                     transition={{ duration: 0.24, ease: [0.2, 0, 0, 1] }}
                     className={['truncate text-fg-2 transition-colors group-hover:text-fg', working && !waiting ? 'shimmer' : ''].join(' ')}
                   >
@@ -222,7 +227,7 @@ export function WorkingLine({
                 </AnimatePresence>
               </span>
               <span className="shrink-0 text-fg-3 tabular-nums">
-                {working ? clock(now - t0) : ended ? (ended.at ? `done ${dayClock(ended.at)}` : '') : clock(lastClock.current)}
+                {working ? (zen ? '' : clock(now - t0)) : ended ? (ended.at ? `done ${dayClock(ended.at)}` : '') : zen ? '' : clock(lastClock.current)}
               </span>
               {more && <ChevronRight size={13} className={['shrink-0 text-fg-3 transition-transform', open ? 'rotate-90' : ''].join(' ')} />}
             </button>

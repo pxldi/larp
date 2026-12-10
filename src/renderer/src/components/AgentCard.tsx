@@ -11,6 +11,7 @@ import { ActivityLoader } from './Activity'
 import { clock } from './WorkingLine'
 import { useShown } from '@/lib/shown'
 import { Hint } from './ui/tooltip'
+import { usePref } from '@/lib/prefs'
 
 export type AgentInfo = Extract<TranscriptItem, { k: 'agent' }>
 
@@ -54,12 +55,14 @@ export function AgentCard({
   const state = agentState({ result, launched }, info, live)
   const running = state === 'run'
   const shown = useShown()
+  // Zen: no ticking clock; the time shows once the agent is done.
+  const zen = usePref('zen')
   useEffect(() => {
-    if (!running || !shown) return
+    if (!running || !shown || zen) return
     setNow(Date.now())
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
-  }, [running, shown])
+  }, [running, shown, zen])
   const from = Date.parse(info?.startedAt ?? at ?? '')
   const to = running ? now : Date.parse(info?.lastAt ?? '')
   const took = Number.isFinite(from) && Number.isFinite(to) ? clock(to - from) : ''
@@ -76,7 +79,7 @@ export function AgentCard({
     : (result && firstLine(result.text)) || (state === 'error' ? 'Failed' : 'Finished')
 
   return (
-    <div data-agent-card={state} className="overflow-hidden rounded-xl border border-line bg-surface">
+    <div data-agent-card={state} data-zen-card className="overflow-hidden rounded-xl border border-line bg-surface">
       <button onClick={() => setOpen((o) => !o)} className="group flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-surface-hover">
         <span
           className={[
@@ -93,20 +96,20 @@ export function AgentCard({
               {running && live && !launched && !result && !info?.background && background}
               {/* The working line's dots for a subagent, small; they settle into a tick when it is done. */}
               {state === 'error' ? <X size={13} className="text-[var(--bad)]" /> : <ActivityLoader kind={running ? 'agent' : 'done'} size={14} quiet={running && bg} />}
-              <span className="min-w-[3ch] text-right">{took}</span>
+              <span className="min-w-[3ch] text-right">{zen && running ? '' : took}</span>
               <ChevronRight size={13} className={['shrink-0 transition-transform', open ? 'rotate-90' : ''].join(' ')} />
             </span>
           </span>
-          <span className="block h-4 truncate text-[11px] leading-4 text-fg-3">{meta.join(' · ')}</span>
+          <span data-zen-hide className="block h-4 truncate text-[11px] leading-4 text-fg-3">{meta.join(' · ')}</span>
           {/* Paths and answers are long and the card is narrow: the whole line on hover. */}
           <Hint label={line.length > 40 ? line : null} className="text-[11.5px]">
             <span className="relative mt-1 block h-[18px] overflow-hidden">
               <AnimatePresence initial={false}>
                 <motion.span
                   key={line}
-                  initial={{ opacity: 0, y: 6 }}
+                  initial={zen ? false : { opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
+                  exit={zen ? undefined : { opacity: 0, y: -6 }}
                   transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
                   className={[
                     'absolute inset-x-0 top-0 block truncate text-[12px] leading-[18px]',

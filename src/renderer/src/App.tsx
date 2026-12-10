@@ -20,7 +20,8 @@ import {
   Power,
   Trash2
 } from 'lucide-react'
-import { getPref, usePref } from '@/lib/prefs'
+import { getPref, toggleZen, usePref } from '@/lib/prefs'
+import { isZenKey, layoutTransition } from '@/lib/zen.mts'
 import { adoptPanels, isAppNav, navItems, navTabs, useNavOn } from '@/lib/nav.mts'
 import { useAppBadges, useWarmApps, useWebApps } from '@/lib/webapps'
 import { useVaultRoot } from '@/lib/vault'
@@ -48,7 +49,7 @@ import { openCount } from '../../../shared/review.mts'
 import { Settings as SettingsDialog } from './settings/Settings'
 import { openSettings } from './settings/store'
 import * as SidePanel from './lib/sidepanel'
-import { BrandIcon, Wordmark } from './components/Brand'
+import { ZenToggle } from './components/ZenToggle'
 import { DragLayer } from './components/DragLayer'
 import { TicketGhost } from './components/TicketGhost'
 import { UsageMeter } from './components/UsageMeter'
@@ -190,6 +191,7 @@ const SessionRow = memo(
     fns: RowFns
   }) {
   const g = groupOf(s)
+  const zen = usePref('zen')
   const sub = subline(s)
   const branch = s.branch ?? s.worktree?.branch ?? null
   const orchestrator = s.kind === 'orchestrator'
@@ -222,10 +224,12 @@ const SessionRow = memo(
       <ContextMenuTrigger asChild>
         <TooltipTrigger asChild>
         <motion.button
+          // Zen: a row slides only when I moved it; one that another session's news moves jumps there.
           layout="position"
-          initial={{ opacity: 0 }}
+          transition={layoutTransition(zen)}
+          initial={zen ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          exit={zen ? undefined : { opacity: 0 }}
           onPointerDown={(e) =>
             pressToDrag(e, { id: s.id, from: fns.paneOf(s.id), label: s.key ?? s.name, color: COLOR[g] })
           }
@@ -255,7 +259,7 @@ const SessionRow = memo(
                   {showPr && s.pr && <PrIcon pr={s.pr} />}
                   {(s.agents ?? 0) > 0 && (
                     <Hint label="Subagents at work">
-                      <span className="flex items-center gap-0.5 text-[10.5px] font-medium text-[var(--warn-text)]">
+                      <span data-zen-hide className="flex items-center gap-0.5 text-[10.5px] font-medium text-[var(--warn-text)]">
                         <Bot size={11} />
                         {s.agents}
                       </span>
@@ -741,6 +745,11 @@ export function App() {
         if (document.querySelector('[data-arrival]')) return
         e.preventDefault()
         openSettings()
+      } else if (isZenKey(e)) {
+        if (document.querySelector('[data-arrival]')) return
+        e.preventDefault()
+        e.stopPropagation()
+        toggleZen()
       } else if (e.ctrlKey && !e.shiftKey && k === 'n') {
         e.preventDefault()
         setCreating(true)
@@ -1074,10 +1083,7 @@ export function App() {
             <PanelLeft size={14} />
           </button>
         </Hint>
-        <span className="flex items-center gap-1.5 text-fg">
-          <BrandIcon size={24} data-logo="titlebar" />
-          <Wordmark caps={16} />
-        </span>
+        <ZenToggle />
         {online === false && <span className="text-[11.5px] font-medium text-[var(--bad-text)]">· daemon offline</span>}
         <div className="no-drag ml-auto flex items-center gap-1.5">
           <Hint label="Settings" keys={KEYS.settings} side="bottom">
@@ -1330,13 +1336,13 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
         >
           <span className="relative shrink-0 text-fg-3">
             {it.icon}
-            {rail && it.badge > 0 && <span className="absolute -top-1 -right-1 size-2 rounded-full bg-brand" />}
+            {rail && it.badge > 0 && <span data-zen-hide className="absolute -top-1 -right-1 size-2 rounded-full bg-brand" />}
           </span>
           {!rail && (
             <>
               <span className="text-[12.5px] font-medium">{it.label}</span>
               {it.badge > 0 && (
-                <span className="ml-auto grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
+                <span data-zen-hide className="ml-auto grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
                   {it.badge}
                 </span>
               )}

@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react'
 import { agentOf, AGENT_SHORT } from '../../../../shared/agent-kind.mts'
 import type { SearchHit, Session } from '../../../../shared/protocol'
 import { StatusIcon } from './StatusIcon'
+import { ZenIcon } from './ZenToggle'
+import { toggleZen, usePref } from '@/lib/prefs'
 import {
   CommandDialog,
   CommandEmpty,
@@ -71,6 +73,7 @@ export function Palette(p: PaletteProps) {
   const apps = useWebApps()
   const sideTabs = useSideTabs()
   const vault = !!useVaultRoot()
+  const zen = usePref('zen')
   // The demo never writes trackers.json.
   const demo = all.trackers.some((t) => t.kind === 'demo')
   const run = (f: () => void) => () => {
@@ -189,6 +192,9 @@ export function Palette(p: PaletteProps) {
           )}
           <CommandItem onSelect={run(p.onSidebar)}>
             <PanelLeft /> Toggle sidebar <CommandShortcut>{keyText(KEYS.sidebar)}</CommandShortcut>
+          </CommandItem>
+          <CommandItem value="zen mode focus quiet greyscale calm" onSelect={run(() => toggleZen())}>
+            <ZenIcon /> {zen ? 'Leave zen mode' : 'Zen mode'} <CommandShortcut>{keyText(KEYS.zen)}</CommandShortcut>
           </CommandItem>
           <CommandItem value="settings preferences setup agents accounts projects boards" onSelect={run(() => openSettings())}>
             <Settings /> Settings… <CommandShortcut>{keyText(KEYS.settings)}</CommandShortcut>
