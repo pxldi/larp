@@ -55,8 +55,8 @@ export interface Session {
   dir: string
   prompt: string | null
   createdAt: string
-  /** When I last wrote to it (shared/session-order.mts): the session list's default order. */
-  messagedAt?: string | null
+  /** When I last wrote to it or it last finished a turn (shared/session-order.mts): the session list's default order. */
+  activeAt?: string | null
   status: Status
   statusAt: string | null
   /** A claude process is alive for it (else it can be resumed). */
