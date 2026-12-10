@@ -6,7 +6,6 @@ import { Popover } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
 import type { Revisions } from '../../../../../shared/files.mts'
 import { isOpen, type RangePick, type Review, type ReviewRange, type Rev } from '../../../../../shared/review.mts'
-import { Hint } from '@/components/ui/tooltip'
 
 /** "3 h", "2 d": how long ago, short. */
 export function ago(ms: number, now = Date.now()): string {
@@ -82,7 +81,6 @@ export function RangePicker({
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Hint label={open ? null : 'Choose what to diff'}>
         <Popover.Trigger asChild>
           <button
             data-range-trigger
@@ -106,7 +104,6 @@ export function RangePicker({
             <ChevronDown size={11} className="shrink-0 opacity-70" />
           </button>
         </Popover.Trigger>
-      </Hint>
       <Popover.Portal>
         <Popover.Content
           data-range-picker

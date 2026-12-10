@@ -5,7 +5,6 @@ import { ArrowUpRight, GitPullRequest, GitPullRequestDraft, Inbox, RefreshCw, Us
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { ForgeInbox, ForgeItem } from '../../../../shared/forge.mts'
 import type { Session } from '../../../../shared/protocol'
-import { Hint } from '@/components/ui/tooltip'
 import { useShown } from '@/lib/shown'
 
 const EVERY_MS = 3 * 60_000
@@ -147,7 +146,6 @@ function Section({
                     {s.key ?? s.name}
                   </button>
                 )}
-                <Hint label="Open in your browser">
                   <button
                     aria-label="Open in your browser"
                     onClick={() => window.larp.openExternal(it.url)}
@@ -155,7 +153,6 @@ function Section({
                   >
                     <ArrowUpRight size={13} />
                   </button>
-                </Hint>
               </div>
             )
           })}

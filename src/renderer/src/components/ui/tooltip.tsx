@@ -74,10 +74,19 @@ function TooltipContent({
   )
 }
 
+/** Text cut off on screen: the element or one of its truncating descendants is narrower (or lower) than its text. */
+function isCut(el: Element | null): boolean {
+  if (!el) return false
+  const sel = ".truncate, [class*='line-clamp']"
+  const all = [...(el.matches(sel) ? [el] : []), ...el.querySelectorAll(sel)]
+  return all.some((x) => x.scrollWidth > x.clientWidth + 1 || x.scrollHeight > x.clientHeight + 1)
+}
+
 /**
  * The app's tooltip around one element, in place of a native title. The child must take a ref
  * (a DOM element or a forwardRef component). No label, no tooltip: callers pass null where the
- * text is already on screen.
+ * text is already on screen. With `cut`, it opens only while the trigger's text is cut off, so a
+ * name that fits gets no tooltip.
  */
 function Hint({
   label,
@@ -85,6 +94,7 @@ function Hint({
   side = "top",
   align,
   delay,
+  cut,
   className,
   children,
 }: {
@@ -93,13 +103,20 @@ function Hint({
   side?: React.ComponentProps<typeof TooltipPrimitive.Content>["side"]
   align?: React.ComponentProps<typeof TooltipPrimitive.Content>["align"]
   delay?: number
+  cut?: boolean
   className?: string
   children: React.ReactNode
 }) {
+  const [open, setOpen] = React.useState(false)
+  const trigger = React.useRef<HTMLButtonElement>(null)
   if (label == null || label === false || label === "") return <>{children}</>
   return (
-    <Tooltip delayDuration={delay}>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
+    <Tooltip
+      delayDuration={delay}
+      open={cut ? open : undefined}
+      onOpenChange={cut ? (o) => setOpen(o && isCut(trigger.current)) : undefined}
+    >
+      <TooltipTrigger asChild ref={trigger}>{children}</TooltipTrigger>
       <TooltipContent
         side={side}
         align={align}

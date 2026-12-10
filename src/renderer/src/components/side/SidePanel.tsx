@@ -139,7 +139,7 @@ export function SidePanel({
                   on ? 'bg-surface-2 text-fg' : 'text-fg-3 hover:bg-surface-2 hover:text-fg-2'
                 ].join(' ')}
               >
-                <Hint label={t.label} keys={t.keys}>
+                <Hint label={t.label} cut>
                 <button
                   // Files again while it shows a file goes back to the tree.
                   onClick={() => setSide(s.id, (c) => (c.tab === id && id === 'files' ? { tree: true } : { tab: id }))}
@@ -168,7 +168,7 @@ export function SidePanel({
             <Plus size={13} />
           </ReaderButton>
         </div>
-        <ReaderButton label={docked ? 'Pop out into its own pane' : 'Back next to the chat'} onClick={onPop}>
+        <ReaderButton label={docked ? 'Pop out into its own pane' : 'Back next to the chat'} hint onClick={onPop}>
           {docked ? <SquareArrowOutUpRight size={12} /> : <SquareArrowOutDownLeft size={12} />}
         </ReaderButton>
         {onClose && (

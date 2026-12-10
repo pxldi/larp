@@ -35,6 +35,7 @@ import { type SideState, setSide } from '@/lib/sidepanel'
 import { onVaultChange, readVault, setVaultNote, useDark, useOpenFolders, useVaultList, type VaultNote, vaultPicture } from '@/lib/vault'
 import { openSettings } from '@/settings/store'
 import { ReaderButton } from './Reader'
+import { Hint } from '@/components/ui/tooltip'
 import type { SideCtx } from './SidePanel'
 
 const Editor = lazy(() => import('./VaultEditor'))
@@ -120,7 +121,7 @@ export function VaultView({ view, note, setNote, toTab = null, wideAt = WIDE }: 
         <ReaderButton label="New note" onClick={() => setMaking('note')} on={making === 'note'}>
           <FilePlus size={12} />
         </ReaderButton>
-        <ReaderButton label="New drawing" onClick={() => setMaking('drawing')} on={making === 'drawing'}>
+        <ReaderButton label="New drawing" hint onClick={() => setMaking('drawing')} on={making === 'drawing'}>
           <PenTool size={12} />
         </ReaderButton>
       </div>
@@ -309,7 +310,7 @@ function Tree({
   return (
     <>
       <div className="flex h-7 shrink-0 items-center gap-1 pr-1.5 pl-3 text-[11px] text-fg-3">
-        <span className="min-w-0 flex-1 truncate font-mono" title={list.root}>
+        <span className="min-w-0 flex-1 truncate font-mono">
           {list.root.split('/').pop()}
         </span>
         <span className="shrink-0">{list.files.length}</span>
@@ -662,7 +663,7 @@ function NotePane({
         </span>
         {kind === 'note' && <Segmented value={mode} onChange={setMode} />}
         <TabButton onTab={onTab} />
-        <ReaderButton label="Open in Obsidian" onClick={toObsidian}>
+        <ReaderButton label="Open in Obsidian" hint onClick={toObsidian}>
           <ExternalLink size={12} />
         </ReaderButton>
       </div>
@@ -706,7 +707,7 @@ function NotePane({
 
 function TabButton({ onTab }: { onTab: (() => void) | null }) {
   return onTab ? (
-    <ReaderButton label="Open in the Vault tab" onClick={onTab}>
+    <ReaderButton label="Open in the Vault tab" hint onClick={onTab}>
       <Maximize2 size={12} />
     </ReaderButton>
   ) : null
@@ -898,9 +899,11 @@ const NoteBody = memo(function NoteBody({
               const to = wiki ? t[wiki] : { path: from, kind: 'note' as const, mtime: 0 }
               if (!to)
                 return (
-                  <span data-vault-unresolved={wiki} className="vault-unresolved" title="Not in the vault">
-                    {children}
-                  </span>
+                  <Hint label="Not in the vault">
+                    <span data-vault-unresolved={wiki} className="vault-unresolved">
+                      {children}
+                    </span>
+                  </Hint>
                 )
               return (
                 <a href="#" data-vault-link={to.path} className="vault-link" onClick={(e) => (e.preventDefault(), onOpen(to.path, p['data-heading'] || null))}>

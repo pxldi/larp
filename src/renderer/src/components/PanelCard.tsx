@@ -9,11 +9,9 @@ import type { CallData } from '../../../../shared/chat.mts'
 import { panelCard } from '../../../../shared/panel.mts'
 
 const ICONS: Record<string, LucideIcon> = { file: FileText, changes: FileDiff, url: Globe, task: Activity }
-/** The side panel tab each kind opens, for the tooltip. */
-const TABS: Record<string, string> = { file: 'Files', changes: 'Changes', url: 'the browser', task: 'Background tasks' }
 
 export interface PanelCardProps {
-  /** What it opens: file, changes, url, task, or a kind of the caller's own (give `icon` and `tab` then). */
+  /** What it opens: file, changes, url, task, or a kind of the caller's own (give `icon` then). */
   kind: string
   title: string
   /** Where it is: path and lines, the range, the host, the task's name. */
@@ -25,22 +23,19 @@ export interface PanelCardProps {
   note?: string | null
   open: () => void
   icon?: LucideIcon
-  /** The tab it opens, for the tooltip ("Open in Changes"). */
-  tab?: string
 }
 
-export function PanelCard({ kind, title, subtitle, detail, mono = true, note, open, icon, tab }: PanelCardProps) {
+export function PanelCard({ kind, title, subtitle, detail, mono = true, note, open, icon }: PanelCardProps) {
   const Icon = icon ?? ICONS[kind] ?? PanelRightOpen
-  const where = tab ?? TABS[kind]
   return (
     <Hint
       label={
         <span className="block max-w-80">
+          <span className="block">{title}</span>
           {(detail ?? subtitle) && <span className="block font-mono break-all opacity-80">{detail ?? subtitle}</span>}
-          {where ? `Open in ${where}` : 'Open in the side panel'}
         </span>
       }
-      delay={400}
+      cut
     >
       <button
         data-panel-card={kind}

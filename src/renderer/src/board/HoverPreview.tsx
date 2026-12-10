@@ -147,7 +147,7 @@ function Body({
       <div className="mt-2.5 flex items-center gap-2 text-[11.5px] text-fg-3">
         {issue.assignee ? (
           <>
-            <UserAvatar name={issue.assignee} url={issue.avatar} size={16} />
+            <UserAvatar name={issue.assignee} url={issue.avatar} size={16} hint={false} />
             <span className="truncate text-fg-2">{issue.mine ? 'Me' : issue.assignee}</span>
           </>
         ) : (
