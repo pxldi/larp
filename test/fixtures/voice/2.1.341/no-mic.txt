@@ -1,0 +1,10 @@
+
+
+
+               Voice input is failing repeatedly and has been paused. Check your microphone and try again in a moment.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Try "write a test for <filepath>"
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) [error.pcm] Unknown PCM default─────────────────────────────────────────────
+  Opus 5 (medium) │ demo
+  demo-project
+  ⏵⏵ auto mode on (shift+tab to cycle)

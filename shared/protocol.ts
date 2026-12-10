@@ -13,9 +13,11 @@
 //        GET    /quest-mcp/tools      -> {tools}   POST /quest-mcp/call {name, arguments} -> MCP result
 //        GET    /version                  -> {version, startedAt}   (the install it runs from)
 //        GET    /config                   -> DaemonConfig
-//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, delegation?, sharedGates?, approve?, autoTitles?} -> DaemonConfig
+//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, delegation?, sharedGates?, approve?, autoTitles?, voice?} -> DaemonConfig
 //        GET    /accounts?dir=&key=       -> AccountChoice   (the accounts, and the one a start there would get)
 //        POST   /sessions/:id/send        {text} -> {}   (typed in and sent, as at the prompt)
+//        GET    /sessions/:id/voice       -> VoiceCheck   (whether the chat view shows the mic, and why it is off)
+//        POST   /sessions/:id/voice       {action: start|keep|stop|cancel} -> {text}   (dictation, see daemon/voice.mts)
 //        PATCH  /sessions/:id             {name?, key?, archived?, helpers?} -> Session   (helpers: archive its helpers too)
 //        POST   /sessions/:id/archive-helpers  -> Session[]   (its helpers that are done: archived)
 //        POST   /sessions/:id/archive-self     -> Session   (only the session itself: archived once its turn ends)
@@ -63,6 +65,8 @@ export interface Session {
   running: boolean
   /** Remote Control name, when the session can be reached from claude.ai / the Claude app. */
   remote: string | null
+  /** Its claude process started with voice dictation (Settings, read at every start and resume). */
+  voice?: boolean
   /** The git worktree it works in, when it got one for its ticket. */
   worktree?: Worktree | null
   /** It asked for a ticket worktree but runs in its folder: an hg repo or no repository (see shared/branch.mts). */
@@ -311,6 +315,14 @@ export interface DaemonConfig {
   approve: Record<string, Approval>
   /** A session named after its first message gets a short title from a small model (default on). */
   autoTitles: boolean
+  /** Dictation in the chat view through Claude Code's voice mode, for sessions started after it is on (default off). */
+  voice: boolean
+}
+
+/** The composer's mic for a session: shown with Settings > Voice dictation on; `reason` says why it cannot be used. */
+export interface VoiceCheck {
+  show: boolean
+  reason: string | null
 }
 
 export interface AccountChoice {

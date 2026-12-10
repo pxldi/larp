@@ -286,6 +286,12 @@ function Agents() {
         <Item label="Automatic titles" text="A session named after its first message gets a short title from Haiku, on the session's account.">
           <Switch label="Automatic titles" on={cfg?.autoTitles !== false} disabled={!cfg} onChange={(autoTitles) => change({ autoTitles })} />
         </Item>
+        <Item
+          label="Voice dictation"
+          text="A mic in the chat composer: Claude Code's voice mode records, the words go into the composer. Needs a claude.ai login and a microphone. Sessions started before you turn it on need a restart."
+        >
+          <Switch label="Voice dictation" on={cfg?.voice === true} disabled={!cfg} onChange={(voice) => change({ voice })} />
+        </Item>
       </Group>
       {agyFound && (
         <Group title="New Antigravity sessions">

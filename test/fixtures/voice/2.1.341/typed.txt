@@ -1,0 +1,10 @@
+
+
+
+                                                  Advisor Tool (experimental) is on and may use more tokens · /advisor
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Bitte prüfe die Datei über den Größenfehler undx
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Opus 5 (medium) │ demo
+  demo-project
+  ⏵⏵ auto mode on (shift+tab to cycle)

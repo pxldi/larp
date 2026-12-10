@@ -9,6 +9,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import headless from '@xterm/headless'
+import type { IBufferLine } from '@xterm/headless'
 import * as pty from 'node-pty'
 import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } from '../shared/accounts.mts'
 import { type AgentKind, agentOf, isAgentKind } from '../shared/agent-kind.mts'
@@ -21,6 +22,7 @@ import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/sel
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
 import { type AgentCalls, callDetail, matchCall } from '../shared/pending.mts'
 import { deadline, type Prompt, promptDetail } from '../shared/screen.mts'
+import { Dictation, voiceProbe } from './voice.mts'
 import {
   type Approval,
   askNote,
@@ -104,6 +106,8 @@ export interface Options extends ClaudeOptions, AgyOptions {
   autoTitles?: () => Promise<boolean>
   /** How long a title call may take (ms; default shared/auto-title.mts TITLE_TIMEOUT_MS). */
   titleTimeoutMs?: number
+  /** Why sessions cannot dictate on this Claude Code and login (default voice.mts voiceProbe; tests pass fakes). */
+  voiceProbe?: (claude: string, env: NodeJS.ProcessEnv) => Promise<string | null>
 }
 
 /** The crew's notes folder: orchestrator and helpers hand long material over here. */
@@ -214,6 +218,18 @@ export function sessionEnv(base: NodeJS.ProcessEnv, extra: Record<string, string
   return env
 }
 
+/** A screen line with its dim cells as spaces: Claude Code draws the empty prompt's suggestion dim. */
+function undimmed(l: IBufferLine): string {
+  let out = ''
+  const cell = l.getCell(0)
+  for (let x = 0; x < l.length; x++) {
+    const c = l.getCell(x, cell)
+    if (!c || c.getWidth() === 0) continue
+    out += c.isDim() ? ' '.repeat(c.getWidth()) : c.getChars() || ' '
+  }
+  return out.replace(/\s+$/, '')
+}
+
 /** A short title from a prompt: its first line, cut at a word near 48 characters. */
 function title(prompt: string): string {
   const line = prompt.trim().split('\n')[0].replace(/\s+/g, ' ')
@@ -225,6 +241,7 @@ function title(prompt: string): string {
 export class Sessions {
   private all: Session[] = []
   private live = new Map<string, Live>()
+  private dictations = new Map<string, Dictation>()
   private opts: Options
   private emit: (e: DaemonEvent) => void
   /** Shutting down: sessions end because of us, so they stay marked running and resume on the next start. */
@@ -739,6 +756,8 @@ export class Sessions {
     })
     p.onExit(({ exitCode, signal }) => {
       clearTimeout(live.check)
+      this.dictations.get(s.id)?.dispose()
+      this.dictations.delete(s.id)
       live.unfollow()
       if (this.live.get(s.id) === live) this.live.delete(s.id)
       s.ask = null
@@ -1526,12 +1545,73 @@ export class Sessions {
     this.live.get(s.id)?.pty.write(d)
   }
 
+  /**
+   * Dictation from the chat view: `start` holds Space in Claude Code's voice mode, `stop` lets go and returns
+   * the words (taken out of Claude Code's prompt box), `cancel` lets go and drops them.
+   */
+  async voice(s: Session, action: 'start' | 'keep' | 'stop' | 'cancel'): Promise<{ text: string | null; draft?: string | null }> {
+    const live = this.live.get(s.id)
+    if (!live) throw new Error('session is not running')
+    if (this.cli(s).kind !== 'claude') throw new Error('dictation needs a Claude Code session')
+    if (!s.voice) throw new Error('this session started without voice dictation; restart it to dictate')
+    let d = this.dictations.get(s.id)
+    if (action === 'start') {
+      if (!d) {
+        const b = live.term.buffer
+        const rows = (): IBufferLine[] =>
+          Array.from({ length: live.term.rows }, (_, y) => b.active.getLine(b.active.viewportY + y)).filter((l) => !!l)
+        const made: Dictation = new Dictation(
+          s.id,
+          {
+            write: (x) => live.pty.write(x),
+            screen: () => rows().map((l) => l.translateToString(true)),
+            typed: () => rows().map(undimmed)
+          },
+          () => this.dictations.get(s.id) === made && this.dictations.delete(s.id)
+        )
+        d = made
+        this.dictations.set(s.id, d)
+      }
+      try {
+        await d.start()
+      } catch (e) {
+        if (!d.on) this.dictations.delete(s.id)
+        throw e
+      }
+      return { text: null }
+    }
+    if (!d) return { text: null }
+    if (action === 'keep') {
+      d.keep()
+      return { text: null }
+    }
+    try {
+      const text = await d.finish()
+      return { text: action === 'stop' ? text : null, draft: d.draft }
+    } finally {
+      if (this.dictations.get(s.id) === d) this.dictations.delete(s.id)
+    }
+  }
+
+  /**
+   * Whether the chat view shows the mic for this session, and why it cannot be used (null: it can). Hidden with
+   * Settings > Voice dictation off and for other CLIs.
+   */
+  async voiceCheck(s: Session): Promise<{ show: boolean; reason: string | null }> {
+    if (this.cli(s).kind !== 'claude' || (await this.opts.voice?.()) !== true) return { show: false, reason: null }
+    const why = await (this.opts.voiceProbe ?? voiceProbe)(this.opts.claude, sessionEnv(process.env, this.opts.env ?? {}, s))
+    if (why) return { show: true, reason: why }
+    if (s.running && !s.voice) return { show: true, reason: 'This session started before Voice dictation was on. Restart it to dictate.' }
+    return { show: true, reason: null }
+  }
+
   /** A message typed in and sent, as if at the prompt (multi-line text goes in as a paste). */
   say(s: Session, text: string): void {
     const live = this.live.get(s.id)
     if (!live) throw new Error('session is not running')
-    // A process that just came up drops what is typed into it (seen with agy right after a resume).
-    const wait = live.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()
+    // A process that just came up drops what is typed into it (seen with agy right after a resume). While the
+    // user dictates, the Enter would send the words so far along with this.
+    const wait = this.dictations.get(s.id)?.busy ? 500 : live.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()
     if (wait > 0) {
       const t = setTimeout(() => {
         this.timers.delete(t)
