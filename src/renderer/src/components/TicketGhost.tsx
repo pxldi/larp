@@ -9,7 +9,10 @@ let n = 0
 const subs = new Set<(f: Fly) => void>()
 
 export function flyTicket(key: string, title: string, from: Fly['from'], pane: string): void {
-  const box = document.querySelector(`[data-pane="${CSS.escape(pane)}"] [data-composer]`)?.getBoundingClientRect()
+  // The pane keeps hidden tabs mounted, each with its own input box: the one shown is the one to fly to.
+  const box = [...document.querySelectorAll(`[data-pane="${CSS.escape(pane)}"] [data-composer]`)]
+    .find((el) => el.checkVisibility({ visibilityProperty: true }))
+    ?.getBoundingClientRect()
   const to = box ? { left: box.left + 16, top: box.top + 10 } : { left: from.left, top: from.top + 40 }
   for (const f of subs) f({ id: ++n, key, title, from, to })
 }

@@ -4,6 +4,7 @@ import { ArrowDownToLine } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { key } from '@/lib/terms'
+import { useShown } from '@/lib/shown'
 import { BG_WAIT, bgControl, CTRL_B } from '../../../../shared/background.mts'
 
 // When Ctrl+B last went to each session. The chat row and the working line read the same entry, so after one
@@ -31,10 +32,13 @@ export function RunInBackground({ session, tool, at, className = '' }: { session
   const startedAt = Number.isFinite(parsed) ? Math.min(parsed, shownAt) : shownAt
   const [now, setNow] = useState(() => Date.now())
   const show = bgControl({ tool, startedAt, shownAt, now, sentAt })
+  const shown = useShown()
   useEffect(() => {
+    if (!shown) return
+    setNow(Date.now())
     const t = setInterval(() => setNow(Date.now()), 500)
     return () => clearInterval(t)
-  }, [])
+  }, [shown])
   if (show === 'none') return null
   return (
     <motion.span

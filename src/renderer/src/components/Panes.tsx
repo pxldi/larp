@@ -24,7 +24,7 @@ import {
   PanelLeft,
   Plus,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   Session,
   StartRequest,
@@ -75,6 +75,7 @@ import {
   isTool,
   isSideTab,
   isDraftTab,
+  keptTabs,
   ownerOf,
   type Node,
   type Pane,
@@ -119,6 +120,8 @@ import { clearQuotes, onQuoteAdded, useQuotes } from "@/lib/quotes";
 import { withQuotes } from "../../../../shared/quotes.mts";
 import { QuoteChips } from "./Quotes";
 import { useTranscript } from "@/lib/transcripts";
+import { Shown } from "@/lib/shown";
+import { wakeIn } from "./dots/engine";
 import { sentAlive, shownWaiting, unsent, waiting, type Sent } from "../../../../shared/queue.mts";
 import {
   fileUrl,
@@ -299,14 +302,17 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
   const ext = useExtensions().panelOf(tool);
   const s = pane.session && !tool ? a.sessions[pane.session] : undefined;
   const ref = useRef<HTMLDivElement>(null);
-  const host = useRef<HTMLDivElement>(null);
   const focused = a.focused === pane.id;
-  const running = !!s?.running;
   const orchestrator = s?.kind === "orchestrator";
   const defaultView = usePref("pane.view");
   // The crew view belongs to orchestrators; a pane that shows another session in it falls back to chat.
   const want = pane.view ?? defaultView;
   const view = want === "crew" && !orchestrator ? "chat" : want;
+  // The session tabs that stay mounted, hidden, after a switch away: in a stable order, since moving a kept
+  // view in the DOM would lose its scroll position.
+  const kept = useRef<string[]>([]);
+  kept.current = keptTabs(kept.current, pane.session, pane.tabs, KEEP, (t) => !!a.sessions[t]);
+  const keptOrder = [...kept.current].sort();
   const side = useSide(s?.id);
   const defaults = useSideDefaults();
   const popped = !!s && a.isPopped(s.id);
@@ -327,14 +333,6 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
       : undefined,
   };
 
-  useEffect(() => {
-    if (!s || !running || !host.current) return;
-    // The chat's hidden host yields the terminal to the side panel's Terminal tab; the terminal view keeps it.
-    return mount(s.id, host.current, view === "chat" ? 0 : 2);
-  }, [s?.id, running, view]);
-  useEffect(() => {
-    if (focused && s && running && view === "terminal") focusTerm(s.id);
-  }, [focused, s?.id, running, view]);
   // The active tab stays in view when the strip scrolls: after a key steps or moves it, or a tab opens.
   // offsetLeft (the strip is its offset parent) ignores the transform of a tab that is still sliding.
   const strip = useRef<HTMLDivElement>(null);
@@ -464,35 +462,28 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
           <PagePane url={tool.slice(PAGE.length)} />
         ) : tool && isAppTab(tool) ? (
           <WebAppPane id={tool.slice(APP.length)} />
-        ) : s && view === "crew" ? (
-          <CrewView lead={s} a={here} />
-        ) : s && view === "chat" ? (
-          <ChatPane
-            pane={pane}
-            s={s}
-            running={running}
-            focused={focused}
-            host={host}
-            a={here}
-          />
-        ) : s && running ? (
-          <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" />
-        ) : s ? (
-          <div className="grid h-full place-items-center text-[12.5px] text-fg-3">
-            <button
-              onClick={() => a.resume(s.id)}
-              className="flex items-center gap-1.5 hover:text-fg"
-            >
-              <Play size={12} /> {s.queued ? `Queued · Start ${s.key ?? s.name} now` : `Resume ${s.key ?? s.name}`}
-            </button>
-          </div>
-        ) : (
+        ) : s ? null : (
           a.online === false ? (
             <DaemonDown />
           ) : a.online ? (
             <QuickStart paneId={pane.id} big={a.only} a={a} />
           ) : null
         )}
+        {keptOrder.map((id) => {
+          const k = a.sessions[id];
+          return (
+            k && (
+              <SessionBody
+                key={id}
+                s={k}
+                view={want === "crew" && k.kind !== "orchestrator" ? "chat" : want}
+                focused={focused}
+                active={id === pane.session}
+                a={here}
+              />
+            )
+          );
+        })}
       </div>
       {docked && s && side && defaults.side === "right" && (
         <DockedPanel s={s} state={side} ctx={ctx} side="right" onPop={() => a.popOut(s.id)} />
@@ -501,6 +492,79 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
     </section>
   );
 }
+
+/** How many session tabs a pane keeps mounted: the one it shows and the ones shown last before it. */
+const KEEP = 5;
+
+/** How a kept tab hides: it keeps its box and its layout (so its scroll position), but paints nothing. */
+const HIDDEN: React.CSSProperties = { visibility: "hidden", contentVisibility: "hidden", pointerEvents: "none" };
+
+/**
+ * A session tab's content: its chat, crew or terminal view, or the resume button. A pane keeps this mounted
+ * while the tab is hidden, so a switch back shows it at once and where it was scrolled to. While hidden it does
+ * not render (the comparator below) and what is in it holds still (`Shown`): new transcript lines, timers and
+ * loaders wait until it shows. Inert, it takes no focus, keys or find-in-page hits.
+ */
+const SessionBody = memo(
+  function SessionBody({
+    s,
+    view,
+    focused,
+    active,
+    a,
+  }: {
+    s: Session;
+    view: View;
+    focused: boolean;
+    /** The tab the pane shows. */
+    active: boolean;
+    a: PaneActions;
+  }) {
+    const box = useRef<HTMLDivElement>(null);
+    const host = useRef<HTMLDivElement>(null);
+    const running = !!s.running;
+    useEffect(() => {
+      if (!active || !running || !host.current) return;
+      // The chat's hidden host yields the terminal to the side panel's Terminal tab; the terminal view keeps it.
+      return mount(s.id, host.current, view === "chat" ? 0 : 2);
+    }, [s.id, running, view, active]);
+    useEffect(() => {
+      if (active && focused && running && view === "terminal") focusTerm(s.id);
+    }, [active, focused, s.id, running, view]);
+    // Loaders in it left the frame loop while it was hidden.
+    useLayoutEffect(() => {
+      if (active && box.current) wakeIn(box.current);
+    }, [active]);
+    return (
+      <div
+        ref={box}
+        data-tab-body={s.id}
+        data-tab-hidden={active ? undefined : ""}
+        inert={!active}
+        className="absolute inset-0"
+        style={active ? undefined : HIDDEN}
+      >
+        <Shown.Provider value={active}>
+          {view === "crew" ? (
+            <CrewView lead={s} a={a} />
+          ) : view === "chat" ? (
+            <ChatPane s={s} running={running} focused={focused} active={active} host={host} a={a} />
+          ) : running ? (
+            <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" />
+          ) : (
+            <div className="grid h-full place-items-center text-[12.5px] text-fg-3">
+              <button onClick={() => a.resume(s.id)} className="flex items-center gap-1.5 hover:text-fg">
+                <Play size={12} /> {s.queued ? `Queued · Start ${s.key ?? s.name} now` : `Resume ${s.key ?? s.name}`}
+              </button>
+            </div>
+          )}
+        </Shown.Provider>
+      </div>
+    );
+  },
+  // A tab that stays hidden does not render; it does once it shows, with what changed meanwhile.
+  (prev, next) => !prev.active && !next.active,
+);
 
 /** Room for the pane's buttons: maximize and close, plus the side panel, crew and chat view buttons its tabs bring. */
 function toolsWidth(pane: Pane, a: PaneActions, view: View): number {
@@ -712,13 +776,15 @@ function ChatPane({
   s,
   running,
   focused,
+  active,
   host,
   a,
 }: {
-  pane: Pane;
   s: Session;
   running: boolean;
   focused: boolean;
+  /** The tab its pane shows; a hidden one does not read the terminal or take focus. */
+  active: boolean;
   host: React.RefObject<HTMLDivElement | null>;
   a: PaneActions;
 }) {
@@ -814,7 +880,7 @@ function ChatPane({
     input.current?.focus();
   };
   useEffect(() => {
-    if (!running) return;
+    if (!running || !active) return;
     // The mode line is hidden while a prompt is up: keep the last one seen.
     const update = (): void =>
       setLive((prev) => {
@@ -831,10 +897,10 @@ function ChatPane({
       });
     update();
     return onDraw(s.id, update);
-  }, [s.id, running, agent]);
+  }, [s.id, running, agent, active]);
   useEffect(() => {
-    if (focused && running) input.current?.focus();
-  }, [focused, running]);
+    if (focused && running && active) input.current?.focus();
+  }, [focused, running, active]);
 
   const busy = running && (s.status === "working" || !!live.working);
   // What I sent, greyed until the transcript has it. Sent while Claude works, it waits in Claude Code's queue and
@@ -852,9 +918,10 @@ function ChatPane({
   }, [midTurn]);
   const inQueue = useMemo(() => waiting(items).length > 0, [items]);
   const [now, setNow] = useState(() => Date.now());
-  const ticking = sent.length > 0 || inQueue;
+  const ticking = active && (sent.length > 0 || inQueue);
   useEffect(() => {
     if (!ticking) return;
+    setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [ticking]);

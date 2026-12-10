@@ -8,6 +8,7 @@ import { toolWords } from '../../../../shared/tool-phrases.mts'
 import { background } from '../../../../shared/background.mts'
 import { waitingAgents } from '../../../../shared/waiting.mts'
 import { RunInBackground } from './RunInBackground'
+import { useShown } from '@/lib/shown'
 
 type Tool = Extract<TranscriptItem, { k: 'tool' }>
 
@@ -120,10 +121,13 @@ export function WorkingLine({
   const since = useRef(Date.now())
   const [now, setNow] = useState(Date.now())
   const [open, setOpen] = useState(false)
+  const shown = useShown()
   useEffect(() => {
+    if (!shown) return
+    setNow(Date.now())
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
-  }, [])
+  }, [shown])
 
   const tool = useMemo<Tool | null>(() => {
     const { from } = currentTurn(items)

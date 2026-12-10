@@ -1,7 +1,7 @@
 // The pane layout: which saved tabs belong to an extension, and the tab operations the keys and opens use.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dropNew, fillDraft, findPane, isDraftTab, isExtTab, isTool, type Node, open, openNext, type Pane, panes, prune, setSession, shiftTab, stepTab, tabToPane, VAULT } from '../src/renderer/src/lib/layout.ts'
+import { dropNew, fillDraft, findPane, isDraftTab, isExtTab, isTool, keptTabs, type Node, open, openNext, type Pane, panes, prune, setSession, shiftTab, stepTab, tabToPane, VAULT } from '../src/renderer/src/lib/layout.ts'
 
 test('the office and the other built-in tabs are not extension tabs', () => {
   for (const tab of ['@board', '@board:jira', '@ticket', '@office', '@forge', '@vault', '@cf:https://wiki.example.com/x', '@t:PROJ-123', '@side:abc'])
@@ -199,4 +199,32 @@ test('the Vault tab: one per window, opens where I am, survives the boot prune, 
   // Alone in its pane, the pane goes with it.
   const solo = row(pane('a', ['s1']), pane('v', [VAULT]))
   assert.deepEqual(panes(prune(solo, (id) => id !== VAULT)).map((p) => p.id), ['a'])
+})
+
+// The session tabs a pane keeps mounted while hidden: the shown one first, then the ones shown before it.
+test('a pane keeps the session tabs shown last, the shown one first, up to the cap', () => {
+  const tabs = ['a', 'b', 'c', 'd', 'e', 'f', '@board']
+  const all = (): boolean => true
+  let kept: string[] = []
+  for (const shown of ['a', 'b', 'c']) kept = keptTabs(kept, shown, tabs, 3, all)
+  assert.deepEqual(kept, ['c', 'b', 'a'])
+  // Back to one it keeps: it moves to the front, nothing drops.
+  kept = keptTabs(kept, 'a', tabs, 3, all)
+  assert.deepEqual(kept, ['a', 'c', 'b'])
+  // A fourth: the one shown longest ago goes.
+  kept = keptTabs(kept, 'd', tabs, 3, all)
+  assert.deepEqual(kept, ['d', 'a', 'c'])
+  // A board, a draft or a page is not kept, and keeps what is there.
+  assert.deepEqual(keptTabs(kept, '@board', tabs, 3, all), ['d', 'a', 'c'])
+  assert.deepEqual(keptTabs(kept, '@new:1', [...tabs, '@new:1'], 3, all), ['d', 'a', 'c'])
+  // The same list again when nothing changed, so a render does not make a new one.
+  assert.equal(keptTabs(kept, 'd', tabs, 3, all), kept)
+})
+
+test('closing a tab or losing its session frees its kept view', () => {
+  const kept = ['d', 'a', 'c']
+  assert.deepEqual(keptTabs(kept, 'd', ['a', 'b', 'd'], 3, () => true), ['d', 'a'])
+  assert.deepEqual(keptTabs(kept, 'd', ['a', 'b', 'c', 'd'], 3, (t) => t !== 'a'), ['d', 'c'])
+  // An empty pane keeps nothing.
+  assert.deepEqual(keptTabs(kept, null, [], 3, () => true), [])
 })

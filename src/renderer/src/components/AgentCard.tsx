@@ -9,6 +9,7 @@ import type { TranscriptItem } from '../../../../shared/protocol'
 import { modelLabel } from './ComposerMenus'
 import { ActivityLoader } from './Activity'
 import { clock } from './WorkingLine'
+import { useShown } from '@/lib/shown'
 import { Hint } from './ui/tooltip'
 
 export type AgentInfo = Extract<TranscriptItem, { k: 'agent' }>
@@ -52,11 +53,13 @@ export function AgentCard({
   const [now, setNow] = useState(Date.now())
   const state = agentState({ result, launched }, info, live)
   const running = state === 'run'
+  const shown = useShown()
   useEffect(() => {
-    if (!running) return
+    if (!running || !shown) return
+    setNow(Date.now())
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
-  }, [running])
+  }, [running, shown])
   const from = Date.parse(info?.startedAt ?? at ?? '')
   const to = running ? now : Date.parse(info?.lastAt ?? '')
   const took = Number.isFinite(from) && Number.isFinite(to) ? clock(to - from) : ''

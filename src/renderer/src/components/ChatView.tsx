@@ -25,6 +25,7 @@ import { chatRows, endedTurn, endOutOfView, lineStats, statsText, summarize, typ
 import { isHelperNote, withoutBrief } from '../../../../shared/subsessions.mts'
 import { toolPhrase } from '../../../../shared/tool-phrases.mts'
 import { useTranscript, useTranscriptLoaded } from '@/lib/transcripts'
+import { useShown } from '@/lib/shown'
 import { FreshRows } from '@/lib/fresh.mts'
 import type { ExitInfo } from '../../../../shared/protocol'
 import { ExitReport } from './ExitReport'
@@ -717,6 +718,11 @@ export function ChatView({
   const from = Math.max(0, list.length - shown)
   const seen = useRef(new FreshRows())
   seen.current.update(id, loaded, list.map((r) => r.id))
+  // Hidden, the chat held its rows; the ones that came meanwhile do not fade in when it shows.
+  const tabShown = useShown()
+  const wasShown = useRef(tabShown)
+  if (tabShown && !wasShown.current) seen.current.settle(list.map((r) => r.id))
+  wasShown.current = tabShown
   const fresh = (rid: string): boolean => seen.current.fresh(rid)
   /** Shows the button exactly while the end is out of view, from the box as it is now. */
   const sync = useCallback((el: HTMLElement): boolean => {
@@ -776,12 +782,13 @@ export function ChatView({
   // A search hit in this session: scroll to it (once the transcript has it) and flash it.
   const [seek, setSeek] = useState(() => revealTarget())
   useEffect(() => onReveal(() => setSeek(revealTarget())), [])
+  // A hidden tab keeps a hit for when it shows: its rows cannot be scrolled to while hidden.
   // Set while a hit is older than the rows mounted, so the next run, with the rows there, jumps to it at once.
   const far = useRef(false)
   // A layout effect: the rows mounted for a far hit would otherwise show the end for a frame, and the resize
   // observer above would take that as following the end again.
   useLayoutEffect(() => {
-    if (!seek || seek.session !== id) return
+    if (!seek || seek.session !== id || !tabShown) return
     const el = box.current?.querySelector(`[data-row="${CSS.escape(seek.item)}"]`)
     if (!el) {
       // The hit is older than the rows mounted: mount down to it, then this runs again.
@@ -800,7 +807,7 @@ export function ChatView({
     void (el as HTMLElement).offsetWidth
     el.classList.add('chat-flash')
     setSeek(null)
-  }, [seek, id, list, from])
+  }, [seek, id, list, from, tabShown])
 
   // The rows as elements, made again only when what they show changes: the pane around the chat re-renders
   // on every terminal draw and every key typed in the composer, and must not take hundreds of rows with it.

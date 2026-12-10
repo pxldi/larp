@@ -18,6 +18,14 @@ export class FreshRows {
     if (this.base == null && loaded) this.base = new Set(ids)
   }
 
+  /**
+   * The view shows again after it was hidden (a tab its pane kept): what came meanwhile is there at once, as a
+   * tab in a browser shows its page as it is now, so it counts as seen.
+   */
+  settle(ids: readonly string[]): void {
+    if (this.base) for (const id of ids) this.base.add(id)
+  }
+
   fresh(id: string): boolean {
     return this.base != null && !this.base.has(id)
   }
