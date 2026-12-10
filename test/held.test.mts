@@ -154,6 +154,31 @@ test('a lead whose turn ended while its helper works waits on it, not on me, unt
   assert.deepEqual(rings(sent(lead.id).slice(from - 1)), ['waiting'], 'one "your turn", at the end')
 })
 
+test('a turn that ends with a helper at work does not move the lead up the list; the end of the wait does', async () => {
+  const { a } = await daemon()
+  const lead = await a.start({ dir: repo, kind: 'orchestrator', prompt: 'Ship v2' })
+  const h = await a.start({ dir: repo, parent: lead.id, prompt: 'Build the API' })
+  status(h.id, 'working')
+  status(lead.id, 'working')
+  await until('both at work', () => lead.status === 'working' && h.status === 'working')
+  transcript(lead, prompt('Ship v2'))
+  await until('the daemon follows the lead', () => lead.activeAt != null)
+  const before = lead.activeAt
+
+  // The turn ends, by the Stop hook and by the transcript's turn record: neither moves the row.
+  status(lead.id, 'waiting')
+  await until('held', () => groupOf(lead) === 'held')
+  transcript(lead, reply('Started the helper.'), turnEnd(0))
+  await sleep(500)
+  assert.equal(lead.activeAt, before, 'a held turn end moves nothing')
+
+  // The wait ends with the turn mine: now the row moves.
+  const end = Date.now()
+  a.archiveHelper(h, true, 'the user dropped it')
+  await until('your turn', () => groupOf(lead) === 'waiting', 1000)
+  assert.ok(Date.parse(lead.activeAt!) >= end, `moved up when the wait ended: ${lead.activeAt}`)
+})
+
 test('a lead waits on queued helpers only while another one is at work', async () => {
   const { a } = await daemon()
   const lead = await a.start({ dir: repo, kind: 'orchestrator', maxHelpers: 1 })

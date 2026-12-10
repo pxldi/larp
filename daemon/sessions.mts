@@ -330,12 +330,13 @@ export class Sessions {
     const was = s.status
     s.status = st
     s.statusAt = new Date().toISOString()
-    // The end of a turn moves the session up the list; the transcript's turn record can come later or not at all.
-    if (st === 'waiting' && was === 'working') s.activeAt = s.statusAt
     // The lead took the notes typed into it: what they reported is no longer on its way.
     if (st !== 'waiting') this.typed.delete(s.id)
     // A helper's report is on its way from now (noteLead), so its lead never looks done in between.
     if (st === 'waiting' && s.parent) this.owing.add(s.id)
+    // The end of a turn moves the session up the list; the transcript's turn record can come later or not at all.
+    // A turn that ends with helpers or agents at work is not mine yet: the row moves when the wait ends (changed).
+    if (st === 'waiting' && was === 'working' && !this.waitsOn(s)) s.activeAt = s.statusAt
     if (s.archiveAfterTurn) this.archiveTurn(s, st)
     if (st !== 'working') {
       s.last = await this.cli(s).lastReply(s).catch(() => s.last ?? null)
@@ -633,7 +634,10 @@ export class Sessions {
     // A removed session's CLI exits after the removal, and timers and lookups can still hold it. Sending it
     // again would put it back in every app, where the daemon no longer knows it.
     if (!this.all.includes(s)) return
+    const held = s.waitsOn
     s.waitsOn = this.waitsOn(s)
+    // The wait ended and the turn is mine now: this moves the row up, as the end of a turn does.
+    if (held && !s.waitsOn && s.running && s.status === 'waiting') s.activeAt = new Date().toISOString()
     void this.registry.save()
     this.emit({ type: 'session', session: s })
     // A helper's change can end or start its lead's wait.
@@ -829,7 +833,10 @@ export class Sessions {
       bg.add(items)
       countAgents(bg.reported > reported)
       let tool = false
-      const active = latestActivity(items, s.activeAt)
+      // A turn record counts only for a turn that is mine (see refreshStatus): not while the Stop hook's status is
+      // still on its way, and not while helpers or agents work on.
+      const mine = s.status !== 'working' && !this.waitsOn(s)
+      const active = latestActivity(mine ? items : items.filter((i) => i.k !== 'turn'), s.activeAt)
       if (active !== (s.activeAt ?? null)) {
         s.activeAt = active
         this.changed(s)
