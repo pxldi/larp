@@ -1560,17 +1560,21 @@ export class Sessions {
       return { text: null }
     }
     if (!d) return { text: null }
-    this.dictations.delete(s.id)
-    const text = await d.finish()
-    return { text: action === 'stop' ? text : null }
+    try {
+      const text = await d.finish()
+      return { text: action === 'stop' ? text : null }
+    } finally {
+      if (this.dictations.get(s.id) === d) this.dictations.delete(s.id)
+    }
   }
 
   /** A message typed in and sent, as if at the prompt (multi-line text goes in as a paste). */
   say(s: Session, text: string): void {
     const live = this.live.get(s.id)
     if (!live) throw new Error('session is not running')
-    // A process that just came up drops what is typed into it (seen with agy right after a resume).
-    const wait = live.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()
+    // A process that just came up drops what is typed into it (seen with agy right after a resume). While the
+    // user dictates, the Enter would send the words so far along with this.
+    const wait = this.dictations.has(s.id) ? 500 : live.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()
     if (wait > 0) {
       const t = setTimeout(() => {
         this.timers.delete(t)
