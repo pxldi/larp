@@ -36,7 +36,7 @@ import { enabledPanels, ExtensionOverlays, ExtensionsProvider, extTab, keepTab, 
 import type { ThemeMode } from '../../../shared/app'
 import type { Session } from '../../../shared/protocol'
 import { finished, sessionTree } from '../../../shared/subsessions.mts'
-import { compareSessions } from '../../../shared/session-order.mts'
+import { compareSessions, holdOrder } from '../../../shared/session-order.mts'
 import { noWorktreeLine } from '../../../shared/branch.mts'
 import { NewSession } from './components/NewSession'
 import { Palette } from './components/Palette'
@@ -601,11 +601,15 @@ export function App() {
     return () => window.removeEventListener('keydown', h, true)
   }, [])
 
-  const list = useMemo(
-    () =>
-      Object.values(sessions).sort(compareSessions(sortBy, (s) => RANK[groupOf(s)])),
+  const sorted = useMemo(
+    () => Object.values(sessions).sort(compareSessions(sortBy, (s) => RANK[groupOf(s)])),
     [sessions, sortBy]
   )
+  // The order holds while the pointer is over the list, so a session finishing a turn does not move a row under it.
+  const sortedIds = useRef<string[]>([])
+  sortedIds.current = sorted.map((s) => s.id)
+  const [held, setHeld] = useState<string[] | null>(null)
+  const list = useMemo(() => holdOrder(sorted, held), [sorted, held])
   const shown = new Set(L.panes(layout).flatMap((p) => p.tabs))
   const needs = list.filter((s) => s.running && s.status === 'attention').length
   useEffect(() => {
@@ -987,7 +991,11 @@ export function App() {
       <div className="flex min-h-0 flex-1 gap-1.5 px-1.5 pb-1.5">
         <div className="relative flex shrink-0">
         <motion.aside style={{ width: sideWidth }} className="flex shrink-0 flex-col overflow-hidden">
-          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-1">
+          <div
+            className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-1"
+            onPointerEnter={() => setHeld(sortedIds.current)}
+            onPointerLeave={() => setHeld(null)}
+          >
             <BoardNav rail={rail} shown={shown} onShow={show} onNew={() => setCreating(true)} />
             <AnimatePresence initial={false}>{ordered.map(({ s, depth, helpers, open }) => row(s, depth, helpers, open))}</AnimatePresence>
             {archived.length > 0 && !rail && (
