@@ -1181,11 +1181,12 @@ body.dragging-tab * {
   user-select: none !important;
 }
 
-/* ---- One look for every menu and popover (context menus, dropdowns, composer menus) ---- */
+/* ---- One look for every menu, popover and tooltip (context menus, dropdowns, composer menus) ---- */
 [data-slot='context-menu-content'],
 [data-slot='context-menu-sub-content'],
 [data-slot='dropdown-menu-content'],
 [data-slot='dropdown-menu-sub-content'],
+[data-slot='tooltip-content'],
 .ad-pop {
   border: 1px solid var(--border-strong);
   border-radius: 12px;
@@ -1459,5 +1460,9 @@ body.dragging-tab * {
 }
 /* The office is a drawing of the sessions, not content: grey like the rest of the chrome. */
 :root[data-zen] .office {
+  filter: grayscale(1);
+}
+/* Tooltips sit in a portal outside the chrome's containers; their icons and marks go grey with it. */
+:root[data-zen] [data-slot='tooltip-content'] {
   filter: grayscale(1);
 }
