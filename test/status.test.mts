@@ -17,6 +17,15 @@ test('the two yellow states differ in motion, so they stay apart', () => {
   assert.ok(DOT.stopped.hollow)
 })
 
+test('waiting on helpers or agents: a green ring that breathes, apart from working, my turn and stopped', () => {
+  assert.equal(DOT.held.colour, GREEN)
+  assert.equal(DOT.held.motion, 'breathe')
+  // The shape tells it from working when motion is off; no dashes tell it from stopped.
+  assert.ok(DOT.held.hollow && !DOT.working.hollow)
+  assert.ok(!DOT.held.dashed && DOT.stopped.dashed)
+  assert.notEqual(DOT.held.colour, DOT.waiting.colour)
+})
+
 test('every group has a dot in its own colour', () => {
   for (const g of Object.keys(COLOR) as Group[]) assert.equal(DOT[g].colour, COLOR[g])
 })

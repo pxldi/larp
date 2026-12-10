@@ -88,7 +88,7 @@ import {
   TICKET_TAB,
 } from "@/lib/layout";
 import { AnimatePresence, motion } from "motion/react";
-import { base, COLOR, groupOf, home, LABEL, stepOf } from "@/lib/session";
+import { base, COLOR, groupOf, home, labelOf, stepOf } from "@/lib/session";
 import {
   type Choice,
   deadline,
@@ -1785,7 +1785,7 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
       step={step}
       color={COLOR[g]}
       agents={t.agents ?? 0}
-      title={`${t.key ?? t.name}${a.title(t) ? ` · ${a.title(t)}` : ""} · ${home(t.dir)} · ${LABEL[g]}${step ? ` · ${step.progress} ${step.text}` : ""}`}
+      title={`${t.key ?? t.name}${a.title(t) ? ` · ${a.title(t)}` : ""} · ${home(t.dir)} · ${labelOf(t)}${step ? ` · ${step.progress} ${step.text}` : ""}`}
     />
   );
 }

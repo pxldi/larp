@@ -1,6 +1,7 @@
 import { branchName } from '../../../../shared/branch.mts'
 import type { Session } from '../../../../shared/protocol'
 import { stepOf as taskStep } from '../../../../shared/tasks.mts'
+import { turnOf, waitsOn, waitsOnText } from '../../../../shared/held.mts'
 
 import type { Group } from './status.mts'
 
@@ -8,14 +9,12 @@ export { COLOR, type Group } from './status.mts'
 
 export const branchFor = (key: string, title: string | null): string => branchName(key, title)
 
-export function groupOf(s: Session): Group {
-  if (!s.running) return 'stopped'
-  // A prompt on screen counts too: a hook can write "working" after the one that said it needs me.
-  if (s.status === 'attention' || s.ask) return 'attention'
-  // A helper stopped at a gate waits for a go, which the user may give on its gate card.
-  if (s.asking?.gate && s.asking.answer == null) return 'attention'
-  if (s.status === 'working') return 'working'
-  return 'waiting'
+export const groupOf = (s: Session): Group => turnOf(s)
+
+/** The state in words, with what a held session waits on ("waiting on 2 helpers"). */
+export function labelOf(s: Session): string {
+  const w = groupOf(s) === 'held' ? waitsOn(s) : null
+  return w ? waitsOnText(w) : LABEL[groupOf(s)]
 }
 
 /** The step Claude works on right now, from its task list ("2/5 · Running the tests"). */
@@ -27,6 +26,7 @@ export function stepOf(s: Session): { text: string; progress: string } | null {
 export const GROUPS: { id: Group; label: string }[] = [
   { id: 'attention', label: 'Needs you' },
   { id: 'waiting', label: 'Your turn' },
+  { id: 'held', label: 'Waiting on helpers or agents' },
   { id: 'working', label: 'Working' },
   { id: 'stopped', label: 'Stopped' }
 ]
@@ -34,6 +34,7 @@ export const GROUPS: { id: Group; label: string }[] = [
 export const LABEL: Record<Group, string> = {
   attention: 'needs you',
   waiting: 'your turn',
+  held: 'waiting on helpers or agents',
   working: 'working',
   stopped: 'stopped'
 }

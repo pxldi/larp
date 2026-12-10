@@ -2,6 +2,7 @@
 import { request } from 'node:http'
 import WebSocket from 'ws'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
+import { waitsOn, waitsOnText } from '../shared/held.mts'
 import { runDaemon, SOCKET } from './daemon.mts'
 import { runMcp } from './mcp.mts'
 
@@ -43,7 +44,13 @@ async function ls(): Promise<void> {
   const all = await api<Session[]>('GET', '/sessions')
   if (!all.length) return console.log('no sessions')
   for (const s of all) {
-    const state = s.running ? `${DOT[s.status]} ${LABEL[s.status].padEnd(9)}` : `\x1b[90m◌ stopped  \x1b[0m`
+    const held = waitsOn(s)
+    // A turn that ended while helpers or background agents work on: not my turn yet.
+    const state = !s.running
+      ? `\x1b[90m◌ stopped  \x1b[0m`
+      : held
+        ? `\x1b[33m◎\x1b[0m ${waitsOnText(held)}`
+        : `${DOT[s.status]} ${LABEL[s.status].padEnd(9)}`
     const dir = s.dir.replace(process.env.HOME ?? '', '~')
     console.log(`${state}  ${(s.key ?? s.name).padEnd(12)} ${ago(s.statusAt ?? s.createdAt).padStart(4)}  ${dir}  \x1b[90m${s.id.slice(0, 8)}\x1b[0m`)
   }

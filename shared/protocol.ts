@@ -91,6 +91,12 @@ export interface Session {
   live?: { model: string; modelName: string; effort: string | null; context: number; window: number } | null
   /** Subagents of this session still at work. */
   agents?: number
+  /**
+   * Its turn ended, but work it started will come back to it on its own: helpers still at work (or whose report is
+   * on its way) and background agents that report back. Set by the daemon while the status is `waiting` (see
+   * shared/waiting.mts); null otherwise.
+   */
+  waitsOn?: WaitsOn | null
   /** The session that started this one through the LARP MCP server (a lead and its helpers). */
   parent?: string | null
   /** Auto-compact window this claude process was started with (tokens), null = Claude Code's default. */
@@ -141,6 +147,12 @@ export interface Session {
   exit?: ExitInfo | null
   /** A queued helper LARP could not start (its worktree, say); cleared once it starts. */
   startError?: { at: string; message: string } | null
+}
+
+/** What a session whose turn ended still waits for (see Session.waitsOn). */
+export interface WaitsOn {
+  helpers: number
+  agents: number
 }
 
 /** A CLI process that ended on its own (see shared/exit.mts). */

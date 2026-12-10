@@ -4,12 +4,14 @@ import type { AgentSession } from '../../../../shared/board'
 import { StatusIcon } from '../components/StatusIcon'
 import { COLOR, type Group } from '../lib/status.mts'
 import { agentGroup } from './agents.mts'
+import { waitsOn, waitsOnText } from '../../../../shared/held.mts'
 
 export { agentGroup, byUrgency } from './agents.mts'
 
 export const AGENT_LABEL: Record<Group, string> = {
   attention: 'needs you',
   waiting: 'your turn',
+  held: 'waiting on helpers or agents',
   working: 'working',
   stopped: 'stopped'
 }
@@ -28,11 +30,13 @@ export function AgentBadge({
 }) {
   const g = agentGroup(session)
   const c = COLOR[g]
+  const held = g === 'held' ? waitsOn(session) : null
+  const label = held ? waitsOnText(held) : AGENT_LABEL[g]
   return (
-    <Hint label={`${AGENT_NAMES[agentOf(session)]} ${AGENT_LABEL[g]}${count > 1 ? ` (+${count - 1} more)` : ''}${session.worktree?.branch ? ` · ${session.worktree.branch}` : ''}${onOpen ? ' · open in LARP' : ''}`}>
+    <Hint label={`${AGENT_NAMES[agentOf(session)]} ${label}${count > 1 ? ` (+${count - 1} more)` : ''}${session.worktree?.branch ? ` · ${session.worktree.branch}` : ''}${onOpen ? ' · open in LARP' : ''}`}>
     <span
       role={onOpen ? 'button' : undefined}
-      aria-label={`${AGENT_NAMES[agentOf(session)]} ${AGENT_LABEL[g]}`}
+      aria-label={`${AGENT_NAMES[agentOf(session)]} ${label}`}
       onPointerDown={(e) => onOpen && e.stopPropagation()}
       onClick={(e) => {
         if (!onOpen) return

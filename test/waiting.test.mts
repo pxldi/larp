@@ -10,7 +10,8 @@ import { test } from 'node:test'
 import { callHookCommand } from '../daemon/claude-cli.mts'
 import { followAgents } from '../daemon/agents.mts'
 import { parseLines } from '../daemon/transcript.mts'
-import type { TranscriptItem } from '../shared/protocol.ts'
+import type { Session, TranscriptItem } from '../shared/protocol.ts'
+import { helpersOwed, ringFor, turnOf, waitsOn, waitsOnText } from '../shared/held.mts'
 import { waitingAgents } from '../shared/waiting.mts'
 
 const AGENT = 'a1b2c3d4e5f6a7b8c'
@@ -221,4 +222,71 @@ test("the card's activity line: the latest call in words, past tense once its re
   writeFileSync(log, readFileSync(log, 'utf8') + call('c3', 'Bash', { command: 'npm run build', description: 'Run the build' }, 9) + '\n')
   await until('Run the build')
   stop()
+})
+
+// ---- The wait seen from outside: sidebar, tabs, `larp ls`, notifications ----------------------------------------
+
+const held = (p: Partial<Session> = {}): Session => ({
+  id: 'lead',
+  key: null,
+  name: 'Lead',
+  dir: '/repo',
+  prompt: null,
+  createdAt: at(0),
+  status: 'waiting',
+  statusAt: null,
+  running: true,
+  remote: null,
+  waitsOn: { helpers: 2, agents: 0 },
+  ...p
+})
+
+test('a turn that ended while helpers or agents work on is held, not my turn', () => {
+  assert.equal(turnOf(held()), 'held')
+  assert.equal(waitsOnText(held().waitsOn!), 'waiting on 2 helpers')
+  assert.equal(waitsOnText({ helpers: 0, agents: 1 }), 'waiting on 1 agent')
+  assert.equal(waitsOnText({ helpers: 1, agents: 2 }), 'waiting on 1 helper and 2 agents')
+  assert.equal(turnOf(held({ waitsOn: null })), 'waiting')
+  assert.equal(turnOf(held({ waitsOn: { helpers: 0, agents: 0 } })), 'waiting')
+  assert.equal(turnOf(held({ status: 'working' })), 'working', 'a count left over from the last turn does not hold a running one')
+  assert.equal(turnOf(held({ running: false })), 'stopped')
+})
+
+test('something that needs me wins over the wait: a permission, a question, a plan, a gate', () => {
+  assert.equal(turnOf(held({ status: 'attention' })), 'attention')
+  const ask = { title: 'Ready to code?', question: 'Would you like to proceed?', detail: null }
+  assert.equal(turnOf(held({ ask })), 'attention')
+  assert.equal(waitsOn(held({ ask })), null)
+  assert.equal(turnOf(held({ asking: { id: 'g', question: 'Merge?', gate: 'merge', at: at(1) } })), 'attention')
+})
+
+test('notifications: none while held, one "your turn" when the wait ends, "needs you" always', () => {
+  const working = held({ status: 'working', waitsOn: null })
+  assert.equal(ringFor(working, held()), null, 'turn ended on a wait: no ring')
+  assert.equal(ringFor(held(), held({ waitsOn: { helpers: 1, agents: 0 } })), null, 'one of two came back: no ring')
+  assert.equal(ringFor(held(), held({ waitsOn: null })), 'waiting', 'the last came back or was stopped')
+  assert.equal(ringFor(working, held({ waitsOn: null })), 'waiting', 'a plain turn end')
+  assert.equal(ringFor(held(), held({ status: 'attention', waitsOn: null })), 'attention')
+  assert.equal(ringFor(held({ waitsOn: null }), held({ waitsOn: null })), null, 'nothing changed')
+  assert.equal(ringFor(held({ running: false }), held({ waitsOn: null })), null, 'a resume rings nothing')
+})
+
+test('which helpers a lead waits on', () => {
+  const h = (id: string, p: Partial<Session>): Session => held({ id, parent: 'lead', waitsOn: null, ...p })
+  const queued = { after: [], model: null, effort: null, base: null, worktree: false }
+  const work = h('w', { status: 'working' })
+  const asks = h('a', { status: 'working', asking: { id: 'q', question: 'Which DB?', gate: null, at: at(1) } })
+  const needs = h('n', { status: 'attention' })
+  const done = h('d', {})
+  const stopped = h('s', { running: false, status: 'working' })
+  const archived = h('x', { status: 'working', archived: true })
+  const own = h('o', { waitsOn: { helpers: 0, agents: 1 } })
+  const q = h('q', { running: false, queued })
+  assert.equal(helpersOwed('lead', [work, needs, done, stopped, archived]), 2, 'at work, or waiting for the user')
+  assert.equal(helpersOwed('lead', [asks]), 0, 'one that asked the lead waits for the lead')
+  assert.equal(helpersOwed('lead', [own]), 1, 'one that waits on its own agent comes back again')
+  assert.equal(helpersOwed('lead', [done], new Set(['d'])), 1, 'its report is on its way')
+  assert.equal(helpersOwed('lead', [q, done]), 0, 'a queued helper alone waits for the lead to free a slot')
+  assert.equal(helpersOwed('lead', [q, work]), 2)
+  assert.equal(helpersOwed('lead', [h('e', { running: false, queued, startError: { at: at(1), message: 'no worktree' } }), work]), 1)
 })

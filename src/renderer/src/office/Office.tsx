@@ -5,13 +5,15 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '../../../../shared/protocol'
 import { StatusIcon } from '@/components/StatusIcon'
 import { Hint } from '@/components/ui/tooltip'
-import { groupOf } from '@/lib/session'
+import { groupOf, labelOf } from '@/lib/session'
 import type { Group } from '@/lib/status.mts'
 import { reducedMotion, usePref } from '@/lib/prefs'
 import { useTranscript } from '@/lib/transcripts'
 import { currentTool, doing, fit, poseOf, POSE_WORDS, seating, visitsIn, type Pose } from './plan.mts'
 import { BlobFigure, kindOf } from './figure'
 import { Pan } from './pan'
+
+const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
 import { Walker } from './walker'
 import './office.css'
 
@@ -66,7 +68,7 @@ export function Office({ sessions, online, onOpen }: { sessions: Record<string, 
   }, [seats])
 
   const counts = useMemo(() => {
-    const c: Record<Group, number> = { working: 0, attention: 0, waiting: 0, stopped: 0 }
+    const c: Record<Group, number> = { working: 0, attention: 0, waiting: 0, held: 0, stopped: 0 }
     for (const s of list) if (!s.archived) c[groupOf(s)]++
     return c
   }, [list])
@@ -160,7 +162,7 @@ const Desk = memo(function Desk({
   const pose = useDwell(poseOf(s, group, follow ? (tool?.tool ?? null) : null))
   const kind = kindOf(s, leads)
   const name = s.key ?? s.name
-  const words = follow && tool && pose !== 'hand' ? doing(tool) : POSE_WORDS[pose]
+  const words = follow && tool && pose !== 'hand' ? doing(tool) : pose === 'wait' && group === 'held' ? cap(labelOf(s)) : POSE_WORDS[pose]
   const lead = s.parent ? all.find((x) => x.id === s.parent) : undefined
   const helpers = leads ? all.filter((x) => x.parent === s.id && !x.archived).length : 0
   const ask = pose === 'hand' ? (s.ask?.title ?? s.ask?.question ?? s.asking?.question ?? null) : pose === 'ask' ? (s.asking?.question ?? null) : null
@@ -248,12 +250,12 @@ function Wall({ counts }: { counts: Record<Group, number> }) {
         <span className="o-cloud" style={{ left: 24, top: 14, animationDelay: '-8s' }} />
       </div>
       <div className="o-legend">
-        {(['working', 'attention', 'waiting'] as const).map(
+        {(['working', 'held', 'attention', 'waiting'] as const).map(
           (g) =>
             counts[g] > 0 && (
               <span key={g} className="flex items-center gap-1.5">
                 <StatusIcon group={g} size={11} />
-                {counts[g]} {g === 'working' ? 'working' : g === 'attention' ? 'need you' : 'your turn'}
+                {counts[g]} {g === 'working' ? 'working' : g === 'held' ? 'waiting on helpers or agents' : g === 'attention' ? 'need you' : 'your turn'}
               </span>
             )
         )}

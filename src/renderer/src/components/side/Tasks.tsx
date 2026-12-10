@@ -16,7 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Session } from '../../../../../shared/protocol'
 import { agentSteps, type BgItem, bgItems, clock, elapsed, groupBg, type Step, stepsLine } from '../../../../../shared/bg-panel.mts'
-import { groupOf, LABEL } from '@/lib/session'
+import { groupOf, labelOf } from '@/lib/session'
 import { useTranscript } from '@/lib/transcripts'
 import { Hint } from '@/components/ui/tooltip'
 import { MiniLoader } from '../Activity'
@@ -400,7 +400,7 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
                   <Users size={12} className="shrink-0 text-fg-3" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[12.5px] text-fg">{h.name}</span>
-                    <span className="block truncate text-[11.5px] text-fg-3">{cap(LABEL[groupOf(h)])}</span>
+                    <span className="block truncate text-[11.5px] text-fg-3">{cap(labelOf(h))}</span>
                   </span>
                   <StatusIcon group={groupOf(h)} size={11} />
                 </button>

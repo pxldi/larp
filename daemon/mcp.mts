@@ -10,6 +10,7 @@ import { request } from 'node:http'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
 import { ASK_TIMEOUT_MS, crewState, type Delegation, type Kind, kindOf } from '../shared/orchestrator.mts'
+import { waitsOn, waitsOnText } from '../shared/held.mts'
 import type { Session, TranscriptItem } from '../shared/protocol.ts'
 import { errorLine, failedExit } from '../shared/exit.mts'
 import { noWorktreeLine } from '../shared/branch.mts'
@@ -64,6 +65,8 @@ const brief = (s: Session) => ({
   ...(s.verified ? { verified: s.verified.evidence } : {}),
   ...(s.asking && !s.asking.answer ? { asks: s.asking.question } : {}),
   waitingFor: s.ask ? [s.ask.title, s.ask.question ?? s.ask.detail].filter(Boolean).join(' · ') : null,
+  // Its turn ended, but helpers or background agents work on and come back to it: not the user's turn.
+  ...(s.running && !s.archived && waitsOn(s) ? { waitsOn: waitsOnText(waitsOn(s)!) } : {}),
   ...(!s.running && failedExit(s.exit) ? { exited: { code: s.exit.code, reason: errorLine(s.exit.lines), lines: s.exit.lines.slice(-8) } } : {}),
   ...(s.queued && s.startError ? { startError: s.startError.message } : {}),
   last: s.last?.text ?? null,
@@ -86,7 +89,7 @@ const TOOLS: Tool[] = [
   {
     name: 'sessions',
     description:
-      'List the sessions LARP keeps (Claude Code or Antigravity CLI): status (working, waiting = done with its turn, attention = needs the user, stopped, archived), what it waits for, the start of its last answer, and which ones are helpers of this session.',
+      'List the sessions LARP keeps (Claude Code or Antigravity CLI): status (working, waiting = done with its turn, attention = needs the user, stopped, archived), what it waits for (waitsOn: a turn that ended while its helpers or background agents work on and will come back to it), the start of its last answer, and which ones are helpers of this session.',
     inputSchema: { type: 'object', properties: { helpers_only: { type: 'boolean', description: 'Only the helpers this session started.' } } }
   },
   {

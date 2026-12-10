@@ -43,6 +43,7 @@ test('the session state wins over the tool', () => {
   assert.equal(poseOf(s(), 'working', 'Read'), 'read')
   assert.equal(poseOf(s({ status: 'attention' }), 'attention', 'Read'), 'hand')
   assert.equal(poseOf(s({ status: 'waiting' }), 'waiting', null), 'turn')
+  assert.equal(poseOf(s({ status: 'waiting', waitsOn: { helpers: 2, agents: 0 } }), 'held', null), 'wait', 'its helpers work on: sits back, no tick')
   // Started but never asked anything: it dozes, where one that just finished its turn is awake.
   assert.equal(poseOf(s({ status: 'new' }), 'waiting', null), 'sleepy')
   assert.equal(poseOf(s({ running: false }), 'stopped', null), 'gone')

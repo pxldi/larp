@@ -1,0 +1,334 @@
+// A session whose turn ended while work it started goes on: a lead with helpers at work, a session with a background
+// agent that reports back. The daemon runs a fake claude; the status files and the transcript stand in for Claude
+// Code's hooks and records (shaped like 2.1.340's). What the sidebar shows comes from groupOf, the "your turn"
+// notification from the session updates the daemon sends.
+import { tmp } from './isolate.mts'
+import assert from 'node:assert/strict'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { after, test } from 'node:test'
+import type { Account } from '../shared/accounts.mts'
+import type { DaemonEvent, Session } from '../shared/protocol.ts'
+import { ringFor } from '../shared/held.mts'
+import { groupOf } from '../src/renderer/src/lib/session.ts'
+import { transcriptPath } from '../daemon/transcript.mts'
+
+process.env.FAKE_DIR = join(tmp, 'fake')
+mkdirSync(process.env.FAKE_DIR, { recursive: true })
+const { Sessions, STATE } = await import('../daemon/sessions.mts')
+/** The desktop notifications a run of updates rings, in order. */
+const rings = (list: Session[]): string[] => list.slice(1).flatMap((s, i) => ringFor(list[i], s) ?? [])
+assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
+const fake = join(tmp, 'claude')
+// Takes what is typed into it and nothing else; the test writes its status and transcript. It dies on its own,
+// as a CLI that crashes, once <id>.die exists. sh gives a background job /dev/null as stdin, so cat gets the
+// terminal through fd 3.
+writeFileSync(
+  fake,
+  `#!/bin/sh\nstty raw -echo 2>/dev/null\nexec 3<&0\ncat <&3 >> "$FAKE_DIR/$LARP_SESSION.in" &\n` +
+    `while [ ! -e "$FAKE_DIR/$LARP_SESSION.die" ]; do sleep 0.05; done\nprintf 'Error: lost the connection\\n'\nexit 3\n`
+)
+chmodSync(fake, 0o755)
+const repo = join(tmp, 'repo')
+mkdirSync(repo, { recursive: true })
+const config = join(tmp, 'claude-config')
+const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: config }
+const running: InstanceType<typeof Sessions>[] = []
+after(() => {
+  for (const s of running) s.stopAll()
+  rmSync(tmp, { recursive: true, force: true })
+})
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+async function until(what: string, ok: () => boolean, ms = 6000): Promise<void> {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) if (ok()) return
+  throw new Error(`timed out: ${what}`)
+}
+const read = (f: string): string => (existsSync(f) ? readFileSync(f, 'utf8') : '')
+const typed = (id: string): string => read(join(process.env.FAKE_DIR!, `${id}.in`))
+const status = (id: string, st: string) => writeFileSync(join(STATE, `${id}.status`), st)
+
+/** A daemon, and every update it sent, as the app received it (a copy at the time). */
+async function daemon(agentGraceMs = 300): Promise<{ a: InstanceType<typeof Sessions>; sent: (id: string) => Session[] }> {
+  const events: Session[] = []
+  const a = new Sessions(
+    {
+      claude: fake,
+      remoteControl: false,
+      args: [],
+      autoCompactWindow: null,
+      model: 'opus',
+      effort: 'medium',
+      accounts: async () => [account],
+      git: { branch: async () => null, pr: async () => null },
+      noteDelays: [30, 150, 400],
+      settleMs: 0,
+      attentionMs: 50,
+      agentGraceMs
+    },
+    (e: DaemonEvent) => {
+      if (e.type === 'session') events.push(JSON.parse(JSON.stringify(e.session)) as Session)
+    }
+  )
+  running.push(a)
+  await a.load()
+  return { a, sent: (id) => events.filter((s) => s.id === id) }
+}
+
+// ---- Transcript records, as Claude Code 2.1.340 writes them -------------------------------------------------
+
+const line = (r: Record<string, unknown>): string => JSON.stringify({ isSidechain: false, timestamp: new Date().toISOString(), ...r })
+const prompt = (text: string) => line({ type: 'user', uuid: `u-${text.length}`, promptSource: 'typed', message: { role: 'user', content: text } })
+const call = (id: string, name: string, input: Record<string, unknown>) =>
+  line({ type: 'assistant', uuid: `a-${id}`, message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } })
+const launched = (id: string, agentId: string) =>
+  line({
+    type: 'user',
+    uuid: `r-${id}`,
+    message: { role: 'user', content: [{ tool_use_id: id, type: 'tool_result', content: [{ type: 'text', text: 'Async agent launched successfully.' }] }] },
+    toolUseResult: { isAsync: true, status: 'async_launched', agentId }
+  })
+const bashInBackground = (id: string, task: string) =>
+  line({
+    type: 'user',
+    uuid: `r-${id}`,
+    message: { role: 'user', content: [{ tool_use_id: id, type: 'tool_result', content: `Command running in background with ID: ${task}. Output is being written to: /tmp/x` }] },
+    toolUseResult: { backgroundTaskId: task }
+  })
+const result = (id: string, text: string) =>
+  line({ type: 'user', uuid: `r-${id}`, message: { role: 'user', content: [{ tool_use_id: id, type: 'tool_result', content: text }] } })
+const reply = (text: string) =>
+  line({ type: 'assistant', uuid: `m-${text.length}`, message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text }] } })
+const turnEnd = (pending: number) =>
+  line({ type: 'system', subtype: 'turn_duration', uuid: `t-${Math.random()}`, durationMs: 3850, messageCount: 12, pendingBackgroundAgentCount: pending })
+const notification = (task: string, use: string) =>
+  line({
+    type: 'user',
+    uuid: `n-${task}`,
+    promptSource: 'system',
+    origin: { kind: 'task-notification' },
+    message: {
+      role: 'user',
+      content: `<task-notification>\n<task-id>${task}</task-id>\n<tool-use-id>${use}</tool-use-id>\n<status>completed</status>\n<summary>Agent "Check the build" completed</summary>\n</task-notification>`
+    }
+  })
+function transcript(s: Session, ...lines: string[]): void {
+  const path = transcriptPath(s.dir, s.id, s.configDir)
+  mkdirSync(dirname(path), { recursive: true })
+  appendFileSync(path, lines.join('\n') + '\n')
+}
+
+// ---- Helpers --------------------------------------------------------------------------------------------------
+
+test('a lead whose turn ended while its helper works waits on it, not on me, until the report is in and done', async () => {
+  const { a, sent } = await daemon()
+  const lead = await a.start({ dir: repo, kind: 'orchestrator', prompt: 'Ship v2' })
+  const h = await a.start({ dir: repo, parent: lead.id, prompt: 'Build the API' })
+  status(h.id, 'working')
+  await until('helper at work', () => h.status === 'working')
+  status(lead.id, 'working')
+  await until('lead at work', () => lead.status === 'working')
+  const from = sent(lead.id).length
+
+  // The lead ends its turn: its helper works on and will report back.
+  status(lead.id, 'waiting')
+  await until('lead done with its turn', () => lead.status === 'waiting')
+  assert.equal(groupOf(lead), 'held')
+  assert.deepEqual(lead.waitsOn, { helpers: 1, agents: 0 })
+
+  // The helper ends its turn. Its report is read, typed into the lead, and the lead starts on it.
+  status(h.id, 'waiting')
+  await until('report typed into the lead', () => typed(lead.id).includes('finished its turn'))
+  await sleep(100)
+  assert.equal(groupOf(lead), 'held', 'typed in, not started on yet: still on its way')
+  status(lead.id, 'working')
+  await until('lead works on the report', () => groupOf(lead) === 'working')
+  assert.ok(
+    sent(lead.id).slice(from).every((s) => groupOf(s) !== 'waiting'),
+    `never "your turn" on the way: ${sent(lead.id).slice(from).map(groupOf).join(', ')}`
+  )
+
+  // Its turn on the report ends: nothing left to wait for.
+  status(lead.id, 'waiting')
+  await until('your turn', () => groupOf(lead) === 'waiting')
+  assert.equal(lead.waitsOn ?? null, null)
+  assert.deepEqual(rings(sent(lead.id).slice(from - 1)), ['waiting'], 'one "your turn", at the end')
+})
+
+test('a turn that ends with a helper at work does not move the lead up the list; the end of the wait does', async () => {
+  const { a } = await daemon()
+  const lead = await a.start({ dir: repo, kind: 'orchestrator', prompt: 'Ship v2' })
+  const h = await a.start({ dir: repo, parent: lead.id, prompt: 'Build the API' })
+  status(h.id, 'working')
+  status(lead.id, 'working')
+  await until('both at work', () => lead.status === 'working' && h.status === 'working')
+  transcript(lead, prompt('Ship v2'))
+  await until('the daemon follows the lead', () => lead.activeAt != null)
+  const before = lead.activeAt
+
+  // The turn ends, by the Stop hook and by the transcript's turn record: neither moves the row.
+  status(lead.id, 'waiting')
+  await until('held', () => groupOf(lead) === 'held')
+  transcript(lead, reply('Started the helper.'), turnEnd(0))
+  await sleep(500)
+  assert.equal(lead.activeAt, before, 'a held turn end moves nothing')
+
+  // The wait ends with the turn mine: now the row moves.
+  const end = Date.now()
+  a.archiveHelper(h, true, 'the user dropped it')
+  await until('your turn', () => groupOf(lead) === 'waiting', 1000)
+  assert.ok(Date.parse(lead.activeAt!) >= end, `moved up when the wait ended: ${lead.activeAt}`)
+})
+
+test('a lead waits on queued helpers only while another one is at work', async () => {
+  const { a } = await daemon()
+  const lead = await a.start({ dir: repo, kind: 'orchestrator', maxHelpers: 1 })
+  const one = await a.start({ dir: repo, parent: lead.id, prompt: 'one' })
+  const two = await a.start({ dir: repo, parent: lead.id, prompt: 'two' })
+  assert.ok(two.queued)
+  status(one.id, 'working')
+  status(lead.id, 'waiting')
+  await until('lead waits on both', () => lead.waitsOn?.helpers === 2)
+  assert.equal(groupOf(lead), 'held')
+})
+
+test('a stopped or archived helper ends the wait at once', async () => {
+  const { a } = await daemon()
+  const lead = await a.start({ dir: repo, kind: 'orchestrator' })
+  const one = await a.start({ dir: repo, parent: lead.id, prompt: 'one' })
+  const two = await a.start({ dir: repo, parent: lead.id, prompt: 'two' })
+  status(one.id, 'working')
+  status(two.id, 'working')
+  status(lead.id, 'waiting')
+  await until('lead waits on two helpers', () => lead.waitsOn?.helpers === 2)
+  a.kill(one)
+  await until('one stopped', () => !one.running)
+  assert.deepEqual(lead.waitsOn, { helpers: 1, agents: 0 })
+  a.archiveHelper(two, true, 'the user dropped it')
+  await until('your turn', () => groupOf(lead) === 'waiting', 1000)
+})
+
+test('a prompt that needs me wins over the wait', async () => {
+  const { a } = await daemon()
+  const lead = await a.start({ dir: repo, kind: 'orchestrator' })
+  const h = await a.start({ dir: repo, parent: lead.id, prompt: 'work' })
+  status(h.id, 'working')
+  status(lead.id, 'waiting')
+  await until('held', () => groupOf(lead) === 'held')
+  status(lead.id, 'attention')
+  await until('needs me', () => groupOf(lead) === 'attention')
+  assert.equal(lead.waitsOn ?? null, null)
+})
+
+test('a helper that crashes or asks its lead keeps the lead waiting until the lead takes the note', async () => {
+  for (const how of ['crash', 'ask'] as const) {
+    const { a, sent } = await daemon()
+    const lead = await a.start({ dir: repo, kind: 'orchestrator' })
+    const h = await a.start({ dir: repo, parent: lead.id, prompt: 'work' })
+    status(h.id, 'working')
+    status(lead.id, 'working')
+    await until('lead at work', () => lead.status === 'working' && h.status === 'working')
+    const from = sent(lead.id).length
+    status(lead.id, 'waiting')
+    await until('held', () => groupOf(lead) === 'held')
+    if (how === 'crash') writeFileSync(join(process.env.FAKE_DIR!, `${h.id}.die`), '')
+    else a.ask(h, 'Postgres or SQLite?', null)
+    await until(`${how}: note typed into the lead`, () => typed(lead.id).includes(how === 'crash' ? 'lost the connection' : 'Postgres or SQLite?'))
+    await sleep(100)
+    assert.equal(groupOf(lead), 'held', `${how}: the note is on its way`)
+    status(lead.id, 'working')
+    await until('lead works on the note', () => groupOf(lead) === 'working')
+    // It ends its turn; the helper is gone, or waits for the lead's answer.
+    status(lead.id, 'waiting')
+    await until(`${how}: your turn`, () => groupOf(lead) === 'waiting')
+    assert.deepEqual(rings(sent(lead.id).slice(from - 1)), ['waiting'], `${how}: one "your turn", at the end: ${sent(lead.id).slice(from - 1).map(groupOf).join(', ')}`)
+  }
+})
+
+// ---- Background agents ------------------------------------------------------------------------------------------
+
+test('a session whose turn ended with a background agent at work waits on it; its report ends the wait', async () => {
+  const { a, sent } = await daemon()
+  const s = await a.start({ dir: repo, prompt: 'Check the build in the background' })
+  status(s.id, 'working')
+  await until('working', () => s.status === 'working')
+  transcript(
+    s,
+    prompt('Check the build in the background'),
+    call('toolu_agent', 'Agent', { description: 'Check the build', subagent_type: 'general-purpose', run_in_background: true, prompt: 'Run the build.' }),
+    launched('toolu_agent', 'a1b2c3'),
+    call('toolu_dev', 'Bash', { command: 'npm run dev', run_in_background: true }),
+    bashInBackground('toolu_dev', 'bdev1'),
+    reply('Started both.'),
+    turnEnd(1)
+  )
+  // Once the daemon follows the transcript (it finds it within a second or two), a turn end is a wait at once.
+  status(s.id, 'waiting')
+  await until('waits on the agent', () => groupOf(s) === 'held')
+  status(s.id, 'working')
+  await until('working again', () => groupOf(s) === 'working')
+  const from = sent(s.id).length
+  status(s.id, 'waiting')
+  await until('waits on the agent', () => groupOf(s) === 'held')
+  assert.deepEqual(s.waitsOn, { helpers: 0, agents: 1 }, 'the dev server in the background is no wait')
+
+  // The agent's report starts a turn (a hand-back the parser drops), that turn ends, then the notification comes.
+  status(s.id, 'working')
+  await until('works on the report', () => groupOf(s) === 'working')
+  transcript(s, reply('The build passes.'), turnEnd(1))
+  status(s.id, 'waiting')
+  await until('turn ended', () => s.status === 'waiting')
+  transcript(s, notification('a1b2c3', 'toolu_agent'))
+  await until('your turn', () => groupOf(s) === 'waiting')
+  const seen = sent(s.id).slice(from).map(groupOf)
+  assert.ok(!seen.slice(0, seen.lastIndexOf('held')).includes('waiting'), `no "your turn" before the report: ${seen.join(', ')}`)
+  assert.deepEqual(rings(sent(s.id).slice(from - 1)), ['waiting'], 'one "your turn", once the report is in')
+})
+
+test('a background agent stopped with TaskStop ends the wait at once', async () => {
+  // A report would end the wait only after 5 s; a stop ends it well before.
+  const { a } = await daemon(5000)
+  const s = await a.start({ dir: repo, prompt: 'go' })
+  status(s.id, 'working')
+  transcript(
+    s,
+    prompt('go'),
+    call('toolu_a', 'Agent', { description: 'Look around', run_in_background: true }),
+    launched('toolu_a', 'agent9'),
+    reply('Started it.'),
+    turnEnd(1)
+  )
+  status(s.id, 'waiting')
+  await until('waits on the agent', () => groupOf(s) === 'held')
+  status(s.id, 'working')
+  transcript(s, prompt('Stop it.'), call('toolu_stop', 'TaskStop', { task_id: 'agent9' }), result('toolu_stop', 'Successfully stopped task: agent9'), reply('Stopped.'), turnEnd(0))
+  await sleep(150)
+  status(s.id, 'waiting')
+  await until('your turn', () => groupOf(s) === 'waiting', 3000)
+})
+
+test('an agent from before a restart is no wait: it died with that process', async () => {
+  const { a } = await daemon()
+  const s = await a.start({ dir: repo, prompt: 'old' })
+  const old = new Date(Date.now() - 60_000).toISOString()
+  transcript(
+    s,
+    JSON.stringify({ type: 'assistant', uuid: 'old-a', isSidechain: false, timestamp: old, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_old', name: 'Agent', input: { run_in_background: true } }] } }),
+    JSON.stringify({
+      type: 'user',
+      uuid: 'old-r',
+      isSidechain: false,
+      timestamp: old,
+      message: { role: 'user', content: [{ tool_use_id: 'toolu_old', type: 'tool_result', content: [{ type: 'text', text: 'Async agent launched successfully.' }] }] },
+      toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'old1' }
+    }),
+    turnEnd(1)
+  )
+  status(s.id, 'waiting')
+  await until('turn ended', () => s.status === 'waiting')
+  await sleep(2000)
+  assert.equal(groupOf(s), 'waiting')
+  // One this process started counts: the transcript was read.
+  transcript(s, call('toolu_new', 'Agent', { run_in_background: true }), launched('toolu_new', 'new1'), turnEnd(1))
+  await until('the new agent counts', () => s.waitsOn?.agents === 1)
+  assert.deepEqual(s.waitsOn, { helpers: 0, agents: 1 })
+})
