@@ -53,7 +53,8 @@ function excalidrawNoCdn(): Plugin {
   return {
     name: 'excalidraw-no-cdn',
     transform(code, id) {
-      if (!id.includes('/@excalidraw/excalidraw/dist/') || !code.includes('ASSETS_FALLBACK_URL')) return null
+      // The build reads the package's dist; `npm run dev` serves it pre-bundled from node_modules/.vite/deps.
+      if (!/\/@excalidraw\/excalidraw\/dist\/|\/\.vite\/deps\//.test(id) || !code.includes('ASSETS_FALLBACK_URL')) return null
       if (!push.test(code)) this.error('excalidraw-no-cdn: the font CDN fallback in @excalidraw/excalidraw changed; update the pattern')
       return { code: code.replace(push, 'void 0'), map: null }
     }

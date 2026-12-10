@@ -92,6 +92,8 @@ export class Vault {
   private started: Promise<void> | null = null
   private truncated = false
   private links: LinkIndex | null = null
+  /** Every note's incoming links, built once per link index (any change to the vault makes a new one). */
+  private incoming: { of: LinkIndex; map: Map<string, VaultBacklink[]> } | null = null
   private stopped = false
 
   readonly root: string
@@ -333,15 +335,27 @@ export class Vault {
   /** The notes that link to `rel`, each once, with the line of its first link. */
   async backlinks(rel: unknown): Promise<VaultBacklink[]> {
     await this.start()
-    const target = String(rel)
     const idx = this.index()
-    const out: VaultBacklink[] = []
-    for (const e of this.files.values()) {
-      if (!e.links || e.path === target) continue
-      const hit = e.links.find((l) => resolveLink(l.target, e.path, idx) === target)
-      if (hit) out.push({ path: e.path, line: (e.text!.split('\n')[hit.line] ?? '').trim().slice(0, 240) })
+    if (this.incoming?.of !== idx) {
+      const map = new Map<string, VaultBacklink[]>()
+      for (const e of this.files.values()) {
+        if (!e.links?.length) continue
+        let lines: string[] | null = null
+        const seen = new Set<string>()
+        for (const l of e.links) {
+          const to = resolveLink(l.target, e.path, idx)
+          if (!to || to === e.path || seen.has(to)) continue
+          seen.add(to)
+          lines ??= e.text!.split('\n')
+          const line = (lines[l.line] ?? '').trim().slice(0, 240)
+          const list = map.get(to)
+          if (list) list.push({ path: e.path, line })
+          else map.set(to, [{ path: e.path, line }])
+        }
+      }
+      this.incoming = { of: idx, map }
     }
-    return out.sort((a, b) => (a.path < b.path ? -1 : 1))
+    return [...(this.incoming.map.get(String(rel)) ?? [])].sort((a, b) => (a.path < b.path ? -1 : 1))
   }
 
   /** File names (fuzzy, best first) and full text (every word, most matches first). */
