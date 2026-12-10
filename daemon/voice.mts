@@ -6,7 +6,7 @@
 // All of it only with Settings > Voice dictation on (config.json `voice`); off, sessions start as without it.
 import { execFile } from 'node:child_process'
 import { createReadStream, existsSync } from 'node:fs'
-import { chmod, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, open, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { STATE } from './state.mts'
 import { readScreen } from '../shared/screen.mts'
@@ -97,18 +97,32 @@ export async function fileHas(file: string, words: string[]): Promise<boolean> {
 }
 
 /** Its output; with `anyExit`, also when it exits non-zero (`claude auth status` exits 1 when signed out). */
+async function isScript(file: string): Promise<boolean> {
+  const h = await open(file, 'r')
+  try {
+    const b = Buffer.alloc(2)
+    await h.read(b, 0, 2, 0)
+    return b.toString() === '#!'
+  } finally {
+    await h.close()
+  }
+}
+
 const run = (cmd: string, args: string[], env?: NodeJS.ProcessEnv, anyExit = false): Promise<string> =>
   new Promise((ok, fail) => execFile(cmd, args, { env, timeout: 10_000 }, (e, out) => (e && !(anyExit && out) ? fail(e) : ok(out))))
 
-const probes = new Map<string, Promise<boolean>>()
-/** The markers in the executable, looked up once per file (path, size and time: an update gets a new look). */
-export async function cliHasVoice(claude: string): Promise<boolean> {
+const probes = new Map<string, Promise<boolean | null>>()
+/**
+ * The markers in the executable, looked up once per file (path, size and time: an update gets a new look). Null
+ * for a script (a wrapper around the real executable): it cannot tell, so it does not block.
+ */
+export async function cliHasVoice(claude: string): Promise<boolean | null> {
   const real = await realpath(claude)
   const st = await stat(real)
   const key = `${real}:${st.size}:${st.mtimeMs}`
   let p = probes.get(key)
   if (!p) {
-    p = fileHas(real, VOICE_MARKERS)
+    p = fileHas(real, VOICE_MARKERS).then(async (has) => has || ((await isScript(real)) ? null : false))
     probes.set(key, p)
   }
   return p
@@ -132,13 +146,13 @@ export async function voiceLogin(claude: string, env: NodeJS.ProcessEnv): Promis
 const logins = new Map<string, { at: number; p: Promise<string | null> }>()
 /** Why sessions on this Claude Code and login cannot dictate, or null. The login is asked again after a minute. */
 export async function voiceProbe(claude: string, env: NodeJS.ProcessEnv): Promise<string | null> {
-  let has: boolean
+  let has: boolean | null
   try {
     has = await cliHasVoice(claude)
   } catch {
     return `Claude Code was not found at ${claude}.`
   }
-  if (!has) {
+  if (has === false) {
     const v = await run(claude, ['--version'], env).then((o) => o.trim().split(/\s+/)[0], () => '')
     return `Claude Code ${v ? `${v} ` : ''}has no voice mode. Update Claude Code to dictate.`
   }
@@ -164,12 +178,15 @@ const sleep = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, 
 export class Dictation {
   private repeat: NodeJS.Timeout | null = null
   private cap: NodeJS.Timeout | null = null
+  private redraw: NodeJS.Timeout | null = null
   private seen = Date.now()
   private starting = false
   private finishing: Promise<string | null> | null = null
   private done = false
   /** What was in Claude Code's prompt before: taken out for the dictation and put back after it. */
   private before = ''
+  /** That text, when it could not be put back (a dialog came up): the app puts it into its composer instead. */
+  draft: string | null = null
   /** A message about the microphone already on screen at the start (it stays until Claude Code draws that row again). */
   private stale: string | null = null
 
@@ -240,8 +257,13 @@ export class Dictation {
       this.release()
       // ALSA's lines stay in the terminal view over the prompt box until Claude Code draws it again (Ctrl+L),
       // after its own message ("Voice input is failing repeatedly …", about a second later).
-      setTimeout(() => {
-        if (!this.repeat && this.atPrompt()) this.term.write('\x0c')
+      this.redraw = setTimeout(() => {
+        this.redraw = null
+        try {
+          if (!this.repeat && this.atPrompt()) this.term.write('\x0c')
+        } catch {
+          // The session ended in the meantime.
+        }
       }, REDRAW_MS)
     } else if (this.atPrompt()) this.term.write(' ')
     else this.release()
@@ -250,6 +272,13 @@ export class Dictation {
   /** The app still has the button on. */
   keep(): void {
     this.seen = Date.now()
+  }
+
+  /** The session ended: nothing more goes into its terminal. */
+  dispose(): void {
+    this.release()
+    if (this.redraw) clearTimeout(this.redraw)
+    this.redraw = null
   }
 
   /** Let go of Space. */
@@ -281,6 +310,7 @@ export class Dictation {
     // Nothing to read and nothing to put back: no Ctrl+G, so the screen does not flicker.
     if (!this.before && !promptText(this.term.typed())) return ''
     const text = await this.swap(this.before)
+    if (text === null && this.before.trim()) this.draft = this.before.trim()
     return text === null ? null : text.trim()
   }
 

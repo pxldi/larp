@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import type { Session } from '../shared/protocol.ts'
 import { claudeCli } from '../daemon/claude-cli.mts'
 import { STATE } from '../daemon/state.mts'
-import { Dictation, editorPath, fileHas, NO_LOGIN, voiceEnv, voiceLogin, writeVoiceEditor, type Term } from '../daemon/voice.mts'
+import { cliHasVoice, Dictation, editorPath, fileHas, NO_LOGIN, voiceEnv, voiceLogin, writeVoiceEditor, type Term } from '../daemon/voice.mts'
 
 const sleep = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, ms))
 
@@ -147,6 +147,15 @@ test('fileHas: markers across a 1 MB piece boundary', async () => {
   assert.equal(await fileHas(f, ['voice_stream', 'missing']), false)
 })
 
+test('cliHasVoice: a binary without the markers cannot dictate; a wrapper script cannot tell, so it does not block', async () => {
+  const bin = join(tmp, 'old-claude')
+  writeFileSync(bin, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 1, 2, 3]))
+  assert.equal(await cliHasVoice(bin), false)
+  const shim = join(tmp, 'claude-shim')
+  writeFileSync(shim, '#!/bin/sh\nexec /opt/claude "$@"\n')
+  assert.equal(await cliHasVoice(shim), null)
+})
+
 test('voiceLogin: only a claude.ai login can dictate; the rest of the status is not looked at', async () => {
   const fake = join(tmp, 'fake-claude')
   // Signed out, 2.1.341 prints the status and exits 1.
@@ -188,7 +197,8 @@ class FakeClaude implements Term {
   constructor(words: string) {
     this.words = words
     this.timer = setInterval(() => {
-      if (this.listening && Date.now() - this.last > 200) {
+      // Claude Code ends at 200 ms; 400 here, so a busy test machine that skips a 50 ms Space does not end it early.
+      if (this.listening && Date.now() - this.last > 400) {
         this.listening = false
         if (this.words) this.prompt = this.prompt ? `${this.prompt} ${this.words}` : this.words
       }
@@ -308,6 +318,36 @@ test('the app stops saying keep: Space is let go and the words stay in Claude Co
   d.release()
   assert.equal(d.on, false)
   assert.equal(lost, false)
+  t.stop()
+})
+
+test('a dialog comes up while dictating: the draft taken out cannot go back, so it goes to the app', async () => {
+  const t = new FakeClaude('Hallo')
+  t.prompt = 'mein Entwurf'
+  const d = new Dictation('d', t, () => {}, ed)
+  await d.start()
+  await sleep(150)
+  const draw = t.screen.bind(t)
+  t.screen = () => ['Do you want to proceed?', '❯ 1. Yes', '  2. No']
+  await sleep(150)
+  assert.equal(d.on, false)
+  assert.equal(await d.finish(), null)
+  assert.equal(d.draft, 'mein Entwurf')
+  t.screen = draw
+  t.stop()
+})
+
+test('the session ends before the redraw after a microphone problem: nothing is written', async () => {
+  const t = new FakeClaude('Hallo')
+  const d = new Dictation('d', t, () => {}, ed)
+  await d.start()
+  t.listening = false
+  t.last = 0
+  t.extra = ['ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) [error.pcm] Unknown PCM default']
+  await sleep(150)
+  d.dispose()
+  await sleep(1600)
+  assert.equal(t.redraws, 0)
   t.stop()
 })
 

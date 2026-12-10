@@ -756,7 +756,7 @@ export class Sessions {
     })
     p.onExit(({ exitCode, signal }) => {
       clearTimeout(live.check)
-      this.dictations.get(s.id)?.release()
+      this.dictations.get(s.id)?.dispose()
       this.dictations.delete(s.id)
       live.unfollow()
       if (this.live.get(s.id) === live) this.live.delete(s.id)
@@ -1549,7 +1549,7 @@ export class Sessions {
    * Dictation from the chat view: `start` holds Space in Claude Code's voice mode, `stop` lets go and returns
    * the words (taken out of Claude Code's prompt box), `cancel` lets go and drops them.
    */
-  async voice(s: Session, action: 'start' | 'keep' | 'stop' | 'cancel'): Promise<{ text: string | null }> {
+  async voice(s: Session, action: 'start' | 'keep' | 'stop' | 'cancel'): Promise<{ text: string | null; draft?: string | null }> {
     const live = this.live.get(s.id)
     if (!live) throw new Error('session is not running')
     if (this.cli(s).kind !== 'claude') throw new Error('dictation needs a Claude Code session')
@@ -1587,7 +1587,7 @@ export class Sessions {
     }
     try {
       const text = await d.finish()
-      return { text: action === 'stop' ? text : null }
+      return { text: action === 'stop' ? text : null, draft: d.draft }
     } finally {
       if (this.dictations.get(s.id) === d) this.dictations.delete(s.id)
     }

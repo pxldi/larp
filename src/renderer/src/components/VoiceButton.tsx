@@ -77,6 +77,8 @@ export function VoiceButton({
     set("finishing");
     try {
       const r = await window.larp.voice(id, keep ? "stop" : "cancel");
+      // What was typed into Claude Code's prompt before, when it could not go back there: kept here instead.
+      if (r.draft) textRef.current(r.draft);
       if (keep && r.text) textRef.current(r.text);
       if (keep && r.text === null) setError("Could not read the words from Claude Code");
       else if (ended && !r.text) {
