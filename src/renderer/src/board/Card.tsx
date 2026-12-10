@@ -129,9 +129,10 @@ export const CardView = memo(function CardView({
           {show.unread && unread && (
             <Hint label="New since you last looked">
             <motion.span
-              initial={{ scale: 0 }}
+              // Zen: the dot is there or not, without popping in (unread news is someone else's doing).
+              initial={getPref('zen') ? false : { scale: 0 }}
               animate={{ scale: 1 }}
-              exit={{ scale: 0 }}
+              exit={getPref('zen') ? undefined : { scale: 0 }}
               className="relative flex size-2"
             >
               <span className="absolute inset-0 animate-ping rounded-full bg-brand opacity-50" />
@@ -192,7 +193,7 @@ export const CardView = memo(function CardView({
             <span
               className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line px-2 py-[1px] text-[11px] text-fg-2"
             >
-              <span className="size-[7px] shrink-0 rounded-full" style={{ background: epicColor(parent.key) }} />
+              <span data-zen-grey className="size-[7px] shrink-0 rounded-full" style={{ background: epicColor(parent.key) }} />
               <span className="truncate">{parent.summary}</span>
             </span>
             </Hint>

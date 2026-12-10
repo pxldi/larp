@@ -50,7 +50,7 @@ export function AccountTag({ name }: { name: string | null }) {
   if (!name) return null
   return (
     <Hint label={`Runs on the account ${name}`}>
-      <span className="shrink-0 rounded-md bg-surface-2 px-1.5 py-px text-[10px] font-medium text-fg-3 shadow-[inset_0_0_0_1px_var(--border)]">
+      <span data-zen-hide className="shrink-0 rounded-md bg-surface-2 px-1.5 py-px text-[10px] font-medium text-fg-3 shadow-[inset_0_0_0_1px_var(--border)]">
         {name}
       </span>
     </Hint>

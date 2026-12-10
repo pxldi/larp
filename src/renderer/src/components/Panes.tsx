@@ -1,5 +1,6 @@
 import { Hint } from "@/components/ui/tooltip";
 import { sendKey, sendKeys, usePref } from "@/lib/prefs";
+import { layoutMotion } from "@/lib/zen.mts";
 import {
   ArrowUp,
   Check,
@@ -766,7 +767,7 @@ function PromptCard({
   const blocks = useRef<{ at: number; about: boolean } | null>(null);
   blocks.current = deadline(p, blocks.current);
   return (
-    <div className="mb-2 overflow-hidden rounded-xl border border-[var(--bad)]/35 bg-surface shadow-[var(--shadow-lift)]">
+    <div data-prompt-card className="mb-2 overflow-hidden rounded-xl border border-[var(--bad)]/35 bg-surface shadow-[var(--shadow-lift)]">
       <div className="border-b border-line/70 bg-[var(--bad)]/[0.05] px-3.5 py-2.5">
         {title && (
           <div className="text-[12px] font-medium text-fg-2">
@@ -1292,7 +1293,7 @@ function ChatPane({
       </div>
 
       <div className="shrink-0 px-4 pb-2.5">
-        <div className="mx-auto max-w-[760px]">
+        <div data-composer-wrap className="mx-auto max-w-[760px]">
           {ask && (
             <PromptCard
               p={ask}
@@ -1479,7 +1480,7 @@ function ChatPane({
               {agent === "claude" && (
                 <ModeMenu mode={live.mode ?? "manual"} onPick={(m) => void modeTo(m)} />
               )}
-              <div className="ml-auto flex items-center">
+              <div data-zen-hide className="ml-auto flex items-center">
                 {usage && can.compact && (
                   <ContextUsage
                     usage={usage}
@@ -2064,6 +2065,7 @@ function Tab({
   const drag = useDrag();
   const session = a.sessions[id];
   const accounts = useAccounts();
+  const zen = usePref("zen");
   return (
     <ContextMenu modal={false}>
       {/* The tab shows its label; the tooltip is only for tabs that have more to say. */}
@@ -2071,7 +2073,9 @@ function Tab({
       <ContextMenuTrigger asChild>
         <motion.div
           data-tab={id}
-          layout="position"
+          data-zen-hover-host
+          // Zen: tabs slide only when I moved, opened or closed one.
+          layout={layoutMotion(zen, "position" as const)}
           // Measured only when the tabs change: a switch moves no tab, and each measure lays the page out.
           layoutDependency={tabs}
           transition={TAB_MOVE}
@@ -2102,8 +2106,10 @@ function Tab({
           ].join(" ")}
         >
           <span
+            // A session's icon is its state; the other tabs' icons are decoration, which zen shows on hover only.
+            data-zen-hover={session ? undefined : ""}
             className={[
-              "grid shrink-0 place-items-center",
+              "grid shrink-0 place-items-center transition-opacity",
               active ? "text-fg-2" : "",
             ].join(" ")}
           >
@@ -2131,13 +2137,14 @@ function Tab({
           </span>
           {session && <ForgeDot session={id} size={6} />}
           {/* A narrow tab gives the room of its account and agent tags to the key. */}
-          <span className="flex shrink-0 items-center gap-1.5 empty:hidden @max-[200px]/tab:hidden">
+          <span data-zen-hide className="flex shrink-0 items-center gap-1.5 empty:hidden @max-[200px]/tab:hidden">
             <AccountTag name={accountName(session, accounts)} />
             <AgentTag agent={agentOf(session)} />
           </span>
           {agents > 0 && (
             <Hint label={`${agents} subagent${agents > 1 ? "s" : ""} at work`}>
             <span
+              data-zen-hide
               className="flex shrink-0 items-center gap-0.5 text-[10.5px] font-medium text-[var(--warn-text)]"
             >
               <Bot size={11} />
@@ -2146,12 +2153,13 @@ function Tab({
             </Hint>
           )}
           {badge > 0 && (
-            <span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
+            <span data-zen-hide className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
               {badge}
             </span>
           )}
           <button
             aria-label="Close tab"
+            data-zen-hover
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => {

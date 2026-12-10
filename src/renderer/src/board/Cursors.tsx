@@ -4,6 +4,7 @@
 //
 // Nothing here goes through the board's store. Positions arrive into refs and a frame loop moves the pointers by
 // style; React renders this layer only when someone appears, leaves, or starts or stops a drag.
+import { usePref } from '@/lib/prefs'
 import { memo, useEffect, useRef, useState, type RefObject } from 'react'
 import type { Column, Issue } from '../../../../shared/board'
 import {
@@ -224,6 +225,7 @@ export const Cursors = memo(function Cursors({
   const tracks = useRef(new Map<number, Track>())
   const els = useRef(new Map<number, HTMLDivElement>())
   const layer = useRef<HTMLDivElement>(null)
+  const zen = usePref('zen')
 
   useEffect(() => {
     const map = tracks.current
@@ -294,6 +296,9 @@ export const Cursors = memo(function Cursors({
     }
   }, [tracker, root])
 
+  // Zen: the others' pointers glide over the board on their own, so they are not drawn (and with no layer the
+  // frame loop stops after one frame).
+  if (zen) return null
   return (
     <div ref={layer} aria-hidden className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
       {peers.map((p) => (

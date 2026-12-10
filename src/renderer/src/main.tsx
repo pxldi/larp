@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client'
 import { MotionConfig } from 'motion/react'
 import { type ReactNode, useEffect } from 'react'
 import { usePref } from '@/lib/prefs'
+import { watchInput } from '@/lib/zen.mts'
 import { App } from './App'
 import { Arrival, firstStart } from './intro/Arrival'
 import { lookOf } from './setup/parts'
@@ -41,9 +42,21 @@ function Motion({ children }: { children: ReactNode }) {
   return <MotionConfig reducedMotion={m === 'reduce' ? 'always' : m === 'full' ? 'never' : 'user'}>{children}</MotionConfig>
 }
 
+/** Zen mode on <html data-zen>, where styles.css takes it from. */
+function Zen() {
+  const on = usePref('zen')
+  useEffect(() => {
+    if (on) document.documentElement.dataset.zen = ''
+    else delete document.documentElement.dataset.zen
+  }, [on])
+  return null
+}
+watchInput(window)
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Motion>
+      <Zen />
       <TooltipProvider delayDuration={350} skipDelayDuration={150}>
         <App />
         <Arrival setup={({ hat, done }) => <Steps look={lookOf(hat)} finish={done} />} />
