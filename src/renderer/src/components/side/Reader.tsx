@@ -94,6 +94,7 @@ export function Reader({ s, file, recent, onBack }: { s: Session; file: OpenFile
         <CopyPath path={shown} />
         <ReaderButton
           label="Open in editor"
+          hint
           onClick={() =>
             void window.files.openInEditor(s.id, file.path, file.line).catch((e: Error) => toast.error('Could not open the editor', { description: e.message }))
           }
@@ -150,9 +151,10 @@ function Segmented({ value, options, onChange }: { value: string; options: strin
   )
 }
 
-export function ReaderButton({ label, onClick, children, on }: { label: string; onClick: () => void; children: React.ReactNode; on?: boolean }) {
+/** A panel button. `label` is its accessible name; `hint` shows it as a tooltip, for an icon that does not say what it does. */
+export function ReaderButton({ label, hint, onClick, children, on }: { label: string; hint?: boolean; onClick: () => void; children: React.ReactNode; on?: boolean }) {
   return (
-    <Hint label={label}>
+    <Hint label={hint ? label : null}>
       <button
         aria-label={label}
         onClick={onClick}

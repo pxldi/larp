@@ -199,7 +199,7 @@ export function IssueDetail(p: DetailProps) {
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
         {issue.subtask && issue.parent && (
           <>
-            <Hint label={issue.parent.summary}>
+            <Hint label={issue.parent.summary} cut>
             <button
               onClick={() => onSelect(issue.parent!.key)}
               className="flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-[12px] text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
@@ -242,7 +242,7 @@ export function IssueDetail(p: DetailProps) {
                   </span>
                 )}
                 {pinned === false && (
-                  <Hint label="This pane shows the first ticket in progress until you pick one" side="bottom">
+                  <Hint label="Focus: first ticket in progress" cut side="bottom">
                     <span className="truncate text-[11.5px] text-fg-3/70">· Focus: first ticket in progress</span>
                   </Hint>
                 )}
@@ -300,7 +300,6 @@ export function IssueDetail(p: DetailProps) {
             const look = statusLook(c.name, c.category)
             const active = i === current
             return (
-              <Hint key={c.name} label="Shortcut" keys={[String(i + 1)]}>
               <button
                 disabled={active || pending}
                 onClick={() => onMove(issue.key, i)}
@@ -321,7 +320,6 @@ export function IssueDetail(p: DetailProps) {
                 </span>
                 <span className="relative">{c.name}</span>
               </button>
-              </Hint>
             )
           })}
         </div>
@@ -329,7 +327,7 @@ export function IssueDetail(p: DetailProps) {
         <dl className="mt-6 grid max-w-[640px] grid-cols-[120px_1fr] gap-y-3 text-[12.5px]">
           <dt className="text-fg-3">Priority</dt>
           <dd className="flex items-center gap-1.5 text-fg-2">
-            <PriorityIcon priority={issue.priority} url={issue.priorityIcon} size={16} /> {issue.priority ?? '—'}
+            <PriorityIcon priority={issue.priority} url={issue.priorityIcon} size={16} hint={false} /> {issue.priority ?? '—'}
           </dd>
           <dt className="text-fg-3">Assignee</dt>
           <dd>
@@ -649,7 +647,7 @@ function Comments({
                 {c.avatar ? (
                   <img src={c.avatar} alt="" className="size-7 rounded-full" draggable={false} />
                 ) : (
-                  <UserAvatar name={c.author} size={28} />
+                  <UserAvatar name={c.author} size={28} hint={false} />
                 )}
               </span>
               <div className="min-w-0 flex-1">
@@ -787,11 +785,11 @@ function SubtaskList({
                   {t.assignee ? (
                     <UserAvatar name={t.mine ? `${t.assignee} (ich)` : t.assignee} url={t.avatar} size={20} />
                   ) : (
-                    <Hint label="Unassigned">
                     <span
+                      role="img"
+                      aria-label="Unassigned"
                       className="size-5 shrink-0 rounded-full border border-dashed border-line-strong"
                     />
-                    </Hint>
                   )}
                 </div>
               </motion.li>
@@ -943,7 +941,6 @@ function SessionButton({ issue, agents }: { issue: Issue; agents: AgentSession[]
       {agents.length > 0 && (
         <AgentBadge session={agents[0]} count={agents.length} size={13} onOpen={() => void window.board.agentOpen(agents[0].id)} />
       )}
-      <Hint label={`Start a session for ${issue.key}`}>
         <button
           data-new-session-for={issue.key}
           onClick={() => newSession(issue.key, epic)}
@@ -952,7 +949,6 @@ function SessionButton({ issue, agents }: { issue: Issue; agents: AgentSession[]
           <Sparkles size={13} data-zen-grey className="text-[#d97757]" />
           New session
         </button>
-      </Hint>
     </>
   )
 }
@@ -990,7 +986,7 @@ function AssigneePicker({ issue }: { issue: Issue }) {
           issue.mine ? 'text-fg-2' : 'font-medium text-fg'
         ].join(' ')}
       >
-        {issue.assignee && <UserAvatar name={issue.assignee} url={issue.avatar} size={20} />}
+        {issue.assignee && <UserAvatar name={issue.assignee} url={issue.avatar} size={20} hint={false} />}
         {issue.mine ? 'Me' : (issue.assignee ?? 'Nobody')}
         <ChevronDown size={12} className="text-fg-3" />
       </Popover.Trigger>
@@ -1020,7 +1016,7 @@ function AssigneePicker({ issue }: { issue: Issue }) {
                     onClick={() => pick(p.accountId, p.name)}
                     className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[12.5px] text-fg hover:bg-surface-2"
                   >
-                    <UserAvatar name={p.name} url={p.avatar} size={18} />
+                    <UserAvatar name={p.name} url={p.avatar} size={18} hint={false} />
                     <span className="min-w-0 truncate">{p.name}</span>
                     {p.me && <span className="text-fg-3">(me)</span>}
                     {issue.assignee === p.name && <Check size={13} className="ml-auto text-fg-3" />}

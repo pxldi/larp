@@ -285,7 +285,6 @@ export function NewSession({
               label="Folder"
               icon={dir ? <FolderGit2 size={13} className="shrink-0 text-fg-3" /> : <Folder size={13} className="shrink-0 text-fg-3" />}
               value={dir ? base(dir) : 'No folder'}
-              hint={dir ? home(dir) : noFolder ? `runs in ${home(noFolder.path)}` : 'The folder the session works in'}
               onClosed={refocus}
               width={360}
             >
@@ -331,7 +330,6 @@ export function NewSession({
             <Menu
               label="Agent"
               value={AGENT_NAMES[agent]}
-              hint="The CLI the session runs"
               onClosed={refocus}
               width={320}
             >
@@ -363,7 +361,6 @@ export function NewSession({
               label="Kind"
               icon={orchestrator && claude ? <Network size={13} className="shrink-0 text-brand" /> : <SquareTerminal size={13} className="shrink-0 text-fg-3" />}
               value={claude && orchestrator ? `Orchestrator · ${maxHelpers}` : 'Session'}
-              hint={claude ? (orchestrator ? `Orchestrator with up to ${maxHelpers} helpers at once` : 'One session') : null}
               disabled={claude ? null : `Only ${AGENT_NAMES.claude} runs an orchestrator`}
               onClosed={refocus}
               width={300}
@@ -441,7 +438,6 @@ export function NewSession({
               label="Account"
               icon={<UserRound size={13} className="shrink-0 text-fg-3" />}
               value={claude ? accountName : 'Own login'}
-              hint={accounts.find((a) => a.id === account)?.configDir ?? null}
               disabled={
                 !claude ? `${AGENT_NAMES.agy} runs on its own login` : accounts.length < 2 ? `Only one ${AGENT_NAMES.claude} account is set up` : null
               }
@@ -463,7 +459,6 @@ export function NewSession({
               )}
             </Menu>
 
-            <Hint label="Model and effort">
               <div className="min-w-0">
                 {claude ? (
                   <ModelMenu
@@ -483,7 +478,6 @@ export function NewSession({
                   />
                 )}
               </div>
-            </Hint>
           </div>
 
           <div className="flex shrink-0 gap-1.5">
@@ -501,11 +495,9 @@ export function NewSession({
                 className="min-w-0 flex-1 bg-transparent text-[12.5px] text-fg outline-none placeholder:text-fg-3"
               />
               {name !== null && (
-                <Hint label="Name it after the ticket or prompt again">
-                  <button type="button" onClick={() => setName(null)} className="shrink-0 rounded p-0.5 text-fg-3 hover:text-fg">
+                  <button type="button" aria-label="Name it after the ticket or prompt again" onClick={() => setName(null)} className="shrink-0 rounded p-0.5 text-fg-3 hover:text-fg">
                     <X size={12} />
                   </button>
-                </Hint>
               )}
             </label>
             <div className="w-[200px] shrink-0">
@@ -579,14 +571,13 @@ function Item({ on, disabled, onClick, children }: { on?: boolean; disabled?: bo
 
 /**
  * A chip that opens a menu below it. It fills its slot in the row, so a longer value truncates and nothing
- * moves. `disabled` keeps it in place, greyed, with the reason as its tooltip (a disabled button gets no
- * pointer events, so it is aria-disabled instead).
+ * moves; the whole value shows on hover while it is cut. `disabled` keeps it in place, greyed, with the reason as
+ * its tooltip (a disabled button gets no pointer events, so it is aria-disabled instead).
  */
 function Menu({
   label,
   icon,
   value,
-  hint,
   disabled,
   onClosed,
   width,
@@ -595,7 +586,6 @@ function Menu({
   label: string
   icon?: ReactNode
   value: string
-  hint: string | null
   disabled?: string | null
   onClosed: () => void
   width: number
@@ -619,7 +609,7 @@ function Menu({
     )
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Hint label={hint ? `${label}: ${hint}` : label}>
+      <Hint label={value} cut>
         <Popover.Trigger aria-label={label} className={chipClass}>
           {face}
         </Popover.Trigger>
@@ -679,7 +669,7 @@ function TicketMenu({
         if (!o && !linked) setTicket('')
       }}
     >
-      <Hint label={linked ? (title ?? linked) : 'Optional. A ticket names the session and can get its own worktree.'}>
+      <Hint label={linked ? (title ?? linked) : null}>
         <Popover.Trigger aria-label="Ticket" className={chipClass}>
           <Ticket size={13} className={['shrink-0', linked ? 'text-brand' : 'text-fg-3'].join(' ')} />
           <span className={['truncate', linked ? 'font-mono text-fg' : ''].join(' ')}>{linked || 'Link ticket'}</span>

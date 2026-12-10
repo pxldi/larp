@@ -216,7 +216,6 @@ export function SprintBar(p: Props) {
 
       <div className="ml-auto flex items-center gap-1">
         {p.backlog.count > 0 && (
-          <Tip label={p.backlog.shown ? 'Hide backlog' : 'Show backlog'} keys={['B']}>
             <button
               onClick={p.backlog.toggle}
               aria-pressed={p.backlog.shown}
@@ -231,7 +230,6 @@ export function SprintBar(p: Props) {
               Backlog
               <NumberFlow animated={!zen} value={p.backlog.count} className="tabular-nums text-fg-3" />
             </button>
-          </Tip>
         )}
         {p.done && <DoneSwitch mode={p.done.mode} set={p.done.set} />}
         {/* As wide as "59 minutes ago" and right-aligned, so the buttons to its left stay put as it counts up. */}
@@ -240,7 +238,6 @@ export function SprintBar(p: Props) {
             {p.refreshing ? 'refreshing …' : ago(p.fetchedAt, now)}
           </span>
         )}
-        <Tip label="Refresh" keys={['R']}>
           <button
             onClick={p.onRefresh}
             aria-label="Refresh"
@@ -254,7 +251,6 @@ export function SprintBar(p: Props) {
               <RotateCw size={14} strokeWidth={2} />
             </motion.span>
           </button>
-        </Tip>
       </div>
     </div>
   )

@@ -57,7 +57,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Motion>
       <Zen />
-      <TooltipProvider delayDuration={350} skipDelayDuration={150}>
+      <TooltipProvider delayDuration={700} skipDelayDuration={150}>
         <App />
         <Arrival setup={({ hat, done }) => <Steps look={lookOf(hat)} finish={done} />} />
         <SetupHost intro={firstStart} />

@@ -102,7 +102,7 @@ export function AgentCard({
           </span>
           <span data-zen-hide className="block h-4 truncate text-[11px] leading-4 text-fg-3">{meta.join(' · ')}</span>
           {/* Paths and answers are long and the card is narrow: the whole line on hover. */}
-          <Hint label={line.length > 40 ? line : null} className="text-[11.5px]">
+          <Hint label={line} cut className="text-[11.5px]">
             <span className="relative mt-1 block h-[18px] overflow-hidden">
               <AnimatePresence initial={false}>
                 <motion.span

@@ -80,7 +80,7 @@ export function Command({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <div className="group flex items-center gap-2 rounded-lg border border-line bg-surface-2 py-1 pr-1 pl-3">
-      <Hint label={text}>
+      <Hint label={text} cut>
         <code className="min-w-0 flex-1 truncate font-mono text-[12px] text-fg select-text">{text}</code>
       </Hint>
       <button

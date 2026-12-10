@@ -53,18 +53,16 @@ import { ZenToggle } from './components/ZenToggle'
 import { DragLayer } from './components/DragLayer'
 import { TicketGhost } from './components/TicketGhost'
 import { UsageMeter } from './components/UsageMeter'
-import { accountName, useAccounts } from './lib/accounts'
 import { AgentMark } from './components/AgentBits'
 import { PrIcon } from './components/PrIcon'
 import { useForgeDotsPoller } from './lib/forge'
-import { AGENT_NAMES, agentOf, FEATURES } from '../../../shared/agent-kind.mts'
+import { agentOf, FEATURES } from '../../../shared/agent-kind.mts'
 import { forgetTranscript, remoteOf } from '@/lib/transcripts'
 import { dropStrayCarets } from '@/lib/shown'
 import { useLatest } from '@/lib/stable'
 import { Later, NodeView, type PaneActions } from './components/Panes'
 import { justDragged, pressToDrag, setDropHandler } from '@/lib/drag'
 import { StatusIcon } from './components/StatusIcon'
-import { Countdown } from './components/Countdown'
 import { WindowControls } from './components/WindowControls'
 import {
   ContextMenu,
@@ -74,14 +72,13 @@ import {
   ContextMenuTrigger
 } from '@/components/ui/context-menu'
 import * as L from '@/lib/layout'
-import { KEYS } from '@/lib/shortcuts'
-import { Hint, Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Hint } from '@/components/ui/tooltip'
 import { reveal } from '@/lib/reveal'
 import { type TicketInfo, TicketContext } from '@/lib/tickets'
 import { isTicketKey } from '../../../shared/keys.mts'
 import { toolName } from '../../../shared/tracker-name.mts'
 import { addTicketContext } from '@/lib/ticketctx'
-import { base, COLOR, type Group, groupOf, labelOf, stepOf } from '@/lib/session'
+import { base, COLOR, type Group, groupOf, labelOf } from '@/lib/session'
 import { drop as dropTerm, retheme } from '@/lib/terms'
 import { APP_NAME } from '../../../shared/brand.mts'
 
@@ -102,23 +99,6 @@ function projectPrefix(t: Record<string, unknown>): string {
   return best ? `${best}-` : ''
 }
 
-/** One line under a session in the list: what it waits for, the step it works on, its recap, or how its last answer
- * began. */
-function subline(s: Session): { text: string; recap?: boolean; progress?: string; blocks?: { at: number; about: boolean } } | null {
-  // A prompt on screen waits for me whatever the status file says: another tool call's hook, such as a background
-  // agent's, can write "working" over the Notification hook's "attention".
-  if (s.running && s.ask) {
-    // "Do you want to proceed?" says less than the command it is about.
-    const generic = !s.ask.question || /proceed\?$/.test(s.ask.question)
-    const from = s.ask.from ? `from ${s.ask.from}` : null
-    return {
-      text: [s.ask.title, from, generic ? (s.ask.detail ?? s.ask.question) : s.ask.question].filter(Boolean).join(' · '),
-      blocks: s.ask.blocks ?? undefined
-    }
-  }
-  if (s.running && s.status === 'working') return stepOf(s)
-  return s.last ? { text: s.last.text, recap: s.last.recap } : null
-}
 /** The "New session" item: dragged onto a pane it opens the quick start there (L.dropNew). */
 const NEW = '@new'
 const RANK: Record<Group, number> = { attention: 0, waiting: 1, held: 2, working: 3, stopped: 4 }
@@ -149,6 +129,8 @@ type RowFns = {
   paneOf: (id: string) => string | null
 }
 
+const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
+
 const sameSessions = (a: Session[], b: Session[]): boolean => a.length === b.length && a.every((x, i) => x === b[i])
 
 /**
@@ -162,7 +144,6 @@ const SessionRow = memo(
     helpers,
     open,
     name,
-    account,
     active,
     inPane,
     rail,
@@ -179,7 +160,6 @@ const SessionRow = memo(
     open: boolean
     /** The ticket's title. */
     name: string | null
-    account: string | null
     /** The session the focused pane shows. */
     active: boolean
     /** It has a tab in some pane. */
@@ -192,37 +172,17 @@ const SessionRow = memo(
   }) {
   const g = groupOf(s)
   const zen = usePref('zen')
-  const sub = subline(s)
-  const branch = s.branch ?? s.worktree?.branch ?? null
   const orchestrator = s.kind === 'orchestrator'
-  // The row shows only the title; the rest of what used to fill it is one hover away.
-  const meta = [depth > 0 && branch ? branch : base(s.dir), s.queued ? 'queued' : labelOf(s), orchestrator ? 'orchestrator' : null, AGENT_NAMES[agentOf(s)], account].filter(Boolean).join(' · ')
-  const tooltip = (
-    <div className="flex w-max max-w-[340px] flex-col gap-1 py-0.5 text-left text-[12px] leading-[1.4] text-wrap">
-      <span className="break-words">{[s.key ?? s.name, name].filter(Boolean).join(' ')}</span>
-      <span className="text-[11px] text-background/60">{meta}</span>
-      {sub && (
-        <span className="line-clamp-3 break-words text-background/80">
-          {sub.recap && <span className="text-background/60">Recap · </span>}
-          {sub.progress && <span className="text-background/60">{sub.progress} · </span>}
-          {sub.text}
-        </span>
-      )}
-      {sub?.blocks && (
-        <span className="text-[11px] font-medium text-background">
-          <Countdown at={sub.blocks.at} about={sub.blocks.about} prefix="Blocks in" />
-        </span>
-      )}
-    </div>
-  )
+  const state = s.queued ? 'Queued' : cap(labelOf(s))
+  const full = [s.key ?? s.name, name].filter(Boolean).join(' ')
   // Folded: the most urgent helper's state stands in for the group, so one that needs me does not disappear.
   const urgent = !open && helpers.length ? helpers.map(groupOf).sort((a, b) => RANK[a] - RANK[b])[0] : null
   return (
     // Not modal: a modal menu that opens a dialog leaves pointer-events: none on <body> (Radix).
     <ContextMenu modal={false}>
-      <Tooltip delayDuration={200}>
+      {/* The full name when the row cuts it; in the rail, where the row is only a dot, the name and the state. */}
+      <Hint label={rail ? `${full} · ${state}` : full} cut={!rail} side="right">
       <ContextMenuTrigger asChild>
-        <TooltipTrigger asChild>
         <motion.button
           // Zen: a row slides only when I moved it; one that another session's news moves jumps there.
           layout="position"
@@ -242,11 +202,13 @@ const SessionRow = memo(
           ].join(' ')}
         >
           {depth > 0 && !rail && <span className="absolute top-0 bottom-0 left-[19px] w-px bg-[var(--border)]" />}
-          {/* One line, as in Claude Desktop: dot, title, then small marks. Where it runs and the last answer are in the tooltip. */}
+          {/* One line, as in Claude Desktop: dot, title, then small marks. */}
           <span className="flex w-full min-w-0 items-center gap-2.5">
-            <span className="shrink-0">
-              <StatusIcon group={g} size={12} />
-            </span>
+            <Hint label={rail ? null : state}>
+              <span className="shrink-0">
+                <StatusIcon group={g} size={12} />
+              </span>
+            </Hint>
             {!rail && (
               <>
                 {orchestrator && <Network size={12} className="-mx-0.5 shrink-0 text-fg-3" aria-label="Orchestrator" />}
@@ -258,19 +220,18 @@ const SessionRow = memo(
                   {s.queued && <span className="text-[10.5px] text-fg-3">queued</span>}
                   {showPr && s.pr && <PrIcon pr={s.pr} />}
                   {(s.agents ?? 0) > 0 && (
-                    <Hint label="Subagents at work">
                       <span data-zen-hide className="flex items-center gap-0.5 text-[10.5px] font-medium text-[var(--warn-text)]">
                         <Bot size={11} />
                         {s.agents}
                       </span>
-                    </Hint>
                   )}
                   {helpers.length > 0 && (
-                    <Hint label={open ? 'Fold helpers' : 'Show helpers'}>
                     <span
                       role="button"
                       aria-expanded={open}
                       aria-label={open ? 'Fold helpers' : 'Show helpers'}
+                      // Its own trigger, so the row's name tooltip does not open over it (TooltipTrigger).
+                      data-tooltip-trigger=""
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation()
@@ -282,7 +243,6 @@ const SessionRow = memo(
                       {helpers.length}
                       <ChevronRight size={12} className={['transition-transform', open ? 'rotate-90' : ''].join(' ')} />
                     </span>
-                    </Hint>
                   )}
                   {agentMarks && <AgentMark agent={agentOf(s)} />}
                 </span>
@@ -290,13 +250,8 @@ const SessionRow = memo(
             )}
           </span>
         </motion.button>
-        </TooltipTrigger>
       </ContextMenuTrigger>
-      {/* To the right of the sidebar, so it covers the panes and not the rows below. */}
-      <TooltipContent side="right" align="start" sideOffset={10} className="px-3 py-2">
-        {tooltip}
-      </TooltipContent>
-      </Tooltip>
+      </Hint>
       <ContextMenuContent>
         <Later render={() => fns.sessionMenu(s)} />
       </ContextMenuContent>
@@ -990,7 +945,6 @@ export function App() {
   }
 
   const order = [...ordered, ...(showArchived ? archivedTree : [])].map((r) => r.s.id).join()
-  const accounts = useAccounts()
   const rowFns = useLatest<RowFns>({
     show,
     toggleGroup,
@@ -1005,7 +959,6 @@ export function App() {
       helpers={helpers}
       open={open}
       name={title(s)}
-      account={accountName(s, accounts) ?? null}
       active={activeSession === s.id}
       inPane={shown.has(s.id)}
       rail={rail}
@@ -1087,7 +1040,6 @@ export function App() {
     >
     <div className="flex h-full flex-col">
       <header className="drag-region flex h-9 shrink-0 items-center gap-2 pr-2.5 pl-3">
-        <Hint label="Sidebar" keys={KEYS.sidebar} side="bottom">
           <button
             onClick={() => setRail((r) => !r)}
             aria-label="Sidebar"
@@ -1095,11 +1047,9 @@ export function App() {
           >
             <PanelLeft size={14} />
           </button>
-        </Hint>
         <ZenToggle />
         {online === false && <span className="text-[11.5px] font-medium text-[var(--bad-text)]">· daemon offline</span>}
         <div className="no-drag ml-auto flex items-center gap-1.5">
-          <Hint label="Settings" keys={KEYS.settings} side="bottom">
             <button
               onClick={() => openSettings()}
               aria-label="Settings"
@@ -1107,7 +1057,6 @@ export function App() {
             >
               <Settings size={14} />
             </button>
-          </Hint>
           <div className="mx-1 h-4 w-px bg-line" />
           <WindowControls />
         </div>
@@ -1155,7 +1104,7 @@ export function App() {
         </motion.aside>
         {/* The edge sits in the gap to the panes, outside the aside, whose overflow would clip it. */}
         {!rail && (
-          <Hint label="Drag to resize · double-click to reset" side="right" delay={600}>
+          <Hint label="Drag to resize · double-click to reset" side="right">
           <div
             role="separator"
             aria-orientation="vertical"
@@ -1337,7 +1286,8 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
   return (
     <div className="mb-2 border-b border-line/70 pb-2">
       {items.map((it) => (
-        <Hint key={it.id} label={rail ? it.label : null} keys={it.id === NEW ? KEYS.newSession : undefined} side="right">
+        // In the rail only the icons show, and several boards or web apps can share one: the name on hover. Not for +.
+        <Hint key={it.id} label={rail && it.id !== NEW ? it.label : null} side="right">
         <button
           aria-label={rail ? it.label : undefined}
           onClick={() => !justDragged() && (it.id === NEW ? onNew() : onShow(it.id))}
