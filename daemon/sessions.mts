@@ -1,6 +1,7 @@
 // The sessions the daemon keeps: one agent process (Claude Code or Antigravity CLI) per session in its own pty,
 // its status from what only this process reports (hooks and status line given per process), a scrollback buffer
 // for clients that attach later. What differs between the CLIs is behind AgentCli (agent-cli.mts).
+import { Registry } from './registry.mts'
 import { latestActivity } from '../shared/session-order.mts'
 import { randomUUID } from 'node:crypto'
 import { existsSync, watch, writeFileSync } from 'node:fs'
@@ -213,6 +214,7 @@ export class Sessions {
   private emit: (e: DaemonEvent) => void
   /** Shutting down: sessions end because of us, so they stay marked running and resume on the next start. */
   private stopping = false
+  private readonly registry = new Registry<Session>(REGISTRY, () => this.all)
   private watcher: ReturnType<typeof watch> | null = null
   /** Notes for leads that could not take them yet: lead id -> helper id -> note (a newer one replaces it). */
   private notes = new Map<string, Map<string, string>>()
@@ -240,11 +242,7 @@ export class Sessions {
 
   async load(): Promise<void> {
     await mkdir(STATE, { recursive: true })
-    try {
-      this.all = JSON.parse(await readFile(REGISTRY, 'utf8')) as Session[]
-    } catch {
-      this.all = []
-    }
+    this.all = await this.registry.load()
     // After a daemon restart nothing runs. Sessions that were running when it stopped continue on their own
     // (claude --resume), so restarting or updating the daemon does not cost a conversation.
     const resume = this.all.filter((s) => s.running)
@@ -583,7 +581,7 @@ export class Sessions {
     // A removed session's CLI exits after the removal, and timers and lookups can still hold it. Sending it
     // again would put it back in every app, where the daemon no longer knows it.
     if (!this.all.includes(s)) return
-    void writeFile(REGISTRY, JSON.stringify(this.all, null, 2))
+    void this.registry.save()
     this.emit({ type: 'session', session: s })
   }
 
@@ -1469,7 +1467,7 @@ export class Sessions {
     try {
       for (const f of [...this.cli(s).files(s), join(STATE, `${s.id}.prompt.md`)]) await rm(f, { recursive: true, force: true })
     } finally {
-      await writeFile(REGISTRY, JSON.stringify(this.all, null, 2))
+      await this.registry.save()
       this.emit({ type: 'removed', id: s.id })
     }
   }
@@ -1478,7 +1476,7 @@ export class Sessions {
     this.stopping = true
     this.watcher?.close()
     for (const t of this.timers) clearTimeout(t)
-    writeFileSync(REGISTRY, JSON.stringify(this.all, null, 2))
+    this.registry.close()
     for (const l of this.live.values()) l.pty.kill()
   }
 }
