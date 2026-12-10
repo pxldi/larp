@@ -11,9 +11,11 @@ import headless from '@xterm/headless'
 import * as pty from 'node-pty'
 import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } from '../shared/accounts.mts'
 import { type AgentKind, agentOf, isAgentKind } from '../shared/agent-kind.mts'
-import type { DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem } from '../shared/protocol.ts'
+import type { DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem, WaitsOn } from '../shared/protocol.ts'
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
 import { mayTitle, type NameFrom, nameFrom, wantsTitle } from '../shared/auto-title.mts'
+import { Background } from '../shared/background.mts'
+import { agentsIn, helpersOwed } from '../shared/held.mts'
 import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
 import { type AgentCalls, callDetail, matchCall } from '../shared/pending.mts'
@@ -88,6 +90,10 @@ export interface Options extends ClaudeOptions, AgyOptions {
   maxHelpers?: number
   /** How soon after a helper goes to `attention` its lead gets a note (ms): the screen is read a moment later. */
   attentionMs?: number
+  /** How long a background agent that reported back still counts in its session's wait (ms, see AGENT_GRACE_MS). */
+  agentGraceMs?: number
+  /** How long notes typed into a lead count as on their way while it does not start on them (ms). */
+  owedMs?: number
   /** The orchestrator part of config.json, read when it is needed so a change in Settings applies at once. */
   orchestrator?: () => Promise<OrchestratorConfig>
   /** How long after its turn ended a session that asked to be archived is archived (ms): the reply reaches the
@@ -177,9 +183,18 @@ interface Live {
   children: Set<string>
   /** LARP ends this process itself (stop, archive, restart, remove): its exit is no failure. */
   stopping?: boolean
+  /** Background agents of this process that have not reported back, as the session's wait counts them. */
+  agents: () => number
 }
 
 const SETTLE_MS = 4000
+/**
+ * A background agent's report can start a turn (older Claude Code), and the transcript may show it before the
+ * prompt hook marks the session working: one that reported back stops counting only this much later.
+ */
+const AGENT_GRACE_MS = 1500
+/** A report typed into a lead that has not started on it after this long no longer holds its wait. */
+const OWED_MS = 20_000
 
 /** A clean environment: nothing of whatever started the daemon (e.g. another Claude Code session). */
 export function sessionEnv(base: NodeJS.ProcessEnv, extra: Record<string, string>, s: Pick<Session, 'id' | 'configDir'>): Record<string, string> {
@@ -226,6 +241,13 @@ export class Sessions {
   private askPolls = new Map<string, number>()
   /** Repository (git common dir) per folder, for the merge gate. */
   private repos = new Map<string, string>()
+  /**
+   * Helpers whose note to their lead is on its way but not queued yet: a report read from the transcript
+   * (noteLead), a question waiting for the standing approval lookup (ask).
+   */
+  private owing = new Set<string>()
+  /** Lead id -> helpers whose notes were typed into it, until it starts working on them. */
+  private typed = new Map<string, Set<string>>()
 
   constructor(opts: Options, emit: (e: DaemonEvent) => void) {
     this.opts = opts
@@ -252,6 +274,7 @@ export class Sessions {
     for (const s of this.all) {
       s.running = false
       s.ask = null
+      s.waitsOn = null
       // A restart calls off an archive the session asked for (see shared/self-archive.mts).
       s.archiveAfterTurn = stepArchive(s.archiveAfterTurn ?? null, { k: 'gone' })
       if (s.queued) continue
@@ -311,6 +334,10 @@ export class Sessions {
     s.statusAt = new Date().toISOString()
     // The end of a turn moves the session up the list; the transcript's turn record can come later or not at all.
     if (st === 'waiting' && was === 'working') s.activeAt = s.statusAt
+    // The lead took the notes typed into it: what they reported is no longer on its way.
+    if (st !== 'waiting') this.typed.delete(s.id)
+    // A helper's report is on its way from now (noteLead), so its lead never looks done in between.
+    if (st === 'waiting' && s.parent) this.owing.add(s.id)
     if (s.archiveAfterTurn) this.archiveTurn(s, st)
     if (st !== 'working') {
       s.last = await this.cli(s).lastReply(s).catch(() => s.last ?? null)
@@ -343,6 +370,17 @@ export class Sessions {
    * yet either), the note says so: otherwise the lead of a helper whose transcript LARP cannot read waits forever.
    */
   private async noteLead(s: Session, ended = false): Promise<void> {
+    // Its lead waits for this report, also while the daemon waits for the transcript.
+    this.owing.add(s.id)
+    try {
+      await this.readReport(s, ended)
+    } finally {
+      this.owing.delete(s.id)
+      if (s.parent) this.rehold(s.parent)
+    }
+  }
+
+  private async readReport(s: Session, ended: boolean): Promise<void> {
     const since = s.statusAt
     let unread = false
     for (const ms of this.opts.noteDelays ?? NOTE_DELAYS) {
@@ -384,6 +422,7 @@ export class Sessions {
     queue.set(kind === 'report' ? s.id : `${s.id}:${kind}`, kind === 'report' ? helperNote(s, text) : text!)
     this.notes.set(lead.id, queue)
     this.flushNotes(lead.id)
+    this.rehold(lead.id)
   }
 
   /** Notes about a helper that are old news (it works again): its report, its wait for the user. */
@@ -394,6 +433,7 @@ export class Sessions {
     q.delete(`${helperId}:attention`)
     q.delete(`${helperId}:exit`)
     if (!q.size) this.notes.delete(leadId)
+    this.rehold(leadId)
   }
 
   /** Type the notes waiting for a lead into it, all in one message, once it can take them (see canDeliver). */
@@ -418,6 +458,17 @@ export class Sessions {
     }
     const text = [...queue.values()].join('\n\n')
     this.notes.delete(leadId)
+    // Until the lead starts on them (refreshStatus), these helpers still count as coming back to it.
+    const typed = this.typed.get(leadId) ?? new Set<string>()
+    for (const k of queue.keys()) typed.add(k.split(':')[0])
+    this.typed.set(leadId, typed)
+    const t = setTimeout(() => {
+      this.timers.delete(t)
+      if (this.typed.get(leadId) !== typed) return
+      this.typed.delete(leadId)
+      this.rehold(leadId)
+    }, this.opts.owedMs ?? OWED_MS)
+    this.timers.add(t)
     this.say(lead, text)
   }
 
@@ -439,6 +490,7 @@ export class Sessions {
     }
     const queue = this.notes.get(leadId)
     if (queue && !queue.size) this.notes.delete(leadId)
+    this.rehold(leadId)
   }
 
   /** The branch the session's folder is on and its pull request, when either changed. */
@@ -583,8 +635,28 @@ export class Sessions {
     // A removed session's CLI exits after the removal, and timers and lookups can still hold it. Sending it
     // again would put it back in every app, where the daemon no longer knows it.
     if (!this.all.includes(s)) return
+    s.waitsOn = this.waitsOn(s)
     void writeFile(REGISTRY, JSON.stringify(this.all, null, 2))
     this.emit({ type: 'session', session: s })
+    // A helper's change can end or start its lead's wait.
+    if (s.parent) this.rehold(s.parent)
+  }
+
+  /** What will come back on its own to a session whose turn ended (see shared/waiting.mts). */
+  private waitsOn(s: Session): WaitsOn | null {
+    if (!s.running || s.status !== 'waiting') return null
+    const owed = new Set<string>([...(this.typed.get(s.id) ?? [])])
+    for (const k of this.notes.get(s.id)?.keys() ?? []) owed.add(k.split(':')[0])
+    for (const id of this.owing) if (this.find(id)?.parent === s.id) owed.add(id)
+    const helpers = helpersOwed(s.id, this.all, owed)
+    const agents = this.live.get(s.id)?.agents() ?? 0
+    return helpers || agents ? { helpers, agents } : null
+  }
+
+  /** Send the session again when what it waits for changed. */
+  private rehold(id: string): void {
+    const s = this.all.find((x) => x.id === id)
+    if (s && JSON.stringify(this.waitsOn(s)) !== JSON.stringify(s.waitsOn ?? null)) this.changed(s)
   }
 
   list(): Session[] {
@@ -644,7 +716,8 @@ export class Sessions {
     // A little scrollback, so an exit keeps the lines above the last screen (see exitLines).
     const term = new headless.Terminal({ cols, rows, scrollback: 100, allowProposedApi: true })
     const sig: Signals = { state: null, pending: false, osc: null, prompt: false, children: 0, started: !!s.agentId }
-    const live: Live = { pty: p, buffer: '', listeners: new Set(), term, since: Date.now(), sig, children: new Set(), ...this.followTasks(s) }
+    const since = Date.now()
+    const live: Live = { pty: p, buffer: '', listeners: new Set(), term, since, sig, children: new Set(), ...this.followTasks(s, since) }
     this.live.set(s.id, live)
     // agy says through OSC 9 that a tool waits for confirmation or that its turn is over.
     const cli = this.cli(s)
@@ -676,9 +749,10 @@ export class Sessions {
         s.running = false
         s.archiveAfterTurn = stepArchive(s.archiveAfterTurn ?? null, { k: 'gone' })
         if (!ours) s.exit = { code: signal ? null : exitCode, signal: signal || null, at: new Date().toISOString(), afterMs: Date.now() - live.since, lines }
-        this.changed(s)
-        // A helper that failed: its lead hears it now instead of waiting for a report that never comes.
+        // A helper that failed: its lead hears it now instead of waiting for a report that never comes. Queued
+        // before the update, so its lead never looks done in between.
         if (!ours && s.parent && failedExit(s.exit)) this.queueNote(s, exitNote(s, s.exit), 'exit')
+        this.changed(s)
         if (s.parent) void this.pump(s.parent)
       }
       if (ours) return done([])
@@ -727,12 +801,35 @@ export class Sessions {
    * history but Claude Code writes it in batches; the hook file has each call as it happens. History first, so
    * a new plan replaces an old one in order.
    */
-  private followTasks(s: Session): Pick<Live, 'unfollow' | 'readTasks' | 'calls'> {
+  private followTasks(s: Session, since: number): Pick<Live, 'unfollow' | 'readTasks' | 'calls' | 'agents'> {
     const cli = this.cli(s)
     const tasks = new TaskList()
+    // Background agents this process started that have not reported back. Older ones died with an earlier process.
+    const bg = new Background()
+    let agents = 0
+    const countAgents = (reported: boolean): void => {
+      const n = agentsIn(bg.list(), since)
+      if (n === agents) return
+      const apply = (): void => {
+        const now = agentsIn(bg.list(), since)
+        if (now === agents) return
+        agents = now
+        this.rehold(s.id)
+      }
+      // One stopped with TaskStop, or one whose own transcript says it finished, is done at once.
+      if (n > agents || !reported) return apply()
+      const t = setTimeout(() => {
+        this.timers.delete(t)
+        apply()
+      }, this.opts.agentGraceMs ?? AGENT_GRACE_MS)
+      this.timers.add(t)
+    }
     // Tool calls without a result: a permission prompt is about one of them.
     const calls = new Map<string, TranscriptItem>()
     const track = (items: TranscriptItem[]): void => {
+      const reported = bg.reported
+      bg.add(items)
+      countAgents(bg.reported > reported)
       let tool = false
       const active = latestActivity(items, s.activeAt)
       if (active !== (s.activeAt ?? null)) {
@@ -820,7 +917,8 @@ export class Sessions {
         stop()
       },
       readTasks,
-      calls: () => [...calls.values()]
+      calls: () => [...calls.values()],
+      agents: () => agents
     }
   }
 
@@ -978,8 +1076,9 @@ export class Sessions {
     const message = e.message.trim() || 'unknown error'
     if (s.startError?.message === message) return
     s.startError = { at: new Date().toISOString(), message }
-    this.changed(s)
+    // The note first, so its lead never looks done in between.
     this.queueNote(s, startErrorNote(s, message), 'exit')
+    this.changed(s)
   }
 
   /** A queued helper's process, now (the queue's turn, or "start now" in the crew view). */
@@ -1011,11 +1110,15 @@ export class Sessions {
     const id = randomUUID().slice(0, 8)
     s.asking = { id, question: q, gate: g, at: new Date().toISOString(), answer: null }
     this.askPolls.set(s.id, Date.now())
+    // The question is on its way to the lead: the lead does not look done in between.
+    this.owing.add(s.id)
     this.changed(s)
     const asking = s.asking
     void (g ? this.standing(s, g).catch(() => null) : Promise.resolve(null)).then((standing) => {
+      this.owing.delete(s.id)
       // Answered or withdrawn while the config was read: no note.
       if (s.asking === asking) this.queueNote(s, askNote(s, q, g, standing), 'ask')
+      else this.rehold(s.parent!)
     })
     return id
   }
@@ -1471,6 +1574,7 @@ export class Sessions {
     } finally {
       await writeFile(REGISTRY, JSON.stringify(this.all, null, 2))
       this.emit({ type: 'removed', id: s.id })
+      if (s.parent) this.rehold(s.parent)
     }
   }
 

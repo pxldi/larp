@@ -68,32 +68,52 @@ export function stoppedTask(args: Record<string, unknown>, text: string): string
  * is done too: its notification can wait a long time (the main thread sits at a permission prompt).
  */
 export function background(items: TranscriptItem[], now = Date.now()): { tool: Tool; at: number }[] {
-  const calls = new Map<string, Tool>()
-  const open = new Map<string, { tool: Tool; at: number }>()
-  const finished = new Set<string>()
-  for (const it of items) {
-    if (it.k === 'agent') {
-      if (it.finished) finished.add(it.toolUseId)
-      else finished.delete(it.toolUseId)
-    } else if (it.k === 'tool') calls.set(it.id, it)
-    else if (it.k === 'result') {
-      const t = calls.get(it.id)
-      if (!t) continue
-      if (t.tool === 'TaskStop') {
-        // A stopped task gets no notification. The id is in the call (task_id, shell_id before) and in the result.
-        const id = stoppedTask(t.args, it.text)
-        if (id) open.delete(id)
-        continue
+  const b = new Background()
+  b.add(items)
+  return b.list(now)
+}
+
+/** background() fed a transcript as it grows (the daemon follows every running session's transcript). */
+export class Background {
+  /** Calls without a result yet. */
+  private calls = new Map<string, Tool>()
+  private open = new Map<string, { tool: Tool; at: number }>()
+  private finished = new Set<string>()
+  /** How many tasks a notification closed so far (a report can start a turn; a TaskStop cannot). */
+  reported = 0
+
+  add(items: TranscriptItem[]): void {
+    const { calls, open, finished } = this
+    for (const it of items) {
+      if (it.k === 'agent') {
+        if (it.finished) finished.add(it.toolUseId)
+        else finished.delete(it.toolUseId)
+      } else if (it.k === 'tool') calls.set(it.id, it)
+      else if (it.k === 'result') {
+        const t = calls.get(it.id)
+        if (!t) continue
+        calls.delete(it.id)
+        if (t.tool === 'TaskStop') {
+          // A stopped task gets no notification. The id is in the call (task_id, shell_id before) and in the result.
+          const id = stoppedTask(t.args, it.text)
+          if (id) open.delete(id)
+          continue
+        }
+        const task = backgroundId(it, t.tool)
+        if (task) open.set(task, { tool: t, at: Date.parse(t.at) })
+      } else if (it.k === 'user' && it.text.includes('<task-notification>')) {
+        const task = it.text.match(/<task-id>([^<]+)<\/task-id>/)?.[1]
+        const use = it.text.match(/<tool-use-id>([^<]+)<\/tool-use-id>/)?.[1]
+        const before = open.size
+        if (task) open.delete(task)
+        if (use) for (const [k, b] of open) if (b.tool.id === use) open.delete(k)
+        this.reported += before - open.size
       }
-      const task = backgroundId(it, t.tool)
-      if (task) open.set(task, { tool: t, at: Date.parse(t.at) })
-    } else if (it.k === 'user' && it.text.includes('<task-notification>')) {
-      const task = it.text.match(/<task-id>([^<]+)<\/task-id>/)?.[1]
-      const use = it.text.match(/<tool-use-id>([^<]+)<\/tool-use-id>/)?.[1]
-      if (task) open.delete(task)
-      if (use) for (const [k, b] of open) if (b.tool.id === use) open.delete(k)
     }
   }
-  // Nothing runs for days in the background; older ones died with an earlier run of the session.
-  return [...open.values()].filter((b) => !finished.has(b.tool.id) && now - b.at < 12 * 3_600_000)
+
+  list(now = Date.now()): { tool: Tool; at: number }[] {
+    // Nothing runs for days in the background; older ones died with an earlier run of the session.
+    return [...this.open.values()].filter((b) => !this.finished.has(b.tool.id) && now - b.at < 12 * 3_600_000)
+  }
 }

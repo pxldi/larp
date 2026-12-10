@@ -78,7 +78,7 @@ import { type TicketInfo, TicketContext } from '@/lib/tickets'
 import { isTicketKey } from '../../../shared/keys.mts'
 import { toolName } from '../../../shared/tracker-name.mts'
 import { addTicketContext } from '@/lib/ticketctx'
-import { base, COLOR, type Group, groupOf, LABEL, stepOf } from '@/lib/session'
+import { base, COLOR, type Group, groupOf, labelOf, stepOf } from '@/lib/session'
 import { drop as dropTerm, retheme } from '@/lib/terms'
 import { APP_NAME } from '../../../shared/brand.mts'
 
@@ -118,7 +118,7 @@ function subline(s: Session): { text: string; recap?: boolean; progress?: string
 }
 /** The "New session" item: dragged onto a pane it opens the quick start there (L.dropNew). */
 const NEW = '@new'
-const RANK: Record<Group, number> = { attention: 0, waiting: 1, working: 2, stopped: 3 }
+const RANK: Record<Group, number> = { attention: 0, waiting: 1, held: 2, working: 3, stopped: 4 }
 
 /** The sidebar's width when open; the user drags its right edge between MIN and MAX. */
 const SIDE = { default: 232, min: 200, max: 480, rail: 40 }
@@ -791,7 +791,7 @@ export function App() {
     const account = accountName(s, accounts)
     const orchestrator = s.kind === 'orchestrator'
     // The row shows only the title; the rest of what used to fill it is one hover away.
-    const meta = [depth > 0 && branch ? branch : base(s.dir), s.queued ? 'queued' : LABEL[g], orchestrator ? 'orchestrator' : null, AGENT_NAMES[agentOf(s)], account].filter(Boolean).join(' · ')
+    const meta = [depth > 0 && branch ? branch : base(s.dir), s.queued ? 'queued' : labelOf(s), orchestrator ? 'orchestrator' : null, AGENT_NAMES[agentOf(s)], account].filter(Boolean).join(' · ')
     const tooltip = (
       <div className="flex w-max max-w-[340px] flex-col gap-1 py-0.5 text-left text-[12px] leading-[1.4] text-wrap">
         <span className="break-words">{[s.key ?? s.name, name].filter(Boolean).join(' ')}</span>

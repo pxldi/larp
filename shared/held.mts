@@ -1,0 +1,76 @@
+// A session whose turn ended while work it started goes on (its helpers, its background agents) seen from outside the
+// session: sidebar, tabs, office, `larp ls`, the MCP tools and the desktop notification. The daemon counts what
+// will come back to the session (Session.waitsOn); every view reads it through these. Free of the chat code, so
+// the daemon and the main process can load it.
+import type { Session, WaitsOn } from './protocol.ts'
+
+const isAgent = (tool: string): boolean => tool === 'Agent' || tool === 'Task'
+
+type Held = Pick<Session, 'running' | 'status' | 'ask' | 'asking' | 'waitsOn'>
+
+/**
+ * What the session waits for after its turn ended, or null when that is the user. Something on its screen that
+ * needs the user (a permission, a question, a plan to approve) or a gate waiting for a go wins over the wait.
+ */
+export function waitsOn(s: Held): WaitsOn | null {
+  const w = s.waitsOn
+  if (!w || !s.running || s.status !== 'waiting' || s.ask) return null
+  if (s.asking?.gate && s.asking.answer == null) return null
+  return w.helpers + w.agents > 0 ? w : null
+}
+
+/** "waiting on 2 helpers", "waiting on 1 agent", "waiting on 1 helper and 2 agents". */
+export function waitsOnText(w: WaitsOn): string {
+  const n = (k: number, one: string): string => `${k} ${one}${k === 1 ? '' : 's'}`
+  const parts = [w.helpers ? n(w.helpers, 'helper') : '', w.agents ? n(w.agents, 'agent') : ''].filter(Boolean)
+  return `waiting on ${parts.join(' and ')}`
+}
+
+/** How a session's state reads from outside: `held` is a turn that ended while its helpers or agents work on. */
+export type Turn = 'attention' | 'waiting' | 'held' | 'working' | 'stopped'
+
+export function turnOf(s: Held): Turn {
+  if (!s.running) return 'stopped'
+  // A prompt on screen counts too: a hook can write "working" after the one that said it needs me.
+  if (s.status === 'attention' || s.ask) return 'attention'
+  // A helper stopped at a gate waits for a go, which the user may give on its gate card.
+  if (s.asking?.gate && s.asking.answer == null) return 'attention'
+  if (s.status === 'working') return 'working'
+  return waitsOn(s) ? 'held' : 'waiting'
+}
+
+/**
+ * Which desktop notification a session update earns: "needs you", "your turn" or none. A turn that ends while
+ * helpers or agents work on earns none; "your turn" comes once the last of them has reported back and Claude is
+ * done with that, or at once when they were stopped.
+ */
+export function ringFor(prev: Held | undefined, s: Held): 'attention' | 'waiting' | null {
+  if (!s.running) return null
+  if (prev?.status === s.status) return s.status === 'waiting' && prev.running && turnOf(prev) === 'held' && turnOf(s) === 'waiting' ? 'waiting' : null
+  if (s.status === 'attention') return 'attention'
+  return s.status === 'waiting' && turnOf(s) !== 'held' ? 'waiting' : null
+}
+
+type Helper = Pick<Session, 'id' | 'parent' | 'archived' | 'queued' | 'startError' | 'running' | 'status' | 'ask' | 'asking' | 'waitsOn'>
+
+/**
+ * How many of a lead's helpers will come back to it on their own. One at work or waiting for the user does, and
+ * so does one whose report is on its way (`owed`: the daemon has it queued, is reading it or typed it in and the
+ * lead has not started on it yet), or one that itself waits for its agents. One that asked the lead waits for the
+ * lead. A queued helper starts only once its lead verifies or archives one (holdsSlot), so it counts only while
+ * another one is still at work: alone it would hold the lead's "your turn" for good.
+ */
+export function helpersOwed(leadId: string, all: Helper[], owed: ReadonlySet<string> = new Set()): number {
+  const mine = all.filter((c) => c.parent === leadId && !c.archived)
+  const active = mine.filter(
+    (c) =>
+      owed.has(c.id) ||
+      (!c.queued && c.running && (c.status !== 'waiting' || !!c.ask || !!waitsOn(c)) && !(c.asking && c.asking.answer == null))
+  )
+  if (!active.length) return 0
+  return active.length + mine.filter((c) => c.queued && !c.startError && !owed.has(c.id)).length
+}
+
+/** Background agents among background() tasks, counting only those started at `since` or later (this process). */
+export const agentsIn = (open: { tool: { tool: string }; at: number }[], since = 0): number =>
+  open.filter((b) => isAgent(b.tool.tool) && b.at >= since).length

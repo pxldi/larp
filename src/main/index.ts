@@ -20,6 +20,7 @@ import { dirname, extname, isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type WebSocket from 'ws'
 import type { AppInfo, Boot, NotifyPrefs, ThemeMode, WindowPrefs, WindowState } from '../../shared/app'
+import { ringFor } from '../../shared/held.mts'
 import { notifyPrefs, setNotifyPrefs } from './notify-prefs'
 import type { AccountChoice, AgentInfo, DaemonConfig, Session, StartRequest } from '../../shared/protocol'
 import { type AccountUsage, DEFAULT_ACCOUNTS } from '../../shared/accounts.mts'
@@ -116,16 +117,19 @@ const send = (channel: string, ...args: unknown[]): void => {
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args)
 }
 
-/** Tell me when a session needs me and I'm not looking at the app. */
+/**
+ * Tell me when a session needs me and I'm not looking at the app. A turn that ended while its helpers or
+ * background agents work on is no "your turn" yet (see ringFor).
+ */
 function notify(prev: Session | undefined, s: Session): void {
-  if (!s.running || prev?.status === s.status || win?.isFocused() || !Notification.isSupported()) return
-  if (s.status !== 'attention' && s.status !== 'waiting') return
-  if (!notifyPrefs()[s.status]) return
+  const kind = ringFor(prev, s)
+  if (!kind || win?.isFocused() || !Notification.isSupported()) return
+  if (!notifyPrefs()[kind]) return
   const n = new Notification({
     silent: !notifyPrefs().sound,
-    title: `${s.key ?? s.name} · ${s.status === 'attention' ? 'needs you' : 'your turn'}`,
+    title: `${s.key ?? s.name} · ${kind === 'attention' ? 'needs you' : 'your turn'}`,
     body:
-      (s.status === 'attention' && s.ask
+      (kind === 'attention' && s.ask
         ? [s.ask.title, s.ask.question, s.ask.detail].filter(Boolean).join('\n')
         : s.last?.text) || s.dir.replace(homedir(), '~'),
     icon: join(__dirname, '../../build/larp.png')

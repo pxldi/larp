@@ -309,6 +309,8 @@
 .o-desk[data-pose='sleepy'] .o-sleepy,
 .o-desk[data-pose='turn'] .o-turn,
 .o-desk[data-pose='turn'] .o-rest,
+.o-desk[data-pose='wait'] .o-rest,
+.o-desk[data-pose='wait'] .o-think,
 .o-desk[data-pose='read'] .o-paper,
 .o-desk[data-pose='command'] .o-term,
 .o-desk[data-pose='web'] .o-net,
@@ -473,6 +475,14 @@
 }
 .o-dot:nth-child(3) {
   animation-delay: 0.4s;
+}
+/* Waiting on its helpers or agents: the same thinking dots, muted and at half the pace, so it reads as calm and
+   apart from a blob that thinks itself. */
+.o-desk[data-pose='wait'] .o-think {
+  opacity: 0.55;
+}
+.o-desk[data-pose='wait'] .o-dot {
+  animation-duration: 2.8s;
 }
 .o-z {
   animation: o-z 3s ease-in infinite;

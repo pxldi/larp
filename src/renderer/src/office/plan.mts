@@ -9,9 +9,10 @@ import { currentTurn } from '../../../../shared/chat.mts'
  * type: edits and writes. read: reads and searches. web: fetches and browses. command: watches a command run.
  * think: between tools. hand: waits for the user (permission, question). ask: waits for its lead's answer.
  * turn: done with its turn, waiting for the user. sleepy: started, nothing asked yet. gone: stopped.
- * queued: a helper that has not started yet.
+ * queued: a helper that has not started yet. wait: done with its turn, waiting for its helpers or background
+ * agents to come back (sits back, thinking dots, hands off the keys).
  */
-export type Pose = 'type' | 'read' | 'web' | 'command' | 'think' | 'hand' | 'ask' | 'turn' | 'sleepy' | 'gone' | 'queued'
+export type Pose = 'type' | 'read' | 'web' | 'command' | 'think' | 'hand' | 'ask' | 'turn' | 'wait' | 'sleepy' | 'gone' | 'queued'
 
 type Tool = Extract<TranscriptItem, { k: 'tool' }>
 
@@ -47,6 +48,7 @@ export function poseOf(s: Session, group: Group, tool: string | null): Pose {
   if (s.asking && s.asking.answer == null) return 'ask'
   // A session that finished a turn waits for the user, awake; one never asked anything dozes.
   if (group === 'waiting') return s.status === 'new' ? 'sleepy' : 'turn'
+  if (group === 'held') return 'wait'
   return poseOfTool(tool)
 }
 
@@ -104,6 +106,7 @@ export const POSE_WORDS: Record<Pose, string> = {
   hand: 'Needs you',
   ask: 'Asking its lead',
   turn: 'Your turn',
+  wait: 'Waiting on its helpers or agents',
   sleepy: 'Idle',
   gone: 'Gone home',
   queued: 'Waits for a free desk'

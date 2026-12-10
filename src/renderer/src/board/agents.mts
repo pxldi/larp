@@ -2,15 +2,16 @@
 // tests can load it.
 import type { Session as AgentSession } from '../../../../shared/protocol.ts'
 import type { Group } from '../lib/status.mts'
+import { waitsOn } from '../../../../shared/held.mts'
 
 export function agentGroup(s: AgentSession): Group {
   if (!s.running) return 'stopped'
   if (s.status === 'attention') return 'attention'
   if (s.status === 'working') return 'working'
-  return 'waiting'
+  return waitsOn(s) ? 'held' : 'waiting'
 }
 
-const RANK: Record<Group, number> = { attention: 0, waiting: 1, working: 2, stopped: 3 }
+const RANK: Record<Group, number> = { attention: 0, waiting: 1, held: 2, working: 3, stopped: 4 }
 
 /** The most urgent session first. */
 export function byUrgency(a: AgentSession, b: AgentSession): number {
