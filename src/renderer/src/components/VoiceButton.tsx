@@ -56,6 +56,8 @@ export function VoiceButton({
   const [words, setWords] = useState("");
   const [error, setError] = useState<string | null>(null);
   const phaseRef = useRef<Phase>("off");
+  // The click that ends the press which started the recording is not a second toggle.
+  const pressed = useRef(false);
   // finish() runs from screen and key listeners made earlier: they must reach the composer as it is now.
   const textRef = useRef(onText);
   textRef.current = onText;
@@ -182,8 +184,9 @@ export function VoiceButton({
       {(on || error) && (
         <div
           className={[
-            "pointer-events-none absolute right-0 bottom-full mb-2 max-w-[420px] truncate rounded-lg border px-2.5 py-1 text-[12px] shadow-[var(--shadow-lift)]",
-            error ? "border-destructive/50 bg-surface text-fg-2" : "border-line bg-surface text-fg-2",
+            "pointer-events-none absolute right-0 bottom-full mb-2 max-w-[420px] rounded-lg border px-2.5 py-1 text-[12px] shadow-[var(--shadow-lift)]",
+            // An error is read whole; the words so far show their end on one line.
+            error ? "w-max border-destructive/50 bg-surface text-fg-2" : "truncate border-line bg-surface text-fg-2",
           ].join(" ")}
           style={{ direction: words && !error ? "rtl" : undefined }}
         >
@@ -193,7 +196,18 @@ export function VoiceButton({
       )}
       <Hint label={label}>
         <button
-          onClick={() => (on ? void finish(true) : phase === "off" && !reason && void begin())}
+          // Recording starts on the press, about 0.1 s before a click: words said at once are in.
+          onPointerDown={(e) => {
+            pressed.current = false;
+            if (e.button !== 0 || phase !== "off" || reason || disabled) return;
+            pressed.current = true;
+            void begin();
+          }}
+          onClick={() => {
+            if (pressed.current) pressed.current = false;
+            else if (on) void finish(true);
+            else if (phase === "off" && !reason) void begin();
+          }}
           disabled={(disabled && !on) || phase === "finishing"}
           // Not `disabled`: a disabled button gets no pointer events, so the tooltip with the reason would not show.
           aria-disabled={!!reason || undefined}

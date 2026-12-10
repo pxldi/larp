@@ -1,0 +1,10 @@
+
+
+
+               Voice input is failing repeatedly and has been paused. Check your microphone and try again in a moment.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Try "how does <filepath> work?"
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Opus 5 (medium) │ demo
+  demo-project
+  ⏵⏵ auto mode on (shift+tab to cycle)

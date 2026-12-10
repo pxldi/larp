@@ -1,13 +1,79 @@
 {
-  "idle": { "box": true, "state": null, "note": "^◐ medium · /effort$", "words": null, "problem": null },
-  "first-space": { "box": true, "state": null, "words": null, "problem": null },
-  "listening-meter": { "box": true, "state": "listening", "words": "^$", "note": null },
-  "listening-words": { "box": true, "state": "listening", "words": "^Bitte prüfe die Datei \\S" },
-  "released-listening": { "box": true, "state": "listening", "words": "^Bitte prüfe .* Test .*\\.$" },
-  "transcribing": { "box": true, "state": "transcribing", "words": "^Bitte prüfe .*\\.$" },
-  "words-in": { "box": true, "state": null, "note": null, "problem": null, "prompt": "^Bitte prüfe .*\\.$" },
-  "no-audio": { "box": true, "state": null, "note": "^No audio detected from microphone\\.", "problem": "^No audio detected from microphone\\." },
-  "long-more": { "box": true, "state": "listening", "words": "\\.$", "prompt": "^…$" },
-  "no-mic": { "box": true, "state": null, "note": "^Voice input is failing repeatedly", "problem": "^Voice input is failing repeatedly" },
-  "typed": { "box": true, "state": null, "problem": null, "prompt": "^Bitte prüfe die Datei über den Größenfehler undx$" }
+  "idle": {
+    "box": true,
+    "state": null,
+    "note": "^◐ medium · /effort$",
+    "words": null,
+    "problem": null
+  },
+  "first-space": {
+    "box": true,
+    "state": null,
+    "words": null,
+    "problem": null
+  },
+  "listening-meter": {
+    "box": true,
+    "state": "listening",
+    "words": "^$",
+    "note": null
+  },
+  "listening-words": {
+    "box": true,
+    "state": "listening",
+    "words": "^Bitte prüfe die Datei \\S"
+  },
+  "released-listening": {
+    "box": true,
+    "state": "listening",
+    "words": "^Bitte prüfe .* Test .*\\.$"
+  },
+  "transcribing": {
+    "box": true,
+    "state": "transcribing",
+    "words": "^Bitte prüfe .*\\.$"
+  },
+  "words-in": {
+    "box": true,
+    "state": null,
+    "note": null,
+    "problem": null,
+    "prompt": "^Bitte prüfe .*\\.$"
+  },
+  "no-audio": {
+    "box": true,
+    "state": null,
+    "note": "^No audio detected from microphone\\.",
+    "problem": "^No audio detected from microphone\\."
+  },
+  "long-more": {
+    "box": true,
+    "state": "listening",
+    "words": "\\.$",
+    "prompt": "^…$"
+  },
+  "no-mic": {
+    "box": true,
+    "state": null,
+    "note": "^Voice input is failing repeatedly",
+    "problem": "^Voice input is failing repeatedly"
+  },
+  "typed": {
+    "box": true,
+    "state": null,
+    "problem": null,
+    "prompt": "^Bitte prüfe die Datei über den Größenfehler undx$"
+  },
+  "no-mic-early": {
+    "box": true,
+    "state": null,
+    "note": "^◐ medium · /effort$",
+    "problem": "^No microphone: "
+  },
+  "no-mic-redrawn": {
+    "box": true,
+    "state": null,
+    "note": "^Voice input is failing repeatedly",
+    "problem": "^Voice input is failing repeatedly"
+  }
 }

@@ -149,7 +149,8 @@ test('fileHas: markers across a 1 MB piece boundary', async () => {
 
 test('voiceLogin: only a claude.ai login can dictate; the rest of the status is not looked at', async () => {
   const fake = join(tmp, 'fake-claude')
-  writeFileSync(fake, `#!/bin/sh\ncat "$FAKE_STATUS"\n`)
+  // Signed out, 2.1.341 prints the status and exits 1.
+  writeFileSync(fake, `#!/bin/sh\ncat "$FAKE_STATUS"\ngrep -q '"loggedIn":false' "$FAKE_STATUS" && exit 1\nexit 0\n`)
   chmodSync(fake, 0o755)
   const status = join(tmp, 'status.json')
   const env = { PATH: process.env.PATH, FAKE_STATUS: status }
@@ -179,6 +180,7 @@ class FakeClaude implements Term {
   last = 0
   ctrlG = 0
   spaces = 0
+  redraws = 0
   extra: string[] = []
   private words: string
   private timer: NodeJS.Timeout
@@ -208,6 +210,9 @@ class FakeClaude implements Term {
       writeFileSync(file, this.prompt)
       execFileSync(editorPath(ed), [file], { env: { ...process.env, ...voiceEnv('d', {}, ed) } })
       this.prompt = readFileSync(file, 'utf8')
+    } else if (d === '\x0c') {
+      this.redraws++
+      this.extra = []
     } else throw new Error(`unexpected ${JSON.stringify(d)}`)
   }
 
@@ -274,6 +279,9 @@ test('no microphone: Space stops as soon as ALSA says so', async () => {
   await sleep(150)
   assert.equal(d.on, false)
   assert.ok(t.spaces <= was + 1)
+  // Then Claude Code draws the box again over ALSA's lines.
+  await sleep(1600)
+  assert.equal(t.redraws, 1)
   t.stop()
 })
 

@@ -27,6 +27,7 @@ const KEEP_MS = 6000
 /** After the last Space: until "listening…" and "Transcribing…" are gone (seen: 0.4 to 0.7 s). Stop and grab stay under the app's 10 s request timeout. */
 const SETTLE_MS = 5000
 const GRAB_MS = 3000
+const REDRAW_MS = 1500
 
 export const editorPath = (state = STATE): string => join(state, 'voice-editor.sh')
 
@@ -95,8 +96,9 @@ export async function fileHas(file: string, words: string[]): Promise<boolean> {
   return false
 }
 
-const run = (cmd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> =>
-  new Promise((ok, fail) => execFile(cmd, args, { env, timeout: 10_000 }, (e, out) => (e ? fail(e) : ok(out))))
+/** Its output; with `anyExit`, also when it exits non-zero (`claude auth status` exits 1 when signed out). */
+const run = (cmd: string, args: string[], env?: NodeJS.ProcessEnv, anyExit = false): Promise<string> =>
+  new Promise((ok, fail) => execFile(cmd, args, { env, timeout: 10_000 }, (e, out) => (e && !(anyExit && out) ? fail(e) : ok(out))))
 
 const probes = new Map<string, Promise<boolean>>()
 /** The markers in the executable, looked up once per file (path, size and time: an update gets a new look). */
@@ -120,7 +122,7 @@ export async function cliHasVoice(claude: string): Promise<boolean> {
 export async function voiceLogin(claude: string, env: NodeJS.ProcessEnv): Promise<string | null> {
   let j: { loggedIn?: unknown; authMethod?: unknown }
   try {
-    j = JSON.parse(await run(claude, ['auth', 'status', '--json'], env)) as typeof j
+    j = JSON.parse(await run(claude, ['auth', 'status', '--json'], env, true)) as typeof j
   } catch {
     return null
   }
@@ -234,8 +236,14 @@ export class Dictation {
     // Claude Code cannot record (no microphone, paused): further Spaces would go in as typed spaces.
     const lines = this.term.screen()
     const problem = voiceProblem(lines)
-    if (problem && problem !== this.stale && !readVoice(lines).state) this.release()
-    else if (this.atPrompt()) this.term.write(' ')
+    if (problem && problem !== this.stale && !readVoice(lines).state) {
+      this.release()
+      // ALSA's lines stay in the terminal view over the prompt box until Claude Code draws it again (Ctrl+L),
+      // after its own message ("Voice input is failing repeatedly …", about a second later).
+      setTimeout(() => {
+        if (!this.repeat && this.atPrompt()) this.term.write('\x0c')
+      }, REDRAW_MS)
+    } else if (this.atPrompt()) this.term.write(' ')
     else this.release()
   }
 
