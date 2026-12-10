@@ -1537,7 +1537,7 @@ export class Sessions {
    * Dictation from the chat view: `start` holds Space in Claude Code's voice mode, `stop` lets go and returns
    * the words (taken out of Claude Code's prompt box), `cancel` lets go and drops them.
    */
-  async voice(s: Session, action: 'start' | 'stop' | 'cancel'): Promise<{ text: string | null }> {
+  async voice(s: Session, action: 'start' | 'keep' | 'stop' | 'cancel'): Promise<{ text: string | null }> {
     const live = this.live.get(s.id)
     if (!live) throw new Error('session is not running')
     if (this.cli(s).kind !== 'claude') throw new Error('dictation needs a Claude Code session')
@@ -1545,10 +1545,15 @@ export class Sessions {
     if (action === 'start') {
       if (!d) {
         const b = live.term.buffer
-        d = new Dictation(s.id, {
-          write: (x) => live.pty.write(x),
-          screen: () => Array.from({ length: live.term.rows }, (_, y) => b.active.getLine(b.active.viewportY + y)?.translateToString(true) ?? '')
-        })
+        const made: Dictation = new Dictation(
+          s.id,
+          {
+            write: (x) => live.pty.write(x),
+            screen: () => Array.from({ length: live.term.rows }, (_, y) => b.active.getLine(b.active.viewportY + y)?.translateToString(true) ?? '')
+          },
+          () => this.dictations.get(s.id) === made && this.dictations.delete(s.id)
+        )
+        d = made
         this.dictations.set(s.id, d)
       }
       try {
@@ -1560,6 +1565,10 @@ export class Sessions {
       return { text: null }
     }
     if (!d) return { text: null }
+    if (action === 'keep') {
+      d.keep()
+      return { text: null }
+    }
     try {
       const text = await d.finish()
       return { text: action === 'stop' ? text : null }
@@ -1574,7 +1583,7 @@ export class Sessions {
     if (!live) throw new Error('session is not running')
     // A process that just came up drops what is typed into it (seen with agy right after a resume). While the
     // user dictates, the Enter would send the words so far along with this.
-    const wait = this.dictations.has(s.id) ? 500 : live.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()
+    const wait = this.dictations.get(s.id)?.busy ? 500 : live.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()
     if (wait > 0) {
       const t = setTimeout(() => {
         this.timers.delete(t)

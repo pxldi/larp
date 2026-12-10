@@ -20,6 +20,8 @@ export const VOICE_SETTINGS = { enabled: true, mode: 'hold', autoSubmit: false }
 const REPEAT_MS = 50
 /** A button left on. Claude Code's documented 10 minute stop did not come in hold mode (2.1.341 kept recording 10:40). */
 const CAP_MS = 15 * 60_000
+/** The app says `keep` every 2 s while the button is on; without it (window closed, reloaded) the daemon lets go. */
+const KEEP_MS = 6000
 /** After the last Space: until "listening…" and "Transcribing…" are gone (seen: 0.4 to 0.7 s). Stop and grab stay under the app's 10 s request timeout. */
 const SETTLE_MS = 5000
 const GRAB_MS = 3000
@@ -64,17 +66,28 @@ const sleep = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, 
 export class Dictation {
   private repeat: NodeJS.Timeout | null = null
   private cap: NodeJS.Timeout | null = null
+  private seen = Date.now()
+  private finishing: Promise<string | null> | null = null
+  private done = false
 
   private id: string
   private term: Term
+  /** Called when the app stopped saying `keep`: the words stay in Claude Code's prompt box. */
+  private onLost: () => void
 
-  constructor(id: string, term: Term) {
+  constructor(id: string, term: Term, onLost: () => void) {
     this.id = id
     this.term = term
+    this.onLost = onLost
   }
 
   get on(): boolean {
     return !!this.repeat
+  }
+
+  /** Holding Space or reading the words: Enter typed now would send them. */
+  get busy(): boolean {
+    return !!this.repeat || (!!this.finishing && !this.done)
   }
 
   /** Claude Code's prompt box is up and no dialog: anywhere else Space would answer something. */
@@ -86,10 +99,23 @@ export class Dictation {
   /** Hold Space. Refused unless Claude Code is at its prompt; let go at once when a dialog comes up. */
   start(): void {
     if (this.repeat) return
+    if (this.finishing) throw new Error('the last dictation is still being read')
     if (!this.atPrompt()) throw new Error('Claude Code is not at its prompt')
+    this.seen = Date.now()
     this.term.write(' ')
-    this.repeat = setInterval(() => (this.atPrompt() ? this.term.write(' ') : this.release()), REPEAT_MS)
+    this.repeat = setInterval(() => {
+      if (Date.now() - this.seen > KEEP_MS) {
+        this.release()
+        this.onLost()
+      } else if (this.atPrompt()) this.term.write(' ')
+      else this.release()
+    }, REPEAT_MS)
     this.cap = setTimeout(() => this.release(), CAP_MS)
+  }
+
+  /** The app still has the button on. */
+  keep(): void {
+    this.seen = Date.now()
   }
 
   /** Let go of Space. */
@@ -99,8 +125,13 @@ export class Dictation {
     this.repeat = this.cap = null
   }
 
-  /** Let go, wait for the words, take them out of Claude Code's prompt box. Null when they could not be read. */
-  async finish(): Promise<string | null> {
+  /** Let go, wait for the words, take them out of Claude Code's prompt box. Null when they could not be read. A second call gets the same result: two grabs at once would remove each other's flag. */
+  finish(): Promise<string | null> {
+    this.finishing ??= this.settle().finally(() => (this.done = true))
+    return this.finishing
+  }
+
+  private async settle(): Promise<string | null> {
     this.release()
     const end = Date.now() + SETTLE_MS
     let quiet = 0

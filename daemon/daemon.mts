@@ -346,9 +346,9 @@ export async function runDaemon(): Promise<void> {
       }
       if (parts[2] === 'voice' && req.method === 'POST') {
         const b = await body(req)
-        if (b.action !== 'start' && b.action !== 'stop' && b.action !== 'cancel') return send(res, 400, { error: 'action is start, stop or cancel' })
+        if (!['start', 'keep', 'stop', 'cancel'].includes(b.action as string)) return send(res, 400, { error: 'action is start, keep, stop or cancel' })
         try {
-          return send(res, 200, await sessions.voice(s, b.action))
+          return send(res, 200, await sessions.voice(s, b.action as 'start' | 'keep' | 'stop' | 'cancel'))
         } catch (e) {
           return send(res, 409, { error: (e as Error).message })
         }

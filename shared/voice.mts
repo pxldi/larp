@@ -48,6 +48,19 @@ export function readVoice(raw: string[]): VoiceScreen {
   return { box: true, state, note: state ? null : row || null, words }
 }
 
+/**
+ * What Claude Code says about the microphone or voice mode anywhere on screen ("Voice input is failing repeatedly
+ * and has been paused. …", "Voice mode needs a Claude.ai account. …", "No audio detected from microphone. …").
+ * Needed apart from `note`: audio library errors print into the screen and can break the box's rules.
+ */
+export function voiceProblem(raw: string[]): string | null {
+  for (const l of raw) {
+    const m = l.match(/(Voice (?:mode|input) [^─]*|No audio detected[^─]*|Microphone access is denied[^─]*)/)
+    if (m) return m[1].trim()
+  }
+  return null
+}
+
 /** Text into a textarea's value at its cursor (over a selection), a space either side where words would touch. */
 export function insertAt(value: string, start: number, end: number, text: string): { value: string; caret: number } {
   const a = value.slice(0, start)

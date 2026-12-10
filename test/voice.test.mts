@@ -2,7 +2,7 @@
 // the composer at its cursor.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { insertAt, readVoice } from '../shared/voice.mts'
+import { insertAt, readVoice, voiceProblem } from '../shared/voice.mts'
 
 const RULE = '─'.repeat(60)
 const screen = (above: string, box: string[], top = RULE): string[] => [
@@ -61,4 +61,14 @@ test('insertAt: at the cursor, spaces where words would touch', () => {
   assert.deepEqual(insertAt('ab', 1, 1, 'X'), { value: 'a X b', caret: 3 })
   // Over a selection.
   assert.deepEqual(insertAt('alt neu', 0, 3, 'jung'), { value: 'jung neu', caret: 4 })
+})
+
+test('voiceProblem: found also where audio errors broke the box', () => {
+  const lines = [
+    '                 Voice input is failing repeatedly and has been paused. Check your microphone and try again in a moment.',
+    'ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) [error.pcm] Unknown PCM default─────────────',
+    '❯\u00a0Try "fix lint errors"'
+  ]
+  assert.equal(voiceProblem(lines), 'Voice input is failing repeatedly and has been paused. Check your microphone and try again in a moment.')
+  assert.equal(voiceProblem(screen('◐ medium · /effort', ['❯\u00a0Hallo'])), null)
 })

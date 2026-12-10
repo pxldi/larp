@@ -5,7 +5,7 @@ import { Hint } from "@/components/ui/tooltip";
 import { onDraw, screen } from "@/lib/terms";
 import { Loader2, Mic } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { insertAt, readVoice } from "../../../../shared/voice.mts";
+import { insertAt, readVoice, voiceProblem } from "../../../../shared/voice.mts";
 
 type Phase = "off" | "starting" | "listening" | "finishing";
 
@@ -49,15 +49,20 @@ export function VoiceButton({
   // The row above Claude Code's prompt box before recording: anything else there later is about the recording.
   const noteBefore = useRef<string | null>(null);
 
-  /** `why`: Claude Code ended the recording itself and said this. */
-  const finish = async (keep: boolean, why: string | null = null): Promise<void> => {
+  /** `ended`: Claude Code ended the recording itself. */
+  const finish = async (keep: boolean, ended = false): Promise<void> => {
     if (phaseRef.current === "off" || phaseRef.current === "finishing") return;
     set("finishing");
     try {
       const r = await window.larp.voice(id, keep ? "stop" : "cancel");
       if (keep && r.text) textRef.current(r.text);
       if (keep && r.text === null) setError("Could not read the words from Claude Code");
-      else if (keep && !r.text && why) setError(why);
+      else if (ended && !r.text) {
+        // Its reason ("Voice input is failing repeatedly …") comes a moment after the recording ends.
+        const lines = screen(id);
+        const note = readVoice(lines).note;
+        setError(voiceProblem(lines) ?? (note && note !== noteBefore.current ? note : "Claude Code ended the recording without words"));
+      }
     } catch (e) {
       setError((e as Error).message);
     }
@@ -81,8 +86,9 @@ export function VoiceButton({
     // Claude Code may refuse (no microphone, not signed in to claude.ai): it says so on that row.
     window.setTimeout(() => {
       if (phaseRef.current !== "starting") return;
-      const note = readVoice(screen(id)).note;
-      setError(note && note !== before ? note : "Claude Code did not start recording");
+      const lines = screen(id);
+      const note = readVoice(lines).note;
+      setError(voiceProblem(lines) ?? (note && note !== before ? note : "Claude Code did not start recording"));
       void finish(false);
     }, START_MS);
   };
@@ -96,8 +102,7 @@ export function VoiceButton({
       if (v.state === "listening") {
         if (phaseRef.current === "starting") set("listening");
         setWords(v.words ?? "");
-      } else if (phaseRef.current === "listening")
-        void finish(true, v.note && v.note !== noteBefore.current ? v.note : null);
+      } else if (phaseRef.current === "listening") void finish(true, true);
     };
     read();
     return onDraw(id, read);
@@ -116,8 +121,20 @@ export function VoiceButton({
     return () => window.removeEventListener("keydown", esc, true);
   }, [phase]);
 
-  // A session that goes away while recording: the daemon lets go when its process ends.
-  useEffect(() => () => void (phaseRef.current !== "off" && window.larp.voice(id, "cancel").catch(() => {})), [id]);
+  // The daemon lets go of Space when this stops (window closed or reloaded).
+  useEffect(() => {
+    if (phase !== "starting" && phase !== "listening") return;
+    const t = window.setInterval(() => void window.larp.voice(id, "keep").catch(() => {}), 2000);
+    return () => clearInterval(t);
+  }, [id, phase]);
+
+  // The composer goes away while recording (the session closed).
+  useEffect(
+    () => () =>
+      void ((phaseRef.current === "starting" || phaseRef.current === "listening") &&
+        window.larp.voice(id, "cancel").catch(() => {})),
+    [id],
+  );
 
   useEffect(() => {
     if (!error) return;
