@@ -92,6 +92,34 @@ function entry(id: string): Entry {
   return e
 }
 
+type Sel = [number, number] | undefined
+interface RenderInternals {
+  _isPaused?: boolean
+  _needsFullRefresh?: boolean
+  _selectionState?: { start: Sel }
+  handleSelectionChanged?: (start: Sel, end: Sel, columnSelectMode: boolean) => void
+}
+
+/**
+ * xterm redraws its selection layer after every scroll, and the DOM renderer does that by building every row
+ * again, even while the terminal is out of view and its other drawing is paused. A hidden tab's terminal has no
+ * size, so each row also measured each of its glyphs again: 12,500 measurements in 2 s for 8 hidden sessions
+ * printing. With no selection to draw or clear, a paused terminal skips that and draws once it is in view again.
+ * Uses xterm internals; if they change, the terminal works as before.
+ */
+function holdSelectionRedraws(term: Terminal): void {
+  const rs = (term as unknown as { _core?: { _renderService?: RenderInternals } })._core?._renderService
+  const orig = rs?.handleSelectionChanged
+  if (!rs || typeof orig !== 'function' || !('_isPaused' in rs)) return
+  rs.handleSelectionChanged = (start, end, columnSelectMode) => {
+    if (rs._isPaused && !start && !end && !rs._selectionState?.start) {
+      rs._needsFullRefresh = true
+      return
+    }
+    orig.call(rs, start, end, columnSelectMode)
+  }
+}
+
 function fit(e: Entry): void {
   // A host out of layout (a hidden tab's) has no size: fitting to it would shrink the session's screen to 1 row.
   if (dragging || !e.el.parentElement?.offsetWidth) return
@@ -148,6 +176,7 @@ export function mount(id: string, host: HTMLElement, prio = 1): () => void {
   if (!e.opened) {
     e.opened = true
     e.term.open(e.el)
+    holdSelectionRedraws(e.term)
     const uni = new Unicode11Addon()
     e.term.loadAddon(uni)
     e.term.unicode.activeVersion = '11'

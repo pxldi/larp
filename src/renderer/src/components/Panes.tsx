@@ -493,11 +493,12 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
 const KEEP = 8;
 
 /**
- * The terminal host of a hidden tab. Out of layout, xterm's own visibility check pauses its drawing, which it
- * otherwise keeps doing for every line a hidden session prints. The terminal stays in the document (see
- * reprioritize in terms.ts).
+ * A terminal host nobody sees: a hidden tab's, and the chat's own. The host keeps its size, so the session's
+ * screen keeps its size too, and the terminal stays in the document (see reprioritize in terms.ts). Its content
+ * is not drawn, and xterm's own visibility check pauses the terminal's drawing. Out of layout (display: none),
+ * showing the tab laid out the whole terminal again, 15 to 40 ms with the DOM renderer.
  */
-const PARKED: React.CSSProperties = { display: "none" };
+const PARKED: React.CSSProperties = { contentVisibility: "hidden" };
 
 /**
  * How a kept tab hides: it keeps its box and its layout (so its scroll position), but paints nothing. Content
@@ -1243,7 +1244,7 @@ function ChatPane({
         {/* The real Claude Code runs here, invisible; it keeps Remote Control and the rest. The pane's
             Terminal view shows it. */}
         <div className="pointer-events-none absolute inset-0 -z-10 opacity-0">
-          <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={active ? undefined : PARKED} />
+          <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={PARKED} />
         </div>
         {dropping && (
           <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-xl border border-dashed border-brand/70 bg-brand/[0.06] text-[12.5px] text-fg-2">
