@@ -42,7 +42,7 @@ const PHRASES: Record<string, string> = {
   TaskList: 'Checked the task list',
   TaskGet: 'Checked a task',
   TaskOutput: "Read a subagent's output",
-  TaskStop: 'Stopped a subagent',
+  TaskStop: 'Stopped a background task',
   Agent: 'Started a subagent',
   Task: 'Started a subagent',
   SendMessage: 'Sent a message',

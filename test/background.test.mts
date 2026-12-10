@@ -2,7 +2,7 @@
 // the tasks list, and when the "Run in background" button shows.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { background, backgroundId, bgControl, bgTaskInText, BG_DELAY, BG_WAIT } from '../shared/background.mts'
+import { background, backgroundId, bgControl, bgTaskInText, BG_DELAY, BG_WAIT, stoppedTask } from '../shared/background.mts'
 import { chatRows } from '../shared/chat.mts'
 import { parse } from '../daemon/transcript.mts'
 import type { TranscriptItem } from '../shared/protocol.ts'
@@ -72,6 +72,24 @@ test('an agent moved to the background is listed under its agent id and ends wit
   // The card keeps running instead of showing the receipt as the agent's result.
   const row = chatRows(items).rows.find((r) => r.k === 'agents')
   assert.ok(row?.k === 'agents' && row.calls[0].launched && !row.calls[0].result)
+})
+
+test('a task stopped with TaskStop leaves the list; it gets no notification', () => {
+  const run: TranscriptItem = { k: 'tool', id: 'toolu_b', at, name: 'Bash', tool: 'Bash', summary: '', args: { command: 'python3 -m http.server', run_in_background: true } }
+  const started: TranscriptItem[] = [run, { k: 'result', id: 'toolu_b', at, ok: true, text: 'Command running in background with ID: bx1', bg: 'bx1' }]
+  assert.equal(background(started).length, 1)
+  const stopped = 'Successfully stopped task: bx1 (python3 -m http.server)'
+  const stop = (args: Record<string, unknown>, text = stopped): TranscriptItem[] => [
+    { k: 'tool', id: 'toolu_s', at, name: 'TaskStop', tool: 'TaskStop', summary: '', args },
+    { k: 'result', id: 'toolu_s', at, ok: true, text }
+  ]
+  assert.deepEqual(background([...started, ...stop({ task_id: 'bx1' })]), [])
+  // Older Claude Code named the argument shell_id; without either, the result text names the task.
+  assert.deepEqual(background([...started, ...stop({ shell_id: 'bx1' })]), [])
+  assert.deepEqual(background([...started, ...stop({})]), [])
+  // Stopping another task leaves this one running.
+  assert.equal(background([...started, ...stop({ task_id: 'other' }, 'Successfully stopped task: other (x)')]).length, 1)
+  assert.equal(stoppedTask({}, '{"message":"Successfully stopped task: b1elvrux8 (sleep 9)","task_id":"b1elvrux8"}'), 'b1elvrux8')
 })
 
 test('a chat call carries the time it was made', () => {

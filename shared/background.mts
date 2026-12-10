@@ -54,8 +54,16 @@ export function bgControl(o: { tool: string; startedAt: number; shownAt: number;
 
 type Tool = Extract<TranscriptItem, { k: 'tool' }>
 
+/** The task a TaskStop call stopped: from its arguments, or from the result's "Successfully stopped task: X". */
+export function stoppedTask(args: Record<string, unknown>, text: string): string | null {
+  const arg = args.task_id ?? args.shell_id
+  if (typeof arg === 'string' && arg) return arg
+  return text.match(/Successfully stopped task: (\w+)/)?.[1] ?? null
+}
+
 /**
- * Commands and agents Claude left running in the background that have not reported back yet. A notification counts
+ * Commands and agents Claude left running in the background that have not reported back yet or been stopped with
+ * TaskStop. A notification counts
  * whether it started a turn or was handed over in the middle of one. An agent whose own transcript says it finished
  * is done too: its notification can wait a long time (the main thread sits at a permission prompt).
  */
@@ -71,6 +79,12 @@ export function background(items: TranscriptItem[], now = Date.now()): { tool: T
     else if (it.k === 'result') {
       const t = calls.get(it.id)
       if (!t) continue
+      if (t.tool === 'TaskStop') {
+        // A stopped task gets no notification. The id is in the call (task_id, shell_id before) and in the result.
+        const id = stoppedTask(t.args, it.text)
+        if (id) open.delete(id)
+        continue
+      }
       const task = backgroundId(it, t.tool)
       if (task) open.set(task, { tool: t, at: Date.parse(t.at) })
     } else if (it.k === 'user' && it.text.includes('<task-notification>')) {
