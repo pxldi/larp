@@ -406,6 +406,12 @@ export function App() {
     addEventListener('larp:side-show', h)
     return () => removeEventListener('larp:side-show', h)
   }, [])
+  // A tab asked for from inside a view: an agent's own tab, or the session a view belongs to (lib/agents.ts).
+  useEffect(() => {
+    const h = (e: Event): void => show((e as CustomEvent<string>).detail)
+    addEventListener('larp:show-tab', h)
+    return () => removeEventListener('larp:show-tab', h)
+  }, [show])
   // A removed web app takes its tab along; a link of one app that belongs to another shows that app's tab.
   const webApps = useWebApps()
   useWarmApps()
@@ -442,7 +448,7 @@ export function App() {
       // Board, ticket and extension panels join the layout once; after that the layout is mine. Tabs of
       // extensions that are off now leave it.
       setLayout((l) => {
-        let next = L.prune(l, (id) => (L.isSideTab(id) ? L.ownerOf(id) in map : (L.isTool(id) && keepTab(id, ext)) || id in map))
+        let next = L.prune(l, (id) => (L.isOwnedTab(id) ? L.ownerOf(id) in map : (L.isTool(id) && keepTab(id, ext)) || id in map))
         try {
           if (!localStorage.getItem('board-added')) {
             next = L.withBoard(next, enabledPanels(ext).map((p) => extTab(p.id)))

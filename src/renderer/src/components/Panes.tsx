@@ -75,6 +75,8 @@ import {
   isAppTab,
   isTool,
   isSideTab,
+  isAgentTab,
+  parseAgentTab,
   isDraftTab,
   keptTabs,
   ownerOf,
@@ -106,6 +108,10 @@ import { agentOf, AGENT_SHORT, FEATURES } from "../../../../shared/agent-kind.mt
 import { failedExit } from "../../../../shared/exit.mts";
 import { SELF_ARCHIVED_LINE } from "../../../../shared/self-archive.mts";
 import { AgentTag, AgyModelSwitch, useAgents } from "./AgentBits";
+import { AgentView } from "./AgentView";
+import { AgentMark } from "./AgentCard";
+import { useAgents as useSessionAgents } from "@/lib/agents";
+import { agentStatus } from "../../../../shared/agent-view.mts";
 import {
   focus as focusTerm,
   reprioritize,
@@ -657,6 +663,7 @@ const ToolBody = memo(
     const box = useRef<HTMLDivElement>(null);
     const ext = useExtensions().panelOf(tool);
     const sideOwner = isSideTab(tool) ? a.sessions[ownerOf(tool)] : undefined;
+    const agentOwner = isAgentTab(tool) ? a.sessions[ownerOf(tool)] : undefined;
     useLayoutEffect(() => {
       if (active && box.current) wakeIn(box.current);
     }, [active]);
@@ -677,6 +684,12 @@ const ToolBody = memo(
             <PoppedPanel s={sideOwner} ctx={{ sessions: a.sessions, show: a.show, paneTerminal: false }} onPopIn={() => a.popIn(sideOwner.id)} />
           ) : isSideTab(tool) ? (
             <div className="grid h-full place-items-center text-[12.5px] text-fg-3">That session is gone.</div>
+          ) : isAgentTab(tool) ? (
+            agentOwner ? (
+              <AgentView s={agentOwner} agentId={parseAgentTab(tool)?.agentId ?? ""} where="tab" />
+            ) : (
+              <div className="grid h-full place-items-center text-[12.5px] text-fg-3">That session is gone.</div>
+            )
           ) : isBoardTab(tool) ? (
             <BoardPane tracker={trackerOfBoardTab(tool)} />
           ) : tool === TICKET ? (
@@ -1869,6 +1882,26 @@ function TicketDropHint({ pane, s }: { pane: Pane; s: Session | undefined }) {
 }
 
 /** What a tab shows for its id: a session, a board pane, or a Confluence page. */
+/** An agent's own tab: its state, what it is for, and the session it belongs to. */
+function AgentTabFor({ id, paneId, active, tabs, a }: { id: string; paneId: string; active: boolean; tabs: string[]; a: PaneActions }) {
+  const ref = parseAgentTab(id);
+  const owner = ref ? a.sessions[ref.session] : undefined;
+  const info = useSessionAgents(ref?.session ?? "").get(ref?.agentId ?? "");
+  const name = owner ? (owner.key ?? owner.name) : null;
+  return (
+    <Tab
+      id={id}
+      paneId={paneId} active={active} tabs={tabs}
+      a={a}
+      icon={info ? <AgentMark status={agentStatus({}, info, false)} size={12} quiet /> : <Bot size={12} />}
+      label={info?.description || "Agent"}
+      sub={name}
+      title={name ? `Agent · ${name}` : "Agent"}
+      badge={0}
+    />
+  );
+}
+
 const TabFor = memo(function TabFor({
   id,
   paneId,
@@ -1974,6 +2007,8 @@ const TabFor = memo(function TabFor({
       />
     );
   }
+  if (isAgentTab(id))
+    return <AgentTabFor id={id} paneId={paneId} active={active} tabs={tabs} a={a} />;
   if (isSideTab(id)) {
     const owner = a.sessions[ownerOf(id)];
     return (

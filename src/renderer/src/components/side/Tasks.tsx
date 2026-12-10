@@ -13,13 +13,16 @@ import {
   Users,
   X
 } from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Session } from '../../../../../shared/protocol'
-import { agentSteps, type BgItem, bgItems, clock, elapsed, groupBg, type Step, stepsLine } from '../../../../../shared/bg-panel.mts'
+import { type BgItem, bgItems, clock, elapsed, groupBg } from '../../../../../shared/bg-panel.mts'
+import { agentLine, descendants, type AgentInfo, type AgentStatus } from '../../../../../shared/agent-view.mts'
+import { actedJustNow, openAgent, useAgentChildren, useAgents, useZen } from '@/lib/agents'
+import { AgentClock, AgentMark, AgentRow, SwapLine } from '../AgentCard'
 import { groupOf, labelOf } from '@/lib/session'
 import { useTranscript } from '@/lib/transcripts'
 import { Hint } from '@/components/ui/tooltip'
-import { MiniLoader } from '../Activity'
 import { StatusIcon } from '../StatusIcon'
 import { ReaderButton } from './Reader'
 import type { SideState } from '@/lib/sidepanel'
@@ -103,58 +106,6 @@ function Mark({ b }: { b: BgItem }) {
 
 const KindIcon = ({ b, size = 13 }: { b: BgItem; size?: number }) => (b.kind === 'agent' ? <Bot size={size} /> : <SquareTerminal size={size} />)
 
-function StepRow({ st }: { st: Step }) {
-  return (
-    <div className="flex items-start gap-2 py-[3px]">
-      <span className="mt-[2px] grid size-3.5 shrink-0 place-items-center">
-        {st.status === 'running' ? (
-          <MiniLoader size={12} color="var(--warn)" />
-        ) : st.status === 'failed' ? (
-          <X size={10} className="text-[var(--bad)]" />
-        ) : (
-          <Check size={10} className="text-fg-3" />
-        )}
-      </span>
-      <span className="min-w-0 flex-1 truncate text-[11.5px] text-fg-2">
-        {st.text}
-        {st.sub && <span className="ml-1.5 font-mono text-[11px] text-fg-3">{st.sub}</span>}
-      </span>
-    </div>
-  )
-}
-
-/** A subagent's own calls and task list, from its transcript. */
-function useAgentSteps(sid: string, agentId: string | undefined) {
-  const items = useTranscript(`${sid}/agent/${agentId ?? ''}`)
-  return useMemo(() => agentSteps(items), [items])
-}
-
-function AgentDetail({ steps, todos }: ReturnType<typeof agentSteps>) {
-  return (
-    <div data-bg-steps className="max-h-72 overflow-y-auto">
-      {todos && todos.length > 0 && (
-        <div className="mb-1.5 border-b border-line pb-1.5">
-          {todos.map((t, i) => (
-            <div key={i} className="flex items-start gap-2 py-[2px] text-[11.5px]">
-              <span className="mt-[2px] grid size-3.5 shrink-0 place-items-center">
-                {t.status === 'completed' ? (
-                  <Check size={10} className="text-[var(--ok)]" />
-                ) : t.status === 'in_progress' ? (
-                  <MiniLoader size={12} color="var(--warn)" />
-                ) : (
-                  <span className="size-2 rounded-full border border-fg-3" />
-                )}
-              </span>
-              <span className={t.status === 'completed' ? 'text-fg-3 line-through' : 'text-fg-2'}>{t.content}</span>
-            </div>
-          ))}
-        </div>
-      )}
-      {steps.length ? steps.map((st) => <StepRow key={st.id} st={st} />) : <div className="py-1 text-[11.5px] text-fg-3">No tool calls yet.</div>}
-    </div>
-  )
-}
-
 /** What an opened item shows besides an agent's calls: the command, and what Claude Code said at its end. */
 function ItemDetail({ b }: { b: BgItem }) {
   const end = b.result ?? b.summary
@@ -166,20 +117,6 @@ function ItemDetail({ b }: { b: BgItem }) {
         </pre>
       )}
       {end && <pre className="mt-1.5 max-h-48 overflow-y-auto font-sans text-[11.5px] leading-[1.45] whitespace-pre-wrap text-fg-3">{end}</pre>}
-    </>
-  )
-}
-
-function OpenAgent({ sid, b }: { sid: string; b: BgItem }) {
-  const s = useAgentSteps(sid, b.agentId)
-  return (
-    <>
-      <AgentDetail {...s} />
-      {b.status !== 'running' && (b.result || b.summary) && (
-        <div className="mt-1.5 border-t border-line pt-1.5">
-          <ItemDetail b={b} />
-        </div>
-      )}
     </>
   )
 }
@@ -219,23 +156,7 @@ function RunningCard({
           {ms != null ? clock(ms) : ''}
         </span>
       </div>
-      {b.kind === 'agent' ? <AgentBody sid={s.id} b={b} open={open} onToggle={onToggle} /> : <CommandBody b={b} open={open} />}
-    </div>
-  )
-}
-
-function AgentBody({ sid, b, open, onToggle }: { sid: string; b: BgItem; open: boolean; onToggle: () => void }) {
-  const s = useAgentSteps(sid, b.agentId)
-  return (
-    <div className="px-2 pb-1.5 pl-[26px]">
-      <button onClick={onToggle} className="flex w-full min-w-0 items-center gap-1 text-left text-[11.5px] text-fg-3 hover:text-fg-2">
-        <span className="truncate">{stepsLine(s.steps, s.todos)}</span>
-      </button>
-      {open && (
-        <div className="mt-1">
-          <AgentDetail {...s} />
-        </div>
-      )}
+      <CommandBody b={b} open={open} />
     </div>
   )
 }
@@ -268,7 +189,72 @@ function FinishedRow({ sid, b, open, onToggle, hit }: { sid: string; b: BgItem; 
           <Mark b={b} />
         </span>
       </button>
-      {open && <div className="pt-0.5 pr-1.5 pb-2 pl-[26px]">{b.kind === 'agent' ? <OpenAgent sid={sid} b={b} /> : <ItemDetail b={b} />}</div>}
+      {open && (
+        <div className="pt-0.5 pr-1.5 pb-2 pl-[26px]">
+          <ItemDetail b={b} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+const statusOf = (b: BgItem): AgentStatus => (b.status === 'ok' ? 'done' : b.status)
+
+/**
+ * How an item moves between Running and Finished: it slides to its new place. In zen only right after my own
+ * click; under reduced motion it does not move at all.
+ */
+function useListMotion(): { layout: boolean; transition: object } {
+  const zen = useZen()
+  const reduced = !!useReducedMotionConfig()
+  const still = reduced || (zen && !actedJustNow())
+  return { layout: !reduced, transition: still ? { duration: 0 } : { duration: 0.28, ease: [0.2, 0, 0, 1] } }
+}
+
+/**
+ * A subagent in the list: mark, task, clock, and one line of what it does or how it ended. Agents it started sit
+ * under it. A click opens its transcript in the agent tab.
+ */
+function AgentItem({ sid, b, info, nested, hit }: { sid: string; b: BgItem; info: AgentInfo | undefined; nested: { info: AgentInfo; depth: number }[]; hit?: boolean }) {
+  const status = statusOf(b)
+  const running = status === 'running'
+  const line = agentLine(status, info, b.result ? { text: b.result } : undefined)
+  return (
+    <div
+      data-bg-agent={b.id}
+      data-agent-state={status}
+      data-task-hit={hit || undefined}
+      data-zen-card
+      className={[
+        'rounded-lg border bg-surface transition-colors',
+        running ? 'border-line-strong' : 'border-transparent',
+        hit ? 'ring-1 ring-[var(--ring)]' : ''
+      ].join(' ')}
+    >
+      <button
+        onClick={() => b.agentId && openAgent(sid, b.agentId)}
+        className="flex w-full min-w-0 items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
+      >
+        <span className="mt-[2px]">
+          <AgentMark status={status} size={13} quiet={running && b.background} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <span className={['min-w-0 flex-1 truncate text-[12.5px]', running ? 'font-medium text-fg' : 'text-fg-2'].join(' ')}>{b.title}</span>
+            <AgentClock from={info?.startedAt ?? (b.startedAt ? new Date(b.startedAt).toISOString() : null)} to={info?.lastAt ?? (b.endedAt ? new Date(b.endedAt).toISOString() : null)} running={running} className="text-[11px]" />
+          </span>
+          {(running || status !== 'done' || b.result) && (
+            <SwapLine text={line} live={running && !!info?.last} className={running ? 'text-fg-2' : status === 'failed' ? 'text-[var(--bad-text)]' : 'text-fg-3'} />
+          )}
+        </span>
+      </button>
+      {nested.length > 0 && (
+        <div className="pb-1 pl-3">
+          {nested.map((c) => (
+            <AgentRow key={c.info.agentId} sid={sid} info={c.info} indent={c.depth - 1} />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -280,7 +266,19 @@ function SectionHead({ children }: { children: React.ReactNode }) {
 const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
 
 export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx: SideCtx }) {
-  const all = useBg(s.id)
+  const every = useBg(s.id)
+  const byId = useAgents(s.id)
+  const children = useAgentChildren(s.id)
+  // An agent another agent started sits under that one, not in the lists of its own.
+  const all = useMemo(() => every.filter((b) => b.kind !== 'agent' || !byId.get(b.agentId ?? '')?.parent || !byId.has(byId.get(b.agentId ?? '')!.parent!)), [every, byId])
+  const lm = useListMotion()
+  const item = (b: BgItem, node: React.ReactNode): React.ReactNode => (
+    <motion.div key={b.id} layoutId={`bg-${s.id}-${b.id}`} layout={lm.layout} transition={lm.transition}>
+      {node}
+    </motion.div>
+  )
+  const agentItem = (b: BgItem): React.ReactNode =>
+    item(b, <AgentItem sid={s.id} b={b} info={byId.get(b.agentId ?? '')} nested={b.agentId ? descendants(children, b.agentId) : []} hit={b.id === hit} />)
   const hidden = useCleared(s.id)
   const { running, finished, failed } = useMemo(() => groupBg(all, hidden), [all, hidden])
   const helpers = Object.values(ctx.sessions).filter((x) => x.parent === s.id && !x.archived)
@@ -294,13 +292,14 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
       else n.add(id)
       return n
     })
-  const allOpen = running.every((b) => open.has(b.id)) && (showFinished || !finished.length)
+  const commandsRunning = running.filter((b) => b.kind === 'command')
+  const allOpen = commandsRunning.every((b) => open.has(b.id)) && (showFinished || !finished.length)
   const expandAll = (): void => {
     if (allOpen) {
       setOpen(new Set())
       setShowFinished(false)
     } else {
-      setOpen(new Set(running.map((b) => b.id)))
+      setOpen(new Set(commandsRunning.map((b) => b.id)))
       setShowFinished(true)
     }
   }
@@ -352,17 +351,11 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
                 Running <span className="tabular-nums">{running.length}</span>
               </SectionHead>
               <div className="flex flex-col gap-1.5">
-                {running.map((b) => (
-                  <RunningCard
-                    hit={b.id === hit}
-                    key={b.id}
-                    s={s}
-                    b={b}
-                    now={now}
-                    open={open.has(b.id)}
-                    onToggle={() => toggle(b.id)}
-                  />
-                ))}
+                {running.map((b) =>
+                  b.kind === 'agent'
+                    ? agentItem(b)
+                    : item(b, <RunningCard hit={b.id === hit} s={s} b={b} now={now} open={open.has(b.id)} onToggle={() => toggle(b.id)} />)
+                )}
               </div>
             </section>
           )}
@@ -384,7 +377,22 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
                   )}
                 </span>
               </button>
-              {showFinished && finished.map((b) => <FinishedRow key={b.id} sid={s.id} b={b} open={open.has(b.id)} onToggle={() => toggle(b.id)} hit={b.id === hit} />)}
+              <AnimatePresence initial={false}>
+                {showFinished && (
+                  <motion.div
+                    key="finished"
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: lm.layout ? 0.24 : 0, ease: [0.2, 0, 0, 1] }}
+                    className="flex flex-col gap-0.5 overflow-hidden"
+                  >
+                    {finished.map((b) =>
+                      b.kind === 'agent' ? agentItem(b) : item(b, <FinishedRow sid={s.id} b={b} open={open.has(b.id)} onToggle={() => toggle(b.id)} hit={b.id === hit} />)
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </section>
           )}
           {helpers.length > 0 && (

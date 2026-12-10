@@ -1,5 +1,6 @@
 // The pane layout as a tree of splits, like tmux or editor groups: any pane can be split to any side,
 // splits nest freely, sizes are fractions. All operations are pure.
+import { isAgentTab, parseAgentTab } from '../../../../shared/agent-view.mts'
 
 export type Dir = 'row' | 'col'
 export type Side = 'left' | 'right' | 'top' | 'bottom'
@@ -23,7 +24,7 @@ export const FORGE = '@forge'
 export const VAULT = '@vault'
 export const isTool = (id: string | null | undefined): boolean => !!id && id.startsWith('@')
 /** A tab that is not a session or a session to be: a board, a page, a panel. Sessions do not open in their panes. */
-const isPanelTab = (id: string): boolean => isTool(id) && !isDraftTab(id)
+const isPanelTab = (id: string): boolean => isTool(id) && !isDraftTab(id) && !isAgentTab(id)
 /** The board of a tracker other than the first: `@board:<tracker>`. Plain `@board` is the first tracker's. */
 export const BOARD_OF = '@board:'
 export const boardTab = (tracker: string, first: boolean): string => (first ? BOARD : `${BOARD_OF}${tracker}`)
@@ -42,7 +43,7 @@ export const isTicketTab = (id: string | null | undefined): boolean => !!id && i
  */
 export const isExtTab = (id: string): boolean =>
   isTool(id) && id !== BOARD && id !== TICKET && id !== OFFICE && id !== FORGE && id !== VAULT && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id) && !isAppTab(id) &&
-  !isDraftTab(id)
+  !isDraftTab(id) && !isAgentTab(id)
 /** A pinned web app (Settings → Web apps): `@app:<id>`. */
 export const APP = '@app:'
 export const appTab = (id: string): string => `${APP}${id}`
@@ -58,8 +59,12 @@ export const isSideTab = (id: string | null | undefined): boolean => !!id && id.
 export const DRAFT = '@draft:'
 export const draftTab = (): string => `${DRAFT}${uid()}`
 export const isDraftTab = (id: string | null | undefined): boolean => !!id && id.startsWith(DRAFT)
-/** The session a tab belongs to: the session itself, or the one whose popped-out panel it is. */
-export const ownerOf = (id: string): string => (isSideTab(id) ? id.slice(SIDE.length) : id)
+/** A subagent's transcript in a tab of its own: `@agent:<session id>:<agent id>` (shared/agent-view.mts). */
+export { AGENT_TAB, agentTab, isAgentTab, parseAgentTab } from '../../../../shared/agent-view.mts'
+/** A tab that belongs to a session without being it: its popped-out panel, one of its agents. */
+export const isOwnedTab = (id: string | null | undefined): boolean => isSideTab(id) || isAgentTab(id)
+/** The session a tab belongs to: the session itself, the one whose popped-out panel it is, or whose agent it shows. */
+export const ownerOf = (id: string): string => (isSideTab(id) ? id.slice(SIDE.length) : isAgentTab(id) ? (parseAgentTab(id)?.session ?? id) : id)
 
 /**
  * Board and ticket join an existing layout once: board over ticket on the left, the sessions in the middle,

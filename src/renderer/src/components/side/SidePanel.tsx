@@ -1,5 +1,6 @@
 import {
   Activity,
+  Bot,
   FileDiff,
   FileText,
   Globe,
@@ -27,6 +28,7 @@ import { ReaderButton } from './Reader'
 import { TasksBadge, TasksTab } from './Tasks'
 import { TerminalTab } from './Terminal'
 import { useVaultRoot } from '@/lib/vault'
+import { AgentSideTab, AgentTabLabel } from '../AgentView'
 
 /** What a panel tab may need beyond its session: the other sessions and a way to the pane around it. */
 export interface SideCtx {
@@ -49,6 +51,10 @@ export interface SideEntry {
   Body: (p: { s: Session; state: SideState; ctx: SideCtx }) => React.ReactNode
   /** A count next to the tab's label. */
   Badge?: (p: { s: Session }) => React.ReactNode
+  /** The label in the strip, when it depends on what the tab shows. */
+  Label?: (p: { s: Session; state: SideState }) => React.ReactNode
+  /** Opened from elsewhere only (a card, a list), never from the launcher. */
+  hidden?: boolean
 }
 
 /** The vault tab is a chunk of its own: an install without a vault never loads it. */
@@ -80,7 +86,8 @@ export const SIDE_TABS: SideEntry[] = [
         <VaultTab {...p} />
       </Suspense>
     )
-  }
+  },
+  { id: 'agent', label: 'Agent', Icon: Bot, Body: AgentSideTab, Label: AgentTabLabel, hidden: true }
 ]
 
 export const sideEntry = (id: SideTab): SideEntry => SIDE_TABS.find((t) => t.id === id) ?? SIDE_TABS[0]
@@ -91,7 +98,7 @@ const available = (id: SideTab, vault: string | null | undefined): boolean => id
 /** The views the launcher, the tab strip and the palette offer. */
 export function useSideTabs(): SideEntry[] {
   const vault = useVaultRoot()
-  return SIDE_TABS.filter((t) => available(t.id, vault))
+  return SIDE_TABS.filter((t) => available(t.id, vault) && !t.hidden)
 }
 
 /**
@@ -139,14 +146,14 @@ export function SidePanel({
                   on ? 'bg-surface-2 text-fg' : 'text-fg-3 hover:bg-surface-2 hover:text-fg-2'
                 ].join(' ')}
               >
-                <Hint label={t.label} keys={t.keys}>
+                <Hint label={t.Label ? null : t.label} keys={t.keys}>
                 <button
                   // Files again while it shows a file goes back to the tree.
                   onClick={() => setSide(s.id, (c) => (c.tab === id && id === 'files' ? { tree: true } : { tab: id }))}
                   className="flex h-7 min-w-0 flex-1 items-center gap-1.5 pr-1 pl-2 text-[12px] font-medium"
                 >
                   <t.Icon size={12} className="shrink-0" />
-                  <span className="truncate">{t.label}</span>
+                  <span className="truncate">{t.Label ? <t.Label s={s} state={state} /> : t.label}</span>
                   {t.Badge && <t.Badge s={s} />}
                 </button>
                 </Hint>

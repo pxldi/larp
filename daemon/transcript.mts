@@ -45,6 +45,8 @@ type Rec = {
   timestamp?: string
   isSidechain?: boolean
   isMeta?: boolean
+  /** Where a message came from: `coordinator` is the session's Claude writing to a subagent (SendMessage). */
+  origin?: { kind?: string } | null
   /** The summary Claude Code goes on from after it compacted the conversation (a user record). */
   isCompactSummary?: boolean
   /** Claude Code's structured tool result, next to the text the model saw. */
@@ -187,12 +189,15 @@ function queueOp(r: Rec): TranscriptItem[] {
  */
 function queuedCommand(r: Rec, opts: { sidechain?: boolean }): TranscriptItem[] {
   const a = r.attachment
-  if (!a || a.type !== 'queued_command' || a.isMeta || (r.isSidechain && !opts.sidechain)) return []
+  if (!a || a.type !== 'queued_command' || (r.isSidechain && !opts.sidechain)) return []
   const p = a.prompt
   const blocks = Array.isArray(p) ? p : []
   const raw = typeof p === 'string' ? p : blocks.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('\n')
   const id = r.uuid ?? ''
   const at = r.timestamp ?? ''
+  // In a subagent's own file: a message the session's Claude sent it while it worked. Claude Code marks it meta.
+  if (opts.sidechain && a.origin?.kind === 'coordinator') return raw.trim() ? [{ k: 'user', id, at, text: raw.trim(), queued: true, from: 'lead' }] : []
+  if (a.isMeta) return []
   if (a.commandMode === 'task-notification' || raw.trimStart().startsWith('<task-notification>'))
     return raw.trim() ? [{ k: 'user', id, at, text: raw.trim(), queued: true }] : []
   if (a.origin?.kind !== 'human') return []
@@ -202,10 +207,22 @@ function queuedCommand(r: Rec, opts: { sidechain?: boolean }): TranscriptItem[] 
   return [{ k: 'user', id, at, text, queued: true, ...(images.length ? { images } : {}) }]
 }
 
+/** Claude Code's wrapper around a message that resumed a finished subagent: the message is the part in between. */
+const LEAD_WRAP = /^The coordinator sent a message while you were working:\n([\s\S]*?)(?:\n\nAddress this before completing your current task\.)?\s*$/
+
+/** A message the session's Claude sent a finished subagent, which resumed it: a `user` record marked meta. */
+function leadMessage(r: Rec): TranscriptItem[] {
+  const c = r.message?.content
+  const raw = typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('\n') : ''
+  const text = (raw.match(LEAD_WRAP)?.[1] ?? raw).trim()
+  return text ? [{ k: 'user', id: r.uuid ?? '', at: r.timestamp ?? '', text, from: 'lead' }] : []
+}
+
 export function parse(r: Rec, opts: { sidechain?: boolean } = {}): TranscriptItem[] {
   if (r.type === 'system' || r.type === 'cost-state') return system(r)
   if (r.type === 'queue-operation') return opts.sidechain ? [] : queueOp(r)
   if (r.type === 'attachment') return queuedCommand(r, opts)
+  if (opts.sidechain && r.type === 'user' && r.isMeta && r.origin?.kind === 'coordinator') return leadMessage(r)
   // A subagent's own file is all sidechain; in the main transcript sidechain lines are someone else's.
   if ((r.type !== 'user' && r.type !== 'assistant') || (r.isSidechain && !opts.sidechain) || r.isMeta || !r.message) return []
   const at = r.timestamp ?? ''
