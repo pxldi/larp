@@ -4,9 +4,10 @@
 import { Plus } from 'lucide-react'
 import { type ComponentType, type ReactNode, useEffect, useState } from 'react'
 import { enabledPanels, type PanelExtension } from '../extensions'
-import { isAppNav, navItems, navOn, setNav, useNavOn } from '@/lib/nav.mts'
+import { isAppNav, navExists, navItems, navOn, setNav, useNavOn } from '@/lib/nav.mts'
 import { appNav } from '@/lib/webapp-nav.mts'
 import { useWebApps } from '@/lib/webapps'
+import { useVaultRoot } from '@/lib/vault'
 import type { WebApp } from '../../../../shared/webapps.mts'
 import { Switch } from './ui'
 
@@ -52,10 +53,12 @@ export function NavSwitches() {
   const f = useNavFacts()
   const apps = useWebApps()
   const isOn = useNavOn()
-  const items = navItems(f?.panels ?? [], appNav(apps ?? []))
+  // The vault's switch is there once a vault folder is set.
+  const vault = !!useVaultRoot()
+  const items = navItems(f?.panels ?? [], appNav(apps ?? [])).filter((n) => navExists(n, { vault }))
   const row = (n: (typeof items)[number]) => (
     <Row key={n.id} Icon={n.Icon} label={n.label} text={n.text}>
-      <Switch label={n.label} on={isOn(n, f ?? { boards: 0 })} onChange={(v) => setNav(n.id, v)} />
+      <Switch label={n.label} on={isOn(n, { boards: f?.boards ?? 0, vault })} onChange={(v) => setNav(n.id, v)} />
     </Row>
   )
   const own = items.filter((n) => isAppNav(n.id))

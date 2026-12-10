@@ -1,20 +1,23 @@
-// The vault tab of the side panel: a folder of Markdown notes and Excalidraw drawings (an Obsidian vault) as a
-// tree, search over names and text, a note rendered with its wikilinks, properties and backlinks, a Markdown
-// editor, and the drawing editor. Main reads and writes the files (src/main/vault.mts) and tells this tab what
-// changed on disk, so a note an agent writes shows at once. The editor and Excalidraw load on first use.
-import { ArrowLeft, ChevronRight, ChevronsDownUp, ExternalLink, FilePlus, FileText, Folder, FolderOpen, Image as ImageIcon, PenTool, Search, Shapes, X } from 'lucide-react'
+// The vault: a folder of Markdown notes and Excalidraw drawings (an Obsidian vault) as a tree, search over names
+// and text, a note rendered with its wikilinks, properties and backlinks, a Markdown editor, and the drawing
+// editor. Main reads and writes the files (src/main/vault.mts) and tells every view what changed on disk, so a note
+// an agent writes shows at once. The editor and Excalidraw load on first use.
+// It shows in two places: a session's side panel (the default export) and the Vault tab of a pane (VaultPane.tsx).
+// Each view has its own note, folders and search; the file list and the change events are shared (lib/vault.ts).
+import { ArrowLeft, ChevronRight, ChevronsDownUp, ExternalLink, FilePlus, FileText, Folder, FolderOpen, Image as ImageIcon, Maximize2, PenTool, Search, Shapes, X } from 'lucide-react'
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
 import { toast } from 'sonner'
 import type { Session } from '../../../../../shared/protocol'
+import { VAULT } from '@/lib/layout'
 import { type TreeEntry, type TreeRow, visibleRows } from '../../../../../shared/tree.mts'
 import {
   findLinks,
   headingSlug,
-  linkIndex,
   type LinkIndex,
+  linkIndexOf,
   noteTitle,
   parseWikilink,
   type Prop,
@@ -29,7 +32,7 @@ import {
   WIKILINK
 } from '../../../../../shared/vault.mts'
 import { type SideState, setSide } from '@/lib/sidepanel'
-import { onVaultChange, useDark, useOpenFolders, useVaultList, vaultPicture } from '@/lib/vault'
+import { onVaultChange, readVault, setVaultNote, useDark, useOpenFolders, useVaultList, type VaultNote, vaultPicture } from '@/lib/vault'
 import { openSettings } from '@/settings/store'
 import { ReaderButton } from './Reader'
 import type { SideCtx } from './SidePanel'
@@ -47,11 +50,29 @@ const ROW = 22
 const INDENT = 12
 const OVERSCAN = 20
 
-/** The tab's body; SidePanel loads this module on first use. */
-export default function VaultTab({ s, state }: { s: Session; state: SideState; ctx: SideCtx }) {
+/** The side panel's tab; SidePanel loads this module on first use. Its note lives in the session's SideState. */
+export default function VaultTab({ s, state, ctx }: { s: Session; state: SideState; ctx: SideCtx }) {
+  const setNote = useCallback((note: VaultNote | null) => setSide(s.id, () => ({ note })), [s.id])
+  // The same note in the Vault tab, with room for the tree beside it.
+  const toTab = useCallback((note: VaultNote) => (setVaultNote(VAULT, { ...note, at: Date.now() }), ctx.show(VAULT)), [ctx])
+  return <VaultView view={s.id} note={state.note ?? null} setNote={setNote} toTab={toTab} />
+}
+
+export interface VaultViewProps {
+  /** Whose folders and note these are: a session id, or VAULT for the Vault tab. */
+  view: string
+  note: VaultNote | null
+  setNote: (note: VaultNote | null) => void
+  /** Opens the note in the Vault tab; null in the Vault tab itself. */
+  toTab?: ((note: VaultNote) => void) | null
+  /** From this width on the tree shows beside the note. */
+  wideAt?: number
+}
+
+/** One view of the vault: search and new-file buttons on top, the tree beside the note when there is room. */
+export function VaultView({ view, note, setNote, toTab = null, wideAt = WIDE }: VaultViewProps) {
   const { list, error, reload } = useVaultList()
-  const index = useMemo(() => (list ? linkIndex(list.files.map((f) => f.path)) : null), [list])
-  const note = state.note ?? null
+  const index = list ? linkIndexOf(list) : null
   const [query, setQuery] = useState('')
   const [making, setMaking] = useState<'note' | 'drawing' | null>(null)
   const [folder, setFolder] = useState('')
@@ -60,25 +81,26 @@ export default function VaultTab({ s, state }: { s: Session; state: SideState; c
   useEffect(() => {
     const el = box.current
     if (!el) return
-    const ro = new ResizeObserver(() => setWide(el.clientWidth >= WIDE))
+    // A hidden view (a tab kept mounted behind another) measures 0: it keeps the layout it had.
+    const ro = new ResizeObserver(() => el.clientWidth > 0 && setWide(el.clientWidth >= wideAt))
     ro.observe(el)
     return () => ro.disconnect()
-  }, [])
+  }, [wideAt])
 
   const open = useCallback(
     (path: string, heading: string | null = null, edit = false) => {
-      setSide(s.id, () => ({ note: { path, heading, at: Date.now(), ...(edit ? { edit: true } : {}) } }))
+      setNote({ path, heading, at: Date.now(), ...(edit ? { edit: true } : {}) })
       setFolder(path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
     },
-    [s.id]
+    [setNote]
   )
-  const close = (): void => setSide(s.id, () => ({ note: null }))
+  const close = (): void => setNote(null)
   // New files go into the open note's folder, else the folder last opened in the tree.
   const where = note ? (note.path.includes('/') ? note.path.slice(0, note.path.lastIndexOf('/')) : '') : folder
 
   const showList = wide || !note || !!query
   return (
-    <div ref={box} data-vault className="flex h-full min-h-0 flex-col">
+    <div ref={box} data-vault={view === VAULT ? 'tab' : 'side'} className="flex h-full min-h-0 flex-col">
       <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-line pr-1.5 pl-3">
         <Search size={12} className="shrink-0 text-fg-3" />
         <input
@@ -136,7 +158,7 @@ export default function VaultTab({ s, state }: { s: Session; state: SideState; c
                   }}
                 />
               ) : (
-                <Tree s={s} list={list} current={note?.path ?? null} onOpen={(p) => open(p)} onFolder={setFolder} />
+                <Tree view={view} list={list} current={note?.path ?? null} onOpen={(p) => open(p)} onFolder={setFolder} />
               )}
             </div>
           )}
@@ -148,11 +170,12 @@ export default function VaultTab({ s, state }: { s: Session; state: SideState; c
                   path={note.path}
                   heading={note.heading ?? null}
                   at={note.at}
-                  edit={!!(note as { edit?: boolean }).edit}
+                  edit={!!note.edit}
                   list={list}
                   index={index}
                   onOpen={open}
                   onBack={wide ? null : close}
+                  onTab={toTab && (() => toTab(note))}
                 />
               ) : (
                 <Empty>{list ? 'Pick a note in the tree, or search the vault.' : null}</Empty>
@@ -240,19 +263,19 @@ function childrenOf(list: VaultList): Map<string, TreeEntry[]> {
 const ICON: Record<VaultKind, typeof FileText> = { note: FileText, drawing: Shapes, 'plugin-drawing': Shapes, image: ImageIcon }
 
 function Tree({
-  s,
+  view,
   list,
   current,
   onOpen,
   onFolder
 }: {
-  s: Session
+  view: string
   list: VaultList | null
   current: string | null
   onOpen: (path: string) => void
   onFolder: (dir: string) => void
 }) {
-  const [open, setOpen] = useOpenFolders(s.id)
+  const [open, setOpen] = useOpenFolders(view)
   const children = useMemo(() => (list ? childrenOf(list) : new Map<string, TreeEntry[]>()), [list])
   const rows = useMemo(() => visibleRows((d) => children.get(d) ?? [], open), [children, open])
   const box = useRef<HTMLDivElement>(null)
@@ -433,7 +456,7 @@ function useDoc(path: string, pause: number) {
 
   useEffect(() => {
     let live = true
-    void window.vault.read(path).then(
+    void readVault(path).then(
       (f) => {
         if (!live) return
         if (f.kind === 'text') take(f.text, f.mtime, true)
@@ -448,7 +471,7 @@ function useDoc(path: string, pause: number) {
     () =>
       onVaultChange((paths) => {
         if (!paths.includes(path)) return
-        void window.vault.read(path).then((f) => {
+        void readVault(path).then((f) => {
           if (f.kind !== 'text') {
             if (draft.current === null) setError('This file was deleted or moved.')
             else (blocked.current = true), setConflict({ text: null, mtime: null })
@@ -561,6 +584,8 @@ type PaneProps = {
   index: LinkIndex | null
   onOpen: (path: string, heading?: string | null) => void
   onBack: (() => void) | null
+  /** Opens this file in the Vault tab; null where there is no other place for it. */
+  onTab: (() => void) | null
 }
 
 /** A picture shows as itself; everything else is text main reads and saves. */
@@ -568,7 +593,7 @@ function FilePane(p: PaneProps) {
   return vaultKind(p.path) === 'image' ? <PicturePane {...p} /> : <NotePane {...p} />
 }
 
-function PicturePane({ path, list, onBack }: PaneProps) {
+function PicturePane({ path, list, onBack, onTab }: PaneProps) {
   return (
     <div data-vault-note={path} className="absolute inset-0 flex flex-col">
       <div className={['flex h-9 shrink-0 items-center gap-2 border-b border-line pr-1.5', onBack ? 'pl-1.5' : 'pl-3'].join(' ')}>
@@ -578,6 +603,7 @@ function PicturePane({ path, list, onBack }: PaneProps) {
           </ReaderButton>
         )}
         <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-fg">{path.slice(path.lastIndexOf('/') + 1)}</span>
+        <TabButton onTab={onTab} />
       </div>
       <div className="relative min-h-0 flex-1">
         <PictureView path={path} list={list} />
@@ -594,7 +620,8 @@ function NotePane({
   list,
   index,
   onOpen,
-  onBack
+  onBack,
+  onTab
 }: PaneProps) {
   const kind = vaultKind(path)
   const drawing = kind === 'drawing' || kind === 'plugin-drawing'
@@ -634,6 +661,7 @@ function NotePane({
           {status === 'saving' ? 'Saving…' : status === 'dirty' ? 'Edited' : status === 'saved' ? 'Saved' : ''}
         </span>
         {kind === 'note' && <Segmented value={mode} onChange={setMode} />}
+        <TabButton onTab={onTab} />
         <ReaderButton label="Open in Obsidian" onClick={toObsidian}>
           <ExternalLink size={12} />
         </ReaderButton>
@@ -674,6 +702,14 @@ function NotePane({
       </div>
     </div>
   )
+}
+
+function TabButton({ onTab }: { onTab: (() => void) | null }) {
+  return onTab ? (
+    <ReaderButton label="Open in the Vault tab" onClick={onTab}>
+      <Maximize2 size={12} />
+    </ReaderButton>
+  ) : null
 }
 
 function Segmented({ value, onChange }: { value: 'read' | 'edit'; onChange: (v: 'read' | 'edit') => void }) {

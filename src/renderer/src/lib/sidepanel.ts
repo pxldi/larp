@@ -63,8 +63,8 @@ export interface SideState {
   jump: { review: string; n: number; at: number } | null
   /** The task Tasks marks, from a show_in_panel card: a background task's, subagent's or helper's id. */
   task?: { id: string; at: number } | null
-  /** The vault tab's open note, as a vault path; `heading` scrolls to it. Null shows the tree. */
-  note?: { path: string; heading?: string | null; at: number } | null
+  /** The vault tab's open note, as a vault path; `heading` scrolls to it, `edit` opens the editor. Null shows the tree. */
+  note?: { path: string; heading?: string | null; at: number; edit?: boolean } | null
 }
 
 export const SIDE_MIN = 280

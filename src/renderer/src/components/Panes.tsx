@@ -37,6 +37,8 @@ import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from 
 import { Armchair, Timer, Workflow } from "lucide-react";
 import { Office } from "../office/Office";
 import { ForgePage } from "./ForgePage";
+import { NotebookText } from "lucide-react";
+import { VaultPane } from "./VaultPane";
 import { ForgeDot } from "./ForgeDot";
 import { StatusIcon } from "./StatusIcon";
 import { BoardPane, PagePane, TicketPane } from "../board/Panes";
@@ -81,6 +83,7 @@ import {
   TICKET,
   OFFICE,
   FORGE,
+  VAULT,
   type View,
   TICKET_TAB,
 } from "@/lib/layout";
@@ -273,6 +276,7 @@ const TOOL: Record<string, { label: string; icon: React.ReactNode }> = {
   [TICKET]: { label: "Ticket", icon: <FileText size={12} /> },
   [OFFICE]: { label: "Office", icon: <Armchair size={12} /> },
   [FORGE]: { label: "Forge", icon: <Workflow size={12} /> },
+  [VAULT]: { label: "Vault", icon: <NotebookText size={12} /> },
 };
 
 /** Tabs slide when one is moved, inserted or closed. */
@@ -450,6 +454,8 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
           <Office sessions={a.sessions} online={a.online} onOpen={here.show} />
         ) : tool === FORGE ? (
           <ForgePage sessions={a.sessions} onOpen={here.show} />
+        ) : tool === VAULT ? (
+          <VaultPane />
         ) : ext ? (
           <ExtensionPane ext={ext} />
         ) : tool && isTicketTab(tool) ? (
