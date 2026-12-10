@@ -1,6 +1,7 @@
 // The sessions the daemon keeps: one agent process (Claude Code or Antigravity CLI) per session in its own pty,
 // its status from what only this process reports (hooks and status line given per process), a scrollback buffer
 // for clients that attach later. What differs between the CLIs is behind AgentCli (agent-cli.mts).
+import { latestOwnMessage } from '../shared/session-order.mts'
 import { randomUUID } from 'node:crypto'
 import { existsSync, watch, writeFileSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -731,6 +732,11 @@ export class Sessions {
     const calls = new Map<string, TranscriptItem>()
     const track = (items: TranscriptItem[]): void => {
       let tool = false
+      const messaged = latestOwnMessage(items, s.messagedAt)
+      if (messaged !== (s.messagedAt ?? null)) {
+        s.messagedAt = messaged
+        this.changed(s)
+      }
       for (const i of items)
         if (i.k === 'user' && !i.queued) this.autoTitle(s, i.text)
         else if (i.k === 'tool') {

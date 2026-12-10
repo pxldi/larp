@@ -36,6 +36,7 @@ import { enabledPanels, ExtensionOverlays, ExtensionsProvider, extTab, keepTab, 
 import type { ThemeMode } from '../../../shared/app'
 import type { Session } from '../../../shared/protocol'
 import { finished, sessionTree } from '../../../shared/subsessions.mts'
+import { compareSessions } from '../../../shared/session-order.mts'
 import { noWorktreeLine } from '../../../shared/branch.mts'
 import { NewSession } from './components/NewSession'
 import { Palette } from './components/Palette'
@@ -602,11 +603,7 @@ export function App() {
 
   const list = useMemo(
     () =>
-      Object.values(sessions).sort((a, b) =>
-        sortBy === 'new'
-          ? Date.parse(b.createdAt) - Date.parse(a.createdAt)
-          : RANK[groupOf(a)] - RANK[groupOf(b)] || Date.parse(b.statusAt ?? b.createdAt) - Date.parse(a.statusAt ?? a.createdAt)
-      ),
+      Object.values(sessions).sort(compareSessions(sortBy, (s) => RANK[groupOf(s)])),
     [sessions, sortBy]
   )
   const shown = new Set(L.panes(layout).flatMap((p) => p.tabs))
