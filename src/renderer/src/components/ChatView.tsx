@@ -358,7 +358,7 @@ function ToolRun({ calls, live }: { calls: CallData[]; live: boolean }) {
   const thumbs = sum.images.slice(0, 4)
   return (
     <div>
-      <div className="group flex min-w-0 items-center gap-2 py-[3px] text-[12.5px] text-fg-3">
+      <div data-zen-meta data-tool-keep={sum.failed > 0 || sum.images.length > 0 ? '' : undefined} className="group flex min-w-0 items-center gap-2 py-[3px] text-[12.5px] text-fg-3">
         <button onClick={toggle} aria-expanded={open} className="min-w-0 truncate text-left transition-colors group-hover:text-fg-2">
           {sum.phrases.map((p, i) => (
             <span key={i}>
@@ -408,7 +408,7 @@ function ToolRun({ calls, live }: { calls: CallData[]; live: boolean }) {
 function PlanCard({ tasks }: { tasks: Task[] }) {
   const done = tasks.filter((t) => t.status === 'completed').length
   return (
-    <div className="rounded-xl border border-line bg-surface px-3.5 py-2.5">
+    <div data-zen-card className="rounded-xl border border-line bg-surface px-3.5 py-2.5">
       <div className="mb-1.5 flex items-center gap-2 text-[12px] text-fg-3">
         <ListTodo size={13} />
         <span className="font-medium text-fg-2">
@@ -451,7 +451,7 @@ export function duration(ms: number): string {
 /** The end of an earlier turn: how long Claude worked and when it was done. The latest one is the working line's. */
 function Turn({ ms, at }: { ms: number; at: string }) {
   return (
-    <div className="flex items-center gap-1.5 pt-0.5 text-[11.5px] text-fg-3">
+    <div data-zen-hide className="flex items-center gap-1.5 pt-0.5 text-[11.5px] text-fg-3">
       <Check size={12} className="opacity-70" />
       <span>
         Worked for {duration(ms)}
@@ -502,7 +502,7 @@ function Compacted({ text, at, fresh }: { text: string; at: string; fresh: boole
         <span className="h-px flex-1 bg-[var(--border)]" />
       </div>
       {open && (
-        <div className="chat-compact mt-2 max-h-[420px] overflow-y-auto rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5">
+        <div data-zen-card className="chat-compact mt-2 max-h-[420px] overflow-y-auto rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5">
           <Text text={text} />
         </div>
       )}
@@ -592,7 +592,7 @@ function Brief({ text, lead, onLead }: { text: string; lead: string | null; onLe
   const long = text.length > 600 || text.split('\n').length > 8
   const [open, setOpen] = useState(!long)
   return (
-    <div className="rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5 text-[12.5px]">
+    <div data-zen-card className="rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5 text-[12.5px]">
       <div className="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-medium text-fg-3">
         <CornerDownRight size={12} />
         Brief
@@ -622,7 +622,7 @@ function Brief({ text, lead, onLead }: { text: string; lead: string | null; onLe
 /** A note LARP typed into a lead when one of its helpers ended a turn: shown as what it is, not as my prompt. */
 function HelperNote({ text, fresh }: { text: string; fresh: boolean }) {
   return (
-    <div className={['mt-5 flex gap-2.5 rounded-xl border border-dashed border-line-strong px-3.5 py-2.5 text-[12.5px] first:mt-0', fresh ? 'chat-in' : ''].join(' ')}>
+    <div data-zen-card data-zen-meta className={['mt-5 flex gap-2.5 rounded-xl border border-dashed border-line-strong px-3.5 py-2.5 text-[12.5px] first:mt-0', fresh ? 'chat-in' : ''].join(' ')}>
       <Network size={13} className="mt-[3px] shrink-0 text-fg-3" />
       <div className="min-w-0 space-y-2 whitespace-pre-wrap text-fg-2">
         {text.split(/\n\n(?=\[(?:larp|wusel)\] )/).map((n, i) => {
@@ -947,7 +947,7 @@ export function ChatView({
             )}
           </div>
         ) : r.k === 'note' ? (
-          <div key={r.id} className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
+          <div key={r.id} data-zen-hide={/failed/i.test(r.text) ? undefined : ''} data-zen-meta className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
             <span className="h-px flex-1 bg-[var(--border)]" />
             {r.text}
             <span className="h-px flex-1 bg-[var(--border)]" />
@@ -959,7 +959,7 @@ export function ChatView({
             <Compacted text={r.text} at={r.at} fresh={fresh(r.id)} />
           </div>
         ) : r.k === 'recap' ? (
-          <div key={r.id} data-row={r.id}>
+          <div key={r.id} data-row={r.id} data-zen-hide>
             <Recap text={r.text} at={r.at} fresh={fresh(r.id)} />
           </div>
         ) : r.k === 'assistant' ? (
@@ -1014,7 +1014,9 @@ export function ChatView({
             <ToAgent row={r} session={agentSession ?? id.split('/')[0]} known={!!findAgent(agents, r.agentId)} fresh={fresh(r.id)} />
           </div>
         ) : (
-          <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+          // Zen hides a run of tool calls in the main chat unless one failed or it has images; an agent's own transcript
+          // keeps them.
+          <div key={r.id} data-zen-tools={nested ? undefined : ''} className={fresh(r.id) ? 'chat-in' : ''}>
             <ToolRun calls={r.calls} live={live} />
           </div>
         )

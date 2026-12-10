@@ -58,7 +58,7 @@ export function ProgressPie({ done, total, size = 12 }: { done: number; total: n
         strokeDasharray={c}
         initial={false}
         animate={{ strokeDashoffset: c * (1 - f) }}
-        transition={{ type: 'spring', stiffness: 140, damping: 22 }}
+        transition={getPref('zen') ? { duration: 0 } : { type: 'spring', stiffness: 140, damping: 22 }}
       />
     </svg>
   )
@@ -129,9 +129,10 @@ export const CardView = memo(function CardView({
           {show.unread && unread && (
             <Hint label="New since you last looked">
             <motion.span
-              initial={{ scale: 0 }}
+              // Zen: the dot is there or not, without popping in (unread news is someone else's doing).
+              initial={getPref('zen') ? false : { scale: 0 }}
               animate={{ scale: 1 }}
-              exit={{ scale: 0 }}
+              exit={getPref('zen') ? undefined : { scale: 0 }}
               className="relative flex size-2"
             >
               <span className="absolute inset-0 animate-ping rounded-full bg-brand opacity-50" />
@@ -163,11 +164,9 @@ export const CardView = memo(function CardView({
             <PriorityIcon priority={issue.priority} url={issue.priorityIcon} size={14} />
           )}
           {show.assignee && issue.assignee && (
-            <Hint label={issue.mine ? `${issue.assignee} (you)` : issue.assignee}>
-              <span className="inline-flex">
-                <UserAvatar name={issue.assignee} url={issue.avatar} size={16} />
-              </span>
-            </Hint>
+            <span className="inline-flex">
+              <UserAvatar name={issue.assignee} url={issue.avatar} size={16} />
+            </span>
           )}
         </span>
       </div>
@@ -177,7 +176,7 @@ export const CardView = memo(function CardView({
       {(parent || labels.length > 0 || progress || checklist || reviewOpen > 0) && (
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           {parent && issue.subtask && (
-            <Hint label={`Sub-task of ${parent.key} · ${parent.summary}`}>
+            <Hint label={`${parent.key} · ${parent.summary}`} cut>
             <span
               className="inline-flex max-w-full items-center gap-1 rounded-full border border-line px-2 py-[1px] text-[11px] text-fg-2"
             >
@@ -188,17 +187,16 @@ export const CardView = memo(function CardView({
             </Hint>
           )}
           {parent && !issue.subtask && (
-            <Hint label={`${parent.key} · ${parent.summary}`}>
+            <Hint label={`${parent.key} · ${parent.summary}`} cut>
             <span
               className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line px-2 py-[1px] text-[11px] text-fg-2"
             >
-              <span className="size-[7px] shrink-0 rounded-full" style={{ background: epicColor(parent.key) }} />
+              <span data-zen-grey className="size-[7px] shrink-0 rounded-full" style={{ background: epicColor(parent.key) }} />
               <span className="truncate">{parent.summary}</span>
             </span>
             </Hint>
           )}
           {reviewOpen > 0 && agents && (
-            <Hint label="Open code review comments in this ticket's sessions · open in LARP">
               <span
                 role="button"
                 data-review-badge={reviewOpen}
@@ -212,7 +210,6 @@ export const CardView = memo(function CardView({
                 <MessageSquareCode size={11} className="shrink-0" />
                 Review: {reviewOpen} open
               </span>
-            </Hint>
           )}
           {labels.map((l) => (
             <span key={l} className="rounded-full border border-line px-2 py-[1px] text-[11px] text-fg-3">
@@ -220,7 +217,6 @@ export const CardView = memo(function CardView({
             </span>
           ))}
           {checklist && (
-            <Hint label={`${checklist.done} of ${checklist.total} checklist items done`}>
             <span
               className={[
                 'inline-flex items-center gap-1 text-[11px] font-medium tabular-nums',
@@ -231,17 +227,14 @@ export const CardView = memo(function CardView({
               <ListChecks size={12} />
               {checklist.done}/{checklist.total}
             </span>
-            </Hint>
           )}
           {progress && (
-            <Hint label={`${progress.done} of ${progress.total} sub-tasks done`}>
             <span
               className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium tabular-nums text-fg-3"
             >
               <ProgressPie done={progress.done} total={progress.total} />
               {progress.done}/{progress.total}
             </span>
-            </Hint>
           )}
         </div>
       )}
@@ -251,7 +244,8 @@ export const CardView = memo(function CardView({
             className="h-full w-full"
             style={{
               background: 'linear-gradient(90deg, transparent, var(--accent), transparent)',
-              animation: 'pending-sweep 1s ease-in-out infinite'
+              // Zen: a still line says it is saving; nothing sweeps.
+              animation: getPref('zen') ? 'none' : 'pending-sweep 1s ease-in-out infinite'
             }}
           />
         </div>

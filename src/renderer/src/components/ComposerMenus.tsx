@@ -1,6 +1,5 @@
 // The two menus at the bottom right of the input box: how full the context is (click for the details and
 // the auto-compact window), and which model at which effort.
-import { Hint } from '@/components/ui/tooltip'
 import { Check, ChevronDown, Minimize2, RotateCcw } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { useEffect, useMemo, useState } from 'react'
@@ -98,8 +97,8 @@ export function ContextMenu({
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Hint label="Context">
       <Popover.Trigger
+        aria-label={`Context: ${kTokens(usage.context)}`}
         className="flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-1.5 text-[11.5px] whitespace-nowrap text-fg-3 tabular-nums transition-colors outline-none hover:bg-surface hover:text-fg-2 data-[state=open]:bg-surface data-[state=open]:text-fg-2"
       >
         <svg width="16" height="16" viewBox="0 0 16 16" className="-rotate-90">
@@ -108,7 +107,6 @@ export function ContextMenu({
         </svg>
         {kTokens(usage.context)}
       </Popover.Trigger>
-      </Hint>
       <Popover.Portal>
         <Popover.Content side="top" align="end" sideOffset={8} className={[panel, 'w-[320px]'].join(' ')}>
           <div className="flex items-baseline justify-between">
@@ -226,7 +224,7 @@ export const effortColor = (e: string | null): string => EFFORT.find((x) => x.v 
 /** The effort as a small coloured word. */
 export function EffortWord({ level }: { level: string }) {
   return (
-    <span className="font-medium" style={{ color: effortColor(level) }}>
+    <span data-zen-grey className="font-medium" style={{ color: effortColor(level) }}>
       {level}
     </span>
   )
@@ -342,6 +340,7 @@ export function ModelMenu({
                       setPickedEffort(e.v)
                       onEffort(e.v)
                     }}
+                    data-zen-grey
                     className="h-7 flex-1 rounded-md text-[12px] font-medium transition-colors"
                     style={
                       on

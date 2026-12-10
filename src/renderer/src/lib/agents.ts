@@ -1,5 +1,7 @@
 // A session's subagents in the renderer: their latest items from the session's transcript, opening one's own
 // transcript in the side panel or a tab, and the two things LARP can ask of one through the session's Claude.
+import { usePref } from './prefs'
+import { actedWithin } from './zen.mts'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { agentChildren, agentMessageHead, agentStopRequest, agentTab, type AgentInfo } from '../../../../shared/agent-view.mts'
 import { readScreen } from '../../../../shared/screen.mts'
@@ -106,36 +108,10 @@ export function useNow(on: boolean): number {
   return now
 }
 
-// ---- Calm: zen mode (`<html data-zen>`) and reduced motion. In zen nothing moves on its own; motion that follows
-// my own click may still run.
+// ---- Calm: in zen nothing moves on its own; motion that follows my own click may still run (lib/zen.mts).
 
-const zenSubs = new Set<() => void>()
-let zenObserver: MutationObserver | null = null
-const isZen = (): boolean => document.documentElement.hasAttribute('data-zen')
+/** Whether zen mode is on. */
+export const useZen = (): boolean => usePref('zen')
 
-/** Whether zen mode is on, from the attribute on <html>, so this works whoever sets it. */
-export function useZen(): boolean {
-  return useSyncExternalStore((f) => {
-    zenSubs.add(f)
-    if (!zenObserver) {
-      zenObserver = new MutationObserver(() => {
-        for (const g of zenSubs) g()
-      })
-      zenObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-zen'] })
-    }
-    return () => zenSubs.delete(f)
-  }, isZen)
-}
-
-let lastPress = -Infinity
-if (typeof addEventListener === 'function') {
-  const h = (): void => {
-    lastPress = performance.now()
-  }
-  addEventListener('pointerdown', h, true)
-  addEventListener('keydown', h, true)
-}
-/** Whether I pressed something in the last 700 ms: a change that follows my own click may animate in zen. */
-export function actedJustNow(): boolean {
-  return performance.now() - lastPress <= 700
-}
+/** Whether I pressed something just now: a change that follows my own click may animate in zen. */
+export const actedJustNow = (): boolean => actedWithin(performance.now())

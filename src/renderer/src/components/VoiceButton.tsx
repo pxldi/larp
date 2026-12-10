@@ -196,7 +196,8 @@ export function VoiceButton({
           <bdi>{error ?? (phase === "starting" ? "Starting …" : words || "Listening …")}</bdi>
         </div>
       )}
-      <Hint label={label}>
+      {/* Only why the mic is unavailable: the mic itself says what it does. */}
+      <Hint label={reason}>
         <button
           // Recording starts on the press, about 0.1 s before a click: words said at once are in.
           onPointerDown={(e) => {

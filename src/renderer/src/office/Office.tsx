@@ -29,7 +29,9 @@ export function Office({ sessions, online, onOpen }: { sessions: Record<string, 
   const world = useRef<HTMLDivElement>(null)
   const hidden = useHidden(root)
   const motion = usePref('motion')
-  const still = useMemo(() => reducedMotion(), [motion])
+  // Zen keeps the office still too: nobody walks, every pose is a picture.
+  const zen = usePref('zen')
+  const still = useMemo(() => zen || reducedMotion(), [motion, zen])
   const walker = useMemo(() => new Walker(), [])
   useEffect(() => walker.setStill(still), [walker, still])
   useEffect(() => walker.setPaused(hidden), [walker, hidden])
@@ -182,7 +184,7 @@ const Desk = memo(function Desk({
   return (
     <>
       {follow && <Follow id={s.id} lead={leads ? s.id : null} all={all} walker={walker} onTool={setTool} />}
-      <Hint label={label} side="top" delay={250}>
+      <Hint label={label} side="top">
         <button
           ref={(el) => walker.desk(s.id, el)}
           type="button"

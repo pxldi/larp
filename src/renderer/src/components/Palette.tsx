@@ -1,10 +1,11 @@
-import { Hint } from '@/components/ui/tooltip'
 import { Columns2, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, Play, Plus, Power, Rows2, Settings, Smartphone, SquareTerminal, Sun, Trash2, X } from 'lucide-react'
 import { KEYS, keyText } from '@/lib/shortcuts'
 import { useEffect, useState } from 'react'
 import { agentOf, AGENT_SHORT } from '../../../../shared/agent-kind.mts'
 import type { SearchHit, Session } from '../../../../shared/protocol'
 import { StatusIcon } from './StatusIcon'
+import { ZenIcon } from './ZenToggle'
+import { toggleZen, usePref } from '@/lib/prefs'
 import {
   CommandDialog,
   CommandEmpty,
@@ -71,6 +72,7 @@ export function Palette(p: PaletteProps) {
   const apps = useWebApps()
   const sideTabs = useSideTabs()
   const vault = !!useVaultRoot()
+  const zen = usePref('zen')
   // The demo never writes trackers.json.
   const demo = all.trackers.some((t) => t.kind === 'demo')
   const run = (f: () => void) => () => {
@@ -117,7 +119,6 @@ export function Palette(p: PaletteProps) {
               </span>
               <span className="min-w-0 shrink-[3] truncate text-fg-3">{p.title(s) ?? base(s.dir)}</span>
               <span className="ml-auto flex gap-0.5 opacity-0 group-data-[selected=true]:opacity-100">
-                <Hint label="Open on the right">
                 <button
                   aria-label="Open on the right"
                   onClick={(e) => {
@@ -128,8 +129,6 @@ export function Palette(p: PaletteProps) {
                 >
                   <Columns2 className="size-3" />
                 </button>
-                </Hint>
-                <Hint label="Open below">
                 <button
                   aria-label="Open below"
                   onClick={(e) => {
@@ -140,7 +139,6 @@ export function Palette(p: PaletteProps) {
                 >
                   <Rows2 className="size-3" />
                 </button>
-                </Hint>
               </span>
             </CommandItem>
           ))}
@@ -189,6 +187,9 @@ export function Palette(p: PaletteProps) {
           )}
           <CommandItem onSelect={run(p.onSidebar)}>
             <PanelLeft /> Toggle sidebar <CommandShortcut>{keyText(KEYS.sidebar)}</CommandShortcut>
+          </CommandItem>
+          <CommandItem value="zen mode focus quiet greyscale calm" onSelect={run(() => toggleZen())}>
+            <ZenIcon /> {zen ? 'Leave zen mode' : 'Zen mode'} <CommandShortcut>{keyText(KEYS.zen)}</CommandShortcut>
           </CommandItem>
           <CommandItem value="settings preferences setup agents accounts projects boards" onSelect={run(() => openSettings())}>
             <Settings /> Settings… <CommandShortcut>{keyText(KEYS.settings)}</CommandShortcut>

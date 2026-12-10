@@ -1,6 +1,5 @@
 // The accounts sessions run on, for the picker and the small name tag on a session's row and tab. The tag
 // shows only when there is more than one account.
-import { Hint } from '@/components/ui/tooltip'
 import { useEffect, useState } from 'react'
 import type { Account } from '../../../../shared/accounts.mts'
 import type { Session } from '../../../../shared/protocol'
@@ -49,10 +48,8 @@ export function accountName(s: Pick<Session, 'account'> | undefined, accounts: A
 export function AccountTag({ name }: { name: string | null }) {
   if (!name) return null
   return (
-    <Hint label={`Runs on the account ${name}`}>
-      <span className="shrink-0 rounded-md bg-surface-2 px-1.5 py-px text-[10px] font-medium text-fg-3 shadow-[inset_0_0_0_1px_var(--border)]">
+      <span data-zen-hide className="shrink-0 rounded-md bg-surface-2 px-1.5 py-px text-[10px] font-medium text-fg-3 shadow-[inset_0_0_0_1px_var(--border)]">
         {name}
       </span>
-    </Hint>
   )
 }

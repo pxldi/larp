@@ -25,16 +25,21 @@ export function setDragging(on: boolean): void {
   if (!on) for (const e of mounted) fit(e)
 }
 
+/** A blinking cursor moves on its own, so zen keeps it still whatever the setting says. */
+const blink = (): boolean => getPref('terminal.cursorBlink') && !getPref('zen')
+
 function theme(): Record<string, string> {
   const css = getComputedStyle(document.documentElement)
   const v = (n: string): string => css.getPropertyValue(n).trim()
   const dark = document.documentElement.classList.contains('dark')
+  // Zen: the output keeps its colours; the cursor and the selection, which are the app's, go grey.
+  const zen = getPref('zen')
   return {
     background: v('--surface'),
     foreground: v('--text'),
-    cursor: v('--accent'),
+    cursor: zen ? v('--text') : v('--accent'),
     cursorAccent: v('--surface'),
-    selectionBackground: dark ? 'rgba(224,138,101,0.3)' : 'rgba(194,96,63,0.2)',
+    selectionBackground: zen ? (dark ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.16)') : dark ? 'rgba(224,138,101,0.3)' : 'rgba(194,96,63,0.2)',
     black: dark ? '#1c1d21' : '#16171b',
     brightBlack: '#72757d',
     red: '#e5484d',
@@ -71,7 +76,7 @@ function entry(id: string): Entry {
     fontSize: getPref('terminal.fontSize'),
     lineHeight: 1,
     letterSpacing: 0,
-    cursorBlink: getPref('terminal.cursorBlink'),
+    cursorBlink: blink(),
     allowProposedApi: true,
     scrollback: 10_000,
     rescaleOverlappingGlyphs: true,
@@ -287,10 +292,18 @@ export function drop(id: string): void {
 
 // Settings → Sessions: font size and cursor apply to the open terminals at once.
 onPrefs((k) => {
+  if (k === 'zen') {
+    const t = theme()
+    for (const e of entries.values()) {
+      e.term.options.theme = t
+      e.term.options.cursorBlink = blink()
+    }
+    return
+  }
   if (k !== 'terminal.fontSize' && k !== 'terminal.cursorBlink') return
   for (const e of entries.values()) {
     e.term.options.fontSize = getPref('terminal.fontSize')
-    e.term.options.cursorBlink = getPref('terminal.cursorBlink')
+    e.term.options.cursorBlink = blink()
     if (e.opened) fit(e)
   }
 })

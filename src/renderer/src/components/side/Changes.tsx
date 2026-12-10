@@ -297,7 +297,7 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
             <MessageSquareCode size={12} />
             {reviewing ? 'Review' : null}
             {openCount > 0 && (
-              <span data-open-count={openCount} className={['rounded px-1 text-[10px] leading-[15px]', reviewing ? 'bg-brand text-white' : 'bg-surface-2 text-fg-2'].join(' ')}>
+              <span data-open-count={openCount} data-zen-hide className={['rounded px-1 text-[10px] leading-[15px]', reviewing ? 'bg-brand text-white' : 'bg-surface-2 text-fg-2'].join(' ')}>
                 {openCount}
               </span>
             )}
@@ -501,9 +501,7 @@ function FileDiff({ s, f, root, open: initial, focusAt, rv }: { s: Session; f: D
         className="group sticky top-0 z-[1] flex h-8 cursor-default items-center gap-2 bg-surface px-2 text-[12px] hover:bg-surface-hover"
       >
         <ChevronRight size={12} className={['shrink-0 text-fg-3 transition-transform', open ? 'rotate-90' : ''].join(' ')} />
-        <Hint label={st.label}>
           <span className={['w-3 shrink-0 text-center font-mono text-[11px] font-semibold', st.cls].join(' ')}>{st.letter}</span>
-        </Hint>
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5 font-mono">
           <span className="truncate text-fg">{f.path.slice(slash + 1)}</span>
           <span className="min-w-0 truncate text-[11px] text-fg-3" dir="rtl">
@@ -521,7 +519,7 @@ function FileDiff({ s, f, root, open: initial, focusAt, rv }: { s: Session; f: D
         </span>
         {f.status !== 'deleted' && (
           <span className="opacity-0 group-hover:opacity-100" onClick={(e) => e.stopPropagation()}>
-            <ReaderButton label="Open file" onClick={() => openFile(s.id, abs, firstChange)}>
+            <ReaderButton label="Open file" hint onClick={() => openFile(s.id, abs, firstChange)}>
               <FileSymlink size={12} />
             </ReaderButton>
           </span>

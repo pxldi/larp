@@ -63,7 +63,7 @@ function PageChip({ session, page, on }: { session: string; page: SidePage; on: 
         on ? 'bg-surface-2 text-fg' : 'text-fg-3 hover:bg-surface-2 hover:text-fg-2'
       ].join(' ')}
     >
-      <Hint label={shownUrl(url) || label}>
+      <Hint label={label} cut>
         <button
           onClick={() => showPage(session, page.id)}
           className={['flex h-6 min-w-0 items-center gap-1.5 pl-2 text-[12px]', on ? 'pr-1' : 'pr-2'].join(' ')}
@@ -88,7 +88,6 @@ function PageChip({ session, page, on }: { session: string; page: SidePage; on: 
 
 function NavButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
   return (
-    <Hint label={label}>
       <button
         aria-label={label}
         onClick={onClick}
@@ -97,7 +96,6 @@ function NavButton({ label, onClick, disabled, children }: { label: string; onCl
       >
         {children}
       </button>
-    </Hint>
   )
 }
 

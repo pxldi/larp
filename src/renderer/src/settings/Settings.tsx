@@ -10,7 +10,6 @@ import { type Account, startDefaults } from '../../../../shared/accounts.mts'
 import type { Approval, Delegation, HelperMode, SharedGates } from '../../../../shared/orchestrator.mts'
 import type { TrackerInfo, TrackerList } from '../../../../shared/board'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { Hint } from '@/components/ui/tooltip'
 import { COMPACT, ModelMenu, Seg } from '@/components/ComposerMenus'
 import { AgyModelMenu, useAgentList } from '@/components/AgentBits'
 import { reloadAccounts } from '@/lib/accounts'
@@ -155,7 +154,6 @@ export function Settings(p: SettingsProps) {
           </div>
         </nav>
         <div className="relative flex min-h-0 flex-col">
-          <Hint label="Close" keys={['Esc']} side="bottom">
             <button
               onClick={closeSettings}
               aria-label="Close"
@@ -163,7 +161,6 @@ export function Settings(p: SettingsProps) {
             >
               <X size={15} />
             </button>
-          </Hint>
           {/* A key per section: each starts fresh (its own polls and drafts) when it shows. */}
           <div key={section} ref={scroll.ref} onScroll={scroll.onScroll} data-settings-body className="min-h-0 flex-1 overflow-y-auto px-7 pt-6 pb-7">
             <div className="pr-8">

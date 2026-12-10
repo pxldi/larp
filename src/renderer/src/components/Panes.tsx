@@ -1,5 +1,6 @@
 import { Hint } from "@/components/ui/tooltip";
-import { sendKey, sendKeys, usePref } from "@/lib/prefs";
+import { getPref, sendKey, sendKeys, usePref } from "@/lib/prefs";
+import { layoutTransition } from "@/lib/zen.mts";
 import {
   ArrowUp,
   Check,
@@ -438,6 +439,7 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
           {s && orchestrator && (
             <Icon
               label={view === "crew" ? "Chat view" : "Crew: its helpers"}
+              hint
               onClick={() => a.setView(pane.id, view === "crew" ? "chat" : "crew")}
             >
               {view === "crew" ? <MessageSquareText size={12} /> : <Network size={12} />}
@@ -779,7 +781,7 @@ function PromptCard({
   const blocks = useRef<{ at: number; about: boolean } | null>(null);
   blocks.current = deadline(p, blocks.current);
   return (
-    <div className="mb-2 overflow-hidden rounded-xl border border-[var(--bad)]/35 bg-surface shadow-[var(--shadow-lift)]">
+    <div data-prompt-card className="mb-2 overflow-hidden rounded-xl border border-[var(--bad)]/35 bg-surface shadow-[var(--shadow-lift)]">
       <div className="border-b border-line/70 bg-[var(--bad)]/[0.05] px-3.5 py-2.5">
         {title && (
           <div className="text-[12px] font-medium text-fg-2">
@@ -1150,22 +1152,19 @@ function ChatPane({
 
   const sendButton =
     busy && !text.trim() && !atts.length && !quotes.length ? (
-      <Hint label="Stop" keys={["Esc"]}>
       <motion.button
         layoutId={`send-${s.id}`}
-        transition={{ type: "spring", stiffness: 520, damping: 40 }}
+        transition={getPref("zen") ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 40 }}
         onClick={() => key(s.id, "\x1b")}
         aria-label="Stop"
         className="ml-0.5 grid size-8 place-items-center rounded-xl border border-line-strong text-fg-2 transition-colors hover:bg-surface hover:text-fg"
       >
         <Square size={11} fill="currentColor" />
       </motion.button>
-      </Hint>
     ) : (
-      <Hint label="Send" keys={sendKeys()}>
       <motion.button
         layoutId={`send-${s.id}`}
-        transition={{ type: "spring", stiffness: 520, damping: 40 }}
+        transition={getPref("zen") ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 40 }}
         onClick={() => send()}
         disabled={!text.trim() && !atts.length && !ctx.length && !quotes.length}
         aria-label="Send"
@@ -1173,7 +1172,6 @@ function ChatPane({
       >
         <ArrowUp size={15} strokeWidth={2.4} />
       </motion.button>
-      </Hint>
     );
 
   const send = (): void => {
@@ -1305,7 +1303,7 @@ function ChatPane({
       </div>
 
       <div className="shrink-0 px-4 pb-2.5">
-        <div className="mx-auto max-w-[760px]">
+        <div data-composer-wrap className="mx-auto max-w-[760px]">
           {ask && (
             <PromptCard
               p={ask}
@@ -1492,7 +1490,7 @@ function ChatPane({
               {agent === "claude" && (
                 <ModeMenu mode={live.mode ?? "manual"} onPick={(m) => void modeTo(m)} />
               )}
-              <div className="ml-auto flex items-center">
+              <div data-zen-hide className="ml-auto flex items-center">
                 {usage && can.compact && (
                   <ContextUsage
                     usage={usage}
@@ -1591,7 +1589,6 @@ function ModeMenu({ mode, onPick }: { mode: string; onPick: (m: string) => void 
   const all = MODE_ORDER.includes(mode) ? MODE_ORDER : [...MODE_ORDER, mode];
   return (
     <DropdownMenu>
-      <Hint label="Permission mode" keys={["Shift", "Tab"]}>
         <DropdownMenuTrigger
           aria-label={`Permission mode: ${m.label}`}
           className={[
@@ -1602,7 +1599,6 @@ function ModeMenu({ mode, onPick }: { mode: string; onPick: (m: string) => void 
           {m.icon}
           <span className="hidden @[380px]/pane:inline">{m.label}</span>
         </DropdownMenuTrigger>
-      </Hint>
       <DropdownMenuContent side="top" align="start" className="w-48">
         {all.map((k) => {
           const x = MODE[k] ?? { label: k, icon: <Hand size={12} /> };
@@ -1794,7 +1790,7 @@ function QuickStart({
                 </button>
               </Hint>
               {chips.map((r) => (
-                <Hint key={r} label={r}>
+                <Hint key={r} label={r} cut>
                 <button
                   key={r}
                   onClick={() => setDir(r)}
@@ -1881,7 +1877,6 @@ function TicketDropHint({ pane, s }: { pane: Pane; s: Session | undefined }) {
   );
 }
 
-/** What a tab shows for its id: a session, a board pane, or a Confluence page. */
 /** An agent's own tab: its state, what it is for, and the session it belongs to. */
 function AgentTabFor({ id, paneId, active, tabs, a }: { id: string; paneId: string; active: boolean; tabs: string[]; a: PaneActions }) {
   const ref = parseAgentTab(id);
@@ -1896,12 +1891,12 @@ function AgentTabFor({ id, paneId, active, tabs, a }: { id: string; paneId: stri
       icon={info ? <AgentMark status={agentStatus({}, info, false)} size={12} quiet /> : <Bot size={12} />}
       label={info?.description || "Agent"}
       sub={name}
-      title={name ? `Agent · ${name}` : "Agent"}
       badge={0}
     />
   );
 }
 
+/** What a tab shows for its id: a session, a board pane, or a Confluence page. */
 const TabFor = memo(function TabFor({
   id,
   paneId,
@@ -1970,7 +1965,6 @@ const TabFor = memo(function TabFor({
         label={key}
         keyLike
         sub={all.boardFor(key)?.issueFor(key)?.summary ?? null}
-        title={`${key} · ${all.boardFor(key)?.issueFor(key)?.summary ?? ""}`}
       />
     );
   }
@@ -2019,7 +2013,6 @@ const TabFor = memo(function TabFor({
         icon={<PanelRight size={12} />}
         label="Panel"
         sub={owner ? (owner.key ?? owner.name) : null}
-        title={owner ? `Side panel · ${owner.key ?? owner.name}` : "Side panel"}
         badge={0}
       />
     );
@@ -2052,7 +2045,7 @@ const TabFor = memo(function TabFor({
       step={step}
       color={COLOR[g]}
       agents={t.agents ?? 0}
-      title={`${t.key ?? t.name}${a.title(t) ? ` · ${a.title(t)}` : ""} · ${home(t.dir)} · ${labelOf(t)}${step ? ` · ${step.progress} ${step.text}` : ""}`}
+      state={labelOf(t)}
     />
   );
 });
@@ -2076,7 +2069,7 @@ function Tab({
   badge = 0,
   agents = 0,
   color = null,
-  title,
+  state,
 }: {
   id: string;
   paneId: string;
@@ -2094,22 +2087,26 @@ function Tab({
   badge?: number;
   agents?: number;
   color?: string | null;
-  title?: string;
+  /** A session's state in words, for its status icon, which has no text beside it. */
+  state?: string;
 }) {
   const drag = useDrag();
   const session = a.sessions[id];
   const accounts = useAccounts();
+  const zen = usePref("zen");
   return (
     <ContextMenu modal={false}>
-      {/* The tab shows its label; the tooltip is only for tabs that have more to say. */}
-      <Hint label={title} side="bottom">
+      {/* The whole label, only while the tab cuts it. */}
+      <Hint label={[label, step ? `${step.progress} ${step.text}` : sub].filter(Boolean).join(" · ")} cut side="bottom">
       <ContextMenuTrigger asChild>
         <motion.div
           data-tab={id}
+          data-zen-hover-host
+          // Zen: tabs slide only when I moved, opened or closed one.
           layout="position"
           // Measured only when the tabs change: a switch moves no tab, and each measure lays the page out.
           layoutDependency={tabs}
-          transition={TAB_MOVE}
+          transition={layoutTransition(zen, TAB_MOVE)}
           onPointerDown={(e) =>
             pressToDrag(e, { id, from: paneId, label, color })
           }
@@ -2136,14 +2133,18 @@ function Tab({
               : "text-fg-3 hover:bg-surface-2/60 hover:text-fg-2",
           ].join(" ")}
         >
+          <Hint label={state && state.charAt(0).toUpperCase() + state.slice(1)}>
           <span
+            // A session's icon is its state; the other tabs' icons are decoration, which zen shows on hover only.
+            data-zen-hover={session ? undefined : ""}
             className={[
-              "grid shrink-0 place-items-center",
+              "grid shrink-0 place-items-center transition-opacity",
               active ? "text-fg-2" : "",
             ].join(" ")}
           >
             {icon}
           </span>
+          </Hint>
           {/* The label keeps its room first; the title or step gets what is left and truncates. */}
           <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
             <span className="min-w-0 truncate text-[12px] font-medium">
@@ -2166,27 +2167,29 @@ function Tab({
           </span>
           {session && <ForgeDot session={id} size={6} />}
           {/* A narrow tab gives the room of its account and agent tags to the key. */}
-          <span className="flex shrink-0 items-center gap-1.5 empty:hidden @max-[200px]/tab:hidden">
+          <span data-zen-hide className="flex shrink-0 items-center gap-1.5 empty:hidden @max-[200px]/tab:hidden">
             <AccountTag name={accountName(session, accounts)} />
             <AgentTag agent={agentOf(session)} />
           </span>
           {agents > 0 && (
-            <Hint label={`${agents} subagent${agents > 1 ? "s" : ""} at work`}>
             <span
+              data-zen-hide
               className="flex shrink-0 items-center gap-0.5 text-[10.5px] font-medium text-[var(--warn-text)]"
             >
               <Bot size={11} />
               {agents}
             </span>
-            </Hint>
           )}
           {badge > 0 && (
-            <span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
+            <span data-zen-hide className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
               {badge}
             </span>
           )}
           <button
             aria-label="Close tab"
+            // Marked as a trigger of its own, so the tab's name tooltip does not open over the × (TooltipTrigger).
+            data-tooltip-trigger=""
+            data-zen-hover
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => {
@@ -2239,19 +2242,22 @@ export function Later({ render }: { render: () => React.ReactNode }) {
   return <>{render()}</>;
 }
 
+/** A pane button. `label` is its accessible name; `hint` shows it as a tooltip, for an icon that does not say what it does. */
 function Icon({
   label,
+  hint,
   onClick,
   children,
   on,
 }: {
   label: string;
+  hint?: boolean;
   onClick: () => void;
   children: React.ReactNode;
   on?: boolean;
 }) {
   return (
-    <Hint label={label}>
+    <Hint label={hint ? label : null}>
       <button
         aria-label={label}
         onMouseDown={(e) => e.stopPropagation()}

@@ -16,6 +16,7 @@ export const KEYS = {
   settings: ['Ctrl', ','],
   newSession: ['Ctrl', 'N'],
   sidebar: ['Ctrl', 'B'],
+  zen: ['Ctrl', '.'],
   splitRight: ['Ctrl', '\\'],
   splitDown: ['Ctrl', 'Shift', '\\'],
   maximize: ['Ctrl', 'Enter'],
@@ -45,6 +46,7 @@ export function shortcutGroups(send: Keys): ShortcutGroup[] {
         { label: 'Settings', keys: [KEYS.settings] },
         { label: 'New session', keys: [KEYS.newSession] },
         { label: 'Show or hide the sidebar', keys: [KEYS.sidebar] },
+        { label: 'Zen mode on or off', keys: [KEYS.zen], note: 'A click on the logo does the same.' },
         { label: 'Zoom in', keys: [['Ctrl', '+']] },
         { label: 'Zoom out', keys: [['Ctrl', '-']] },
         { label: 'Reset the zoom', keys: [['Ctrl', '0']] },
@@ -82,6 +84,23 @@ export function shortcutGroups(send: Keys): ShortcutGroup[] {
         { label: 'Browser', keys: [KEYS.sideBrowser] },
         { label: 'Files', keys: [KEYS.sideFiles] },
         { label: 'Terminal', keys: [KEYS.sideTerminal] }
+      ]
+    },
+    {
+      title: 'Changes',
+      text: 'In the side panel’s Changes, while it steps through commits.',
+      items: [
+        { label: 'Earlier commit', keys: [['←']] },
+        { label: 'Later commit', keys: [['→']] }
+      ]
+    },
+    {
+      title: 'Pipeline log',
+      text: 'In the search box of a job’s log.',
+      items: [
+        { label: 'Next match', keys: [['Enter']] },
+        { label: 'Previous match', keys: [['Shift', 'Enter']] },
+        { label: 'Clear the search', keys: [['Esc']] }
       ]
     },
     {

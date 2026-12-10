@@ -1,7 +1,6 @@
 // What the app shows about a session's CLI: agy's model list in New Session, a tag on
 // agy sessions, the model and effort menu of a running agy session, and the list of what an agy session cannot
 // do in LARP.
-import { Hint } from '@/components/ui/tooltip'
 import { Check, ChevronDown } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { useEffect, useMemo, useState } from 'react'
@@ -116,11 +115,9 @@ const LOGO: Record<AgentKind, string> = {
 /** The sidebar's agent mark: the agent's logo, muted, so the status dot stays the loud part. */
 export function AgentMark({ agent }: { agent: AgentKind }) {
   return (
-    <Hint label={`Runs ${AGENT_NAMES[agent]}`}>
       <svg role="img" aria-label={AGENT_NAMES[agent]} viewBox="0 0 24 24" width="11" height="11" fill="currentColor" className="shrink-0 text-fg-3">
         <path d={LOGO[agent]} />
       </svg>
-    </Hint>
   )
 }
 

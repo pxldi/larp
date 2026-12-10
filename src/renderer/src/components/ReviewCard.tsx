@@ -49,7 +49,7 @@ type Head = Omit<PanelCardProps, 'kind' | 'icon' | 'tab' | 'mono'>
 function ReviewFrame({ id, head, rows, by, onRow }: { id: string; head: Head; rows: Row[]; by?: 'agent'; onRow: (n: number) => void }) {
   return (
     <div data-review-card={id} data-review-by={by} className="w-full min-w-[280px] max-w-[560px] text-[12px]">
-      <PanelCard kind="review" icon={MessageSquareCode} tab="Changes" mono={false} {...head} />
+      <PanelCard kind="review" icon={MessageSquareCode} mono={false} {...head} />
       {rows.length > 0 && (
         // Indented under the head's icon, so the rows read as the card's own.
         <div className="mt-1 ml-[25px] border-l border-line pl-1.5">

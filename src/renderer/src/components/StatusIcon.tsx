@@ -1,5 +1,7 @@
 import { LABEL } from '@/lib/session'
 import { DOT, type Group } from '@/lib/status.mts'
+import { usePref } from '@/lib/prefs'
+import { ZEN_DOT } from '@/lib/zen.mts'
 
 /**
  * A session's state seen from outside: green and breathing while it works, yellow when it is my turn (with a
@@ -7,7 +9,8 @@ import { DOT, type Group } from '@/lib/status.mts'
  * background agents work on after its turn, a dashed ring when stopped.
  */
 export function StatusIcon({ group, size = 14 }: { group: Group; size?: number }) {
-  const d = DOT[group]
+  const zen = usePref('zen')
+  const d = (zen ? ZEN_DOT : DOT)[group]
   if (d.hollow)
     return (
       <svg

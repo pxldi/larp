@@ -51,7 +51,8 @@ export function RepoSwitch({ session, own, here }: { session: string; own: strin
   )
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Hint label={open ? null : `Repository: ${nameOf(here)}${other ? '' : ' (this session’s folder)'}`}>
+      {/* Icon only for the session's own folder: the name on hover. Another repo shows its name, whole when cut. */}
+      <Hint label={open ? null : other ? nameOf(here) : `Repository: ${nameOf(here)} (this session’s folder)`} cut={!!other}>
         <Popover.Trigger asChild>
           <button
             data-repo-trigger

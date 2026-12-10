@@ -46,7 +46,7 @@ export function HoverPreview({ lookup, progress, trackerFor, iconsFor, keyIn }: 
       const hit = e.target instanceof Element ? keyOf(e.target, keyInRef.current) : null
       if (!hit) return
       window.clearTimeout(timer.current)
-      timer.current = window.setTimeout(() => setAt({ key: hit.key, rect: hit.el.getBoundingClientRect() }), 380)
+      timer.current = window.setTimeout(() => setAt({ key: hit.key, rect: hit.el.getBoundingClientRect() }), 700)
     }
     const out = (e: MouseEvent): void => {
       const from = e.target instanceof Element ? keyOf(e.target, keyInRef.current) : null
@@ -147,7 +147,7 @@ function Body({
       <div className="mt-2.5 flex items-center gap-2 text-[11.5px] text-fg-3">
         {issue.assignee ? (
           <>
-            <UserAvatar name={issue.assignee} url={issue.avatar} size={16} />
+            <UserAvatar name={issue.assignee} url={issue.avatar} size={16} hint={false} />
             <span className="truncate text-fg-2">{issue.mine ? 'Me' : issue.assignee}</span>
           </>
         ) : (
@@ -157,7 +157,7 @@ function Body({
           <span className="flex min-w-0 items-center gap-1.5">
             ·
             {!issue.subtask && (
-              <span className="size-[7px] shrink-0 rounded-full" style={{ background: epicColor(issue.parent.key) }} />
+              <span data-zen-grey className="size-[7px] shrink-0 rounded-full" style={{ background: epicColor(issue.parent.key) }} />
             )}
             <span className="truncate">{issue.parent.summary}</span>
           </span>
