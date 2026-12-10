@@ -1414,6 +1414,10 @@ body.dragging-tab * {
 :root[data-zen] [data-zen-meta] {
   opacity: 0.55;
 }
+/* The chat keeps what was said: a run of tool calls goes, unless one of them failed or it shows images. */
+:root[data-zen] [data-zen-tools]:not(:has([data-tool-keep])) {
+  display: none;
+}
 /* Cards lose their frame and fill. */
 :root[data-zen] [data-zen-card] {
   border-color: transparent !important;
@@ -1445,4 +1449,15 @@ body.dragging-tab * {
   text-decoration: underline;
   text-decoration-color: color-mix(in oklab, var(--text) 35%, transparent);
   text-underline-offset: 2px;
+}
+/* A switch that is on has a text-coloured track now; its knob takes the background's colour. */
+:root[data-zen] [role='switch'][aria-checked='true'] > span {
+  background: var(--bg);
+}
+:root[data-zen] [class~='bg-[var(--ok)]'].text-white {
+  color: var(--bg);
+}
+/* The office is a drawing of the sessions, not content: grey like the rest of the chrome. */
+:root[data-zen] .office {
+  filter: grayscale(1);
 }

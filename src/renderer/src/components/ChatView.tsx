@@ -356,7 +356,7 @@ function ToolRun({ calls, live }: { calls: CallData[]; live: boolean }) {
   const thumbs = sum.images.slice(0, 4)
   return (
     <div>
-      <div data-zen-meta className="group flex min-w-0 items-center gap-2 py-[3px] text-[12.5px] text-fg-3">
+      <div data-zen-meta data-tool-keep={sum.failed > 0 || sum.images.length > 0 ? '' : undefined} className="group flex min-w-0 items-center gap-2 py-[3px] text-[12.5px] text-fg-3">
         <button onClick={toggle} aria-expanded={open} className="min-w-0 truncate text-left transition-colors group-hover:text-fg-2">
           {sum.phrases.map((p, i) => (
             <span key={i}>
@@ -449,7 +449,7 @@ export function duration(ms: number): string {
 /** The end of an earlier turn: how long Claude worked and when it was done. The latest one is the working line's. */
 function Turn({ ms, at }: { ms: number; at: string }) {
   return (
-    <div data-zen-meta className="flex items-center gap-1.5 pt-0.5 text-[11.5px] text-fg-3">
+    <div data-zen-hide className="flex items-center gap-1.5 pt-0.5 text-[11.5px] text-fg-3">
       <Check size={12} className="opacity-70" />
       <span>
         Worked for {duration(ms)}
@@ -879,7 +879,7 @@ export function ChatView({
             <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} />
           </div>
         ) : r.k === 'note' ? (
-          <div key={r.id} data-zen-meta className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
+          <div key={r.id} data-zen-hide={/failed/i.test(r.text) ? undefined : ''} data-zen-meta className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
             <span className="h-px flex-1 bg-[var(--border)]" />
             {r.text}
             <span className="h-px flex-1 bg-[var(--border)]" />
@@ -939,7 +939,9 @@ export function ChatView({
             ))}
           </div>
         ) : (
-          <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
+          // Zen hides a run of tool calls in the main chat unless one failed or it has images; an agent's own transcript
+          // keeps them.
+          <div key={r.id} data-zen-tools={nested ? undefined : ''} className={fresh(r.id) ? 'chat-in' : ''}>
             <ToolRun calls={r.calls} live={live} />
           </div>
         )

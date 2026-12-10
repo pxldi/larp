@@ -1,6 +1,6 @@
 import { Hint } from "@/components/ui/tooltip";
-import { sendKey, sendKeys, usePref } from "@/lib/prefs";
-import { layoutMotion } from "@/lib/zen.mts";
+import { getPref, sendKey, sendKeys, usePref } from "@/lib/prefs";
+import { layoutTransition } from "@/lib/zen.mts";
 import {
   ArrowUp,
   Check,
@@ -1141,7 +1141,7 @@ function ChatPane({
       <Hint label="Stop" keys={["Esc"]}>
       <motion.button
         layoutId={`send-${s.id}`}
-        transition={{ type: "spring", stiffness: 520, damping: 40 }}
+        transition={getPref("zen") ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 40 }}
         onClick={() => key(s.id, "\x1b")}
         aria-label="Stop"
         className="ml-0.5 grid size-8 place-items-center rounded-xl border border-line-strong text-fg-2 transition-colors hover:bg-surface hover:text-fg"
@@ -1153,7 +1153,7 @@ function ChatPane({
       <Hint label="Send" keys={sendKeys()}>
       <motion.button
         layoutId={`send-${s.id}`}
-        transition={{ type: "spring", stiffness: 520, damping: 40 }}
+        transition={getPref("zen") ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 40 }}
         onClick={() => send()}
         disabled={!text.trim() && !atts.length && !ctx.length && !quotes.length}
         aria-label="Send"
@@ -2075,10 +2075,10 @@ function Tab({
           data-tab={id}
           data-zen-hover-host
           // Zen: tabs slide only when I moved, opened or closed one.
-          layout={layoutMotion(zen, "position" as const)}
+          layout="position"
           // Measured only when the tabs change: a switch moves no tab, and each measure lays the page out.
           layoutDependency={tabs}
-          transition={TAB_MOVE}
+          transition={layoutTransition(zen, TAB_MOVE)}
           onPointerDown={(e) =>
             pressToDrag(e, { id, from: paneId, label, color })
           }

@@ -58,7 +58,7 @@ export function ProgressPie({ done, total, size = 12 }: { done: number; total: n
         strokeDasharray={c}
         initial={false}
         animate={{ strokeDashoffset: c * (1 - f) }}
-        transition={{ type: 'spring', stiffness: 140, damping: 22 }}
+        transition={getPref('zen') ? { duration: 0 } : { type: 'spring', stiffness: 140, damping: 22 }}
       />
     </svg>
   )
@@ -252,7 +252,8 @@ export const CardView = memo(function CardView({
             className="h-full w-full"
             style={{
               background: 'linear-gradient(90deg, transparent, var(--accent), transparent)',
-              animation: 'pending-sweep 1s ease-in-out infinite'
+              // Zen: a still line says it is saving; nothing sweeps.
+              animation: getPref('zen') ? 'none' : 'pending-sweep 1s ease-in-out infinite'
             }}
           />
         </div>

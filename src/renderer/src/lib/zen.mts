@@ -60,7 +60,9 @@ export function watchInput(w: Pick<Window, 'addEventListener'>): void {
   w.addEventListener('keydown', h, true)
 }
 
-/** A layout animation runs in zen only right after the user did something; off zen it always runs. */
-export function layoutMotion<T>(zen: boolean, on: T): T | false {
-  return !zen || actedWithin(performance.now()) ? on : false
+/** A layout animation runs in zen only right after the user did something; off zen it always runs. The `layout`
+ *  prop itself stays on: motion measures the old place in the render before the move, so a layout switched on in
+ *  the moving render has nothing to slide from. A zero duration lets the element jump instead. */
+export function layoutTransition<T extends object>(zen: boolean, base?: T, now = performance.now()): T | { layout: { duration: 0 } } | undefined {
+  return !zen || actedWithin(now) ? base : { ...base, layout: { duration: 0 } }
 }

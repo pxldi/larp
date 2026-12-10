@@ -227,7 +227,7 @@ export function WorkingLine({
                 </AnimatePresence>
               </span>
               <span className="shrink-0 text-fg-3 tabular-nums">
-                {working ? (zen ? '' : clock(now - t0)) : ended ? (ended.at ? `done ${dayClock(ended.at)}` : '') : clock(lastClock.current)}
+                {working ? (zen ? '' : clock(now - t0)) : ended ? (ended.at ? `done ${dayClock(ended.at)}` : '') : zen ? '' : clock(lastClock.current)}
               </span>
               {more && <ChevronRight size={13} className={['shrink-0 text-fg-3 transition-transform', open ? 'rotate-90' : ''].join(' ')} />}
             </button>

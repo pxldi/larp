@@ -15,7 +15,7 @@ Object.assign(globalThis, {
   dispatchEvent: target.dispatchEvent.bind(target)
 })
 const { getPref, onPrefs, resetPrefs, setPref, toggleZen } = await import('../src/renderer/src/lib/prefs.ts')
-const { ACTED_MS, actedWithin, isZenKey, markInput, resetInput, ZEN_DOT } = await import('../src/renderer/src/lib/zen.mts')
+const { ACTED_MS, actedWithin, isZenKey, layoutTransition, markInput, resetInput, ZEN_DOT } = await import('../src/renderer/src/lib/zen.mts')
 const { DOT } = await import('../src/renderer/src/lib/status.mts')
 
 test('zen is off by default and leaves no key behind', () => {
@@ -92,4 +92,17 @@ test('a press counts as my action for a moment; typing in a field does not, Ente
   resetInput()
   markInput(9000, { type: 'keydown', key: 'ArrowDown', target: { tagName: 'BUTTON' } })
   assert.equal(actedWithin(9100), true)
+})
+
+test('zen: a row jumps to its new place unless I just acted; off zen the transition is untouched', () => {
+  resetInput()
+  const spring = { type: 'spring', stiffness: 560 } as const
+  assert.equal(layoutTransition(false, spring, 1000), spring)
+  assert.equal(layoutTransition(false, undefined, 1000), undefined)
+  assert.deepEqual(layoutTransition(true, spring, 1000), { ...spring, layout: { duration: 0 } })
+  assert.deepEqual(layoutTransition(true, undefined, 1000), { layout: { duration: 0 } })
+  markInput(2000, { type: 'pointerdown' })
+  assert.equal(layoutTransition(true, spring, 2000 + ACTED_MS), spring)
+  assert.deepEqual(layoutTransition(true, spring, 2001 + ACTED_MS), { ...spring, layout: { duration: 0 } })
+  resetInput()
 })

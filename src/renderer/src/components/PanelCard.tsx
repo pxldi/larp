@@ -45,6 +45,7 @@ export function PanelCard({ kind, title, subtitle, detail, mono = true, note, op
       <button
         data-panel-card={kind}
         onClick={open}
+        data-zen-card
         className="group flex w-full max-w-[560px] items-center gap-2.5 rounded-xl border border-line bg-surface px-3 py-2 text-left transition-colors hover:border-line-strong hover:bg-surface-2/50 focus-visible:border-[var(--ring)] focus-visible:outline-none"
       >
         <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-surface-2 text-fg-2">

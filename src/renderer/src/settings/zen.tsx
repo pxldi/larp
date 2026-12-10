@@ -6,7 +6,7 @@ export function ZenRow() {
     <PrefSwitch
       k="zen"
       label="Zen mode"
-      text="The same layout in black and white, without badges, counters or anything moving on its own. Ctrl . or a click on the logo switches it too."
+      text="The same layout in black and white, without badges, counters, tool rows or anything moving on its own. Ctrl . or a click on the logo switches it too."
     />
   )
 }

@@ -100,7 +100,7 @@ export function AgentCard({
               <ChevronRight size={13} className={['shrink-0 transition-transform', open ? 'rotate-90' : ''].join(' ')} />
             </span>
           </span>
-          <span className="block h-4 truncate text-[11px] leading-4 text-fg-3">{meta.join(' · ')}</span>
+          <span data-zen-hide className="block h-4 truncate text-[11px] leading-4 text-fg-3">{meta.join(' · ')}</span>
           {/* Paths and answers are long and the card is narrow: the whole line on hover. */}
           <Hint label={line.length > 40 ? line : null} className="text-[11.5px]">
             <span className="relative mt-1 block h-[18px] overflow-hidden">

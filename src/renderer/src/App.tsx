@@ -21,7 +21,7 @@ import {
   Trash2
 } from 'lucide-react'
 import { getPref, toggleZen, usePref } from '@/lib/prefs'
-import { isZenKey, layoutMotion } from '@/lib/zen.mts'
+import { isZenKey, layoutTransition } from '@/lib/zen.mts'
 import { adoptPanels, isAppNav, navItems, navTabs, useNavOn } from '@/lib/nav.mts'
 import { useAppBadges, useWarmApps, useWebApps } from '@/lib/webapps'
 import { useVaultRoot } from '@/lib/vault'
@@ -225,7 +225,8 @@ const SessionRow = memo(
         <TooltipTrigger asChild>
         <motion.button
           // Zen: a row slides only when I moved it; one that another session's news moves jumps there.
-          layout={layoutMotion(zen, 'position' as const)}
+          layout="position"
+          transition={layoutTransition(zen)}
           initial={zen ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={zen ? undefined : { opacity: 0 }}
@@ -1335,13 +1336,13 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
         >
           <span className="relative shrink-0 text-fg-3">
             {it.icon}
-            {rail && it.badge > 0 && <span className="absolute -top-1 -right-1 size-2 rounded-full bg-brand" />}
+            {rail && it.badge > 0 && <span data-zen-hide className="absolute -top-1 -right-1 size-2 rounded-full bg-brand" />}
           </span>
           {!rail && (
             <>
               <span className="text-[12.5px] font-medium">{it.label}</span>
               {it.badge > 0 && (
-                <span className="ml-auto grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
+                <span data-zen-hide className="ml-auto grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
                   {it.badge}
                 </span>
               )}

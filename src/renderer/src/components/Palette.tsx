@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { agentOf, AGENT_SHORT } from '../../../../shared/agent-kind.mts'
 import type { SearchHit, Session } from '../../../../shared/protocol'
 import { StatusIcon } from './StatusIcon'
-import { Enso } from './ZenToggle'
+import { ZenIcon } from './ZenToggle'
 import { toggleZen, usePref } from '@/lib/prefs'
 import {
   CommandDialog,
@@ -194,7 +194,7 @@ export function Palette(p: PaletteProps) {
             <PanelLeft /> Toggle sidebar <CommandShortcut>{keyText(KEYS.sidebar)}</CommandShortcut>
           </CommandItem>
           <CommandItem value="zen mode focus quiet greyscale calm" onSelect={run(() => toggleZen())}>
-            <Enso /> {zen ? 'Leave zen mode' : 'Zen mode'} <CommandShortcut>{keyText(KEYS.zen)}</CommandShortcut>
+            <ZenIcon /> {zen ? 'Leave zen mode' : 'Zen mode'} <CommandShortcut>{keyText(KEYS.zen)}</CommandShortcut>
           </CommandItem>
           <CommandItem value="settings preferences setup agents accounts projects boards" onSelect={run(() => openSettings())}>
             <Settings /> Settings… <CommandShortcut>{keyText(KEYS.settings)}</CommandShortcut>
