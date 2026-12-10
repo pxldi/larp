@@ -21,6 +21,57 @@ interface Meta {
   finished?: boolean
 }
 
+/** What Claude Code writes into a subagent's transcript when it stops: TaskStop from any thread, Esc, a refused call. */
+const INTERRUPT = /^\[Request interrupted by user/
+/** Clock skew allowed between a notification and the agent's own last record. */
+const NOTE_SLACK_MS = 2000
+
+type Rec = { type?: string; isMeta?: boolean; timestamp?: string; message?: { content?: unknown } }
+
+/**
+ * Whether a record of a subagent's own transcript ends its run (an interrupt), goes on with it (any other message),
+ * or says nothing about it (null). Claude Code sets no `finished` in the meta of an agent that was stopped, so the
+ * interrupt is the only mark a stopped agent leaves in its own files. A later message means it was resumed.
+ */
+export function endsRun(r: Rec): boolean | null {
+  if ((r.type !== 'user' && r.type !== 'assistant') || r.isMeta || !r.message) return null
+  if (r.type === 'assistant') return false
+  const c = r.message.content
+  const blocks = Array.isArray(c) ? (c as { type?: string; text?: unknown }[]) : []
+  const texts = typeof c === 'string' ? [c] : blocks.map((b) => (b?.type === 'text' && typeof b.text === 'string' ? b.text : ''))
+  return texts.some((t) => INTERRUPT.test(t.trim()))
+}
+
+/** A `<task-notification>` in a raw transcript line: Claude Code puts the one for a subagent's own agent into that subagent's file. */
+export function noteIn(line: string, r: Rec): { task: string | null; use: string | null; status: string | null; at: string } | null {
+  if ((r.type !== 'user' && r.type !== 'attachment') || !r.timestamp || !line.includes('<task-notification>')) return null
+  const task = line.match(/<task-id>([\w-]+)<\/task-id>/)?.[1] ?? null
+  const use = line.match(/<tool-use-id>([\w-]+)<\/tool-use-id>/)?.[1] ?? null
+  return task || use ? { task, use, status: line.match(/<status>(\w+)<\/status>/)?.[1] ?? null, at: r.timestamp } : null
+}
+
+/** Whether the end of a subagent's transcript says it was stopped. */
+async function stoppedLog(log: string, bytes = 64 * 1024): Promise<boolean> {
+  const size = statSync(log).size
+  const from = Math.max(0, size - bytes)
+  const fh = await open(log, 'r')
+  const buf = Buffer.alloc(size - from)
+  try {
+    await fh.read(buf, 0, buf.length, from)
+  } finally {
+    await fh.close()
+  }
+  let ended = false
+  for (const l of buf.toString('utf8').split('\n')) {
+    try {
+      ended = endsRun(JSON.parse(l) as Rec) ?? ended
+    } catch {
+      /* cut or partial line */
+    }
+  }
+  return ended
+}
+
 export function agentsDir(dir: string, id: string, configDir?: string | null): string {
   return join(transcriptPath(dir, id, configDir).replace(/\.jsonl$/, ''), 'subagents')
 }
@@ -40,7 +91,7 @@ export async function runningAgents(dir: string, id: string, configDir?: string 
       const meta = JSON.parse(await readFile(join(d, f), 'utf8')) as Meta
       if (meta.finished) continue
       const log = join(d, f.replace(/\.meta\.json$/, '.jsonl'))
-      if (existsSync(log) && Date.now() - statSync(log).mtimeMs < 600_000) n++
+      if (existsSync(log) && Date.now() - statSync(log).mtimeMs < 600_000 && !(await stoppedLog(log))) n++
     } catch {
       /* being written */
     }
@@ -54,6 +105,10 @@ interface Track {
   item: AgentItem
   /** The latest call, so its line can turn to the past tense once its result is in. */
   call: { id: string; tool: string; args: Record<string, unknown> } | null
+  /** Its meta says it finished. */
+  done: boolean
+  /** Its own transcript ends with an interrupt. */
+  interrupted: boolean
 }
 
 /** Follow all subagents of a session; `onItems` gets an `agent` item whenever one of them changes. */
@@ -68,10 +123,14 @@ export function followAgents(
   let busy = false
   let stopped = false
 
+  /** Notifications read from any subagent's file, by task id and by tool use id: the latest one counts. */
+  const notes = new Map<string, { status: string | null; at: string }>()
+
   const scan = async (): Promise<void> => {
     if (busy || stopped || !existsSync(d)) return
     busy = true
     const out: TranscriptItem[] = []
+    const before = new Map<string, string>()
     try {
       for (const f of readdirSync(d)) {
         const m = f.match(/^agent-([\w-]+)\.meta\.json$/)
@@ -84,12 +143,14 @@ export function followAgents(
           continue
         }
         let t = tracks.get(agentId)
-        const before = t ? JSON.stringify(t.item) : ''
+        before.set(agentId, t ? JSON.stringify(t.item) : '')
         if (!t) {
           t = {
             offset: 0,
             rest: '',
             call: null,
+            done: false,
+            interrupted: false,
             item: {
               k: 'agent',
               id: `agent:${agentId}`,
@@ -109,7 +170,7 @@ export function followAgents(
           }
           tracks.set(agentId, t)
         }
-        t.item.finished = !!meta.finished
+        t.done = !!meta.finished
         t.item.model = meta.model ?? t.item.model
         // New lines of its transcript: count tool calls, remember the latest one and the time span.
         const log = join(d, `agent-${agentId}.jsonl`)
@@ -125,11 +186,15 @@ export function followAgents(
           for (const l of lines) {
             if (!l.trim()) continue
             try {
-              const r = JSON.parse(l) as { timestamp?: string }
+              const r = JSON.parse(l) as Rec
               if (r.timestamp) {
                 t.item.startedAt ??= r.timestamp
                 t.item.lastAt = r.timestamp
               }
+              t.interrupted = endsRun(r) ?? t.interrupted
+              // An agent's own agents report back into its file, not into the session's.
+              const n = noteIn(l, r)
+              if (n) for (const k of [n.task, n.use]) if (k) notes.set(k, { status: n.status, at: n.at })
               for (const it of parse(r as never, { sidechain: true }))
                 if (it.k === 'tool') {
                   t.item.tools++
@@ -141,8 +206,20 @@ export function followAgents(
             }
           }
         }
+      }
+      // Notifications can sit in another agent's file, so each agent's state is settled once all files are read.
+      for (const [agentId, t] of tracks) {
+        if (!before.has(agentId)) continue
+        const n = notes.get(agentId) ?? (t.item.toolUseId ? notes.get(t.item.toolUseId) : undefined)
+        const last = Date.parse(t.item.lastAt ?? '')
+        // A notification counts only when nothing came after it: a stopped agent can be resumed.
+        const noted = !!n && (!Number.isFinite(last) || Date.parse(n.at) >= last - NOTE_SLACK_MS)
+        t.item.finished = t.done || t.interrupted || noted
+        const stop = !t.done && (t.interrupted || (noted && n?.status === 'killed'))
+        if (stop) t.item.stopped = true
+        else delete t.item.stopped
         t.item.at = t.item.lastAt ?? t.item.startedAt ?? ''
-        if (JSON.stringify(t.item) !== before) out.push({ ...t.item })
+        if (JSON.stringify(t.item) !== before.get(agentId)) out.push({ ...t.item })
       }
     } finally {
       busy = false

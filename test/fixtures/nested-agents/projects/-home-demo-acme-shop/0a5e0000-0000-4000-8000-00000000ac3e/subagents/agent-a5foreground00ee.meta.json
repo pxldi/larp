@@ -1,0 +1,1 @@
+{"agentType": "Explore", "description": "Read the cart", "toolUseId": "toolu_p_fg", "parentAgentId": "a1parent0000000aa", "spawnDepth": 2, "requestShape": "foreground", "model": "claude-demo", "finished": true}

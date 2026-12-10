@@ -1,8 +1,9 @@
 // The Background tasks panel's view of a transcript: background commands and subagents, split into running and
 // finished, with how long each took and how it ended. Running comes from what the rest of the app already uses
-// (background() for commands, the subagent's own `finished`); this file only adds the end time and the outcome,
-// which it reads from Claude Code's <task-notification> message. Pure, so it is tested without a renderer.
-import { background, backgroundId } from './background.mts'
+// (background() for commands, the subagent's own `finished`). A subagent also ends at a TaskStop or a notification
+// that names it, unless it went on after that. This file adds the end time and the outcome, which it reads from
+// Claude Code's <task-notification> message. Pure, so it is tested without a renderer.
+import { background, backgroundId, stoppedTask } from './background.mts'
 import type { TranscriptItem } from './protocol.ts'
 import { tasksOf, type Task } from './tasks.mts'
 import { toolPhrase } from './tool-phrases.mts'
@@ -83,6 +84,11 @@ export function commandTitle(t: Pick<Tool, 'args'>): string {
   return str(t.args.description) ?? cmd ?? 'A command'
 }
 
+/** Nothing runs for days in the background; older ones died with an earlier run of the session. */
+const STALE_MS = 12 * 3_600_000
+/** Clock skew allowed between a stop or a notification and the agent's own last record. */
+const SLACK_MS = 2000
+
 /** Every background command and every subagent in the transcript, each with its state. */
 export function bgItems(items: TranscriptItem[], now = Date.now()): BgItem[] {
   const calls = new Map<string, Tool>()
@@ -92,12 +98,19 @@ export function bgItems(items: TranscriptItem[], now = Date.now()): BgItem[] {
   const byUse = new Map<string, Notice>()
   /** Background commands in the order they were handed over: task id -> the call. */
   const commands = new Map<string, Tool>()
+  /** Tasks stopped with TaskStop: task id -> when. The session can stop an agent that one of its agents started. */
+  const stops = new Map<string, number>()
   for (const it of items) {
     if (it.k === 'tool') calls.set(it.id, it)
     else if (it.k === 'agent') agents.set(it.id, it)
     else if (it.k === 'result') {
       results.set(it.id, it)
       const t = calls.get(it.id)
+      if (t?.tool === 'TaskStop') {
+        const task = stoppedTask(t.args, it.text)
+        if (task) stops.set(task, time(it.at) ?? 0)
+        continue
+      }
       if (!t || t.tool === 'Agent' || t.tool === 'Task') continue
       const task = backgroundId(it, t.tool)
       if (task) commands.set(task, t)
@@ -134,7 +147,16 @@ export function bgItems(items: TranscriptItem[], now = Date.now()): BgItem[] {
     const res = results.get(a.toolUseId)
     // A background agent's first result is its launch receipt, not its end.
     const final = res && !(a.background && /^Async agent launched/.test(res.text)) ? res : null
-    const status: BgStatus = !a.finished ? 'running' : n ? outcome(n) : final && !final.ok ? 'failed' : 'ok'
+    const last = time(a.lastAt) ?? time(a.startedAt)
+    // Claude Code marks no end in a stopped agent's meta. A stop or a report counts unless the agent went on after it
+    // (it can be resumed).
+    const after = (t: number | null | undefined): boolean => t != null && (last == null || t >= last - SLACK_MS)
+    const stopAt = stops.get(a.agentId)
+    const stoppedHere = !a.finished && after(stopAt)
+    const noted = !a.finished && !!n && after(n.at)
+    const stale = !a.finished && !stoppedHere && !noted && last != null && now - last >= STALE_MS
+    const status: BgStatus =
+      a.finished || noted ? (n ? outcome(n) : a.stopped ? 'stopped' : final && !final.ok ? 'failed' : 'ok') : stoppedHere || stale ? 'stopped' : 'running'
     out.push({
       id: a.toolUseId || a.id,
       kind: 'agent',
@@ -143,7 +165,8 @@ export function bgItems(items: TranscriptItem[], now = Date.now()): BgItem[] {
       task: a.agentId || null,
       background: a.background,
       startedAt: time(a.startedAt) ?? time(calls.get(a.toolUseId)?.at),
-      endedAt: a.finished ? (time(a.lastAt) ?? n?.at ?? null) : null,
+      // A stale one has no known end, like a command that ended with an earlier run.
+      endedAt: status === 'running' || stale ? null : (time(a.lastAt) ?? n?.at ?? stopAt ?? null),
       status,
       exit: null,
       summary: n?.summary ?? null,

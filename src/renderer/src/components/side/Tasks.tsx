@@ -95,7 +95,7 @@ function Mark({ b }: { b: BgItem }) {
       </Hint>
     )
   return (
-    <Hint label={b.summary ? 'Stopped' : 'Ended without a report, with an earlier run of the session'}>
+    <Hint label={b.summary || b.endedAt != null ? 'Stopped' : 'Ended without a report, with an earlier run of the session'}>
       <Ban size={11} className="text-fg-3" aria-label="Stopped" />
     </Hint>
   )
