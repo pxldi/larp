@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Session } from '../../../../shared/protocol'
 import type { ReviewRange } from '../../../../shared/review.mts'
 import { getPref, onPrefs, usePref } from './prefs'
+import { storedWidth } from './sidedock.mts'
 
 /** What the panel can show, one tab each. */
 export type SideTab = 'changes' | 'browser' | 'files' | 'terminal' | 'tasks' | 'forge' | 'vault'
@@ -41,7 +42,8 @@ export interface SideState {
   tab: SideTab | null
   /** The tabs open in the panel's strip, in order. */
   tabs: SideTab[]
-  width: number
+  /** The width the user dragged the panel to; null for the default (sidedock.mts). */
+  width: number | null
   file: OpenFile | null
   /** Files opened before, newest first. */
   recent: string[]
@@ -67,7 +69,6 @@ export interface SideState {
   note?: { path: string; heading?: string | null; at: number; edit?: boolean } | null
 }
 
-export const SIDE_MIN = 280
 const KEY = (id: string): string => `side:${id}`
 
 // ---- Defaults for a session that never had the panel: Settings → Sessions → Side panel.
@@ -99,7 +100,7 @@ function normal(s: SideState): SideState {
   const b = s.browser
   const pages = b && Array.isArray(b.pages) ? b.pages.filter((p) => p && typeof p.id === 'string' && typeof p.url === 'string') : []
   const active = b && pages.some((p) => p.id === b.active) ? b.active : (pages[0]?.id ?? null)
-  return { ...s, tab, tabs, browser: { pages, active } }
+  return { ...s, tab, tabs, width: storedWidth(s.width), browser: { pages, active } }
 }
 
 export function getSide(id: string): SideState {
@@ -107,7 +108,7 @@ export function getSide(id: string): SideState {
     open: sideDefaults().open,
     tab: null,
     tabs: [],
-    width: 480,
+    width: null,
     file: null,
     recent: [],
     tree: true,

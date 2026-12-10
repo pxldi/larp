@@ -286,7 +286,8 @@ export function PageHost({ session, page }: { session: string; page: SidePage })
         return
       }
       over ??= findOver()
-      if (covered(r, over)) {
+      // A side panel that slides (SidePanel.tsx DockedPanel) moves the page by a transform the pane does not clip.
+      if (el.closest('[data-sliding]') || covered(r, over)) {
         if (mode === 'shown') {
           mode = 'covered'
           void window.pages.cover(id).then((pic) => {
@@ -347,7 +348,7 @@ export function PageHost({ session, page }: { session: string; page: SidePage })
         for (const n of m.removedNodes) if (known(n)) return poke()
       }
     })
-    mo.observe(document.body, { childList: true, subtree: true, attributeFilter: ['class', 'hidden', 'role', 'data-overlay', 'data-arrival'] })
+    mo.observe(document.body, { childList: true, subtree: true, attributeFilter: ['class', 'hidden', 'role', 'data-overlay', 'data-arrival', 'data-sliding'] })
     return () => {
       cancelAnimationFrame(raf)
       clearTimeout(slow)

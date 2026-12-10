@@ -1,4 +1,4 @@
-import { Columns2, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, Play, Plus, Power, Rows2, Settings, Smartphone, SquareTerminal, Sun, Trash2, X } from 'lucide-react'
+import { Columns2, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, PanelRight, Play, Plus, Power, Rows2, Settings, Smartphone, SquareArrowOutDownLeft, SquareArrowOutUpRight, SquareTerminal, Sun, Trash2, X } from 'lucide-react'
 import { KEYS, keyText } from '@/lib/shortcuts'
 import { useEffect, useState } from 'react'
 import { agentOf, AGENT_SHORT } from '../../../../shared/agent-kind.mts'
@@ -48,6 +48,8 @@ export interface PaletteProps {
   onResume: (id: string) => void
   /** Show one of the focused session's side panel views. */
   onSideView: (v: SideTab) => void
+  /** The focused session's side panel, to open, close or pop out; null when the pane shows no session. */
+  sidePanel: { open: boolean; popped: boolean; toggle: () => void; popOut: () => void; popIn: () => void } | null
   onTheme: (m: 'light' | 'dark' | 'system') => void
   /** Opens the focused session on claude.ai or in the Claude app, when it has a Remote Control link. */
   onRemote: (() => void) | null
@@ -224,6 +226,23 @@ export function Palette(p: PaletteProps) {
                     <t.Icon /> Side panel: {t.label}
                     {t.keys && <CommandShortcut>{keyText(t.keys)}</CommandShortcut>}
                   </CommandItem>
+                ))}
+              {p.sidePanel &&
+                (p.sidePanel.popped ? (
+                  <CommandItem value="side panel back next to the chat pop in dock" onSelect={run(p.sidePanel.popIn)}>
+                    <SquareArrowOutDownLeft /> Side panel: back next to the chat
+                  </CommandItem>
+                ) : (
+                  <>
+                    <CommandItem value={`side panel ${p.sidePanel.open ? 'close hide' : 'open show'}`} onSelect={run(p.sidePanel.toggle)}>
+                      <PanelRight /> Side panel: {p.sidePanel.open ? 'close' : 'open'}
+                    </CommandItem>
+                    {p.sidePanel.open && (
+                      <CommandItem value="side panel pop out into its own pane" onSelect={run(p.sidePanel.popOut)}>
+                        <SquareArrowOutUpRight /> Side panel: pop out into its own pane
+                      </CommandItem>
+                    )}
+                  </>
                 ))}
               {p.onRemote && (
                 <CommandItem value="remote control open in the claude app claude.ai phone" onSelect={run(p.onRemote)}>

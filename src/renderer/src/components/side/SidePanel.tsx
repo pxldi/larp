@@ -4,21 +4,19 @@ import {
   FileText,
   Globe,
   NotebookText,
-  PanelLeftClose,
-  PanelRightClose,
   Plus,
-  SquareArrowOutDownLeft,
-  SquareArrowOutUpRight,
   SquareTerminal,
   Workflow,
   X
 } from 'lucide-react'
-import { lazy, Suspense, useRef } from 'react'
+import { motion, useReducedMotionConfig } from 'motion/react'
+import { lazy, Suspense, useCallback, useRef } from 'react'
 import { Hint } from '@/components/ui/tooltip'
 import type { Session } from '../../../../../shared/protocol'
 import { setDragging } from '@/lib/terms'
 import { KEYS } from '@/lib/shortcuts'
-import { closeTab, setSide, showLauncher, SIDE_MIN, type SideState, type SideTab, useSide } from '@/lib/sidepanel'
+import { closeTab, setSide, showLauncher, type SideState, type SideTab, useSide } from '@/lib/sidepanel'
+import { dockWidth, HANDLE, SIDE_MIN, SLIDE } from '@/lib/sidedock.mts'
 import { BrowserTab } from './Browser'
 import { Changes } from './Changes'
 import { FilesTab } from './Files'
@@ -95,29 +93,10 @@ export function useSideTabs(): SideEntry[] {
 }
 
 /**
- * The side panel of one session: a strip of its open tabs with a + for the launcher, and the pop-out button.
- * In the chat's pane (`docked`) it also has a close button; popped out, it lives in a pane of its own and has
- * a button to go back.
+ * The side panel of one session: a strip of its open tabs with a + for the launcher. Opening, closing and
+ * popping it out are the pane header's buttons, docked or popped out.
  */
-export function SidePanel({
-  s,
-  state,
-  ctx,
-  docked,
-  onPop,
-  onClose,
-  side = 'right'
-}: {
-  s: Session
-  state: SideState
-  ctx: SideCtx
-  docked: boolean
-  /** Which side of the chat it is docked on, for the close icon. */
-  side?: 'left' | 'right'
-  /** Docked: move into a pane of its own. Popped out: back next to the chat. */
-  onPop: () => void
-  onClose?: () => void
-}) {
+export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx: SideCtx }) {
   const vault = useVaultRoot()
   const tabs = state.tabs.filter((id) => available(id, vault))
   const Body = state.tab && available(state.tab, vault) ? sideEntry(state.tab).Body : null
@@ -168,14 +147,6 @@ export function SidePanel({
             <Plus size={13} />
           </ReaderButton>
         </div>
-        <ReaderButton label={docked ? 'Pop out into its own pane' : 'Back next to the chat'} hint onClick={onPop}>
-          {docked ? <SquareArrowOutUpRight size={12} /> : <SquareArrowOutDownLeft size={12} />}
-        </ReaderButton>
-        {onClose && (
-          <ReaderButton label="Close panel" onClick={onClose}>
-            {!docked ? <X size={12} /> : side === 'left' ? <PanelLeftClose size={12} /> : <PanelRightClose size={12} />}
-          </ReaderButton>
-        )}
       </div>
       <div className="relative min-h-0 flex-1">{Body ? <Body s={s} state={state} ctx={ctx} /> : <Launcher s={s} />}</div>
     </div>
@@ -224,35 +195,53 @@ function Launcher({ s }: { s: Session }) {
 /**
  * The panel docked beside the chat, with a handle to drag its width. Like the pane splits, dragging moves the
  * DOM directly and the width is stored on release.
+ *
+ * Opening and closing slide it in from the pane's edge (in Panes.tsx, under AnimatePresence with popLayout).
+ * The chat takes its new width once, when the slide starts; only the panel moves after that, so the chat's
+ * text wraps once and not every frame. While it slides, the panel carries `data-sliding`, and PageHost
+ * (Browser.tsx) hides a browser page in it: a native view does not move with the transform, and the pane
+ * would not clip it.
  */
 export function DockedPanel({
   s,
   state,
   ctx,
   side,
-  onPop
+  instant,
+  ref
 }: {
   s: Session
   state: SideState
   ctx: SideCtx
   side: 'left' | 'right'
-  onPop: () => void
+  /** Appear or go without the slide (sidedock.mts dockInstant). On the way out, AnimatePresence's custom wins. */
+  instant: boolean
+  /** From AnimatePresence, which measures the panel to take it out of the layout as it leaves. */
+  ref?: React.Ref<HTMLDivElement>
 }) {
-  const box = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLDivElement | null>(null)
+  const setBox = useCallback(
+    (el: HTMLDivElement | null) => {
+      box.current = el
+      if (typeof ref === 'function') ref(el)
+      else if (ref) ref.current = el
+    },
+    [ref]
+  )
   const drag = (e: React.PointerEvent): void => {
     const el = box.current
     const parent = el?.parentElement
     if (!el || !parent) return
     e.preventDefault()
     const start = e.clientX
-    const from = el.getBoundingClientRect().width
+    const from = el.getBoundingClientRect().width - HANDLE
     const max = parent.getBoundingClientRect().width - 260
     let w = from
     setDragging(true)
     const move = (ev: PointerEvent): void => {
       const d = (ev.clientX - start) * (side === 'right' ? -1 : 1)
       w = Math.round(Math.max(SIDE_MIN, Math.min(max, from + d)))
-      el.style.width = `${w}px`
+      el.style.width = `${w + HANDLE}px`
     }
     const up = (): void => {
       removeEventListener('pointermove', move)
@@ -270,19 +259,34 @@ export function DockedPanel({
       <span className="absolute inset-y-2 left-[3px] w-px bg-line transition-colors group-hover:bg-brand/50 group-active:bg-brand" />
     </div>
   )
+  const away = side === 'right' ? '100%' : '-100%'
+  // Reduced motion skips the slide; starting from `away` would still show one frame without the panel.
+  const still = !!useReducedMotionConfig()
   return (
-    <>
+    <motion.div
+      ref={setBox}
+      data-side-dock={side}
+      className="flex min-h-0 shrink-0"
+      style={{ width: dockWidth(state.width), maxWidth: `calc(100% - ${260 - HANDLE}px)`, minWidth: SIDE_MIN + HANDLE }}
+      variants={{ away: (now: boolean) => ({ x: away, transition: now ? { duration: 0 } : SLIDE }), here: { x: 0, transition: SLIDE } }}
+      custom={instant}
+      initial={instant || still ? false : 'away'}
+      animate="here"
+      exit="away"
+      onAnimationStart={() => box.current?.setAttribute('data-sliding', '')}
+      onAnimationComplete={() => box.current?.removeAttribute('data-sliding')}
+    >
       {side === 'right' && handle}
-      <div ref={box} className="min-h-0 shrink-0" style={{ width: state.width, maxWidth: 'calc(100% - 260px)', minWidth: SIDE_MIN }}>
-        <SidePanel s={s} state={state} ctx={ctx} docked side={side} onPop={onPop} onClose={() => setSide(s.id, () => ({ open: false }))} />
+      <div className="min-h-0 min-w-0 flex-1">
+        <SidePanel s={s} state={state} ctx={ctx} />
       </div>
       {side === 'left' && handle}
-    </>
+    </motion.div>
   )
 }
 
 /** The panel in a pane of its own (`@side:<id>`): the same state as the docked one, so it shows the same tabs. */
-export function PoppedPanel({ s, ctx, onPopIn }: { s: Session; ctx: SideCtx; onPopIn: () => void }) {
+export function PoppedPanel({ s, ctx }: { s: Session; ctx: SideCtx }) {
   const state = useSide(s.id)
-  return state ? <SidePanel s={s} state={state} ctx={ctx} docked={false} onPop={onPopIn} /> : null
+  return state ? <SidePanel s={s} state={state} ctx={ctx} /> : null
 }

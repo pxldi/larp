@@ -975,6 +975,19 @@ export function App() {
   // Remote Control for the focused session: the palette is the one place that opens it.
   const focusedSession = list.find((x) => x.id === focusedTab) ?? null
   const remote = focusedSession && FEATURES[agentOf(focusedSession)].remoteControl ? remoteOf(focusedSession.id) : null
+  // The session whose side panel the palette opens, closes or pops out: the focused one, or the owner of a
+  // popped-out panel in the focused pane (as for the side panel keys).
+  const sideOwner = focusedTab && L.isSideTab(focusedTab) ? L.ownerOf(focusedTab) : (focusedSession?.id ?? null)
+  const sidePanel =
+    sideOwner && sessions[sideOwner]
+      ? {
+          popped: !!L.paneOf(layout, L.sideTab(sideOwner)),
+          open: SidePanel.getSide(sideOwner).open,
+          toggle: () => SidePanel.togglePanel(sideOwner),
+          popOut: () => actions.popOut(sideOwner),
+          popIn: () => actions.popIn(sideOwner)
+        }
+      : null
 
   return (
     <TicketContext.Provider value={tickets}>
@@ -1150,6 +1163,7 @@ export function App() {
         onEndSession={(s) => endSession(s)}
         onResume={(id) => actions.resume(id)}
         onSideView={(v) => focusedSession && SidePanel.showTab(focusedSession.id, v)}
+        sidePanel={sidePanel}
         onToggleView={() => {
           const p = focused && L.findPane(layoutRef.current, focused)
           if (p) setLayout((l) => L.setView(l, p.id, (p.view ?? getPref('pane.view')) === 'chat' ? 'terminal' : 'chat'))
