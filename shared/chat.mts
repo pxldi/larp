@@ -26,7 +26,7 @@ export type CallData = {
 export type AgentInfo = Extract<TranscriptItem, { k: 'agent' }>
 
 export type Row =
-  | { k: 'user'; id: string; text: string; images?: string[] }
+  | { k: 'user'; id: string; text: string; images?: string[]; lead?: true }
   /** A message I sent a subagent through the session's Claude, or a stop I asked for (see agent-view.mts). */
   | { k: 'to-agent'; id: string; agentId: string; description: string; message: string; stop: boolean }
   | { k: 'assistant'; id: string; text: string }
@@ -146,7 +146,7 @@ export function chatRows(
       out.push({ k: 'to-agent', id: it.id, agentId: m?.agentId ?? stop ?? '', description: m?.description ?? '', message: m?.message ?? '', stop: !m })
     } else if (it.k === 'user' && it.queued) {
       // Typed while Claude worked and handed over mid-turn: it joins the turn, so the turn's start and plan stay.
-      out.push({ k: 'user', id: it.id, text: it.text, images: it.images })
+      out.push({ k: 'user', id: it.id, text: it.text, images: it.images, ...(it.from === 'lead' ? { lead: true as const } : {}) })
       if (it.images) images.push(...it.images)
     } else if (it.k === 'user') {
       flush(false)
@@ -154,7 +154,7 @@ export function chatRows(
       compacted = false
       start = out.length
       startId = it.id
-      out.push({ k: 'user', id: it.id, text: it.text, images: it.images })
+      out.push({ k: 'user', id: it.id, text: it.text, images: it.images, ...(it.from === 'lead' ? { lead: true as const } : {}) })
       if (it.images) images.push(...it.images)
     } else if (it.k === 'assistant') out.push({ k: 'assistant', id: it.id, text: it.text })
     else if (it.k === 'turn' || it.k === 'recap') out.push(it)

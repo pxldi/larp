@@ -908,6 +908,10 @@ export function ChatView({
 
   // The rows as elements, made again only when what they show changes: the pane around the chat re-renders
   // on every terminal draw and every key typed in the composer, and must not take hundreds of rows with it.
+  // The brief's lead link is a new function each render; the rows read it through a ref.
+  const leadRef = useRef(brief)
+  leadRef.current = brief
+  const leadName = brief?.lead ?? null
   const rows = useMemo(
     () =>
       list.slice(from).map((r, j) => {
@@ -920,7 +924,27 @@ export function ChatView({
           </div>
         ) : r.k === 'user' ? (
           <div key={r.id} data-row={r.id} className="rounded-md">
-            <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} />
+            {r.lead && (
+              // A message the agent's lead passed on: say whose it is, as the session's chat says where it went.
+              <div data-from-lead className="mt-5 mb-1 flex items-center justify-end gap-1 pr-1 text-[11px] text-fg-3">
+                <CornerDownRight size={11} aria-hidden />
+                From
+                {leadRef.current?.onLead ? (
+                  <button onClick={() => leadRef.current?.onLead?.()} className="max-w-[240px] truncate text-fg-2 underline-offset-2 hover:text-fg hover:underline">
+                    {leadName}
+                  </button>
+                ) : (
+                  <span className="max-w-[240px] truncate text-fg-2">{leadName ?? 'its lead'}</span>
+                )}
+              </div>
+            )}
+            {r.lead ? (
+              <div className="[&>div]:!mt-0">
+                <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} />
+              </div>
+            ) : (
+              <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} />
+            )}
           </div>
         ) : r.k === 'note' ? (
           <div key={r.id} className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
@@ -997,7 +1021,7 @@ export function ChatView({
       }),
     // fresh() changes only with the session and its history loading, both in here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, from, working, turnStart, folded, images, agents, children, id, background, nested, loaded, agentSession]
+    [list, from, working, turnStart, folded, images, agents, children, id, background, nested, loaded, agentSession, leadName]
   )
 
   return (

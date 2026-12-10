@@ -2,7 +2,7 @@
 // The head says what it is and how it stands, with a trail up to the agent that started it; Message and Stop ask
 // the session's Claude (Claude Code has no way in to a subagent from outside its terminal UI). The chat below is
 // the session chat's renderer on the subagent's own file and follows it while it runs.
-import { MessageSquare, PanelRight, SquareArrowOutUpRight, Square } from 'lucide-react'
+import { AppWindow, MessageSquare, PanelRight, Square } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { useMemo, useState } from 'react'
 import type { Session } from '../../../../shared/protocol'
@@ -13,7 +13,6 @@ import { useTranscript } from '@/lib/transcripts'
 import { AgentClock, AgentMark } from './AgentCard'
 import { ChatView } from './ChatView'
 import { modelLabel } from './ComposerMenus'
-import { ReaderButton } from './side/Reader'
 
 const label = (m: string): string => (m.startsWith('claude-') ? modelLabel(m) : m)
 
@@ -92,6 +91,8 @@ function Trail({ sid, byId, agentId, where }: { sid: string; byId: Map<string, A
   )
 }
 
+const ACTION = 'flex h-7 min-w-0 items-center gap-1.5 truncate rounded-lg px-2 text-[12px] font-medium text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg'
+
 export function AgentView({ s, agentId, where }: { s: Session; agentId: string; where: 'side' | 'tab' }) {
   const sid = s.id
   const byId = useAgents(sid)
@@ -132,7 +133,7 @@ export function AgentView({ s, agentId, where }: { s: Session; agentId: string; 
             <button
               data-agent-message
               onClick={() => messageAgent(sid, info, { showSession: where === 'tab' })}
-              className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg"
+              className={ACTION}
             >
               <MessageSquare size={12} />
               Message
@@ -141,19 +142,22 @@ export function AgentView({ s, agentId, where }: { s: Session; agentId: string; 
           {can && running && <StopAgent s={s} info={info} />}
           <span className="flex-1" />
           {where === 'side' ? (
-            <ReaderButton label="Open in a tab" onClick={() => openAgentTab(sid, agentId)}>
-              <SquareArrowOutUpRight size={12} />
-            </ReaderButton>
+            <button data-agent-totab onClick={() => openAgentTab(sid, agentId)} className={ACTION}>
+              <AppWindow size={12} />
+              Open as tab
+            </button>
           ) : (
-            <ReaderButton
-              label={`Show next to ${s.name}`}
+            <button
+              data-agent-toside
               onClick={() => {
                 showTab(sid)
                 openAgent(sid, agentId)
               }}
+              className={ACTION}
             >
               <PanelRight size={12} />
-            </ReaderButton>
+              Show next to {s.name}
+            </button>
           )}
         </div>
       </div>
