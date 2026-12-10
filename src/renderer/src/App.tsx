@@ -114,7 +114,7 @@ function subline(s: Session): { text: string; recap?: boolean; progress?: string
   if (s.running && s.status === 'working') return stepOf(s)
   return s.last ? { text: s.last.text, recap: s.last.recap } : null
 }
-/** The "New session" item: dragged onto a pane it makes an empty one with the quick start. */
+/** The "New session" item: dragged onto a pane it opens the quick start there (L.dropNew). */
 const NEW = '@new'
 const RANK: Record<Group, number> = { attention: 0, waiting: 1, working: 2, stopped: 3 }
 
@@ -401,12 +401,12 @@ export function App() {
     ticketTitle: (k) => tickets.tickets[k]?.summary ?? null,
     repos,
     only: layout.t === 'pane' && !layout.session,
-    startIn: async (paneId, req) => {
+    startIn: async (paneId, req, draft) => {
       try {
         const s = await window.larp.start(req)
         if (s.noWorktree) toast(noWorktreeLine(s.noWorktree))
         setSessions((m) => ({ ...m, [s.id]: s }))
-        setLayout((l) => L.setSession(l, paneId, s.id))
+        setLayout((l) => (draft ? L.fillDraft(l, paneId, draft, s.id) : L.setSession(l, paneId, s.id)))
         setFocused(paneId)
         return s
       } catch (e) {
@@ -424,12 +424,9 @@ export function App() {
       const pane = L.findPane(cur, t.pane)
       if (!pane) return
       if (item.id === NEW) {
-        // "New session" dragged somewhere: an empty pane there with the quick start.
-        if (!pane.tabs.length) return setFocused(pane.id)
-        const side = t.kind === 'zone' && t.zone !== 'center' ? t.zone : 'right'
-        const r = L.split(cur, t.pane, side, null)
+        const r = L.dropNew(cur, t)
         setLayout(r.root)
-        setFocused(r.pane.id)
+        setFocused(r.pane)
         return
       }
       let root = cur
@@ -446,8 +443,8 @@ export function App() {
       setLayout(root)
       setFocused(L.paneOf(root, item.id)?.id ?? null)
     },
-    activate: (paneId, session) => {
-      setLayout((l) => L.setSession(l, paneId, session))
+    activate: (paneId, session, draft) => {
+      setLayout((l) => (draft ? L.fillDraft(l, paneId, draft, session) : L.setSession(l, paneId, session)))
       setFocused(paneId)
     },
     closeTab: (paneId, session) => setLayout((l) => L.removeTab(l, paneId, session, true)),
@@ -934,14 +931,15 @@ export function App() {
           addTicketContext(sid, key)
           return
         }
-        if (pane.session) return
-        // An empty pane: a session for the ticket, in its worktree, right there.
+        const draft = L.isDraftTab(pane.session) ? pane.session : null
+        if (pane.session && !draft) return
+        // An empty pane or a new-session tab: a session for the ticket, in its worktree, right there.
         void window.board
           .claudeDirs(tracker, key, null)
           .then((d) => {
             const dir = d.suggested ?? d.recent[0]
             if (!dir) throw new Error('No repo for this ticket yet; start it from the dialog')
-            return actions.startIn(paneId, { dir, key, prompt: `/ticket ${key}`, worktree: true, title: tickets.tickets[key]?.summary })
+            return actions.startIn(paneId, { dir, key, prompt: `/ticket ${key}`, worktree: true, title: tickets.tickets[key]?.summary }, draft)
           })
           .catch((e: Error) => toast.error(`${key}: no session started`, { description: clean(e) }))
       }}

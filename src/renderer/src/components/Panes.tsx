@@ -22,6 +22,7 @@ import {
   FolderOpen,
   PanelRight,
   PanelLeft,
+  Plus,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -71,6 +72,7 @@ import {
   isAppTab,
   isTool,
   isSideTab,
+  isDraftTab,
   ownerOf,
   type Node,
   type Pane,
@@ -148,10 +150,13 @@ export interface PaneActions {
   setFocused: (paneId: string) => void;
   /** A tab or session was dragged onto a pane's side, middle or tab bar. */
   drop: (item: DragItem, target: Target) => void;
-  activate: (paneId: string, session: string) => void;
-  /** Start a new session right in this pane. */
-  /** Starts a session in that pane; null when it did not start (the user was told). */
-  startIn: (paneId: string, req: StartRequest) => Promise<Session | null>;
+  /** `draft`: the new-session tab it was picked in, which it replaces. */
+  activate: (paneId: string, session: string, draft?: string | null) => void;
+  /**
+   * Starts a session in that pane; null when it did not start (the user was told). `draft`: the new-session tab
+   * it was started from, which it replaces.
+   */
+  startIn: (paneId: string, req: StartRequest, draft?: string | null) => Promise<Session | null>;
   repos: string[];
   /** Only one, empty pane: the quick start becomes the welcome screen. */
   only: boolean;
@@ -431,7 +436,9 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
       )}
       {/* Its own container, so the chat's container queries measure the chat, not chat plus panel. */}
       <div className="@container/pane relative min-h-0 min-w-0 flex-1">
-        {sideOwner ? (
+        {tool && isDraftTab(tool) ? (
+          a.online === false ? <DaemonDown /> : <QuickStart key={tool} paneId={pane.id} draft={tool} big={false} a={a} />
+        ) : sideOwner ? (
           <PoppedPanel s={sideOwner} ctx={{ sessions: a.sessions, show: here.show, paneTerminal: false }} onPopIn={() => a.popIn(sideOwner.id)} />
         ) : tool && isSideTab(tool) ? (
           <div className="grid h-full place-items-center text-[12.5px] text-fg-3">That session is gone.</div>
@@ -1415,10 +1422,13 @@ function DaemonDown() {
 
 function QuickStart({
   paneId,
+  draft = null,
   big,
   a,
 }: {
   paneId: string;
+  /** The new-session tab this form is in; null in an empty pane. */
+  draft?: string | null;
   big: boolean;
   a: PaneActions;
 }) {
@@ -1465,14 +1475,16 @@ function QuickStart({
       // A ticket gets its own worktree and branch next to the repo; the projects folder is no repo.
       worktree: !!key && !!where,
       title: key ? (a.ticketTitle(key) ?? undefined) : undefined,
-    });
+    }, draft);
     if (s && first.send) void sendWhenReady(s, first.send.text, first.send.images);
     setBusy(false);
   };
   return (
-    <div className="grid h-full place-items-center overflow-y-auto p-6">
+    // One column that may shrink below the form's widest chip: a narrow pane or tab squeezes the form, it does
+    // not cut it off on the right.
+    <div className="grid h-full grid-cols-[minmax(0,1fr)] place-items-center overflow-y-auto p-3 @min-[360px]/pane:p-6">
       <div
-        className={["w-full", big ? "max-w-[620px]" : "max-w-[460px]"].join(
+        className={["w-full min-w-0", big ? "max-w-[620px]" : "max-w-[460px]"].join(
           " ",
         )}
       >
@@ -1504,7 +1516,8 @@ function QuickStart({
             className="pt-2 pr-2"
           />
           <textarea
-            autoFocus={big}
+            // A form that opens in the focused pane (a new tab or pane just made) takes the keys at once.
+            autoFocus={big || a.focused === paneId}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onPaste={(e) => {
@@ -1528,8 +1541,9 @@ function QuickStart({
             }
             className="field-sizing-content block max-h-40 min-h-[34px] w-full resize-none bg-transparent py-2 text-[13.5px] leading-[1.45] text-fg outline-none placeholder:text-fg-3 select-text"
           />
-          <div className="flex items-center gap-1.5 pt-1 pb-0.5">
-            <div className="flex min-w-0 flex-1 flex-wrap gap-1">
+          {/* Too narrow for the chips beside Start: Start moves under them, to the right. */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 pb-0.5">
+            <div className="flex min-w-0 flex-1 basis-[180px] flex-wrap gap-1">
               <Hint
                 label={
                   noFolder
@@ -1541,7 +1555,7 @@ function QuickStart({
                   data-no-folder
                   onClick={() => setDir(null)}
                   className={[
-                    "rounded-full border px-2 py-0.5 text-[11.5px] transition-colors",
+                    "max-w-full truncate rounded-full border px-2 py-0.5 text-[11.5px] transition-colors",
                     dir === null
                       ? "border-brand/60 bg-brand-soft text-fg"
                       : "border-line text-fg-3 hover:text-fg-2",
@@ -1556,7 +1570,7 @@ function QuickStart({
                   key={r}
                   onClick={() => setDir(r)}
                   className={[
-                    "rounded-full border px-2 py-0.5 text-[11.5px] transition-colors",
+                    "max-w-full truncate rounded-full border px-2 py-0.5 text-[11.5px] transition-colors",
                     r === dir
                       ? "border-brand/60 bg-brand-soft text-fg"
                       : "border-line text-fg-3 hover:text-fg-2",
@@ -1570,15 +1584,15 @@ function QuickStart({
                 onClick={() =>
                   void window.larp.pickDir().then((d) => d && setDir(d))
                 }
-                className="flex items-center gap-1 rounded-full border border-dashed border-line px-2 py-0.5 text-[11.5px] text-fg-3 transition-colors hover:border-line-strong hover:text-fg-2"
+                className="flex max-w-full min-w-0 items-center gap-1 rounded-full border border-dashed border-line px-2 py-0.5 text-[11.5px] text-fg-3 transition-colors hover:border-line-strong hover:text-fg-2"
               >
-                <FolderOpen size={11} /> Choose folder …
+                <FolderOpen size={11} className="shrink-0" /> <span className="truncate">Choose folder …</span>
               </button>
             </div>
             <button
               onClick={() => void go()}
               disabled={!repo || busy}
-              className="flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-fg text-[var(--bg)] hover:opacity-90 px-3 text-[12.5px] font-medium transition-opacity disabled:opacity-40"
+              className="ml-auto flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-fg text-[var(--bg)] hover:opacity-90 px-3 text-[12.5px] font-medium transition-opacity disabled:opacity-40"
             >
               <Play size={12} /> {busy ? "Starting …" : "Start"}
             </button>
@@ -1593,11 +1607,11 @@ function QuickStart({
               {elsewhere.map((x) => (
                 <button
                   key={x.id}
-                  onClick={() => a.activate(paneId, x.id)}
-                  className="flex items-center gap-2 rounded-lg border border-line px-2.5 py-1 text-[12px] text-fg-2 transition-colors hover:border-line-strong hover:text-fg"
+                  onClick={() => a.activate(paneId, x.id, draft)}
+                  className="flex max-w-full min-w-0 items-center gap-2 rounded-lg border border-line px-2.5 py-1 text-[12px] text-fg-2 transition-colors hover:border-line-strong hover:text-fg"
                 >
                   <StatusIcon group={groupOf(x)} size={10} />
-                  {x.key ?? x.name}
+                  <span className="min-w-0 truncate">{x.key ?? x.name}</span>
                   <span className="max-w-[160px] truncate text-fg-3">
                     {a.title(x) ?? base(x.dir)}
                   </span>
@@ -1617,7 +1631,7 @@ function TicketDropHint({ pane, s }: { pane: Pane; s: Session | undefined }) {
   const on = drag.key && drag.pane === pane.id;
   const what = s
     ? `Add ${drag.key} to this chat as context`
-    : !pane.session
+    : !pane.session || isDraftTab(pane.session)
       ? `Start a session for ${drag.key}`
       : null;
   return (
@@ -1646,6 +1660,8 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
   const pageTitle = usePageTitle(isPage(id) ? id.slice(PAGE.length) : "");
   const apps = useWebApps();
   const appBadge = useAppBadges();
+  if (isDraftTab(id))
+    return <Tab id={id} pane={pane} a={a} icon={<Plus size={12} />} label="New session" />;
   if (isAppTab(id)) {
     const app = apps?.find((x) => x.id === id.slice(APP.length));
     const Icon = app ? APP_ICON[app.icon] : APP_ICON.globe;
