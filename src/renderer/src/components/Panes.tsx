@@ -433,6 +433,7 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
           {s && orchestrator && (
             <Icon
               label={view === "crew" ? "Chat view" : "Crew: its helpers"}
+              hint
               onClick={() => a.setView(pane.id, view === "crew" ? "chat" : "crew")}
             >
               {view === "crew" ? <MessageSquareText size={12} /> : <Network size={12} />}
@@ -1138,7 +1139,6 @@ function ChatPane({
 
   const sendButton =
     busy && !text.trim() && !atts.length && !quotes.length ? (
-      <Hint label="Stop" keys={["Esc"]}>
       <motion.button
         layoutId={`send-${s.id}`}
         transition={getPref("zen") ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 40 }}
@@ -1148,9 +1148,7 @@ function ChatPane({
       >
         <Square size={11} fill="currentColor" />
       </motion.button>
-      </Hint>
     ) : (
-      <Hint label="Send" keys={sendKeys()}>
       <motion.button
         layoutId={`send-${s.id}`}
         transition={getPref("zen") ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 40 }}
@@ -1161,7 +1159,6 @@ function ChatPane({
       >
         <ArrowUp size={15} strokeWidth={2.4} />
       </motion.button>
-      </Hint>
     );
 
   const send = (): void => {
@@ -1579,7 +1576,6 @@ function ModeMenu({ mode, onPick }: { mode: string; onPick: (m: string) => void 
   const all = MODE_ORDER.includes(mode) ? MODE_ORDER : [...MODE_ORDER, mode];
   return (
     <DropdownMenu>
-      <Hint label="Permission mode" keys={["Shift", "Tab"]}>
         <DropdownMenuTrigger
           aria-label={`Permission mode: ${m.label}`}
           className={[
@@ -1590,7 +1586,6 @@ function ModeMenu({ mode, onPick }: { mode: string; onPick: (m: string) => void 
           {m.icon}
           <span className="hidden @[380px]/pane:inline">{m.label}</span>
         </DropdownMenuTrigger>
-      </Hint>
       <DropdownMenuContent side="top" align="start" className="w-48">
         {all.map((k) => {
           const x = MODE[k] ?? { label: k, icon: <Hand size={12} /> };
@@ -1782,7 +1777,7 @@ function QuickStart({
                 </button>
               </Hint>
               {chips.map((r) => (
-                <Hint key={r} label={r}>
+                <Hint key={r} label={r} cut>
                 <button
                   key={r}
                   onClick={() => setDir(r)}
@@ -1938,7 +1933,6 @@ const TabFor = memo(function TabFor({
         label={key}
         keyLike
         sub={all.boardFor(key)?.issueFor(key)?.summary ?? null}
-        title={`${key} · ${all.boardFor(key)?.issueFor(key)?.summary ?? ""}`}
       />
     );
   }
@@ -1985,7 +1979,6 @@ const TabFor = memo(function TabFor({
         icon={<PanelRight size={12} />}
         label="Panel"
         sub={owner ? (owner.key ?? owner.name) : null}
-        title={owner ? `Side panel · ${owner.key ?? owner.name}` : "Side panel"}
         badge={0}
       />
     );
@@ -2018,7 +2011,7 @@ const TabFor = memo(function TabFor({
       step={step}
       color={COLOR[g]}
       agents={t.agents ?? 0}
-      title={`${t.key ?? t.name}${a.title(t) ? ` · ${a.title(t)}` : ""} · ${home(t.dir)} · ${labelOf(t)}${step ? ` · ${step.progress} ${step.text}` : ""}`}
+      state={labelOf(t)}
     />
   );
 });
@@ -2042,7 +2035,7 @@ function Tab({
   badge = 0,
   agents = 0,
   color = null,
-  title,
+  state,
 }: {
   id: string;
   paneId: string;
@@ -2060,7 +2053,8 @@ function Tab({
   badge?: number;
   agents?: number;
   color?: string | null;
-  title?: string;
+  /** A session's state in words, for its status icon, which has no text beside it. */
+  state?: string;
 }) {
   const drag = useDrag();
   const session = a.sessions[id];
@@ -2068,8 +2062,8 @@ function Tab({
   const zen = usePref("zen");
   return (
     <ContextMenu modal={false}>
-      {/* The tab shows its label; the tooltip is only for tabs that have more to say. */}
-      <Hint label={title} side="bottom">
+      {/* The whole label, only while the tab cuts it. */}
+      <Hint label={[label, step ? `${step.progress} ${step.text}` : sub].filter(Boolean).join(" · ")} cut side="bottom">
       <ContextMenuTrigger asChild>
         <motion.div
           data-tab={id}
@@ -2105,6 +2099,7 @@ function Tab({
               : "text-fg-3 hover:bg-surface-2/60 hover:text-fg-2",
           ].join(" ")}
         >
+          <Hint label={state && state.charAt(0).toUpperCase() + state.slice(1)}>
           <span
             // A session's icon is its state; the other tabs' icons are decoration, which zen shows on hover only.
             data-zen-hover={session ? undefined : ""}
@@ -2115,6 +2110,7 @@ function Tab({
           >
             {icon}
           </span>
+          </Hint>
           {/* The label keeps its room first; the title or step gets what is left and truncates. */}
           <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
             <span className="min-w-0 truncate text-[12px] font-medium">
@@ -2142,7 +2138,6 @@ function Tab({
             <AgentTag agent={agentOf(session)} />
           </span>
           {agents > 0 && (
-            <Hint label={`${agents} subagent${agents > 1 ? "s" : ""} at work`}>
             <span
               data-zen-hide
               className="flex shrink-0 items-center gap-0.5 text-[10.5px] font-medium text-[var(--warn-text)]"
@@ -2150,7 +2145,6 @@ function Tab({
               <Bot size={11} />
               {agents}
             </span>
-            </Hint>
           )}
           {badge > 0 && (
             <span data-zen-hide className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
@@ -2159,6 +2153,8 @@ function Tab({
           )}
           <button
             aria-label="Close tab"
+            // Marked as a trigger of its own, so the tab's name tooltip does not open over the × (TooltipTrigger).
+            data-tooltip-trigger=""
             data-zen-hover
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
@@ -2212,19 +2208,22 @@ export function Later({ render }: { render: () => React.ReactNode }) {
   return <>{render()}</>;
 }
 
+/** A pane button. `label` is its accessible name; `hint` shows it as a tooltip, for an icon that does not say what it does. */
 function Icon({
   label,
+  hint,
   onClick,
   children,
   on,
 }: {
   label: string;
+  hint?: boolean;
   onClick: () => void;
   children: React.ReactNode;
   on?: boolean;
 }) {
   return (
-    <Hint label={label}>
+    <Hint label={hint ? label : null}>
       <button
         aria-label={label}
         onMouseDown={(e) => e.stopPropagation()}

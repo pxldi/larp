@@ -356,9 +356,10 @@ function Confirm({ label, ask, onYes, children }: { label: string; ask: string; 
   )
 }
 
-function ActButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+/** `label` is the button's accessible name; `hint` shows it as a tooltip, for an icon that does not say what it does. */
+function ActButton({ label, hint, onClick, children }: { label: string; hint?: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <Hint label={label}>
+    <Hint label={hint ? label : null}>
       <button
         aria-label={label}
         onClick={(e) => {
@@ -519,7 +520,7 @@ function JobRow({ s, j, p, view, now, onAct, onOpen }: { s: Session; j: ForgeJob
       {time && <span className="shrink-0 text-[11px] text-fg-3 tabular-nums">{time}</span>}
       <span className="flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
         {failed && (
-          <ActButton label="Send to session: the log around the error, as a quote" onClick={() => void sendJob(s, view, j, p)}>
+          <ActButton label="Send to session: the log around the error, as a quote" hint onClick={() => void sendJob(s, view, j, p)}>
             <MessageSquareQuote size={12} />
           </ActButton>
         )}

@@ -1,4 +1,3 @@
-import { Hint } from '@/components/ui/tooltip'
 import { ChevronRight, ChevronsDownUp, File, FileDiff, Folder, FolderOpen, RotateCw, Search, X } from 'lucide-react'
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '../../../../../shared/protocol'
@@ -7,6 +6,7 @@ import { openDiff, openFile, useSessionRefresh } from '@/lib/sidepanel'
 import { getTree, setTree } from '@/lib/explorer'
 import { STATUS } from './Changes'
 import { ReaderButton } from './Reader'
+import { Hint } from '@/components/ui/tooltip'
 
 /** Fixed row height, so a row's place is known without measuring and only the visible rows are drawn. */
 const ROW = 22
@@ -235,14 +235,12 @@ export function Explorer({ s, current }: { s: Session; current: string | null })
           className="h-7 min-w-0 flex-1 bg-transparent text-[12px] text-fg outline-none placeholder:text-fg-3"
         />
         {q && found && (
-          <span
-            data-explorer-count
-            title={found.partial ? 'Not a git repository: the search skipped dependencies, build output and caches, and stopped early.' : undefined}
-            className="shrink-0 font-mono text-[11px] text-fg-3"
-          >
-            {found.total > found.hits.length ? `${found.hits.length} of ${found.total}` : found.total}
-            {found.partial ? '+' : ''}
-          </span>
+          <Hint label={found.partial ? 'Not a git repository: the search skipped dependencies, build output and caches, and stopped early.' : null}>
+            <span data-explorer-count className="shrink-0 font-mono text-[11px] text-fg-3">
+              {found.total > found.hits.length ? `${found.hits.length} of ${found.total}` : found.total}
+              {found.partial ? '+' : ''}
+            </span>
+          </Hint>
         )}
         {query ? (
           <ReaderButton label="Clear filter" onClick={() => setQuery('')}>
@@ -370,9 +368,7 @@ function TreeLine({
         (r.dir ? (
           <span className={['size-1.5 shrink-0 rounded-full bg-current', m.cls].join(' ')} aria-label={m.label} />
         ) : (
-          <Hint label={m.label}>
             <span className={['w-3 shrink-0 text-center font-mono text-[10.5px] font-semibold', m.cls].join(' ')}>{m.letter}</span>
-          </Hint>
         ))}
       {r.loading && <span className="shrink-0 text-[10.5px] text-fg-3">…</span>}
     </div>

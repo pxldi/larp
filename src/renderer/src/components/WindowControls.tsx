@@ -1,4 +1,3 @@
-import { Hint } from '@/components/ui/tooltip'
 import { Copy, Minus, Square, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { WindowState } from '../../../../shared/app'
@@ -21,21 +20,15 @@ export function WindowControls() {
   const maxLabel = state.fullscreen ? 'Leave full screen' : state.maximized ? 'Restore' : 'Maximize'
   return (
     <div data-window-controls className="flex items-center gap-0.5">
-      <Hint label="Minimize" side="bottom">
-        <button aria-label="Minimize" onClick={() => window.larp.minimize()} className={`${BUTTON} hover:bg-surface-2 hover:text-fg`}>
-          <Minus size={14} />
-        </button>
-      </Hint>
-      <Hint label={maxLabel} side="bottom">
-        <button aria-label={maxLabel} onClick={() => window.larp.toggleMaximize()} className={`${BUTTON} hover:bg-surface-2 hover:text-fg`}>
-          {filled ? <Copy size={11} className="-scale-x-100" /> : <Square size={11} />}
-        </button>
-      </Hint>
-      <Hint label="Close" side="bottom">
-        <button aria-label="Close" onClick={() => window.larp.closeWindow()} className={`${BUTTON} hover:bg-[var(--bad)] hover:text-white`}>
-          <X size={14} />
-        </button>
-      </Hint>
+      <button aria-label="Minimize" onClick={() => window.larp.minimize()} className={`${BUTTON} hover:bg-surface-2 hover:text-fg`}>
+        <Minus size={14} />
+      </button>
+      <button aria-label={maxLabel} onClick={() => window.larp.toggleMaximize()} className={`${BUTTON} hover:bg-surface-2 hover:text-fg`}>
+        {filled ? <Copy size={11} className="-scale-x-100" /> : <Square size={11} />}
+      </button>
+      <button aria-label="Close" onClick={() => window.larp.closeWindow()} className={`${BUTTON} hover:bg-[var(--bad)] hover:text-white`}>
+        <X size={14} />
+      </button>
     </div>
   )
 }

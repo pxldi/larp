@@ -1,4 +1,3 @@
-import { Hint } from '@/components/ui/tooltip'
 import { ChevronLeft, ChevronRight, Copy, Download, Maximize, Minus, Plus, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
@@ -336,7 +335,6 @@ export function ImageViewer() {
               {v.images.map((im, i) => {
                 const s = item(im).src ?? full.get(im) ?? null
                 return (
-                  <Hint key={i} label={item(im).name}>
                   <button
                     key={i}
                     aria-label={item(im).name}
@@ -348,7 +346,6 @@ export function ImageViewer() {
                   >
                     {s && <img src={s} alt="" className="h-full w-auto [image-rendering:pixelated]" draggable={false} />}
                   </button>
-                  </Hint>
                 )
               })}
             </div>
@@ -361,7 +358,6 @@ export function ImageViewer() {
 
 function Btn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <Hint label={label} side="bottom">
       <button
         aria-label={label}
         onClick={onClick}
@@ -369,7 +365,6 @@ function Btn({ label, onClick, children }: { label: string; onClick: () => void;
       >
         {children}
       </button>
-    </Hint>
   )
 }
 

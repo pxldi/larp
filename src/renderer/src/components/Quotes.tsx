@@ -198,7 +198,6 @@ export function MessageActions({ box, rows, session }: { box: React.RefObject<HT
             className="ad-pop fixed z-50 flex p-[3px] select-none"
             style={{ left: pill.x, top: pill.y, translate: pill.below ? '-50% 0' : '-50% -100%' }}
           >
-            <Hint label="Quote in your reply">
               <button
                 onClick={() => {
                   quote(pill.text)
@@ -208,7 +207,6 @@ export function MessageActions({ box, rows, session }: { box: React.RefObject<HT
               >
                 <Reply size={13} className="text-fg-3" /> Quote
               </button>
-            </Hint>
           </div>,
           document.body
         )}
@@ -239,7 +237,8 @@ export function QuoteChips({ session, quotes }: { session: string; quotes: Quote
       {quotes.map((q) => (
         <span key={q.id} data-quote-chip={q.raw ? 'raw' : ''} className="flex h-7 max-w-[360px] min-w-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[12px]">
           {q.raw ? <MessageSquareCode size={12} className="shrink-0 text-brand" /> : <Reply size={12} className="shrink-0 text-fg-3" />}
-          <Hint label={q.text.length > 400 ? `${q.text.slice(0, 400)} …` : q.text} className={q.raw ? 'line-clamp-[14] max-w-[460px] font-mono text-[11px] whitespace-pre-wrap' : 'line-clamp-6'}>
+          {/* A review's message is not on the chip, only its label; a plain quote shows whole when the chip cuts it. */}
+          <Hint label={q.text.length > 400 ? `${q.text.slice(0, 400)} …` : q.text} cut={!q.raw} className={q.raw ? 'line-clamp-[14] max-w-[460px] font-mono text-[11px] whitespace-pre-wrap' : 'line-clamp-6'}>
             <span className={['min-w-0 truncate', q.raw ? 'font-medium text-fg' : 'text-fg-2'].join(' ')}>{q.label ?? quoteLine(q.text)}</span>
           </Hint>
           <button

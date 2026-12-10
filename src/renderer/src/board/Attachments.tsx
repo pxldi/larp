@@ -1,6 +1,5 @@
 // A ticket's pictures and files: the grid under the description, the pictures inside ticket HTML, and the
 // image viewer over all of them. Bytes come from main through the tracker's auth; nothing opens in the browser.
-import { Hint } from '@/components/ui/tooltip'
 import { Download, FileText, ExternalLink, Paperclip } from 'lucide-react'
 import { toast } from 'sonner'
 import { useEffect, useState } from 'react'
@@ -201,15 +200,12 @@ export function Attachments({
               <FileText size={15} className="shrink-0 text-fg-3" />
               <span className="min-w-0 flex-1 truncate text-[13px] text-fg">{a.name}</span>
               <span className="shrink-0 text-[11.5px] tabular-nums text-fg-3">{fileSize(a.size)}</span>
-              <Hint label="Open with the system's app">
               <button
                 onClick={() => void openFile(tracker, issueKey, a.id)}
                 className="flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[12px] font-medium text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg"
               >
                 <ExternalLink size={13} /> Open
               </button>
-              </Hint>
-              <Hint label="Save …">
               <button
                 onClick={() => void saveFile(tracker, issueKey, a.id)}
                 aria-label={`Save ${a.name}`}
@@ -217,7 +213,6 @@ export function Attachments({
               >
                 <Download size={14} />
               </button>
-              </Hint>
             </li>
           ))}
         </ul>

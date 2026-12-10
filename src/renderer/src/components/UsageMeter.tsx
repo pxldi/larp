@@ -65,7 +65,7 @@ function Details({ u, now }: { u: AccountUsage; now: number }) {
 /** The popover around a row: the app's popover look, opened by hover and by keyboard focus like a tooltip. */
 function UsagePop({ u, now, children }: { u: AccountUsage; now: number; children: React.ReactElement }) {
   return (
-    <Tooltip delayDuration={150}>
+    <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
