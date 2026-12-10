@@ -124,6 +124,7 @@ import { withQuotes } from "../../../../shared/quotes.mts";
 import { QuoteChips } from "./Quotes";
 import { useTranscript } from "@/lib/transcripts";
 import { afterPaint, Shown, useShown } from "@/lib/shown";
+import { overlay, useLatest } from "@/lib/stable";
 import { wakeIn } from "./dots/engine";
 import { sentAlive, shownWaiting, unsent, waiting, type Sent } from "../../../../shared/queue.mts";
 import {
@@ -191,12 +192,17 @@ export interface PaneActions {
   isPopped: (session: string) => boolean;
 }
 
-export function NodeView({ node, a }: { node: Node; a: PaneActions }) {
-  if (node.t === "pane") return <PaneView pane={node} a={a} />;
-  return <SplitView split={node} a={a} />;
-}
+/**
+ * `a` is one object for the app's life that reads the latest actions; `stamp` changes with the data in them. A
+ * pane, a tab or a shown tab's content renders when its own part of the layout or that data changes, not on every
+ * change elsewhere in the app.
+ */
+export const NodeView = memo(function NodeView({ node, a, stamp }: { node: Node; a: PaneActions; stamp: object }) {
+  if (node.t === "pane") return <PaneView pane={node} a={a} stamp={stamp} />;
+  return <SplitView split={node} a={a} stamp={stamp} />;
+});
 
-function SplitView({ split, a }: { split: Split; a: PaneActions }) {
+function SplitView({ split, a, stamp }: { split: Split; a: PaneActions; stamp: object }) {
   const box = useRef<HTMLDivElement>(null);
   const row = split.dir === "row";
   const cells = useRef<(HTMLDivElement | null)[]>([]);
@@ -250,7 +256,7 @@ function SplitView({ split, a }: { split: Split; a: PaneActions }) {
             className="min-h-0 min-w-0"
             style={{ flex: `${split.sizes[i]} 1 0` }}
           >
-            <NodeView node={k} a={a} />
+            <NodeView node={k} a={a} stamp={stamp} />
           </div>
           {i < split.kids.length - 1 && (
             <div
@@ -300,7 +306,7 @@ function maxSpot(e: React.SyntheticEvent<HTMLElement>): boolean {
   return t === e.currentTarget || !!t.closest("[data-tabbar]");
 }
 
-function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
+function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: object }) {
   const tool = isTool(pane.session) ? pane.session : null;
   const s = pane.session && !tool ? a.sessions[pane.session] : undefined;
   const ref = useRef<HTMLDivElement>(null);
@@ -323,11 +329,12 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
   const popped = !!s && a.isPopped(s.id);
   const docked = !!s && !!side?.open && !popped;
   // What this pane's content opens (a helper from its lead, a session from the office) is a tab opened from
-  // the current one.
-  const here: PaneActions = { ...a, show: (id) => a.show(id, pane.id) };
+  // the current one. The same object for the pane's life: its other fields read App's latest actions when used.
+  const paneId = useLatest({ id: pane.id });
+  const bodyA = useMemo(() => overlay(a, { show: (id: string) => a.show(id, paneId.id) }), [a, paneId]);
   const ctx: SideCtx = {
     sessions: a.sessions,
-    show: here.show,
+    show: bodyA.show,
     paneTerminal: view === "terminal",
     toPaneTerminal: s
       ? () => {
@@ -388,7 +395,15 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
           className="relative flex min-w-0 flex-1 items-center gap-0.5 self-stretch overflow-x-auto [scrollbar-width:none]"
         >
           {pane.tabs.map((id) => (
-            <TabFor key={id} id={id} pane={pane} a={a} />
+            <TabFor
+              key={id}
+              id={id}
+              paneId={pane.id}
+              active={id === pane.session}
+              tabs={pane.tabs}
+              a={a}
+              stamp={stamp}
+            />
           ))}
         </div>
         {/* The pane's buttons have a place of their own at the end of the strip, so no tab ever sits under them;
@@ -461,7 +476,8 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
         )}
         {keptOrder.map((id) => {
           const active = id === pane.session && !covered;
-          if (isTool(id)) return <ToolBody key={id} tool={id} paneId={pane.id} active={active} a={here} />;
+          if (isTool(id))
+            return <ToolBody key={id} tool={id} paneId={pane.id} active={active} a={bodyA} stamp={stamp} />;
           const k = a.sessions[id];
           return (
             k && (
@@ -471,7 +487,8 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
                 view={want === "crew" && k.kind !== "orchestrator" ? "chat" : want}
                 focused={focused}
                 active={active}
-                a={here}
+                a={bodyA}
+                stamp={stamp}
               />
             )
           );
@@ -493,11 +510,12 @@ function PaneView({ pane, a }: { pane: Pane; a: PaneActions }) {
 const KEEP = 8;
 
 /**
- * The terminal host of a hidden tab. Out of layout, xterm's own visibility check pauses its drawing, which it
- * otherwise keeps doing for every line a hidden session prints. The terminal stays in the document (see
- * reprioritize in terms.ts).
+ * A terminal host nobody sees: a hidden tab's, and the chat's own. The host keeps its size, so the session's
+ * screen keeps its size too, and the terminal stays in the document (see reprioritize in terms.ts). Its content
+ * is not drawn, and xterm's own visibility check pauses the terminal's drawing. Out of layout (display: none),
+ * showing the tab laid out the whole terminal again, 15 to 40 ms with the DOM renderer.
  */
-const PARKED: React.CSSProperties = { display: "none" };
+const PARKED: React.CSSProperties = { contentVisibility: "hidden" };
 
 /**
  * How a kept tab hides: it keeps its box and its layout (so its scroll position), but paints nothing. Content
@@ -506,6 +524,13 @@ const PARKED: React.CSSProperties = { display: "none" };
  * every element of the tab on show and hide, 10 to 20 ms per switch for a chat of 150 rows.
  */
 const HIDDEN: React.CSSProperties = { contentVisibility: "hidden", zIndex: -1 };
+
+/** A hidden tab does not render. A shown one renders when one of its props changes. */
+function sameBody<P extends { active: boolean }>(prev: P, next: P): boolean {
+  if (!prev.active && !next.active) return true;
+  for (const k of Object.keys(next) as (keyof P)[]) if (prev[k] !== next[k]) return false;
+  return true;
+}
 
 /**
  * The app-wide values a hidden tab keeps from when it hid: the tickets and the boards. A new one renders every
@@ -551,6 +576,8 @@ const SessionBody = memo(
     focused: boolean;
     /** The tab the pane shows. */
     active: boolean;
+    /** Changes with the data in `a` (see PaneView). */
+    stamp: object;
     a: PaneActions;
   }) {
     const box = useRef<HTMLDivElement>(null);
@@ -605,7 +632,7 @@ const SessionBody = memo(
     );
   },
   // A tab that stays hidden does not render; it does once it shows, with what changed meanwhile.
-  (prev, next) => !prev.active && !next.active,
+  sameBody,
 );
 
 /**
@@ -614,7 +641,19 @@ const SessionBody = memo(
  * and what runs in it holds still through `Shown` (polls, cursors, the web page's native view, loops).
  */
 const ToolBody = memo(
-  function ToolBody({ tool, paneId, active, a }: { tool: string; paneId: string; active: boolean; a: PaneActions }) {
+  function ToolBody({
+    tool,
+    paneId,
+    active,
+    a,
+  }: {
+    tool: string;
+    paneId: string;
+    active: boolean;
+    a: PaneActions;
+    /** Changes with the data in `a` (see PaneView). */
+    stamp: object;
+  }) {
     const box = useRef<HTMLDivElement>(null);
     const ext = useExtensions().panelOf(tool);
     const sideOwner = isSideTab(tool) ? a.sessions[ownerOf(tool)] : undefined;
@@ -662,7 +701,7 @@ const ToolBody = memo(
       </div>
     );
   },
-  (prev, next) => !prev.active && !next.active,
+  sameBody,
 );
 
 /** Room for the pane's buttons: maximize and close, plus the side panel, crew and chat view buttons its tabs bring. */
@@ -1243,7 +1282,7 @@ function ChatPane({
         {/* The real Claude Code runs here, invisible; it keeps Remote Control and the rest. The pane's
             Terminal view shows it. */}
         <div className="pointer-events-none absolute inset-0 -z-10 opacity-0">
-          <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={active ? undefined : PARKED} />
+          <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={PARKED} />
         </div>
         {dropping && (
           <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-xl border border-dashed border-brand/70 bg-brand/[0.06] text-[12.5px] text-fg-2">
@@ -1830,7 +1869,21 @@ function TicketDropHint({ pane, s }: { pane: Pane; s: Session | undefined }) {
 }
 
 /** What a tab shows for its id: a session, a board pane, or a Confluence page. */
-function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
+const TabFor = memo(function TabFor({
+  id,
+  paneId,
+  active,
+  tabs,
+  a,
+}: {
+  id: string;
+  paneId: string;
+  active: boolean;
+  tabs: string[];
+  a: PaneActions;
+  /** Changes with the data in `a` (see App). */
+  stamp: object;
+}) {
   const all = useBoards();
   const x = useExtensions();
   const boardBadges = usePref("sidebar.boardBadges");
@@ -1838,14 +1891,24 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
   const apps = useWebApps();
   const appBadge = useAppBadges();
   if (isDraftTab(id))
-    return <Tab id={id} pane={pane} a={a} icon={<Plus size={12} />} label="New session" />;
+    return (
+      <Tab
+        id={id}
+        paneId={paneId}
+        active={active}
+        tabs={tabs}
+        a={a}
+        icon={<Plus size={12} />}
+        label="New session"
+      />
+    );
   if (isAppTab(id)) {
     const app = apps?.find((x) => x.id === id.slice(APP.length));
     const Icon = app ? APP_ICON[app.icon] : APP_ICON.globe;
     return (
       <Tab
         id={id}
-        pane={pane}
+        paneId={paneId} active={active} tabs={tabs}
         a={a}
         icon={<Icon size={12} />}
         label={app?.name ?? "Web app"}
@@ -1857,7 +1920,7 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
     return (
       <Tab
         id={id}
-        pane={pane}
+        paneId={paneId} active={active} tabs={tabs}
         a={a}
         icon={<ConfluenceGlyph size={12} />}
         label={pageTitle ?? "Confluence"}
@@ -1868,7 +1931,7 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
     return (
       <Tab
         id={id}
-        pane={pane}
+        paneId={paneId} active={active} tabs={tabs}
         a={a}
         icon={<FileText size={12} />}
         label={key}
@@ -1888,7 +1951,7 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
     return (
       <Tab
         id={id}
-        pane={pane}
+        paneId={paneId} active={active} tabs={tabs}
         a={a}
         icon={TOOL[BOARD].icon}
         label={name}
@@ -1902,7 +1965,7 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
     return (
       <Tab
         id={id}
-        pane={pane}
+        paneId={paneId} active={active} tabs={tabs}
         a={a}
         icon={tool.icon}
         label={tool.label}
@@ -1916,7 +1979,7 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
     return (
       <Tab
         id={id}
-        pane={pane}
+        paneId={paneId} active={active} tabs={tabs}
         a={a}
         icon={<PanelRight size={12} />}
         label="Panel"
@@ -1931,7 +1994,7 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
     return (
       <Tab
         id={id}
-        pane={pane}
+        paneId={paneId} active={active} tabs={tabs}
         a={a}
         icon={<ext.Icon size={12} />}
         label={ext.label}
@@ -1945,7 +2008,7 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
   return (
     <Tab
       id={id}
-      pane={pane}
+      paneId={paneId} active={active} tabs={tabs}
       a={a}
       icon={<StatusIcon group={g} size={10} />}
       label={t.key ?? t.name}
@@ -1957,7 +2020,7 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
       title={`${t.key ?? t.name}${a.title(t) ? ` · ${a.title(t)}` : ""} · ${home(t.dir)} · ${labelOf(t)}${step ? ` · ${step.progress} ${step.text}` : ""}`}
     />
   );
-}
+});
 
 /**
  * One tab, the way browsers do it: every tab has the same width and shows the same text, active or not, so
@@ -1966,7 +2029,9 @@ function TabFor({ id, pane, a }: { id: string; pane: Pane; a: PaneActions }) {
  */
 function Tab({
   id,
-  pane,
+  paneId,
+  active,
+  tabs,
   a,
   icon,
   label,
@@ -1979,7 +2044,11 @@ function Tab({
   title,
 }: {
   id: string;
-  pane: Pane;
+  paneId: string;
+  /** The tab its pane shows. */
+  active: boolean;
+  /** Every tab in its pane, for Close other tabs. */
+  tabs: string[];
   a: PaneActions;
   icon: React.ReactNode;
   label: string;
@@ -1993,7 +2062,6 @@ function Tab({
   title?: string;
 }) {
   const drag = useDrag();
-  const active = id === pane.session;
   const session = a.sessions[id];
   const accounts = useAccounts();
   return (
@@ -2004,9 +2072,11 @@ function Tab({
         <motion.div
           data-tab={id}
           layout="position"
+          // Measured only when the tabs change: a switch moves no tab, and each measure lays the page out.
+          layoutDependency={tabs}
           transition={TAB_MOVE}
           onPointerDown={(e) =>
-            pressToDrag(e, { id, from: pane.id, label, color })
+            pressToDrag(e, { id, from: paneId, label, color })
           }
           // The middle button closes on auxclick, after the button is up: closing on the press put the empty
           // pane's text field under the pointer, and X11 pasted the primary selection into it on release.
@@ -2016,9 +2086,9 @@ function Tab({
           onAuxClick={(e) => {
             if (!isMiddle(e)) return;
             e.preventDefault();
-            a.closeTab(pane.id, id);
+            a.closeTab(paneId, id);
           }}
-          onClick={() => !justDragged() && a.activate(pane.id, id)}
+          onClick={() => !justDragged() && a.activate(paneId, id)}
           className={[
             // One basis and one maximum for every tab: the width comes from the strip, never from the text, so
             // the active tab is as wide as the others. Size containment keeps the content out of the sizing. The
@@ -2086,7 +2156,7 @@ function Tab({
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
-              a.closeTab(pane.id, id);
+              a.closeTab(paneId, id);
             }}
             className={[
               // A tab too narrow for its key and the close slot drops the slot, active or not: middle click and
@@ -2103,19 +2173,19 @@ function Tab({
       <ContextMenuContent>
         {session && (
           <>
-            {a.sessionMenu(session)}
+            <Later render={() => a.sessionMenu(session)} />
             <ContextMenuSeparator />
           </>
         )}
-        <ContextMenuItem onSelect={() => a.closeTab(pane.id, id)}>
+        <ContextMenuItem onSelect={() => a.closeTab(paneId, id)}>
           <X /> Close tab
         </ContextMenuItem>
-        {pane.tabs.length > 1 && (
+        {tabs.length > 1 && (
           <ContextMenuItem
             onSelect={() =>
-              pane.tabs
+              tabs
                 .filter((t) => t !== id)
-                .forEach((t) => a.closeTab(pane.id, t))
+                .forEach((t) => a.closeTab(paneId, t))
             }
           >
             <XCircle /> Close other tabs
@@ -2124,6 +2194,14 @@ function Tab({
       </ContextMenuContent>
     </ContextMenu>
   );
+}
+
+/**
+ * Renders `render()` when it mounts. In a menu's content it makes the items when the menu opens, from the app
+ * as it is then: the memo'd row or tab around it may not have rendered since.
+ */
+export function Later({ render }: { render: () => React.ReactNode }) {
+  return <>{render()}</>;
 }
 
 function Icon({

@@ -26,7 +26,7 @@ import { useAppBadges, useWarmApps, useWebApps } from '@/lib/webapps'
 import { useVaultRoot } from '@/lib/vault'
 import { appNav } from '@/lib/webapp-nav.mts'
 import { animate, AnimatePresence, motion, useMotionValue } from 'motion/react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { toast, Toaster } from 'sonner'
 import { ImageViewer } from './components/ImageViewer'
@@ -59,7 +59,8 @@ import { useForgeDotsPoller } from './lib/forge'
 import { AGENT_NAMES, agentOf, FEATURES } from '../../../shared/agent-kind.mts'
 import { forgetTranscript, remoteOf } from '@/lib/transcripts'
 import { dropStrayCarets } from '@/lib/shown'
-import { NodeView, type PaneActions } from './components/Panes'
+import { useLatest } from '@/lib/stable'
+import { Later, NodeView, type PaneActions } from './components/Panes'
 import { justDragged, pressToDrag, setDropHandler } from '@/lib/drag'
 import { StatusIcon } from './components/StatusIcon'
 import { Countdown } from './components/Countdown'
@@ -138,6 +139,171 @@ function loadCollapsed(): Set<string> {
     return new Set()
   }
 }
+
+type RowFns = {
+  show: (id: string) => void
+  toggleGroup: (id: string) => void
+  sessionMenu: (s: Session) => React.ReactNode
+  /** The pane the session is in, if any. */
+  paneOf: (id: string) => string | null
+}
+
+const sameSessions = (a: Session[], b: Session[]): boolean => a.length === b.length && a.every((x, i) => x === b[i])
+
+/**
+ * A session in the sidebar. A memo: the app renders on every tab switch, and each row has a tooltip, a menu and
+ * a layout animation. Only the rows whose session or marks changed render.
+ */
+const SessionRow = memo(
+  function SessionRow({
+    s,
+    depth,
+    helpers,
+    open,
+    name,
+    account,
+    active,
+    inPane,
+    rail,
+    showPr,
+    agentMarks,
+    dimStopped,
+    fns
+  }: {
+    /** The sidebar's order: when it changes every row renders, so motion animates the rows that move. */
+    order: string
+    s: Session
+    depth: number
+    helpers: Session[]
+    open: boolean
+    /** The ticket's title. */
+    name: string | null
+    account: string | null
+    /** The session the focused pane shows. */
+    active: boolean
+    /** It has a tab in some pane. */
+    inPane: boolean
+    rail: boolean
+    showPr: boolean
+    agentMarks: boolean
+    dimStopped: boolean
+    fns: RowFns
+  }) {
+  const g = groupOf(s)
+  const sub = subline(s)
+  const branch = s.branch ?? s.worktree?.branch ?? null
+  const orchestrator = s.kind === 'orchestrator'
+  // The row shows only the title; the rest of what used to fill it is one hover away.
+  const meta = [depth > 0 && branch ? branch : base(s.dir), s.queued ? 'queued' : labelOf(s), orchestrator ? 'orchestrator' : null, AGENT_NAMES[agentOf(s)], account].filter(Boolean).join(' · ')
+  const tooltip = (
+    <div className="flex w-max max-w-[340px] flex-col gap-1 py-0.5 text-left text-[12px] leading-[1.4] text-wrap">
+      <span className="break-words">{[s.key ?? s.name, name].filter(Boolean).join(' ')}</span>
+      <span className="text-[11px] text-background/60">{meta}</span>
+      {sub && (
+        <span className="line-clamp-3 break-words text-background/80">
+          {sub.recap && <span className="text-background/60">Recap · </span>}
+          {sub.progress && <span className="text-background/60">{sub.progress} · </span>}
+          {sub.text}
+        </span>
+      )}
+      {sub?.blocks && (
+        <span className="text-[11px] font-medium text-background">
+          <Countdown at={sub.blocks.at} about={sub.blocks.about} prefix="Blocks in" />
+        </span>
+      )}
+    </div>
+  )
+  // Folded: the most urgent helper's state stands in for the group, so one that needs me does not disappear.
+  const urgent = !open && helpers.length ? helpers.map(groupOf).sort((a, b) => RANK[a] - RANK[b])[0] : null
+  return (
+    // Not modal: a modal menu that opens a dialog leaves pointer-events: none on <body> (Radix).
+    <ContextMenu modal={false}>
+      <Tooltip delayDuration={200}>
+      <ContextMenuTrigger asChild>
+        <TooltipTrigger asChild>
+        <motion.button
+          layout="position"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onPointerDown={(e) =>
+            pressToDrag(e, { id: s.id, from: fns.paneOf(s.id), label: s.key ?? s.name, color: COLOR[g] })
+          }
+          onClick={() => !justDragged() && fns.show(s.id)}
+          className={[
+            'relative flex w-full flex-col justify-center rounded-lg py-[6px] pr-[13px] text-left outline-none transition-colors hover:bg-surface-2 focus-visible:bg-surface-2',
+            depth && !rail ? 'pl-[31px]' : 'pl-[13px]',
+            active ? 'bg-surface-2/80 text-fg' : inPane ? 'text-fg' : 'text-fg-2',
+            g === 'stopped' && dimStopped ? 'opacity-55' : ''
+          ].join(' ')}
+        >
+          {depth > 0 && !rail && <span className="absolute top-0 bottom-0 left-[19px] w-px bg-[var(--border)]" />}
+          {/* One line, as in Claude Desktop: dot, title, then small marks. Where it runs and the last answer are in the tooltip. */}
+          <span className="flex w-full min-w-0 items-center gap-2.5">
+            <span className="shrink-0">
+              <StatusIcon group={g} size={12} />
+            </span>
+            {!rail && (
+              <>
+                {orchestrator && <Network size={12} className="-mx-0.5 shrink-0 text-fg-3" aria-label="Orchestrator" />}
+                <span className="min-w-0 flex-1 truncate text-[12.5px]">
+                  <span className="font-medium">{s.key ?? s.name}</span>
+                  {s.key && name && <span className="text-fg-2"> {name}</span>}
+                </span>
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {s.queued && <span className="text-[10.5px] text-fg-3">queued</span>}
+                  {showPr && s.pr && <PrIcon pr={s.pr} />}
+                  {(s.agents ?? 0) > 0 && (
+                    <Hint label="Subagents at work">
+                      <span className="flex items-center gap-0.5 text-[10.5px] font-medium text-[var(--warn-text)]">
+                        <Bot size={11} />
+                        {s.agents}
+                      </span>
+                    </Hint>
+                  )}
+                  {helpers.length > 0 && (
+                    <Hint label={open ? 'Fold helpers' : 'Show helpers'}>
+                    <span
+                      role="button"
+                      aria-expanded={open}
+                      aria-label={open ? 'Fold helpers' : 'Show helpers'}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        fns.toggleGroup(s.id)
+                      }}
+                      className="-my-1 flex h-5 items-center gap-1 rounded-md px-1 text-[10.5px] font-medium text-fg-3 tabular-nums transition-colors hover:bg-line-strong hover:text-fg-2"
+                    >
+                      {urgent && urgent !== 'stopped' && <StatusIcon group={urgent} size={10} />}
+                      {helpers.length}
+                      <ChevronRight size={12} className={['transition-transform', open ? 'rotate-90' : ''].join(' ')} />
+                    </span>
+                    </Hint>
+                  )}
+                  {agentMarks && <AgentMark agent={agentOf(s)} />}
+                </span>
+              </>
+            )}
+          </span>
+        </motion.button>
+        </TooltipTrigger>
+      </ContextMenuTrigger>
+      {/* To the right of the sidebar, so it covers the panes and not the rows below. */}
+      <TooltipContent side="right" align="start" sideOffset={10} className="px-3 py-2">
+        {tooltip}
+      </TooltipContent>
+      </Tooltip>
+      <ContextMenuContent>
+        <Later render={() => fns.sessionMenu(s)} />
+      </ContextMenuContent>
+    </ContextMenu>
+  )
+  },
+  (a, b) => {
+    for (const k of Object.keys(b) as (keyof typeof b)[]) if (k !== 'helpers' && a[k] !== b[k]) return false
+    return sameSessions(a.helpers, b.helpers)
+  }
+)
 
 export function App() {
   const [sessions, setSessions] = useState<Record<string, Session>>({})
@@ -493,6 +659,20 @@ export function App() {
     show: (id, from) => show(id, from)
   }
 
+  // The panes get one actions object that reads the latest, and a stamp that changes with the data in it, so a
+  // tab switch renders the pane it happens in, not every pane and tab.
+  const paneActions = useLatest(actions)
+  // isPopped reads the whole layout: a side panel popped out or closed in one pane changes another's button.
+  const popped = L.panes(layout)
+    .flatMap((p) => p.tabs)
+    .filter((t) => t.startsWith(L.SIDE))
+    .sort()
+    .join()
+  const paneStamp = useMemo(
+    () => ({}),
+    [sessions, online, focused, actions.maximized, repos, actions.only, tickets, popped]
+  )
+
   // Every key here is listed in lib/shortcuts.ts (Settings → Keyboard shortcuts).
   useEffect(() => {
     /** The pane next to the focused one in a direction, by where the panes are on screen. */
@@ -787,118 +967,33 @@ export function App() {
     )
   }
 
+  const order = [...ordered, ...(showArchived ? archivedTree : [])].map((r) => r.s.id).join()
   const accounts = useAccounts()
-  const row = (s: Session, depth: number, helpers: Session[] = [], open = true): React.ReactNode => {
-    const g = groupOf(s)
-    const sub = subline(s)
-    const branch = s.branch ?? s.worktree?.branch ?? null
-    const name = title(s)
-    const account = accountName(s, accounts)
-    const orchestrator = s.kind === 'orchestrator'
-    // The row shows only the title; the rest of what used to fill it is one hover away.
-    const meta = [depth > 0 && branch ? branch : base(s.dir), s.queued ? 'queued' : labelOf(s), orchestrator ? 'orchestrator' : null, AGENT_NAMES[agentOf(s)], account].filter(Boolean).join(' · ')
-    const tooltip = (
-      <div className="flex w-max max-w-[340px] flex-col gap-1 py-0.5 text-left text-[12px] leading-[1.4] text-wrap">
-        <span className="break-words">{[s.key ?? s.name, name].filter(Boolean).join(' ')}</span>
-        <span className="text-[11px] text-background/60">{meta}</span>
-        {sub && (
-          <span className="line-clamp-3 break-words text-background/80">
-            {sub.recap && <span className="text-background/60">Recap · </span>}
-            {sub.progress && <span className="text-background/60">{sub.progress} · </span>}
-            {sub.text}
-          </span>
-        )}
-        {sub?.blocks && (
-          <span className="text-[11px] font-medium text-background">
-            <Countdown at={sub.blocks.at} about={sub.blocks.about} prefix="Blocks in" />
-          </span>
-        )}
-      </div>
-    )
-    // Folded: the most urgent helper's state stands in for the group, so one that needs me does not disappear.
-    const urgent = !open && helpers.length ? helpers.map(groupOf).sort((a, b) => RANK[a] - RANK[b])[0] : null
-    return (
-      // Not modal: a modal menu that opens a dialog leaves pointer-events: none on <body> (Radix).
-      <ContextMenu key={s.id} modal={false}>
-        <Tooltip delayDuration={200}>
-        <ContextMenuTrigger asChild>
-          <TooltipTrigger asChild>
-          <motion.button
-            layout="position"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onPointerDown={(e) =>
-              pressToDrag(e, { id: s.id, from: L.paneOf(layoutRef.current, s.id)?.id ?? null, label: s.key ?? s.name, color: COLOR[g] })
-            }
-            onClick={() => !justDragged() && show(s.id)}
-            className={[
-              'relative flex w-full flex-col justify-center rounded-lg py-[6px] pr-[13px] text-left outline-none transition-colors hover:bg-surface-2 focus-visible:bg-surface-2',
-              depth && !rail ? 'pl-[31px]' : 'pl-[13px]',
-              activeSession === s.id ? 'bg-surface-2/80 text-fg' : shown.has(s.id) ? 'text-fg' : 'text-fg-2',
-              g === 'stopped' && dimStopped ? 'opacity-55' : ''
-            ].join(' ')}
-          >
-            {depth > 0 && !rail && <span className="absolute top-0 bottom-0 left-[19px] w-px bg-[var(--border)]" />}
-            {/* One line, as in Claude Desktop: dot, title, then small marks. Where it runs and the last answer are in the tooltip. */}
-            <span className="flex w-full min-w-0 items-center gap-2.5">
-              <span className="shrink-0">
-                <StatusIcon group={g} size={12} />
-              </span>
-              {!rail && (
-                <>
-                  {orchestrator && <Network size={12} className="-mx-0.5 shrink-0 text-fg-3" aria-label="Orchestrator" />}
-                  <span className="min-w-0 flex-1 truncate text-[12.5px]">
-                    <span className="font-medium">{s.key ?? s.name}</span>
-                    {s.key && name && <span className="text-fg-2"> {name}</span>}
-                  </span>
-                  <span className="flex shrink-0 items-center gap-1.5">
-                    {s.queued && <span className="text-[10.5px] text-fg-3">queued</span>}
-                    {showPr && s.pr && <PrIcon pr={s.pr} />}
-                    {(s.agents ?? 0) > 0 && (
-                      <Hint label="Subagents at work">
-                        <span className="flex items-center gap-0.5 text-[10.5px] font-medium text-[var(--warn-text)]">
-                          <Bot size={11} />
-                          {s.agents}
-                        </span>
-                      </Hint>
-                    )}
-                    {helpers.length > 0 && (
-                      <Hint label={open ? 'Fold helpers' : 'Show helpers'}>
-                      <span
-                        role="button"
-                        aria-expanded={open}
-                        aria-label={open ? 'Fold helpers' : 'Show helpers'}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          toggleGroup(s.id)
-                        }}
-                        className="-my-1 flex h-5 items-center gap-1 rounded-md px-1 text-[10.5px] font-medium text-fg-3 tabular-nums transition-colors hover:bg-line-strong hover:text-fg-2"
-                      >
-                        {urgent && urgent !== 'stopped' && <StatusIcon group={urgent} size={10} />}
-                        {helpers.length}
-                        <ChevronRight size={12} className={['transition-transform', open ? 'rotate-90' : ''].join(' ')} />
-                      </span>
-                      </Hint>
-                    )}
-                    {agentMarks && <AgentMark agent={agentOf(s)} />}
-                  </span>
-                </>
-              )}
-            </span>
-          </motion.button>
-          </TooltipTrigger>
-        </ContextMenuTrigger>
-        {/* To the right of the sidebar, so it covers the panes and not the rows below. */}
-        <TooltipContent side="right" align="start" sideOffset={10} className="px-3 py-2">
-          {tooltip}
-        </TooltipContent>
-        </Tooltip>
-        <ContextMenuContent>{sessionMenu(s)}</ContextMenuContent>
-      </ContextMenu>
-    )
-  }
+  const rowFns = useLatest<RowFns>({
+    show,
+    toggleGroup,
+    sessionMenu,
+    paneOf: (id) => L.paneOf(layoutRef.current, id)?.id ?? null
+  })
+  const row = (s: Session, depth: number, helpers: Session[] = [], open = true): React.ReactNode => (
+    <SessionRow
+      key={s.id}
+      s={s}
+      depth={depth}
+      helpers={helpers}
+      open={open}
+      name={title(s)}
+      account={accountName(s, accounts) ?? null}
+      active={activeSession === s.id}
+      inPane={shown.has(s.id)}
+      rail={rail}
+      showPr={!!showPr}
+      agentMarks={!!agentMarks}
+      dimStopped={!!dimStopped}
+      fns={rowFns}
+      order={order}
+    />
+  )
 
   const focusedTab = focused ? (L.findPane(layout, focused)?.session ?? null) : null
   const shownTabs = new Set(L.panes(layout).flatMap((p) => (p.session ? [p.session] : [])))
@@ -1060,7 +1155,7 @@ export function App() {
 
         <div ref={area} className="relative min-h-0 min-w-0 flex-1">
           {/* Maximized, the pane covers the others, which stay mounted and hidden, so no view in any pane starts over. */}
-          <NodeView node={layout} a={actions} />
+          <NodeView node={layout} a={paneActions} stamp={paneStamp} />
         </div>
       </div>
 
