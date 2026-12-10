@@ -202,7 +202,7 @@ export function JobLog({
           <button
             data-forge-send
             onClick={() => void sendJob(s, view, job, pipeline, log?.text)}
-            className="flex h-7 shrink-0 items-center gap-1 rounded-lg bg-brand px-2 text-[12px] font-medium text-white transition-opacity hover:opacity-90"
+            className="flex h-7 shrink-0 items-center gap-1 rounded-lg bg-brand px-2 text-[12px] font-medium text-on-brand transition-opacity hover:opacity-90"
           >
             <MessageSquareQuote size={12} /> Send to session
           </button>

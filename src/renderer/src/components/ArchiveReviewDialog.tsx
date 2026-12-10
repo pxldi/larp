@@ -32,7 +32,7 @@ export function ArchiveReviewDialog({ ask, onClose }: { ask: ArchiveAsk | null; 
               ask?.archive()
               onClose()
             }}
-            className="h-8 rounded-lg bg-brand px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90"
+            className="h-8 rounded-lg bg-brand px-3.5 text-[12.5px] font-medium text-on-brand transition-opacity hover:opacity-90"
           >
             Archive anyway
           </button>

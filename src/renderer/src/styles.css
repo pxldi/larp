@@ -67,6 +67,76 @@
   color-scheme: dark;
 }
 
+/* ---- Colour schemes (Settings → General → Color scheme)
+   themes/schemes.mts holds the palettes. theme-boot.ts puts them in the page as --s- properties under
+   <html data-scheme="<id>-<mode>">; LARP's own palette sets no attribute. The two rules below map them onto the
+   tokens above with the specificity of :root and :root.dark, so a later rule that overrides LARP's tokens (zen's
+   greys) overrides a scheme's the same way. Keep such rules after this block. */
+:root {
+  --code-keyword: #8b6cf0;
+  --code-string: #3fae78;
+  --code-number: #e0962f;
+  --code-title: #5e8cf0;
+  --code-type: #2fb5c4;
+  --code-meta: #e9b02c;
+  --code-add: #3fae78;
+  --code-del: #e5484d;
+  /* Text on an accent fill. */
+  --on-accent: #fff;
+}
+:root:where([data-scheme]),
+:root.dark:where([data-scheme]) {
+  --bg: var(--s-bg);
+  --surface: var(--s-surface);
+  --surface-2: var(--s-surface-2);
+  --surface-hover: var(--s-surface-hover);
+  --border: var(--s-border);
+  --border-strong: var(--s-border-strong);
+  --text: var(--s-text);
+  --text-2: var(--s-text-2);
+  --muted: var(--s-muted);
+  --accent: var(--s-accent);
+  --amber: var(--s-amber);
+  --blue: var(--s-blue);
+  --ok-text: var(--s-ok-text);
+  --warn-text: var(--s-warn-text);
+  --bad-text: var(--s-bad-text);
+  --ok: var(--s-ok);
+  --warn: var(--s-warn);
+  --bad: var(--s-bad);
+  --hover: var(--s-hover);
+  --code-keyword: var(--s-code-keyword);
+  --code-string: var(--s-code-string);
+  --code-number: var(--s-code-number);
+  --code-title: var(--s-code-title);
+  --code-type: var(--s-code-type);
+  --code-meta: var(--s-code-meta);
+  --code-add: var(--s-code-add);
+  --code-del: var(--s-code-del);
+  --on-accent: var(--s-on-accent);
+  /* From the accent, at LARP's own strengths, so they follow any override of --accent. */
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  --ring: color-mix(in srgb, var(--accent) 45%, transparent);
+  --glow: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+:root.dark:where([data-scheme]) {
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
+  --ring: color-mix(in srgb, var(--accent) 50%, transparent);
+  --glow: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+/* The office window's sky, from the scheme's blue. */
+html:root[data-scheme] .office {
+  --o-sky: var(--s-sky);
+  --o-sky-flat: var(--s-sky-flat);
+}
+@theme inline {
+  --color-on-brand: var(--on-accent);
+}
+/* Zen turns the accent into the text colour (on body), so text on an accent fill takes the background's. */
+:root[data-zen] :is(body, [data-arrival]) {
+  --on-accent: var(--bg);
+}
+
 @theme inline {
   --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
@@ -94,7 +164,7 @@
   --color-accent: var(--hover);
   --color-accent-foreground: var(--text);
   --color-primary: var(--accent);
-  --color-primary-foreground: #fff;
+  --color-primary-foreground: var(--on-accent);
   --color-secondary: var(--surface-2);
   --color-secondary-foreground: var(--text);
   --color-destructive: var(--bad);
@@ -454,20 +524,20 @@ body {
   color: var(--muted);
 }
 
-/* Code highlighting (highlight.js classes), in our palette */
+/* Code highlighting (highlight.js classes), in our palette or the colour scheme's (--code- tokens) */
 :is(.chat-md, .reader-code) .hljs-keyword,
 :is(.chat-md, .reader-code) .hljs-selector-tag,
 :is(.chat-md, .reader-code) .hljs-built_in {
-  color: #8b6cf0;
+  color: var(--code-keyword);
 }
 :is(.chat-md, .reader-code) .hljs-string,
 :is(.chat-md, .reader-code) .hljs-attr,
 :is(.chat-md, .reader-code) .hljs-template-tag {
-  color: #3fae78;
+  color: var(--code-string);
 }
 :is(.chat-md, .reader-code) .hljs-number,
 :is(.chat-md, .reader-code) .hljs-literal {
-  color: #e0962f;
+  color: var(--code-number);
 }
 :is(.chat-md, .reader-code) .hljs-comment,
 :is(.chat-md, .reader-code) .hljs-quote {
@@ -477,22 +547,22 @@ body {
 :is(.chat-md, .reader-code) .hljs-title,
 :is(.chat-md, .reader-code) .hljs-function,
 :is(.chat-md, .reader-code) .hljs-section {
-  color: #5e8cf0;
+  color: var(--code-title);
 }
 :is(.chat-md, .reader-code) .hljs-type,
 :is(.chat-md, .reader-code) .hljs-class,
 :is(.chat-md, .reader-code) .hljs-variable {
-  color: #2fb5c4;
+  color: var(--code-type);
 }
 :is(.chat-md, .reader-code) .hljs-meta,
 :is(.chat-md, .reader-code) .hljs-symbol {
-  color: #e9b02c;
+  color: var(--code-meta);
 }
 :is(.chat-md, .reader-code) .hljs-deletion {
-  color: #e5484d;
+  color: var(--code-del);
 }
 :is(.chat-md, .reader-code) .hljs-addition {
-  color: #3fae78;
+  color: var(--code-add);
 }
 
 /* File paths in the chat: links that open the side panel's reader */
@@ -710,6 +780,11 @@ body {
 }
 :root.dark {
   --shimmer-band: color-mix(in oklab, currentColor 15%, white);
+}
+/* A colour scheme mixes the band towards its own brightest colour (see the colour scheme block at the top). */
+:root:where([data-scheme]),
+:root.dark:where([data-scheme]) {
+  --shimmer-band: var(--s-shimmer-band);
 }
 @keyframes text-sweep {
   from {
@@ -1340,8 +1415,9 @@ body.dragging-tab * {
   --zen-bad-text: var(--bad-text);
 }
 /* Set on body: a value declared there wins over the one body inherits from :root, whichever theme or scheme
-   set it and with whatever specificity. The greys are mixed from that theme's own text and background. */
-:root[data-zen] body {
+   set it and with whatever specificity. The greys are mixed from that theme's own text and background.
+   The intro and the setup ([data-arrival]) re-declare LARP's tokens under a colour scheme, so zen is set there too. */
+:root[data-zen] :is(body, [data-arrival]) {
   --zen-grey: color-mix(in oklab, var(--text) 45%, var(--bg));
   --accent: var(--text);
   --accent-soft: color-mix(in oklab, var(--text) 9%, transparent);
@@ -1375,7 +1451,7 @@ body.dragging-tab * {
   --bad-text: var(--zen-bad-text);
 }
 /* Filled buttons: the accent is the text colour now, so their label takes the background's. */
-:root[data-zen] :is(.bg-brand, .bg-primary, .bg-destructive, [class~='bg-[var(--bad)]']):is(.text-white, .text-primary-foreground),
+:root[data-zen] :is(.bg-brand, .bg-primary, .bg-destructive, [class~='bg-[var(--bad)]']):is(.text-white, .text-on-brand, .text-primary-foreground),
 :root[data-zen] [class~='hover:bg-[var(--bad)]']:hover {
   color: var(--bg);
 }

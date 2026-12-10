@@ -54,6 +54,8 @@ export const DEFAULTS = {
   'panel.open': false,
   /** Web links in a session's chat and terminal open in the side panel's browser, or in the person's browser. */
   'browser.links': 'panel' as 'panel' | 'system',
+  // Colour scheme: an id from themes/schemes.mts. theme-boot.ts reads it from storage before React.
+  'look.scheme': 'larp' as string,
   // Appearance
   'motion': 'system' as 'system' | 'reduce' | 'full',
   // Zen mode (lib/zen.mts): greyscale chrome, fewer marks, nothing moving on its own. Off is LARP as it was.

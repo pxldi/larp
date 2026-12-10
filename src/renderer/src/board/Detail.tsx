@@ -600,7 +600,7 @@ function Comments({
                 <button
                   onClick={() => void send()}
                   disabled={sending}
-                  className="ml-auto h-7 rounded-lg bg-brand px-3 text-[12px] font-medium text-white transition-opacity disabled:opacity-50"
+                  className="ml-auto h-7 rounded-lg bg-brand px-3 text-[12px] font-medium text-on-brand transition-opacity disabled:opacity-50"
                 >
                   {sending ? 'Saving …' : 'Comment'}
                 </button>
