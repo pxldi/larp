@@ -57,6 +57,8 @@ interface Config {
   sharedGates?: string
   /** Standing approvals by gate name: "ci-green" or "always" (e.g. {"merge": "ci-green"}). */
   approve?: Record<string, string>
+  /** A session named after its first message gets a short title from a small model (default true). */
+  autoTitles?: boolean
 }
 
 const CONFIG = join(configDir(), 'config.json')
@@ -98,7 +100,8 @@ const configView = async (c: Config): Promise<DaemonConfig> => ({
   effort: c.effort ?? 'medium',
   agyModel: agyModelOf(c),
   accounts: await accounts(),
-  ...parseOrchestratorConfig(c as Record<string, unknown>)
+  ...parseOrchestratorConfig(c as Record<string, unknown>),
+  autoTitles: c.autoTitles !== false
 })
 
 const taskListOn = (c: Config): boolean => c.taskList !== false
@@ -168,7 +171,8 @@ export async function runDaemon(): Promise<void> {
       agyArgs: Array.isArray(cfg.agyArgs) ? cfg.agyArgs.map(String) : [],
       mcp: cfg.mcp === false ? null : mcpServer(),
       maxHelpers: typeof cfg.maxHelpers === 'number' ? cfg.maxHelpers : undefined,
-      orchestrator: async () => parseOrchestratorConfig((await config()) as Record<string, unknown>)
+      orchestrator: async () => parseOrchestratorConfig((await config()) as Record<string, unknown>),
+      autoTitles: async () => (await config()).autoTitles !== false
     },
     emit
   )
@@ -232,6 +236,10 @@ export async function runDaemon(): Promise<void> {
           if ('sharedGates' in b) {
             if (!isSharedGates(b.sharedGates)) return send(res, 400, { error: `sharedGates: one of ${SHARED_GATES.join(', ')}` })
             next.sharedGates = b.sharedGates
+          }
+          if ('autoTitles' in b) {
+            if (typeof b.autoTitles !== 'boolean') return send(res, 400, { error: 'autoTitles: true or false' })
+            next.autoTitles = b.autoTitles
           }
           if ('approve' in b) {
             // Gate name -> "ci-green" | "always"; null removes that gate's approval.
@@ -356,6 +364,12 @@ export async function runDaemon(): Promise<void> {
         if (parts[2] === 'archive-self' && req.method === 'POST') {
           if (!caller || caller.id !== s.id) return send(res, 403, { error: 'a session can only archive itself' })
           return send(res, 200, sessions.archiveSelf(s))
+        }
+        // rename_session: the session itself, or the lead of a helper.
+        if (parts[2] === 'rename' && req.method === 'POST') {
+          if (!caller || (caller.id !== s.id && s.parent !== caller.id))
+            return send(res, 403, { error: `${s.key ?? s.name} is neither this session nor one of its helpers` })
+          return send(res, 200, sessions.renameBy(s, String((await body(req)).name ?? '')))
         }
         if (parts[2] === 'ask' && parts[3] && req.method === 'GET') return send(res, 200, sessions.pollAsk(s, decodeURIComponent(parts[3])))
         if (parts[2] === 'ask' && parts[3] && req.method === 'DELETE') {

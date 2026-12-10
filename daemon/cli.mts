@@ -104,9 +104,10 @@ async function main(): Promise<void> {
       const key = flag('key')
       const prompt = flag('prompt')
       const account = flag('account')
+      const name = flag('name')
       const dir = rest[0] ?? process.cwd()
       const { columns: cols, rows } = process.stdout
-      const s = await api<Session>('POST', '/sessions', { dir, key, prompt, account, cols, rows })
+      const s = await api<Session>('POST', '/sessions', { dir, key, prompt, account, name, cols, rows })
       return attach(s.id)
     }
     case 'attach':
@@ -135,7 +136,7 @@ async function main(): Promise<void> {
       console.log(`larp — LARP, Live Agent Runtime Panel: agent sessions that keep running
 
   larp [ls]                          list sessions
-  larp new [dir] [--key K] [--prompt P] [--account A]
+  larp new [dir] [--key K] [--prompt P] [--account A] [--name N]
                                       start one and attach
   larp attach <key|id>               attach (resumes a stopped one); Ctrl+] detaches
   larp kill <key|id>                 stop the claude process (resumable)

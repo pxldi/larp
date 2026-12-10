@@ -142,3 +142,32 @@ test('mcp: a helper gets archive_self; its lead and the app cannot archive it th
   const roster = (await api<Session[]>('GET', '/sessions')).data.find((x) => x.id === h.id)!
   assert.ok(roster.archived && roster.archivedBySelf)
 })
+
+test('mcp: rename_session renames the caller or one of its helpers, and nothing else', async () => {
+  const lead = (await api<Session>('POST', '/sessions', { dir: repo, prompt: 'lead the work' })).data
+  const h = (await api<Session>('POST', '/sessions', { dir: repo, prompt: 'help out', parent: lead.id })).data
+  const other = (await api<Session>('POST', '/sessions', { dir: repo, prompt: 'something else' })).data
+  const leadRpc = mcp(lead.id)
+  const helperRpc = mcp(h.id)
+  for (const rpc of [leadRpc, helperRpc]) {
+    await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } })
+    assert.ok((await rpc('tools/list')).result!.tools!.some((t) => t.name === 'rename_session'))
+  }
+  const own = (await leadRpc('tools/call', { name: 'rename_session', arguments: { name: 'Release lead' } })).result!
+  assert.ok(!own.isError, own.content[0].text)
+  assert.equal((await get(lead.id)).name, 'Release lead')
+  assert.equal((await get(lead.id)).nameFrom, 'user')
+  const helper = (await leadRpc('tools/call', { name: 'rename_session', arguments: { name: 'Changelog', session: h.id } })).result!
+  assert.ok(!helper.isError, helper.content[0].text)
+  assert.equal((await get(h.id)).name, 'Changelog')
+  const self = (await helperRpc('tools/call', { name: 'rename_session', arguments: { name: 'Changelog draft' } })).result!
+  assert.ok(!self.isError, self.content[0].text)
+  assert.equal((await get(h.id)).name, 'Changelog draft')
+  for (const [rpc, target] of [[leadRpc, other.id], [helperRpc, lead.id]] as const) {
+    const r = (await rpc('tools/call', { name: 'rename_session', arguments: { name: 'Taken over', session: target } })).result!
+    assert.ok(r.isError, 'refused')
+    assert.match(r.content[0].text, /neither this session nor one of its helpers/)
+  }
+  assert.equal((await get(other.id)).name, 'something else')
+  assert.equal((await api('POST', `/sessions/${other.id}/rename`, { name: 'x' })).code, 403, 'the app renames through PATCH')
+})

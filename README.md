@@ -140,6 +140,7 @@ smaller board (SIDE) to try two trackers side by side.
   "mcp": true,
   "autoCompactWindow": 250000,
   "taskList": true,
+  "autoTitles": true,
   "projectRoots": ["~/projects"],
   "noFolderDir": "~/projects",
   "args": ["--permission-mode", "acceptEdits"],
@@ -180,6 +181,19 @@ few models. The chat pins that list, and the tab
 and the session list show the step being worked on. `false` turns the request off; a string replaces
 its text. Claude Code records the system prompt once per conversation, so a change applies to new
 sessions. An `--append-system-prompt` in `args` takes the place of LARP's.
+
+**Session names.** A name typed in New session, a rename in the app, `larp new --name`, a ticket key and a
+name a lead gives its helper stay as they are. A session without one is named after the first words of its
+first message, or after its folder until that message comes. After the first message LARP asks Haiku once
+for a 2 to 5 word title in the message's language and puts it in place of that fallback, unless the session
+was renamed in the meantime. It runs `claude -p --model haiku --output-format json --no-session-persistence
+--safe-mode --setting-sources '' --strict-mcp-config --disable-slash-commands --tools ''` with a system prompt
+of its own, on the session's account, in an empty folder, with the first 2,000 characters of the message on
+stdin: no tools, no MCP servers, no hooks, nothing saved. One title costs about 740 input and 26 output
+tokens (US$0.00016 at list price). An Antigravity session uses the first signed-in Claude account, or gets
+no title. If the call fails or takes over 30 seconds, the name stays. `autoTitles: false` (Settings → Agents →
+Automatic titles) turns it off. Like a rename, the new name reaches Claude Code's own session name
+(`--name`) when the session is next resumed.
 
 The board lists its trackers in `~/.config/larp/trackers.json`. Each tracker gets its own board,
 which opens as a pane or tab. Ticket keys are routed by prefix, so two trackers must not share one.
@@ -250,7 +264,7 @@ shows it as a short loading screen that flies into the title bar once the app is
 
 ```
 larp                                list sessions
-larp new [dir] --key PROJ-123 --prompt "/ticket PROJ-123"
+larp new [dir] --key PROJ-123 --prompt "/ticket PROJ-123" [--name N] [--account A]
 larp attach PROJ-123                attach (resumes a stopped one); Ctrl+] detaches
 larp kill PROJ-123 | rm PROJ-123
 larp watch                          follow status changes
@@ -263,6 +277,7 @@ sessions that run like any other (visible in the app, with their own worktree if
 `start_helper`, `message_helper`, `read_session`, `wait_for_helpers`, `stop_helper`. Every session, helpers
 included, also gets `archive_self`: asked by the user, it archives that session alone once its turn ends
 (a new message calls it off, a daemon restart too), and the app offers Undo.
+Every session also gets `rename_session`: it renames that session, or one of its own helpers, in LARP.
 Every session also gets `show_in_panel`: it puts a card into the session's chat that opens a file at its
 lines, a commit range in Changes, a web page or a background task in the side panel when clicked.
 
