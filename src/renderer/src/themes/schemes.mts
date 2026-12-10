@@ -407,7 +407,8 @@ export const SCHEMES: Scheme[] = [
       code: ['#7847bd', '#587539', '#b15c00', '#2e7de9', '#188092', '#007197'],
       ansi: '#b4b5b9 #f52a65 #587539 #8c6c3e #2e7de9 #9854f1 #007197 #6172b0 #a1a6c5 #ff4774 #5c8524 #a27629 #358aff #a463ff #007ea8 #3760bf',
       cursor: '#3760bf',
-      selection: '#b7c1e3'
+      selection: '#b7c1e3',
+      fg: '#3760bf'
     }),
     dark: variant('dark', {
       name: 'Night',
@@ -684,7 +685,7 @@ export const SCHEMES: Scheme[] = [
       blue: '#61afef',
       code: ['#c678dd', '#98c379', '#d19a66', '#61afef', '#e5c07b', '#56b6c2'],
       ansi: '#2c323c #e06c75 #98c379 #e5c07b #61afef #c678dd #56b6c2 #5c6370 #3e4452 #e06c75 #98c379 #e5c07b #61afef #c678dd #56b6c2 #abb2bf',
-      cursor: '#528bff',
+      cursor: '#5c6370',
       selection: '#3e4452'
     })
   }

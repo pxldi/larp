@@ -132,6 +132,10 @@ html:root[data-scheme] .office {
 @theme inline {
   --color-on-brand: var(--on-accent);
 }
+/* Zen turns the accent into the text colour (on body), so text on an accent fill takes the background's. */
+:root[data-zen] body {
+  --on-accent: var(--bg);
+}
 
 @theme inline {
   --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
