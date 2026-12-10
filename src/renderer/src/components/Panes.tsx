@@ -854,7 +854,7 @@ function PromptCard({
                 className={[
                   "grid size-3.5 shrink-0 translate-y-[2px] place-items-center rounded-[4px] border text-[10px]",
                   c.checked
-                    ? "border-brand bg-brand text-white"
+                    ? "border-brand bg-brand text-on-brand"
                     : "border-line-strong",
                 ].join(" ")}
               >
@@ -2146,7 +2146,7 @@ function Tab({
             </Hint>
           )}
           {badge > 0 && (
-            <span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
+            <span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand">
               {badge}
             </span>
           )}

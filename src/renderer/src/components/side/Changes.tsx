@@ -297,7 +297,7 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
             <MessageSquareCode size={12} />
             {reviewing ? 'Review' : null}
             {openCount > 0 && (
-              <span data-open-count={openCount} className={['rounded px-1 text-[10px] leading-[15px]', reviewing ? 'bg-brand text-white' : 'bg-surface-2 text-fg-2'].join(' ')}>
+              <span data-open-count={openCount} className={['rounded px-1 text-[10px] leading-[15px]', reviewing ? 'bg-brand text-on-brand' : 'bg-surface-2 text-fg-2'].join(' ')}>
                 {openCount}
               </span>
             )}

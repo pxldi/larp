@@ -117,7 +117,7 @@ export function CommentEditor({
           data-comment-save
           disabled={!body.trim()}
           onClick={save}
-          className="h-7 rounded-md bg-brand px-2.5 text-[12px] font-medium text-white transition-opacity disabled:opacity-40"
+          className="h-7 rounded-md bg-brand px-2.5 text-[12px] font-medium text-on-brand transition-opacity disabled:opacity-40"
         >
           {reply ? 'Reply' : initial ? 'Save' : 'Comment'}
         </button>
@@ -494,7 +494,7 @@ export function CommentList({
               data-send-review
               onClick={send}
               aria-disabled={!ticked.length}
-              className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-brand px-2.5 text-[12px] font-medium text-white transition-opacity aria-disabled:opacity-40"
+              className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-brand px-2.5 text-[12px] font-medium text-on-brand transition-opacity aria-disabled:opacity-40"
             >
               <Send size={12} /> {followUp ? 'Send follow-up' : 'Send review'}
               {ticked.length ? ` (${ticked.length})` : ''}
@@ -554,7 +554,7 @@ export function CommentList({
                         }}
                         className={[
                           'grid size-4 shrink-0 place-items-center rounded border transition-colors',
-                          off.has(c.n) ? 'border-line-strong text-transparent' : 'border-brand bg-brand text-white'
+                          off.has(c.n) ? 'border-line-strong text-transparent' : 'border-brand bg-brand text-on-brand'
                         ].join(' ')}
                       >
                         <Check size={10} strokeWidth={3} />

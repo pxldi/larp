@@ -545,6 +545,19 @@ export function App() {
     )
   }, [])
 
+  // Under System the window follows the desktop when it switches between light and dark, so a colour scheme
+  // switches its variant (or falls back to LARP's light palette) along with it.
+  useEffect(() => {
+    if (theme !== 'system') return
+    const mq = matchMedia('(prefers-color-scheme: dark)')
+    const follow = (): void => {
+      document.documentElement.classList.toggle('dark', mq.matches)
+      retheme()
+    }
+    mq.addEventListener('change', follow)
+    return () => mq.removeEventListener('change', follow)
+  }, [theme])
+
   const title = (s: Session): string | null => (s.key ? (tickets.tickets[s.key]?.summary ?? null) : null)
   const showBeside = (id: string, side: L.Side): void => {
     const root = layoutRef.current
@@ -1336,7 +1349,7 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
             <>
               <span className="text-[12.5px] font-medium">{it.label}</span>
               {it.badge > 0 && (
-                <span className="ml-auto grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
+                <span className="ml-auto grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand">
                   {it.badge}
                 </span>
               )}

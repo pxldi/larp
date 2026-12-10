@@ -2,6 +2,8 @@
 // re-arranging the layout never re-attaches (no flicker, no scrollback replay).
 import { getPref, onPrefs } from './prefs'
 import { openLink } from './browser'
+import { syncScheme } from '../themes/apply'
+import { resolveScheme } from '../themes/schemes.mts'
 import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebglAddon } from '@xterm/addon-webgl'
@@ -25,33 +27,20 @@ export function setDragging(on: boolean): void {
   if (!on) for (const e of mounted) fit(e)
 }
 
+/**
+ * The terminal colours: the colour scheme's terminal port, or LARP's own. The background is the pane's --surface,
+ * so no seam shows at the edge. LARP's own foreground and cursor come from the tokens, as they did before schemes.
+ */
 function theme(): Record<string, string> {
   const css = getComputedStyle(document.documentElement)
   const v = (n: string): string => css.getPropertyValue(n).trim()
-  const dark = document.documentElement.classList.contains('dark')
-  return {
-    background: v('--surface'),
-    foreground: v('--text'),
-    cursor: v('--accent'),
-    cursorAccent: v('--surface'),
-    selectionBackground: dark ? 'rgba(224,138,101,0.3)' : 'rgba(194,96,63,0.2)',
-    black: dark ? '#1c1d21' : '#16171b',
-    brightBlack: '#72757d',
-    red: '#e5484d',
-    brightRed: '#f2555a',
-    green: '#3fae78',
-    brightGreen: '#4cc38a',
-    yellow: '#e9b02c',
-    brightYellow: '#f5c542',
-    blue: '#5e8cf0',
-    brightBlue: '#7f9ff5',
-    magenta: '#8b6cf0',
-    brightMagenta: '#a58cf5',
-    cyan: '#2fb5c4',
-    brightCyan: '#4cc9d6',
-    white: dark ? '#b2b4bb' : '#4c4f57',
-    brightWhite: dark ? '#ececef' : '#16171b'
+  const r = resolveScheme(getPref('look.scheme'), document.documentElement.classList.contains('dark'))
+  const t: Record<string, string> = { ...r.variant.terminal, background: v('--surface'), cursorAccent: v('--surface') }
+  if (!r.attr) {
+    t.foreground = v('--text')
+    t.cursor = v('--accent')
   }
+  return t
 }
 
 function listen(): void {
@@ -287,6 +276,7 @@ export function drop(id: string): void {
 
 // Settings → Sessions: font size and cursor apply to the open terminals at once.
 onPrefs((k) => {
+  if (k === 'look.scheme') return retheme()
   if (k !== 'terminal.fontSize' && k !== 'terminal.cursorBlink') return
   for (const e of entries.values()) {
     e.term.options.fontSize = getPref('terminal.fontSize')
@@ -295,7 +285,9 @@ onPrefs((k) => {
   }
 })
 
+/** After a theme or colour scheme change: <html data-scheme> first, then every open terminal. */
 export function retheme(): void {
+  syncScheme(getPref('look.scheme'))
   const t = theme()
   for (const e of entries.values()) e.term.options.theme = t
 }

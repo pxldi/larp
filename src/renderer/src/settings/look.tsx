@@ -11,6 +11,7 @@ import { IconContext } from '../board/context'
 import { Btn } from '../setup/parts'
 import { DONE_DEFAULT, DONE_DEFAULT_EVENT } from './store'
 import { NavSwitches } from './nav'
+import { SchemeRow } from './schemes'
 import { Group, Item, PrefSeg, PrefSwitch, Switch } from './ui'
 
 /** What the App lends the settings: the theme and the sidebar live there. */
@@ -52,6 +53,7 @@ export function General({ theme, onTheme }: SettingsProps) {
             />
           </div>
         </Item>
+        <SchemeRow />
         <Item label="Zoom" text="Everything in the window, larger or smaller. Ctrl + and Ctrl − change it too, Ctrl 0 goes back to 120 %.">
           <div className="w-[300px]">
             <Seg<number>

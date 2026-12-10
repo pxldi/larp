@@ -209,7 +209,7 @@ export function Btn({
       {...props}
       className={cn(
         'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 text-[12.5px] font-medium outline-none transition-[background-color,opacity,transform] focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-surface active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50',
-        kind === 'primary' && 'bg-brand text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.16),0_1px_2px_rgb(0_0_0/0.2)] hover:bg-brand/90',
+        kind === 'primary' && 'bg-brand text-on-brand shadow-[inset_0_1px_0_rgb(255_255_255/0.16),0_1px_2px_rgb(0_0_0/0.2)] hover:bg-brand/90',
         kind === 'secondary' && 'border border-line-strong bg-surface text-fg shadow-[var(--shadow-card)] hover:bg-hover',
         kind === 'ghost' && 'text-fg-2 hover:bg-hover hover:text-fg',
         kind === 'danger' && 'bg-[var(--bad)] text-white shadow-[0_1px_2px_rgb(0_0_0/0.2)] hover:bg-[var(--bad)]/90',
