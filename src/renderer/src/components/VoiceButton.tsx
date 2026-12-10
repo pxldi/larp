@@ -46,13 +46,18 @@ export function VoiceButton({
     setPhase(p);
   };
 
-  const finish = async (keep: boolean): Promise<void> => {
+  // The row above Claude Code's prompt box before recording: anything else there later is about the recording.
+  const noteBefore = useRef<string | null>(null);
+
+  /** `why`: Claude Code ended the recording itself and said this. */
+  const finish = async (keep: boolean, why: string | null = null): Promise<void> => {
     if (phaseRef.current === "off" || phaseRef.current === "finishing") return;
     set("finishing");
     try {
       const r = await window.larp.voice(id, keep ? "stop" : "cancel");
       if (keep && r.text) textRef.current(r.text);
       if (keep && r.text === null) setError("Could not read the words from Claude Code");
+      else if (keep && !r.text && why) setError(why);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -64,6 +69,7 @@ export function VoiceButton({
     setError(null);
     setWords("");
     const before = readVoice(screen(id)).note;
+    noteBefore.current = before;
     set("starting");
     try {
       await window.larp.voice(id, "start");
@@ -81,8 +87,8 @@ export function VoiceButton({
     }, START_MS);
   };
 
-  // Follow Claude Code's screen while on: the words so far, and an end it decided itself (its 10 minute cap,
-  // a lost microphone). Then the words go in as if the button went off.
+  // Follow Claude Code's screen while on: the words so far, and an end it decided itself (a lost microphone:
+  // "Voice input is failing repeatedly and has been paused."). Then the words go in as if the button went off.
   useEffect(() => {
     if (phase !== "starting" && phase !== "listening") return;
     const read = (): void => {
@@ -90,7 +96,8 @@ export function VoiceButton({
       if (v.state === "listening") {
         if (phaseRef.current === "starting") set("listening");
         setWords(v.words ?? "");
-      } else if (phaseRef.current === "listening") void finish(true);
+      } else if (phaseRef.current === "listening")
+        void finish(true, v.note && v.note !== noteBefore.current ? v.note : null);
     };
     read();
     return onDraw(id, read);
