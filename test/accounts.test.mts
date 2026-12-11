@@ -281,11 +281,9 @@ test('sessions: start on the chosen account, the next start in that repo default
   assert.equal(s3.account, 'personal')
   assert.equal(s3.configDir, null)
   await assert.rejects(a.start({ dir: repo, account: 'nope' }), /no account "nope"/)
-  const first = await lines(3)
-  assert.deepEqual(
-    first.map((l) => l.split('|')[0]),
-    [team.configDir, team.configDir, 'unset']
-  )
+  // By session id: the three fake CLIs start side by side, so their lines come in any order.
+  const first = new Map((await lines(3)).map((l) => [l.match(/--session-id (\S+)/)?.[1], l.split('|')[0]]))
+  assert.deepEqual([first.get(s1.id), first.get(s2.id), first.get(s3.id)], [team.configDir, team.configDir, 'unset'])
 
   // The daemon stops and starts again: the sessions resume, each on its own account.
   a.stopAll()
