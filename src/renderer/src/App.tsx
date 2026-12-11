@@ -21,7 +21,7 @@ import {
   Trash2
 } from 'lucide-react'
 import { getPref, reducedMotion, toggleZen, usePref } from '@/lib/prefs'
-import { Fade } from '@/components/Reveal'
+import { Fade, Swap } from '@/components/Reveal'
 import { isZenKey, layoutTransition } from '@/lib/zen.mts'
 import { adoptPanels, isAppNav, navItems, navTabs, useNavOn } from '@/lib/nav.mts'
 import { useAppBadges, useWarmApps, useWebApps } from '@/lib/webapps'
@@ -1116,18 +1116,20 @@ export function App() {
                 </AnimatePresence>
               </div>
             </Fade>
-            <Fade show={!list.length && !rail && online === false}>
-              <p className="mx-[13px] mt-2 text-[12px] leading-[1.45] text-fg-3">The daemon is not running. Your sessions show here again once it is.</p>
-            </Fade>
-            <Fade show={!list.length && !rail && online === true}>
-              <button
-                onClick={() => setCreating(true)}
-                className="mx-3 mt-2 flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
-              >
-                <Plus size={12} />
-                Start a session
-              </button>
-            </Fade>
+            {/* The daemon going away swaps one for the other in the same place. */}
+            <Swap k={list.length || rail || online === null ? null : online ? 'start' : 'down'}>
+              {online === false ? (
+                <p className="mx-[13px] mt-2 text-[12px] leading-[1.45] text-fg-3">The daemon is not running. Your sessions show here again once it is.</p>
+              ) : (
+                <button
+                  onClick={() => setCreating(true)}
+                  className="mx-3 mt-2 flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
+                >
+                  <Plus size={12} />
+                  Start a session
+                </button>
+              )}
+            </Swap>
           </div>
           {showUsage && <UsageMeter rail={rail} />}
         </motion.aside>

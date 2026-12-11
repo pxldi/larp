@@ -60,3 +60,26 @@ export function Fade({ show, children, className, inline }: { show: boolean; chi
     </AnimatePresence>
   )
 }
+
+/**
+ * One of several parts in the same place, by `k` (null: none): the old one fades out before the new one fades
+ * in, so the two never stand in the flow at once. Zen as in Reveal.
+ */
+export function Swap({ k, children }: { k: string | null; children: ReactNode }) {
+  const still = useStill()
+  return (
+    <AnimatePresence initial={false} mode="wait">
+      {k != null && (
+        <motion.div
+          key={k}
+          initial={still ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={still ? undefined : { opacity: 0 }}
+          transition={{ duration: 0.12, ease: 'easeOut' }}
+        >
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}

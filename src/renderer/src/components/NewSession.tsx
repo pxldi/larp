@@ -36,7 +36,7 @@ function SegPill({ id }: { id: string }) {
   )
 }
 
-const panel = 'ad-pop z-50 outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95'
+const panel = 'ad-pop z-50 origin-(--radix-popover-content-transform-origin) outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95'
 const chipClass =
   'flex h-8 w-full min-w-0 items-center gap-1.5 rounded-lg border border-line bg-surface-2/60 px-2.5 text-[12px] font-medium whitespace-nowrap text-fg-2 transition-colors outline-none hover:bg-surface hover:text-fg focus-visible:border-[var(--ring)] data-[state=open]:bg-surface data-[state=open]:text-fg'
 const readLast = () => {
