@@ -190,5 +190,6 @@ test('daemon: each turn end of an agy helper reports to its lead, the one after 
   reply('2026-12-08T10:20:00Z', 'Built the package, PR opened. Open: none.')
   lineOf('idle')
   await until('the final report', () => !!note()?.includes('PR opened'))
-  assert.equal(helperCard(h).label, 'reported')
+  // Read, but still queued: the lead sits at its prompt card. "reported" waits until the lead has the note.
+  assert.equal(helperCard(h).label, 'report not delivered yet')
 })
