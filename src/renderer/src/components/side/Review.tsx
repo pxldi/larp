@@ -28,6 +28,7 @@ import { addQuote } from '@/lib/quotes'
 import { openChanges, saveReview } from '@/lib/reviews'
 import { openFile } from '@/lib/sidepanel'
 import { ReaderButton } from './Reader'
+import { Expand } from '../Expand'
 
 export const KIND_STYLE: Record<CommentKind, { label: string; cls: string }> = {
   issue: { label: 'Issue', cls: 'text-[var(--bad-text)]' },
@@ -496,7 +497,8 @@ export function CommentList({
           </Hint>
         </span>
       </div>
-      {open && (
+      {/* The filter and the list open as one, and the list keeps its own scroll inside the panel's cap. */}
+      <Expand open={open} className="flex min-h-0 flex-col">
         <div className="flex shrink-0 px-2 pb-1.5">
           <span className="flex rounded-md bg-[var(--border)] p-px">
             {FILTERS.map(({ f, label }) => (
@@ -515,8 +517,6 @@ export function CommentList({
             ))}
           </span>
         </div>
-      )}
-      {open && (
         <div className="min-h-0 overflow-y-auto px-1 pb-1">
           {!shown.length && <div className="px-2 py-2 text-[12px] text-fg-3">{filter === 'open' ? 'No open comments.' : 'Nothing here.'}</div>}
           {shown.map((c) => {
@@ -587,7 +587,7 @@ export function CommentList({
             )
           })}
         </div>
-      )}
+      </Expand>
     </div>
   )
 }
