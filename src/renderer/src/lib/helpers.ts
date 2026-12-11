@@ -21,3 +21,8 @@ const subscribe = (l: () => void): (() => void) => {
 export function useSession(id: string | null): Session | undefined {
   return useSyncExternalStore(subscribe, () => (id ? all[id] : undefined))
 }
+
+/** Whether a session is the manager: a chat reads this alone, so other changes to the session do not re-render it. */
+export function useIsManager(id: string | null): boolean {
+  return useSyncExternalStore(subscribe, () => (id ? all[id]?.manager === true : false))
+}
