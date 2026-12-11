@@ -150,7 +150,7 @@ export function JobLog({
         </div>
         {log && !log.done && !log.pending && (
           <span data-forge-tail className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--blue)]/12 px-1.5 text-[10.5px] leading-[18px] font-semibold text-[var(--blue)]">
-            <span className="size-1.5 rounded-full bg-[var(--blue)] motion-safe:animate-pulse" /> Live
+            <span className="size-1.5 rounded-full bg-[var(--blue)] motion-app motion-safe:animate-pulse" /> Live
           </span>
         )}
         <ReaderButton label="Open in the panel’s browser" onClick={() => openPage(s.id, job.url)}>

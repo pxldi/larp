@@ -4,12 +4,31 @@ import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import NumberFlow from '@number-flow/react'
 import { ChevronsRightLeft } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
-import { memo, useMemo } from 'react'
+import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
+import { memo, useEffect, useMemo, useRef } from 'react'
+import { SLIDE } from '@/lib/sidedock.mts'
+import { FADE, MOVE, quiet } from '@/lib/viewmotion.mts'
 import type { AgentSession, Issue, StatusCategory } from '../../../../shared/board'
+import { Fresh } from '@/components/Grow'
 import { SortableCard } from './Card'
 import { StatusIcon, type StatusLook, statusLook } from './icons'
 import { type DragState, type Fold, type Live, useLive } from './store'
+
+/** A column's width, open or folded into a strip; it slides between the two (Column). With units: motion writes a
+ *  bare number for min-width as it is, and the browser drops it. */
+const OPEN = { flexGrow: 1, minWidth: '164px', maxWidth: '380px' }
+const STRIP = { flexGrow: 0, minWidth: '40px', maxWidth: '40px' }
+
+/**
+ * A card coming or going (a refresh, another user, a move from the menu); `custom` is whether it does so at once:
+ * during a drag (dnd-kit moves the cards then), right after the drop, and in zen unless the user just acted.
+ */
+const CARD = {
+  in: { opacity: 1, scale: 1, transition: FADE },
+  out: (now: boolean) => (now ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.96, transition: FADE })
+}
+/** How long after a drop the cards still do not move on their own: dnd-kit plays its own drop. */
+const SETTLE_MS = 400
 
 const EMPTY: Record<StatusLook['kind'], string> = {
   proposed: 'Nothing proposed',
@@ -87,9 +106,44 @@ export const Column = memo(function Column({
   // on it moves there; its cards are not mounted.
   // Empty columns can fold the same way (Settings → Board); a running drag opens them as drop targets.
   const emptyFold = !showEmpty && keys.length === 0 && !dragging
-  if (fold === 'closed' || emptyFold)
-    return (
-      <section data-col={anchor} className="flex h-full w-10 flex-none flex-col">
+  const folded = fold === 'closed' || emptyFold
+  // Folding and unfolding slide the width (the side panel's slide) and fade the new content in. Reduced motion
+  // and zen without the user's hand in it (a card that left the column) change at once.
+  const still = !!useReducedMotionConfig()
+  const instant = still || quiet(zen)
+  const mounted = useRef(false)
+  useEffect(() => void (mounted.current = true), [])
+  // Cards: at once while dnd-kit moves them, and for a moment after the drop, which dnd-kit animates itself.
+  const was = useRef(false)
+  const dropped = useRef(-Infinity)
+  if (was.current && !dragging) dropped.current = performance.now()
+  was.current = dragging
+  const cardsNow = dragging || performance.now() - dropped.current < SETTLE_MS || quiet(zen)
+  const width = folded ? STRIP : OPEN
+  const place = useMemo(() => new Map(stored.map((k, i) => [k, i])), [stored])
+
+  return (
+    <motion.section
+      initial={firstPaint ? { opacity: 0, y: 10, ...width } : false}
+      animate={{ opacity: 1, y: 0, ...width }}
+      transition={{
+        ...(instant ? { duration: 0 } : SLIDE),
+        opacity: { duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: firstPaint ? index * 0.04 : 0 },
+        y: { duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: firstPaint ? index * 0.04 : 0 }
+      }}
+      // One element folded or not, so the slide has something to run on; the content inside swaps.
+      className="flex h-full basis-0 flex-col overflow-hidden"
+      data-col={anchor}
+    >
+      <motion.div
+        key={folded ? 'strip' : 'open'}
+        initial={mounted.current && !quiet(zen) ? { opacity: 0 } : false}
+        animate={{ opacity: 1 }}
+        transition={FADE}
+        className={['flex h-full flex-col', folded ? 'w-10' : 'w-full min-w-[164px]'].join(' ')}
+      >
+      {folded ? (
+        <>
         <div className="h-9" />
         <button
           ref={setNodeRef}
@@ -102,17 +156,9 @@ export const Column = memo(function Column({
           <span className="text-[12px] tabular-nums">{keys.length}</span>
           <span className="text-[13px] font-semibold tracking-[-0.005em] text-fg [writing-mode:vertical-rl]">{name}</span>
         </button>
-      </section>
-    )
-
-  return (
-    <motion.section
-      initial={firstPaint ? { opacity: 0, y: 10 } : false}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: firstPaint ? index * 0.04 : 0 }}
-      className="flex h-full max-w-[380px] min-w-[164px] flex-1 basis-0 flex-col"
-      data-col={anchor}
-    >
+        </>
+      ) : (
+      <>
       <header className="flex h-9 items-center gap-2 px-2.5">
         <StatusIcon look={look} />
         <span className="text-[13px] font-semibold tracking-[-0.005em] text-fg">{name}</span>
@@ -153,9 +199,10 @@ export const Column = memo(function Column({
         )}
       </header>
 
-      <div
+      <motion.div
         ref={setNodeRef}
         data-well
+        layoutScroll
         className="relative flex-1 overflow-y-auto rounded-xl p-1.5 transition-[background-color,box-shadow] duration-200"
         style={zone}
       >
@@ -164,13 +211,27 @@ export const Column = memo(function Column({
             className={[
               'flex min-h-full flex-col gap-1.5',
               // Faded done cards come back to full strength under the pointer.
-              fold === 'fade' ? '[&>[data-key]]:opacity-45 [&>[data-key]]:transition-opacity [&>[data-key]:focus-visible]:opacity-100 [&>[data-key]:hover]:opacity-100' : ''
+              fold === 'fade' ? '[&>*>[data-key]]:opacity-45 [&>*>[data-key]]:transition-opacity [&>*>[data-key]:focus-visible]:opacity-100 [&>*>[data-key]:hover]:opacity-100' : ''
             ].join(' ')}
           >
+            {/* A card that comes or goes fades, and the cards around it slide to their new places. They are
+                measured only when their place in the stored order changes, never on a move of the drag. */}
+            <AnimatePresence initial={false} mode="popLayout" custom={cardsNow}>
             {keys.map((k, i) =>
               issues[k] ? (
-                <SortableCard
+                <motion.div
                   key={k}
+                  layout="position"
+                  layoutDependency={place.get(k) ?? -1}
+                  transition={{ layout: cardsNow ? { duration: 0 } : MOVE }}
+                  custom={cardsNow}
+                  variants={CARD}
+                  initial={cardsNow ? false : 'out'}
+                  animate="in"
+                  exit="out"
+                >
+                <Fresh>
+                <SortableCard
                   issue={issues[k]}
                   index={i}
                   pending={pending.has(k)}
@@ -181,20 +242,25 @@ export const Column = memo(function Column({
                   agents={agents[k]}
                   onOpen={onOpen}
                 />
+                </Fresh>
+                </motion.div>
               ) : null
             )}
+            </AnimatePresence>
+            {/* In zen a column that empties on its own shows the note at once, without its fade. */}
             <AnimatePresence>
               {keys.length === 0 && (
                 <motion.div
-                  initial={{ opacity: 0 }}
+                  initial={quiet(zen) ? false : { opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
+                  exit={quiet(zen) ? undefined : { opacity: 0 }}
                   className={[
                     'flex h-32 flex-col items-center justify-center gap-2.5 rounded-[10px] border border-dashed text-[12px] transition-colors duration-200',
                     dragging ? 'border-line-strong text-fg-2' : 'border-transparent text-fg-3/70'
                   ].join(' ')}
                 >
                   <motion.span
+                    initial={false}
                     animate={dragging ? { scale: 1.15, opacity: 1 } : { scale: 1, opacity: 0.5 }}
                     transition={{ type: 'spring', stiffness: 400, damping: 22 }}
                     className="inline-flex"
@@ -207,7 +273,10 @@ export const Column = memo(function Column({
             </AnimatePresence>
           </div>
         </SortableContext>
-      </div>
+      </motion.div>
+      </>
+      )}
+      </motion.div>
     </motion.section>
   )
 })

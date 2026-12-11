@@ -179,7 +179,10 @@
   padding: 18px;
   will-change: transform;
 }
+/* Relative: a desk that leaves is popped out of the flow and placed against its pod. Without it, the pod's slide
+   transform becomes its containing block anyway, and the desk lands off to the side. */
 .o-pod {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;

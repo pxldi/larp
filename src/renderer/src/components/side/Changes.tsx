@@ -305,7 +305,7 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
         </Hint>
         )}
         <ReaderButton label="Refresh" onClick={refresh}>
-          <RotateCw size={12} className={busy ? 'animate-spin' : ''} />
+          <RotateCw size={12} className={busy ? 'motion-app motion-safe:animate-spin' : ''} />
         </ReaderButton>
       </div>
       {stepping && steps >= 2 && (

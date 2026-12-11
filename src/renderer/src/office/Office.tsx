@@ -1,7 +1,8 @@
 // The office: every session is a LARP blob at a desk, and what it does there shows what the session does.
 // Poses are CSS animations keyed off one attribute per desk; a lead's walk to a helper is a Web Animation
 // on its blob. React renders on session and transcript updates only, never per frame.
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, LayoutGroup, motion as m } from 'motion/react'
 import type { Session } from '../../../../shared/protocol'
 import { StatusIcon } from '@/components/StatusIcon'
 import { Hint } from '@/components/ui/tooltip'
@@ -13,6 +14,7 @@ import { useShown } from '@/lib/shown'
 import { currentTool, doing, fit, poseOf, POSE_WORDS, seating, visitsIn, type Pose } from './plan.mts'
 import { BlobFigure, kindOf } from './figure'
 import { Pan } from './pan'
+import { FADE, MOVE, quiet } from '@/lib/viewmotion.mts'
 
 const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
 import { Walker } from './walker'
@@ -20,6 +22,12 @@ import './office.css'
 
 /** The smallest desk; below it the floor gets bigger than the pane and is dragged around. */
 const SMALL = 150
+
+/** A desk or a group of desks coming and going; `custom` is whether it does so at once. */
+const ARRIVE = {
+  in: { opacity: 1, scale: 1, transition: FADE },
+  out: (now: boolean) => (now ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.92, transition: FADE })
+}
 
 export function Office({ sessions, online, onOpen }: { sessions: Record<string, Session>; online: boolean | null; onOpen: (id: string) => void }) {
   const list = useMemo(() => Object.values(sessions), [sessions])
@@ -70,6 +78,14 @@ export function Office({ sessions, online, onOpen }: { sessions: Record<string, 
     return () => ro.disconnect()
   }, [seats])
 
+  // Desks and groups that come, go or move to another place fade and slide there. Sessions come and go on their
+  // own, so zen shows the new seating at once, as does an office nobody looks at. Measured only when the seating
+  // changes, not on every update of a session. The group keeps the desks of two offices (two panes) apart.
+  const group = useId()
+  const now = hidden || quiet(zen)
+  const seated = seats.pods.map((p) => p.desks.join(',')).join('|') + `|${seats.away}`
+  const move = now ? { duration: 0 } : MOVE
+
   const counts = useMemo(() => {
     const c: Record<Group, number> = { working: 0, attention: 0, waiting: 0, held: 0, stopped: 0 }
     for (const s of list) if (!s.archived) c[groupOf(s)]++
@@ -83,13 +99,46 @@ export function Office({ sessions, online, onOpen }: { sessions: Record<string, 
         <div ref={world} className="o-world">
           {!desks && online === true && <div className="o-empty">Nobody is in yet. Start a session and it gets a desk.</div>}
           {!desks && online === false && <div className="o-empty">The daemon is not running, so nobody is in.</div>}
+          <LayoutGroup id={group}>
+          <AnimatePresence initial={false} mode="popLayout" custom={now}>
           {seats.pods.map((p) => (
-            <div key={p.desks[0]} className="o-pod" data-team={p.lead ? '' : undefined}>
+            // Keyed by its lead (or as the one loose group), so a group keeps its element when its first desk changes.
+            <m.div
+              key={p.lead ?? 'loose'}
+              layout="position"
+              layoutDependency={seated}
+              transition={{ layout: move }}
+              custom={now}
+              variants={ARRIVE}
+              initial={now ? false : 'out'}
+              animate="in"
+              exit="out"
+              className="o-pod"
+              data-team={p.lead ? '' : undefined}
+            >
+              <AnimatePresence initial={false} mode="popLayout" custom={now}>
               {p.desks.map((id) => (
-                <Desk key={id} s={sessions[id]} all={list} live={!hidden} walker={walker} onOpen={onOpen} />
+                <m.div
+                  key={id}
+                  layoutId={id}
+                  layout="position"
+                  layoutDependency={seated}
+                  transition={{ layout: move }}
+                  custom={now}
+                  variants={ARRIVE}
+                  initial={now ? false : 'out'}
+                  animate="in"
+                  exit="out"
+                  className="o-seat"
+                >
+                  <Desk s={sessions[id]} all={list} live={!hidden} walker={walker} onOpen={onOpen} />
+                </m.div>
               ))}
-            </div>
+              </AnimatePresence>
+            </m.div>
           ))}
+          </AnimatePresence>
+          </LayoutGroup>
           {seats.away > 0 && <CoatRack n={seats.away} />}
         </div>
       </div>
@@ -186,7 +235,12 @@ const Desk = memo(function Desk({
       {follow && <Follow id={s.id} lead={leads ? s.id : null} all={all} walker={walker} onTool={setTool} />}
       <Hint label={label} side="top">
         <button
-          ref={(el) => walker.desk(s.id, el)}
+          // With a cleanup, so a desk on its way out (the office fades it) does not take the new desk's place.
+          ref={(el) => {
+            if (!el) return
+            walker.desk(s.id, el)
+            return () => walker.undesk(s.id, el)
+          }}
           type="button"
           aria-label={`${name}: ${words}`}
           data-pose={pose}
