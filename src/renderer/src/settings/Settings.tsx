@@ -14,6 +14,7 @@ import { COMPACT, ModelMenu, Seg } from '@/components/ComposerMenus'
 import { AgyModelMenu, useAgentList } from '@/components/AgentBits'
 import { reloadAccounts } from '@/lib/accounts'
 import { cn } from '@/lib/utils'
+import { Reveal } from '@/components/Reveal'
 import { AddBoards } from '../setup/boards'
 import { Badge, BadgeBone, Bone, Btn, Command, errText, ErrorText, Head, Row, RowBone } from '../setup/parts'
 import { remember, remembered } from '../setup/memo'
@@ -126,8 +127,15 @@ export function Settings(p: SettingsProps) {
   const open = useSettingsOpen()
   // The last section stays while the dialog fades out.
   const [section, setSection] = useState<SectionId>('general')
+  // A section picked in the nav fades in; the first one comes with the dialog's own fade.
+  const [moved, setMoved] = useState(false)
+  const pick = (id: SectionId): void => {
+    setMoved(true)
+    setSection(id)
+  }
   useEffect(() => {
     if (open) setSection(open)
+    if (open) setMoved(false)
     if (open) preloadAgents()
   }, [open])
   const s = SECTIONS.find((x) => x.id === section)!
@@ -143,14 +151,14 @@ export function Settings(p: SettingsProps) {
         <nav className="flex min-h-0 flex-col gap-0.5 overflow-y-auto border-r border-line bg-surface-2/50 p-2">
           <DialogTitle className="px-2.5 pt-2.5 pb-3 text-[13px] font-semibold tracking-[-0.01em] text-fg">Settings</DialogTitle>
           {LOOK.map((x) => (
-            <NavItem key={x.id} s={x} on={x.id === section} pick={setSection} />
+            <NavItem key={x.id} s={x} on={x.id === section} pick={pick} />
           ))}
           <div className="mt-3 mb-1 px-2.5 text-[11px] font-medium text-fg-3">Setup</div>
           {SETUP.map((x) => (
-            <NavItem key={x.id} s={x} on={x.id === section} pick={setSection} />
+            <NavItem key={x.id} s={x} on={x.id === section} pick={pick} />
           ))}
           <div className="mt-auto">
-            <NavItem s={ABOUT} on={section === 'about'} pick={setSection} />
+            <NavItem s={ABOUT} on={section === 'about'} pick={pick} />
           </div>
         </nav>
         <div className="relative flex min-h-0 flex-col">
@@ -162,7 +170,7 @@ export function Settings(p: SettingsProps) {
               <X size={15} />
             </button>
           {/* A key per section: each starts fresh (its own polls and drafts) when it shows. */}
-          <div key={section} ref={scroll.ref} onScroll={scroll.onScroll} data-settings-body className="min-h-0 flex-1 overflow-y-auto px-7 pt-6 pb-7">
+          <div key={section} ref={scroll.ref} onScroll={scroll.onScroll} data-settings-body className={cn('min-h-0 flex-1 overflow-y-auto px-7 pt-6 pb-7', moved && 'fade-in')}>
             <div className="pr-8">
               <Head title={s.title}>{s.text}</Head>
             </div>
@@ -423,10 +431,13 @@ function Accounts() {
     <>
       <AccountsList ed={ed} />
       <div className="mt-4 flex items-center gap-2 border-t border-line pt-4">
-        <span className="text-[11.5px] text-fg-3">{ed.dirty ? 'Not saved yet.' : 'Saved in config.json. Running sessions keep their account.'}</span>
+        {/* Keyed: the other line fades in when the list turns dirty or is saved. */}
+        <span key={ed.dirty ? 'dirty' : 'saved'} className="fade-in text-[11.5px] text-fg-3">
+          {ed.dirty ? 'Not saved yet.' : 'Saved in config.json. Running sessions keep their account.'}
+        </span>
         <div className="ml-auto flex items-center gap-2">
           {ed.dirty && (
-            <Btn kind="ghost" onClick={ed.reset}>
+            <Btn kind="ghost" className="fade-in" onClick={ed.reset}>
               Undo
             </Btn>
           )}
@@ -491,7 +502,7 @@ function BoardRow({ t }: { t: TrackerInfo }) {
         </div>
         {where &&
           (confirm ? (
-            <div className="flex items-center gap-1.5">
+            <div className="fade-in flex items-center gap-1.5">
               <Btn kind="ghost" className="h-7 px-2 text-[11.5px]" onClick={() => setConfirm(false)} disabled={busy}>
                 Cancel
               </Btn>
@@ -515,21 +526,21 @@ function BoardRow({ t }: { t: TrackerInfo }) {
               </Btn>
             </div>
           ) : (
-            <Btn kind="ghost" className="h-7 px-2 text-[11.5px]" onClick={() => setConfirm(true)}>
+            <Btn kind="ghost" className="fade-in h-7 px-2 text-[11.5px]" onClick={() => setConfirm(true)}>
               Remove…
             </Btn>
           ))}
       </div>
-      {confirm && !error && (
-        <p className="mt-2 pl-11 text-[11.5px] leading-relaxed text-fg-3">
+      <Reveal show={confirm && !error}>
+        <p className="pt-2 pl-11 text-[11.5px] leading-relaxed text-fg-3">
           Its tab closes and LARP forgets its login. The board itself stays in {where}.
         </p>
-      )}
-      {error && (
-        <div className="mt-2 pl-11">
+      </Reveal>
+      <Reveal show={!!error}>
+        <div className="pt-2 pl-11">
           <ErrorText>{error}</ErrorText>
         </div>
-      )}
+      </Reveal>
     </Row>
   )
 }

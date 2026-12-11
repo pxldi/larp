@@ -20,7 +20,8 @@ import {
   Power,
   Trash2
 } from 'lucide-react'
-import { getPref, toggleZen, usePref } from '@/lib/prefs'
+import { getPref, reducedMotion, toggleZen, usePref } from '@/lib/prefs'
+import { Fade } from '@/components/Reveal'
 import { isZenKey, layoutTransition } from '@/lib/zen.mts'
 import { adoptPanels, isAppNav, navItems, navTabs, useNavOn } from '@/lib/nav.mts'
 import { useAppBadges, useWarmApps, useWebApps } from '@/lib/webapps'
@@ -187,6 +188,7 @@ const SessionRow = memo(
           // Zen: a row slides only when I moved it; one that another session's news moves jumps there.
           layout="position"
           transition={layoutTransition(zen)}
+          data-rail-indent=""
           initial={zen ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={zen ? undefined : { opacity: 0 }}
@@ -201,7 +203,7 @@ const SessionRow = memo(
             g === 'stopped' && dimStopped ? 'opacity-55' : ''
           ].join(' ')}
         >
-          {depth > 0 && !rail && <span className="absolute top-0 bottom-0 left-[19px] w-px bg-[var(--border)]" />}
+          {depth > 0 && <span data-rail-part="wide" className="absolute top-0 bottom-0 left-[19px] w-px bg-[var(--border)]" />}
           {/* One line, as in Claude Desktop: dot, title, then small marks. */}
           <span className="flex w-full min-w-0 items-center gap-2.5">
             <Hint label={rail ? null : state}>
@@ -209,8 +211,8 @@ const SessionRow = memo(
                 <StatusIcon group={g} size={12} />
               </span>
             </Hint>
-            {!rail && (
-              <>
+            {/* Kept in the rail, faded out (styles.css, [data-rail-part]), so folding the sidebar does not cut it off at once. */}
+            <span data-rail-part="wide" aria-hidden={rail || undefined} inert={rail} className="flex min-w-0 flex-1 items-center gap-2.5">
                 {orchestrator && <Network size={12} className="-mx-0.5 shrink-0 text-fg-3" aria-label="Orchestrator" />}
                 <span className="min-w-0 flex-1 truncate text-[12.5px]">
                   <span className="font-medium">{s.key ?? s.name}</span>
@@ -219,12 +221,22 @@ const SessionRow = memo(
                 <span className="flex shrink-0 items-center gap-1.5">
                   {s.queued && <span className="text-[10.5px] text-fg-3">queued</span>}
                   {showPr && s.pr && <PrIcon pr={s.pr} />}
-                  {(s.agents ?? 0) > 0 && (
-                      <span data-zen-hide className="flex items-center gap-0.5 text-[10.5px] font-medium text-[var(--warn-text)]">
+                  <AnimatePresence initial={false}>
+                    {(s.agents ?? 0) > 0 && (
+                      <motion.span
+                        // A session's agents start on their own: in zen the count is just there (as board/Card.tsx).
+                        initial={zen ? false : { scale: 0 }}
+                        animate={{ scale: 1 }}
+                        exit={zen ? undefined : { scale: 0 }}
+                        transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
+                        data-zen-hide
+                        className="flex items-center gap-0.5 text-[10.5px] font-medium text-[var(--warn-text)]"
+                      >
                         <Bot size={11} />
                         {s.agents}
-                      </span>
-                  )}
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
                   {helpers.length > 0 && (
                     <span
                       role="button"
@@ -246,8 +258,7 @@ const SessionRow = memo(
                   )}
                   {agentMarks && <AgentMark agent={agentOf(s)} />}
                 </span>
-              </>
-            )}
+            </span>
           </span>
         </motion.button>
       </ContextMenuTrigger>
@@ -310,6 +321,8 @@ export function App() {
   }, [layout, focused])
   useEffect(() => localStorage.setItem('rail', rail ? '1' : '0'), [rail])
   useEffect(() => {
+    // An imperative animate() does not ask MotionConfig: reduced motion is checked here.
+    if (reducedMotion()) return void sideWidth.set(rail ? SIDE.rail : sideW.current)
     const a = animate(sideWidth, rail ? SIDE.rail : sideW.current, { type: 'spring', stiffness: 420, damping: 40 })
     return () => a.stop()
   }, [rail, sideWidth])
@@ -488,7 +501,8 @@ export function App() {
       }
     }
     void window.larp.setTheme(mode)
-    if (resolveDark(mode) === document.documentElement.classList.contains('dark') || !document.startViewTransition) {
+    // The circle that spreads the new theme is motion the reduced-motion choice rules out.
+    if (resolveDark(mode) === document.documentElement.classList.contains('dark') || !document.startViewTransition || reducedMotion()) {
       apply()
       return
     }
@@ -1061,7 +1075,9 @@ export function App() {
             <PanelLeft size={14} />
           </button>
         <ZenToggle />
-        {online === false && <span className="text-[11.5px] font-medium text-[var(--bad-text)]">· daemon offline</span>}
+        <Fade inline show={online === false} className="text-[11.5px] font-medium text-[var(--bad-text)]">
+          · daemon offline
+        </Fade>
         <div className="no-drag ml-auto flex items-center gap-1.5">
             <button
               onClick={() => openSettings()}
@@ -1076,7 +1092,7 @@ export function App() {
       </header>
 
       <div className="flex min-h-0 flex-1 gap-1.5 px-1.5 pb-1.5">
-        <div className="relative flex shrink-0">
+        <div data-sidebar="" data-rail={rail ? '' : undefined} className="relative flex shrink-0">
         <motion.aside style={{ width: sideWidth }} className="flex shrink-0 flex-col overflow-hidden">
           <div
             className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-1"
@@ -1085,7 +1101,7 @@ export function App() {
           >
             <BoardNav rail={rail} shown={shown} onShow={show} onNew={() => setCreating(true)} />
             <AnimatePresence initial={false}>{ordered.map(({ s, depth, helpers, open }) => row(s, depth, helpers, open))}</AnimatePresence>
-            {archived.length > 0 && !rail && (
+            <Fade show={archived.length > 0 && !rail}>
               <div className="mt-3">
                 <button
                   onClick={() => setShowArchived((o) => !o)}
@@ -1099,11 +1115,11 @@ export function App() {
                   {showArchived && archivedTree.map(({ s, depth, helpers, open }) => row(s, depth, helpers, open))}
                 </AnimatePresence>
               </div>
-            )}
-            {!list.length && !rail && online === false && (
+            </Fade>
+            <Fade show={!list.length && !rail && online === false}>
               <p className="mx-[13px] mt-2 text-[12px] leading-[1.45] text-fg-3">The daemon is not running. Your sessions show here again once it is.</p>
-            )}
-            {!list.length && !rail && online === true && (
+            </Fade>
+            <Fade show={!list.length && !rail && online === true}>
               <button
                 onClick={() => setCreating(true)}
                 className="mx-3 mt-2 flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
@@ -1111,14 +1127,15 @@ export function App() {
                 <Plus size={12} />
                 Start a session
               </button>
-            )}
+            </Fade>
           </div>
           {showUsage && <UsageMeter rail={rail} />}
         </motion.aside>
         {/* The edge sits in the gap to the panes, outside the aside, whose overflow would clip it. */}
-        {!rail && (
-          <Hint label="Drag to resize · double-click to reset" side="right">
+        <Hint label="Drag to resize · double-click to reset" side="right">
           <div
+            data-rail-part="wide"
+            aria-hidden={rail || undefined}
             role="separator"
             aria-orientation="vertical"
             aria-label="Sidebar width"
@@ -1130,8 +1147,7 @@ export function App() {
           >
             <span className="absolute inset-y-2 left-[3px] w-px rounded-full bg-transparent transition-colors group-hover:bg-brand/50 group-active:bg-brand" />
           </div>
-          </Hint>
-        )}
+        </Hint>
         </div>
 
         <div ref={area} className="relative min-h-0 min-w-0 flex-1">
@@ -1273,11 +1289,37 @@ function OpenInTracker({ ticket }: { ticket: string }) {
 
 /** New session, then the boards, ticket, office and extension panels that are switched on (lib/nav.mts), at the top
  * of the list: a click brings them into view. */
+/**
+ * A count or dot on a sidebar entry. It scales in when news arrives and out when it is read; in zen it is just
+ * there or gone, since the news is someone else's doing (as board/Card.tsx). `rail`: the dot that shows only in the
+ * rail (styles.css, [data-rail-part]).
+ */
+function Badge({ show, zen, rail, className, children }: { show: boolean; zen: boolean; rail?: 'rail'; className: string; children?: React.ReactNode }) {
+  return (
+    <AnimatePresence initial={false}>
+      {show && (
+        <motion.span
+          initial={zen ? false : { scale: 0 }}
+          animate={{ scale: 1 }}
+          exit={zen ? undefined : { scale: 0 }}
+          transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
+          data-zen-hide
+          data-rail-part={rail}
+          className={className}
+        >
+          {children}
+        </motion.span>
+      )}
+    </AnimatePresence>
+  )
+}
+
 function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<string>; onShow: (id: string) => void; onNew: () => void }) {
   const all = useBoards()
   const x = useExtensions()
   const isOn = useNavOn()
   const boardBadges = usePref('sidebar.boardBadges')
+  const zen = usePref('zen')
   const apps = useWebApps()
   const appBadge = useAppBadges()
   const vault = !!useVaultRoot()
@@ -1301,7 +1343,9 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
     <div className="mb-2 border-b border-line/70 pb-2">
       {items.map((it) => (
         // In the rail only the icons show, and several boards or web apps can share one: the name on hover. Not for +.
-        <Hint key={it.id} label={rail && it.id !== NEW ? it.label : null} side="right">
+        // The label stays set and `cut` keeps it shut in the full sidebar: a label that came and went would swap the
+        // tree under the button, and the button would show its new state without the fade.
+        <Hint key={it.id} label={it.id !== NEW ? it.label : null} cut={!rail} side="right">
         <button
           aria-label={rail ? it.label : undefined}
           onClick={() => !justDragged() && (it.id === NEW ? onNew() : onShow(it.id))}
@@ -1313,18 +1357,14 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
         >
           <span className="relative shrink-0 text-fg-3">
             {it.icon}
-            {rail && it.badge > 0 && <span data-zen-hide className="absolute -top-1 -right-1 size-2 rounded-full bg-brand" />}
+            <Badge show={it.badge > 0} zen={zen} rail="rail" className="absolute -top-1 -right-1 size-2 rounded-full bg-brand" />
           </span>
-          {!rail && (
-            <>
-              <span className="text-[12.5px] font-medium">{it.label}</span>
-              {it.badge > 0 && (
-                <span data-zen-hide className="ml-auto grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand">
-                  {it.badge}
-                </span>
-              )}
-            </>
-          )}
+          <span data-rail-part="wide" aria-hidden={rail || undefined} inert={rail} className="flex min-w-0 flex-1 items-center gap-2.5">
+            <span className="text-[12.5px] font-medium">{it.label}</span>
+            <Badge show={it.badge > 0} zen={zen} className="ml-auto grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand">
+              {it.badge}
+            </Badge>
+          </span>
         </button>
         </Hint>
       ))}

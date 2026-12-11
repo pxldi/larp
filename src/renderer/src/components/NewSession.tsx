@@ -5,7 +5,8 @@ import { Hint } from '@/components/ui/tooltip'
 import { sendKey, usePref } from '@/lib/prefs'
 import { Check, ChevronDown, Folder, FolderGit2, FolderOpen, GitBranch, ImagePlus, Network, Play, SquareTerminal, Ticket, UserRound, X } from 'lucide-react'
 import { Popover } from 'radix-ui'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { motion } from 'motion/react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import type { Session, StartRequest } from '../../../../shared/protocol'
 import { PictureStrip, pastedFiles, sendWhenReady, usePictureFiles } from './Pictures'
@@ -20,6 +21,20 @@ import { useBoards } from '../board/store'
 import { KEY } from '../../../../shared/keys.mts'
 import { DEFAULT_MAX, type Delegation, HARD_MAX } from '../../../../shared/orchestrator.mts'
 import { LAST_KEY, agentFrom, agyModelFrom, autoName, autoPrompt, foldersFrom, groupFolders, lastOf, modelFrom, parseLast, startRequest, type Form } from '@/lib/newsession.mts'
+
+/**
+ * The picked option's background in a row of options. It slides to the new one (a shared layoutId per row, made
+ * unique per dialog with useId, since the dialog and a draft tab can be open at once). Reduced motion: it jumps.
+ */
+function SegPill({ id }: { id: string }) {
+  return (
+    <motion.span
+      layoutId={id}
+      transition={{ type: 'spring', stiffness: 560, damping: 40 }}
+      className="absolute inset-0 rounded-md bg-surface shadow-[0_1px_2px_rgb(0_0_0/0.12)]"
+    />
+  )
+}
 
 const panel = 'ad-pop z-50 outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95'
 const chipClass =
@@ -77,6 +92,7 @@ export function NewSession({
   const offer = (d: string): void => setFolders((r) => (r.some((f) => f.dir === d) ? r : [{ dir: d, repo: null }, ...r]))
   const [busy, setBusy] = useState(false)
   const [orchestrator, setOrchestrator] = useState(false)
+  const pills = useId()
   const [maxHelpers, setMaxHelpers] = useState(DEFAULT_MAX)
   const [delegation, setDelegation] = useState<Delegation | null>(null)
   const pictures = usePictureFiles()
@@ -394,11 +410,12 @@ export function NewSession({
                           disabled={!orchestrator}
                           onClick={() => setMaxHelpers(n)}
                           className={[
-                            'h-7 flex-1 rounded-md text-[12px] font-medium tabular-nums transition-colors',
-                            maxHelpers === n ? 'bg-surface text-fg shadow-[0_1px_2px_rgb(0_0_0/0.12)]' : 'text-fg-3 hover:text-fg-2'
+                            'relative h-7 flex-1 rounded-md text-[12px] font-medium tabular-nums transition-colors',
+                            maxHelpers === n ? 'text-fg' : 'text-fg-3 hover:text-fg-2'
                           ].join(' ')}
                         >
-                          {n}
+                          {maxHelpers === n && <SegPill id={`${pills}-helpers`} />}
+                          <span className="relative z-[1]">{n}</span>
                         </button>
                       ))}
                     </div>
@@ -421,11 +438,12 @@ export function NewSession({
                           disabled={!orchestrator}
                           onClick={() => setDelegation(v)}
                           className={[
-                            'h-7 flex-1 rounded-md text-[12px] font-medium transition-colors',
-                            delegation === v ? 'bg-surface text-fg shadow-[0_1px_2px_rgb(0_0_0/0.12)]' : 'text-fg-3 hover:text-fg-2'
+                            'relative h-7 flex-1 rounded-md text-[12px] font-medium transition-colors',
+                            delegation === v ? 'text-fg' : 'text-fg-3 hover:text-fg-2'
                           ].join(' ')}
                         >
-                          {l}
+                          {delegation === v && <SegPill id={`${pills}-delegation`} />}
+                          <span className="relative z-[1]">{l}</span>
                         </button>
                       ))}
                     </div>
