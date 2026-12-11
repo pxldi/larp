@@ -14,7 +14,7 @@ import {
   protocol,
   shell
 } from 'electron'
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, extname, isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -41,8 +41,7 @@ import type { McpConnection } from '../../shared/setup'
 import { openBrowser } from './browser'
 import { appsChanged, closePagesOf, hideAllPages, setupPages } from './pages'
 import { normalizeApps, type WebApp } from '../../shared/webapps.mts'
-import { checkAgents, claudeDirs, env as setupEnv, patchConfig, readConfig, roots as setupRoots, setNoFolder, setRoots } from './setup.mts'
-import { obsidianUrl, rootPath, Vault, vaultPath } from './vault.mts'
+import { checkAgents, claudeDirs, env as setupEnv, roots as setupRoots, setNoFolder, setRoots } from './setup.mts'
 import { changes, defaultTextApp, editorCommand, locate, Mentions, readRef, Trees, type Where } from './files.mts'
 import { adapterOf, findRepo, hgWorktree, isNode, rangeChanges, type Repo, repoText, resolveRange, revisions } from '../../shared/vcs.mts'
 import { ReviewStore } from '../../shared/review-store.mts'
@@ -515,56 +514,6 @@ ipcMain.handle('files:open-editor', async (_e, id: string, ref: string, line: nu
   })
 })
 setupForge(known)
-// ---- The vault panel: one folder of notes (config.json `vault`). Every path goes through vaultPath() in vault.mts;
-// the index and its watchers start when the panel first asks for the list.
-let vaultRoot: string | null = null
-let vault: Vault | null = null
-function vaultNow(): Vault {
-  if (!vaultRoot) throw new Error('No vault is set up. Choose its folder in Settings → Vault.')
-  vault ??= new Vault(vaultRoot, (paths) => send('vault:changed', paths))
-  return vault
-}
-async function loadVaultRoot(): Promise<void> {
-  const v = (await readConfig(setupEnv())).vault
-  vaultRoot = typeof v === 'string' ? rootPath(v) : null
-}
-ipcMain.handle('vault:root', () => vaultRoot)
-ipcMain.handle('vault:set-root', async (_e, typed: unknown) => {
-  let next: string | null = null
-  if (typeof typed === 'string' && typed.trim()) {
-    next = rootPath(typed)
-    if (!next) throw new Error('Give the full path of a folder, like ~/notes.')
-    if (!(await stat(next).catch(() => null))?.isDirectory()) throw new Error('There is no folder at this path.')
-  }
-  await patchConfig(setupEnv(), { vault: next ?? undefined })
-  if (next !== vaultRoot) {
-    vault?.stop()
-    vault = null
-    vaultRoot = next
-  }
-  send('vault:root', vaultRoot)
-  return vaultRoot
-})
-ipcMain.handle('vault:pick-root', async () => {
-  if (!win) return null
-  const r = await dialog.showOpenDialog(win, { title: 'The vault folder', defaultPath: vaultRoot ?? homedir(), properties: ['openDirectory'] })
-  return r.canceled ? null : (r.filePaths[0] ?? null)
-})
-ipcMain.handle('vault:list', async () => {
-  const v = vaultNow()
-  await v.start()
-  return v.list()
-})
-ipcMain.handle('vault:read', (_e, path: unknown) => vaultNow().read(path))
-ipcMain.handle('vault:write', (_e, path: unknown, text: unknown, base: unknown) => vaultNow().write(path, text, base))
-ipcMain.handle('vault:create', (_e, dir: unknown, name: unknown, kind: unknown) => vaultNow().create(dir, name, kind))
-ipcMain.handle('vault:backlinks', (_e, path: unknown) => vaultNow().backlinks(path))
-ipcMain.handle('vault:search', (_e, q: unknown) => vaultNow().search(q))
-ipcMain.handle('vault:obsidian', async (_e, path: unknown) => {
-  const at = await vaultPath(vaultNow().root, path)
-  if (!at.exists) throw new Error('No such file in the vault.')
-  await shell.openExternal(obsidianUrl(at.abs))
-})
 ipcMain.handle('search', (_e, q: string) => api('GET', `/search?q=${encodeURIComponent(String(q))}`))
 ipcMain.handle('repos', () => recentRepos())
 ipcMain.handle('folders', () => recentFolders())
@@ -742,7 +691,6 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = state.theme
   setNotifyPrefs(state.notify)
   webApps = normalizeApps(state.apps)
-  await loadVaultRoot().catch(() => {})
   protocol.handle('adfile', (req) => {
     const path = decodeURIComponent(new URL(req.url).pathname)
     const ext = extname(path).toLowerCase()
@@ -786,6 +734,5 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => {
   stopBoard()
-  vault?.stop()
   app.quit()
 })

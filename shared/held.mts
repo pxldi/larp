@@ -1,5 +1,5 @@
 // A session whose turn ended while work it started goes on (its helpers, its background agents) seen from outside the
-// session: sidebar, tabs, office, `larp ls`, the MCP tools and the desktop notification. The daemon counts what
+// session: sidebar, tabs, `larp ls`, the MCP tools and the desktop notification. The daemon counts what
 // will come back to the session (Session.waitsOn); every view reads it through these. Free of the chat code, so
 // the daemon and the main process can load it.
 import type { Session, WaitsOn } from './protocol.ts'
