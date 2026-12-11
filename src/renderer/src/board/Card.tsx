@@ -2,7 +2,7 @@ import { Hint } from '@/components/ui/tooltip'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { Archive, ArrowUpRight, Copy, CornerDownRight, ListChecks, MessageSquareCode, PanelRight } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { memo, useContext, useSyncExternalStore } from 'react'
 import { getPref, onPrefs, type PrefKey } from '@/lib/prefs'
 import { useOpenCount } from '@/lib/reviews'
@@ -272,7 +272,9 @@ interface SortableProps {
  * (`CardBody`) only renders when its own props change.
  */
 export const SortableCard = memo(function SortableCard({ onOpen, ...body }: SortableProps) {
-  const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: body.issue.key })
+  // A card on its way out (Column fades it) is no drop target or handle any more: its key may be on its way in elsewhere.
+  const present = useIsPresent()
+  const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: body.issue.key, disabled: !present })
   const key = body.issue.key
   return (
     <div
