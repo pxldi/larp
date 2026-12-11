@@ -49,7 +49,10 @@ jobs:
       # node-pty ships a win32 prebuild, so no compiler is needed.
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      # The TAP reporter names the exit code of a test file that fails outside its tests. The suite takes about
+      # 3 minutes; a test file that never exits would hold the job for its whole timeout.
+      - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-force-exit --test-timeout=60000 --test-reporter=tap "test/**/*.test.mts"
+        timeout-minutes: 12
         env:
           # The default temp folder is an 8.3 short name (C:\Users\RUNNER~1); git prints the long one.
           TEMP: ${{ runner.temp }}
