@@ -31,11 +31,29 @@ export function stepToward(options: string[], from: string | null, to: string): 
 export const settingRows = (f: Form): FormRow[] => f.rows.filter((r) => r.control !== 'action')
 export const actionRows = (f: Form): FormRow[] => f.rows.filter((r) => r.control === 'action')
 
-/** The dialog's text as the card shows it: no rules, at most one blank row between two. */
-export function dialogLines(d: Pick<Dialog, 'body'>): string[] {
-  const rows = d.body.filter((l) => !/^\s*[─━╌▔]{10,}\s*$/.test(l)).filter((l, k, a) => l.trim() || (k > 0 && a[k - 1].trim()))
-  while (rows.length && !rows[rows.length - 1].trim()) rows.pop()
-  return rows
+/** A row that stands on its own in a paragraph: a list item or a link. */
+const OWN_ROW = /^(?:[·•\-*]\s|\d+[.)]\s|https?:\/\/)/
+
+/**
+ * The dialog's text as the card shows it: paragraphs, with the rows Claude Code wrapped to the terminal's width
+ * joined again. List items and links keep their own rows. No rules.
+ */
+export function dialogParagraphs(d: Pick<Dialog, 'body'>): string[][] {
+  const out: string[][] = []
+  let para: string[] = []
+  const end = (): void => {
+    if (para.length) out.push(para)
+    para = []
+  }
+  for (const raw of d.body) {
+    if (/^\s*[─━╌▔]{10,}\s*$/.test(raw)) continue
+    const l = raw.trim()
+    if (!l) end()
+    else if (!para.length || OWN_ROW.test(l) || /^https?:\/\//.test(para[para.length - 1])) para.push(l)
+    else para[para.length - 1] += ` ${l}`
+  }
+  end()
+  return out
 }
 
 /** The form's paragraph as one text: Claude Code wraps it to the terminal's width. */

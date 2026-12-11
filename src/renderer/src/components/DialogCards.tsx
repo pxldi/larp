@@ -1,7 +1,7 @@
 import { AppWindow, Check, ChevronDown, ChevronLeft, ChevronRight, Settings2, SquareTerminal } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Dialog, Form, FormRow } from '../../../../shared/screen.mts'
-import { actionRows, dialogLines, formText, selectOptions, settingRows } from '@/lib/dialogcard.mts'
+import { actionRows, dialogParagraphs, formText, selectOptions, settingRows } from '@/lib/dialogcard.mts'
 import { Switch } from '@/settings/ui'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from './ui/dropdown-menu'
 
@@ -129,14 +129,22 @@ export function FormCard({
  * LARP types nothing into the session while it is up.
  */
 export function DialogCard({ d, onTerminal }: { d: Dialog; onTerminal: () => void }) {
-  const lines = dialogLines(d)
+  const paras = dialogParagraphs(d)
   return (
     <div data-dialog-card="unknown" className={[SHELL, 'border-[var(--warn)]/45'].join(' ')}>
       <Head icon={<AppWindow size={15} />} label="Claude Code shows a dialog" title={d.title} />
-      {lines.length > 0 && (
-        <pre className="mx-3.5 mb-2.5 max-h-48 overflow-y-auto rounded-lg border border-line bg-surface-2 px-3 py-2 font-sans text-[12.5px] leading-[1.5] whitespace-pre-wrap text-fg-2 [overflow-wrap:anywhere]">
-          {lines.join('\n')}
-        </pre>
+      {paras.length > 0 && (
+        <div className="mx-3.5 mb-2.5 flex max-h-56 flex-col gap-2 overflow-y-auto rounded-lg border border-line bg-surface-2 px-3 py-2 text-[12.5px] leading-[1.5] text-fg-2 [overflow-wrap:anywhere]">
+          {paras.map((p, k) => (
+            <p key={k}>
+              {p.map((l, j) => (
+                <span key={j} className="block">
+                  {l}
+                </span>
+              ))}
+            </p>
+          ))}
+        </div>
       )}
       <div className="flex min-h-9 items-center gap-3 px-3.5 pt-0.5 pb-2.5">
         <span className="min-w-0 flex-1 text-[11px] leading-[1.4] text-fg-3">
