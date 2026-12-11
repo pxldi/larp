@@ -25,7 +25,6 @@ import { Fade, Swap } from '@/components/Reveal'
 import { isZenKey, layoutTransition } from '@/lib/zen.mts'
 import { adoptPanels, isAppNav, navItems, navTabs, useNavOn } from '@/lib/nav.mts'
 import { useAppBadges, useWarmApps, useWebApps } from '@/lib/webapps'
-import { useVaultRoot } from '@/lib/vault'
 import { appNav } from '@/lib/webapp-nav.mts'
 import { animate, AnimatePresence, motion, useMotionValue } from 'motion/react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -415,11 +414,6 @@ export function App() {
     setLayout((l) => L.prune(l, (id) => !L.isAppTab(id) || ids.has(id)))
   }, [webApps])
   useEffect(() => window.webapps.onShow((id) => show(L.appTab(id))), [show])
-  // The Vault tab leaves with the vault folder (Settings → Vault). Not before main has answered: undefined is not yet.
-  const vaultRoot = useVaultRoot()
-  useEffect(() => {
-    if (vaultRoot === null) setLayout((l) => L.prune(l, (id) => id !== L.VAULT))
-  }, [vaultRoot])
   // After the setup: the board, when it has one now.
   useEffect(() => {
     const onDone = (): void => void window.board.trackers().then((l) => l.trackers.length && show(L.BOARD))
@@ -1458,7 +1452,7 @@ function OpenInTracker({ ticket }: { ticket: string }) {
   )
 }
 
-/** New session, then the boards, ticket, office and extension panels that are switched on (lib/nav.mts), at the top
+/** New session, then the boards, ticket, Forge and extension panels that are switched on (lib/nav.mts), at the top
  * of the list: a click brings them into view. */
 /**
  * A count or dot on a sidebar entry. It scales in when news arrives and out when it is read; in zen it is just
@@ -1493,8 +1487,7 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
   const zen = usePref('zen')
   const apps = useWebApps()
   const appBadge = useAppBadges()
-  const vault = !!useVaultRoot()
-  const facts = { boards: all.trackers.length, vault }
+  const facts = { boards: all.trackers.length }
   // A board's entry counts its own unread tickets; an extension's, what its panel reports; a web app's, the
   // count in its page's title.
   const badgeOf = (id: string, tab: string): number => {

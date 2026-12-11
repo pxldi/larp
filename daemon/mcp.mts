@@ -12,7 +12,7 @@ import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
 import { ASK_TIMEOUT_MS, crewState, type Kind, kindOf } from '../shared/helpers.mts'
 import { waitsOn, waitsOnText } from '../shared/held.mts'
-import type { Session, TranscriptItem } from '../shared/protocol.ts'
+import type { AccountChoice, Session, TranscriptItem } from '../shared/protocol.ts'
 import { errorLine, failedExit } from '../shared/exit.mts'
 import { noWorktreeLine } from '../shared/branch.mts'
 import { archiveNote, defaultStore, PLAIN as PLAIN_TEXT, type Plain, type ReviewCtx, reviewCall, REVIEW_TOOL_NAMES, REVIEW_TOOLS } from './review-mcp.mts'
@@ -201,7 +201,7 @@ const TOOLS: Tool[] = [
         agent: { type: 'string', enum: ['claude', 'agy'], description: 'claude (Claude Code) or agy (Antigravity CLI, Google models: a second opinion, or when Claude limits run low). Default: yours.' },
         model: { type: 'string', description: 'Claude: opus, or sonnet for a small, well-defined task. agy: a slug from `agy models`. Default: the account\'s.' },
         effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'] },
-        account: { type: 'string', description: 'Claude Code account id from config.json. Default: yours.' },
+        account: { type: 'string', description: 'Claude Code account id from config.json. Default: the one with the most headroom on its plan limits, else yours.' },
         base: { type: 'string', description: "Branch its worktree is cut from (default origin's default branch)." },
         gates: {
           type: 'array',
@@ -319,7 +319,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'rename_session',
-    description: "Rename this session in LARP, or one of this session's helpers. The name shows in the sidebar, tabs and office.",
+    description: "Rename this session in LARP, or one of this session's helpers. The name shows in the sidebar and tabs.",
     inputSchema: {
       type: 'object',
       required: ['name'],
@@ -423,6 +423,24 @@ export function capItems(items: Record<string, unknown>[], cap: number): Record<
   return out
 }
 
+/**
+ * The account a Claude Code helper runs on when start_helper names none: the one with the most headroom on its
+ * plan limits (GET /accounts `best`), else the lead's. `line` tells the lead which and why; none with one account.
+ */
+async function helperAccount(a: Args): Promise<{ id?: string; line?: string }> {
+  const me = await api<Session>('GET', `/sessions/${encodeURIComponent(ME!)}`).catch(() => null)
+  const agent = str(a, 'agent') || (me?.agent ?? 'claude')
+  if (agent !== 'claude') return {}
+  const q = new URLSearchParams({ parent: ME! })
+  if (str(a, 'dir')) q.set('dir', str(a, 'dir'))
+  if (str(a, 'model')) q.set('model', str(a, 'model'))
+  const c = await api<AccountChoice>('GET', `/accounts?${q}`).catch(() => null)
+  if (!c || c.accounts.length < 2) return {}
+  const name = (id: string): string => c.accounts.find((x) => x.id === id)?.name ?? id
+  if (c.best) return { id: c.best.id, line: `${name(c.best.id)}: ${c.best.why}` }
+  return { line: `${name(c.suggested)}: yours; no fresh plan usage numbers to compare (the app sends them)` }
+}
+
 /** What start_helper adds to the helper's line: what the lead should know about its gates. */
 function startedNotes(s: Session): { note?: string } {
   const out: { note?: string } = {}
@@ -457,6 +475,7 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
     case 'start_helper': {
       if (!ME) throw new Error('only sessions started by LARP can start helpers')
       const key = str(a, 'key').toUpperCase() || undefined
+      const picked = str(a, 'account') ? {} : await helperAccount(a)
       const s = await api<Session>('POST', '/sessions', {
         dir: str(a, 'dir'),
         prompt: str(a, 'prompt'),
@@ -466,13 +485,13 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
         agent: str(a, 'agent') || undefined,
         model: str(a, 'model') || undefined,
         effort: str(a, 'effort') || undefined,
-        account: str(a, 'account') || undefined,
+        account: str(a, 'account') || picked.id || undefined,
         base: str(a, 'base') || undefined,
         gates: a.gates,
         sharedGates: str(a, 'shared_gates') || undefined,
         parent: ME
       })
-      return { ...brief(s), ...startedNotes(s) }
+      return { ...brief(s), ...startedNotes(s), ...(picked.line ? { account: picked.line } : {}) }
     }
     case 'message_helper': {
       // A helper waiting in ask_lead gets the text as its answer; otherwise it is typed in.

@@ -20,10 +20,9 @@ import {
 import { base, groupOf } from '@/lib/session'
 import { openSettings } from '../settings/store'
 import { useBoards } from '../board/store'
-import { navExists, navItems, navTabs } from '@/lib/nav.mts'
+import { navItems, navTabs } from '@/lib/nav.mts'
 import { appNav } from '@/lib/webapp-nav.mts'
 import { useWebApps } from '@/lib/webapps'
-import { useVaultRoot } from '@/lib/vault'
 import { useExtensions } from '../extensions'
 import type { SideTab } from '@/lib/sidepanel'
 import { useSideTabs } from './side/SidePanel'
@@ -70,9 +69,7 @@ export interface PaletteProps {
 /** More words a view is found by. */
 const SEARCH: Record<string, string> = {
   board: 'board kanban tickets columns',
-  ticket: 'ticket issue details',
-  office: 'office desks blobs who is doing what',
-  vault: 'vault notes obsidian markdown drawings'
+  ticket: 'ticket issue details'
 }
 
 /** Ctrl+K: jump to a session or run an action, by typing. */
@@ -81,7 +78,6 @@ export function Palette(p: PaletteProps) {
   const x = useExtensions()
   const apps = useWebApps()
   const sideTabs = useSideTabs()
-  const vault = !!useVaultRoot()
   const zen = usePref('zen')
   // The demo never writes trackers.json.
   const demo = all.trackers.some((t) => t.kind === 'demo')
@@ -207,9 +203,7 @@ export function Palette(p: PaletteProps) {
             <Plus /> New session <CommandShortcut>{keyText(KEYS.newSession)}</CommandShortcut>
           </CommandItem>
           {/* Every view, also those switched off in the sidebar: here they stay reachable. */}
-          {navItems(x.panels, appNav(apps ?? []))
-            .filter((n) => navExists(n, { vault }))
-            .flatMap((n) =>
+          {navItems(x.panels, appNav(apps ?? [])).flatMap((n) =>
             navTabs(n, all.trackers).map(({ tab, label }) => (
               <CommandItem key={tab} value={`${label} ${SEARCH[n.id] ?? (n.id.startsWith('app:') ? 'web app' : '')} view`} onSelect={run(() => p.onShow(tab))}>
                 <n.Icon /> {label}

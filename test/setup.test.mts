@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { checkAgents, claudeDirs, type Env, roots, setRoots } from '../src/main/setup.mts'
+import { checkAgents, claudeDirs, type Env, roots, setNoFolder, setRoots } from '../src/main/setup.mts'
 
 const root = mkdtempSync(join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), 'larp-setup-'))
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -114,4 +114,17 @@ test('roots: the usual places until config.json lists its own; the rest of confi
   r = await setRoots(e, [])
   assert.equal(r.custom, false)
   assert.equal('projectRoots' in JSON.parse(readFileSync(join(e.config, 'larp/config.json'), 'utf8')), false)
+})
+
+// The vault (removed 2026-12-11) kept its folder in config.json, and the helper cap (#75) too. LARP reads neither
+// now; a save from Settings keeps them in the file as they are.
+test('a config.json from before keeps its vault and maxHelpers keys through a save', async () => {
+  const e = home('old-keys')
+  put(join(e.config, 'larp/config.json'), JSON.stringify({ vault: '~/notes', maxHelpers: 3, model: 'opus' }))
+  await setRoots(e, ['~/projects'])
+  await setNoFolder(e, '~/projects')
+  const cfg = JSON.parse(readFileSync(join(e.config, 'larp/config.json'), 'utf8'))
+  assert.equal(cfg.vault, '~/notes')
+  assert.equal(cfg.maxHelpers, 3)
+  assert.deepEqual(cfg.projectRoots, ['~/projects'])
 })

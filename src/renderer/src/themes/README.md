@@ -2,8 +2,8 @@
 
 `schemes.mts` maps each scheme's published palette onto LARP's tokens, the terminal and code highlighting.
 Only colour values are taken from these projects, no logos or other assets. The palette values come from
-the files listed here (fetched December 2026). LARP derives the rest: borders, hover shades and the office sky
-are mixed from them, and values that failed the contrast check were changed (see Contrast below).
+the files listed here (fetched December 2026). LARP derives the rest: borders and hover shades are mixed from
+them, and values that failed the contrast check were changed (see Contrast below).
 
 | Scheme | Variants | Palette and syntax | Terminal port | Licence |
 | --- | --- | --- | --- | --- |
@@ -33,7 +33,7 @@ are mixed from them, and values that failed the contrast check were changed (see
   Catppuccin's selection is Overlay 2 at 30 %, as its style guide asks. The Alacritty port pairs an opaque
   Rosewater selection with its own selection text colour, which LARP's terminal does not set.
 - Dracula and Alucard have a single foreground, so `--text-2` is mixed between Foreground and Comment.
-- Code highlighting (chat, the reader and vault notes) takes the scheme's keyword, string, number, function, type and
+- Code highlighting (chat and the reader) takes the scheme's keyword, string, number, function, type and
   constant colours.
 
 ## Contrast

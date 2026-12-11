@@ -16,12 +16,8 @@ const uid = (): string => Math.random().toString(36).slice(2, 10)
 /** Tabs that are not sessions: the board's panes. */
 export const BOARD = '@board'
 export const TICKET = '@ticket'
-/** The office: every session as a blob at a desk. */
-export const OFFICE = '@office'
 /** The Forge page: open pull and merge requests and review requests across repos. */
 export const FORGE = '@forge'
-/** The vault (Settings → Vault) in a pane of its own: tree and note side by side. One per window. */
-export const VAULT = '@vault'
 /** The Daily overview: yesterday and today, with the manager's plan. One per window. */
 export const DAILY = '@daily'
 export const isTool = (id: string | null | undefined): boolean => !!id && id.startsWith('@')
@@ -44,7 +40,7 @@ export const isTicketTab = (id: string | null | undefined): boolean => !!id && i
  * whether or not an extension runs.
  */
 export const isExtTab = (id: string): boolean =>
-  isTool(id) && id !== BOARD && id !== TICKET && id !== OFFICE && id !== FORGE && id !== VAULT && id !== DAILY && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id) && !isAppTab(id) &&
+  isTool(id) && id !== BOARD && id !== TICKET && id !== FORGE && id !== DAILY && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id) && !isAppTab(id) &&
   !isDraftTab(id) && !isAgentTab(id)
 /** A pinned web app (Settings → Web apps): `@app:<id>`. */
 export const APP = '@app:'
@@ -293,7 +289,7 @@ export function resize(root: Node, splitId: string, sizes: number[]): Node {
 
 /**
  * The tabs a pane keeps mounted, most recently shown first: the one it shows now and up to `max - 1` before it,
- * hidden, so a switch back shows them at once, scrolled where they were. Sessions, boards, the vault and every
+ * hidden, so a switch back shows them at once, scrolled where they were. Sessions, boards and every
  * other kind count alike. Only tabs still in the pane for which `keep` holds stay (a session tab whose session
  * is not known yet does not); a closed tab drops out and its view goes with it.
  */
@@ -332,17 +328,34 @@ export function open(root: Node, session: string, focused: string | null, from: 
   return { root: r.root, pane: r.pane.id }
 }
 
-export function load(): Node {
+/**
+ * Tabs of views LARP no longer has: the office and the vault (removed 2026-12-11). A saved layout may still
+ * hold them; they leave it on load.
+ */
+const gone = (id: string): boolean => id === '@office' || id === '@vault' || id.startsWith('@vault:')
+
+/**
+ * A saved layout as stored, or null when it is none. Layouts from before tabs get their one session as their
+ * only tab; tabs of removed views close, and their panes with them.
+ */
+export function parseLayout(raw: string | null): Node | null {
   try {
-    const n = JSON.parse(localStorage.getItem('layout') ?? 'null') as Node | null
-    // Layouts from before tabs: a pane's one session becomes its only tab.
+    const n = JSON.parse(raw ?? 'null') as Node | null
     const fix = (x: Node): Node =>
       x.t === 'pane' ? { ...x, tabs: x.tabs ?? (x.session ? [x.session] : []) } : { ...x, kids: x.kids.map(fix) }
-    if (n && (n.t === 'pane' || n.t === 'split')) return fix(n)
+    if (n && (n.t === 'pane' || n.t === 'split')) return prune(fix(n), (id) => !gone(id))
   } catch {
     /* ignore */
   }
-  return newPane()
+  return null
+}
+
+export function load(): Node {
+  try {
+    return parseLayout(localStorage.getItem('layout')) ?? newPane()
+  } catch {
+    return newPane()
+  }
 }
 
 export function save(n: Node): void {

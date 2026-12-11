@@ -4,7 +4,6 @@ import {
   FileDiff,
   FileText,
   Globe,
-  NotebookText,
   Plus,
   ScrollText,
   SquareTerminal,
@@ -12,7 +11,7 @@ import {
   X
 } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Hint } from '@/components/ui/tooltip'
 import type { Session } from '../../../../../shared/protocol'
 import { setDragging } from '@/lib/terms'
@@ -33,7 +32,6 @@ import { ReaderButton } from './Reader'
 import { TasksBadge, TasksTab } from './Tasks'
 import { ManagerTab } from '../ManagerTab'
 import { TerminalTab } from './Terminal'
-import { useVaultRoot } from '@/lib/vault'
 import { AgentSideTab, AgentTabLabel } from '../AgentView'
 
 /** What a panel tab may need beyond its session: the other sessions and a way to the pane around it. */
@@ -63,9 +61,6 @@ export interface SideEntry {
   hidden?: boolean
 }
 
-/** The vault tab is a chunk of its own: an install without a vault never loads it. */
-const VaultTab = lazy(() => import('./Vault'))
-
 /**
  * Everything the panel can show, in the launcher's order. Each entry brings its own icon, shortcut and body;
  * a new one plugs in here.
@@ -83,16 +78,6 @@ export const SIDE_TABS: SideEntry[] = [
   },
   { id: 'terminal', label: 'Terminal', Icon: SquareTerminal, keys: KEYS.sideTerminal, Body: TerminalTab },
   { id: 'tasks', label: 'Background tasks', Icon: Activity, Body: TasksTab, Badge: TasksBadge },
-  {
-    id: 'vault',
-    label: 'Vault',
-    Icon: NotebookText,
-    Body: (p) => (
-      <Suspense fallback={null}>
-        <VaultTab {...p} />
-      </Suspense>
-    )
-  },
   { id: 'agent', label: 'Agent', Icon: Bot, Body: AgentSideTab, Label: AgentTabLabel, hidden: true },
   // The manager's log and costs: opened from its pinned row, never from the launcher.
   { id: 'manager', label: 'Manager', Icon: ScrollText, Body: ({ s }) => <ManagerTab s={s} />, hidden: true }
@@ -100,13 +85,9 @@ export const SIDE_TABS: SideEntry[] = [
 
 export const sideEntry = (id: SideTab): SideEntry => SIDE_TABS.find((t) => t.id === id) ?? SIDE_TABS[0]
 
-/** Whether a view exists in this install: the vault only once its folder is set (Settings → Vault). */
-const available = (id: SideTab, vault: string | null | undefined): boolean => id !== 'vault' || !!vault
-
 /** The views the launcher, the tab strip and the palette offer. */
 export function useSideTabs(): SideEntry[] {
-  const vault = useVaultRoot()
-  return SIDE_TABS.filter((t) => available(t.id, vault) && !t.hidden)
+  return SIDE_TABS.filter((t) => !t.hidden)
 }
 
 /** A side tab coming and going; `custom` is whether it does so at once (zen, without the user's hand in it). */
@@ -120,9 +101,8 @@ const TAB_IN = {
  * popping it out are the pane header's buttons, docked or popped out.
  */
 export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx: SideCtx }) {
-  const vault = useVaultRoot()
-  const tabs = state.tabs.filter((id) => available(id, vault))
-  const shown = state.tab && available(state.tab, vault) ? state.tab : null
+  const tabs = state.tabs
+  const shown = state.tab
   const kept = useRef<SideTab[]>([])
   kept.current = keptSide(kept.current, shown, tabs)
   // A pane that keeps this panel's tab hidden (the session's tab, or the popped-out panel's) hides every view.
