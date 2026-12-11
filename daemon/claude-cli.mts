@@ -44,6 +44,13 @@ async function userStatusLine(configDir: string | null | undefined): Promise<str
  * its agent_id in the payload. A background agent works on after Claude's turn ended (Stop wrote "waiting"), so
  * its calls must not make the session look busy again; they only end an "attention" (a prompt inside it answered).
  */
+/**
+ * A status hook that keeps its payload first (UserPromptSubmit, Stop): who started a turn is read from these
+ * (shared/turn-origin.mts). One command, so the payload is in place before the daemon sees the new status.
+ */
+export const keepHookCommand = (keep: string, status: string, st: Status): string =>
+  `cat > '${keep}.tmp' && mv '${keep}.tmp' '${keep}'; printf ${st} > '${status}'`
+
 export const callHookCommand = (file: string): string =>
   `if grep -q '"agent_id":"[^"]*","agent_type"'; then [ "$(cat '${file}' 2>/dev/null)" = attention ] || exit 0; fi; printf working > '${file}'`
 
@@ -51,8 +58,8 @@ export const callHookCommand = (file: string): string =>
 async function settings(s: Session, o: ClaudeOptions, role: Role | null | undefined, voice: boolean): Promise<string> {
   const id = s.id
   const file = join(STATE, `${id}.status`)
-  const set = (st: Status) => [{ hooks: [{ type: 'command', command: `printf ${st} > '${file}'` }] }]
   const callHook = [{ hooks: [{ type: 'command', command: callHookCommand(file) }] }]
+  const keep = (name: string, st: Status) => [{ hooks: [{ type: 'command', command: keepHookCommand(join(STATE, `${id}.${name}.json`), file, st) }] }]
   const path = join(STATE, `${id}.settings.json`)
   // Notification fires for permission prompts and questions, but also when a session just sits idle
   // ("Claude is waiting for your input"); only the former need me.
@@ -87,12 +94,12 @@ async function settings(s: Session, o: ClaudeOptions, role: Role | null | undefi
   const r = role?.hooks ?? {}
   const hooks = {
     // What a role's hook prints here goes into that turn's context (the manager's changed soul).
-    UserPromptSubmit: [...set('working'), ...(r.promptSubmit ? cmd(r.promptSubmit) : [])],
+    UserPromptSubmit: [...keep('prompt', 'working'), ...(r.promptSubmit ? cmd(r.promptSubmit) : [])],
     // A helper's gated commands: the hook asks the daemon and exits 2 (blocked, message to Claude) while the gate is shut.
     PreToolUse: [...callHook, ...(r.gate ? [{ matcher: 'Bash', hooks: [{ type: 'command', command: r.gate, timeout: 15 }] }] : [])],
     PostToolUse: [...callHook, taskHook],
     Notification: notify,
-    Stop: set('waiting'),
+    Stop: keep('stop', 'waiting'),
     // A lead's compaction keeps the user's approvals and the plan; afterwards the roster comes back (both say nothing without helpers).
     ...(r.preCompact ? { PreCompact: cmd(r.preCompact) } : {}),
     ...(r.afterCompact ? { SessionStart: [{ matcher: 'compact', hooks: [{ type: 'command', command: r.afterCompact }] }] } : {})
@@ -199,6 +206,6 @@ export function claudeCli(o: ClaudeOptions): AgentCli {
     },
     hookFile: (s) => join(STATE, `${s.id}.tasks.jsonl`),
     readHook: (line) => ({ items: hookItems(line) }),
-    files: (s) => [`${s.id}.status`, `${s.id}.settings.json`, `${s.id}.tasks.jsonl`].map((f) => join(STATE, f))
+    files: (s) => [`${s.id}.status`, `${s.id}.settings.json`, `${s.id}.tasks.jsonl`, `${s.id}.prompt.json`, `${s.id}.stop.json`].map((f) => join(STATE, f))
   }
 }

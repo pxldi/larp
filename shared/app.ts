@@ -55,6 +55,8 @@ export interface AppInfo {
 export interface NotifyPrefs {
   attention: boolean
   waiting: boolean
+  /** "Your turn" also after a turn a background event started (a Monitor event, a finished command, a wake-up). */
+  wakeups: boolean
   board: boolean
   sound: boolean
 }
