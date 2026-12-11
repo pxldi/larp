@@ -1,11 +1,35 @@
 // Whether the tab a component sits in is the one its pane shows. A pane keeps its recently shown session tabs
 // mounted but hidden, so a switch back shows them at once; while hidden they hold still.
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useLayoutEffect } from 'react'
 
 export const Shown = createContext(true)
 
 /** False inside a tab its pane keeps hidden: timers and live updates there can wait until it shows again. */
 export const useShown = (): boolean => useContext(Shown)
+
+/**
+ * A terminal host nobody sees: a hidden tab's, and the chat's own. The host keeps its size, so the session's
+ * screen keeps its size too, and the terminal stays in the document (see reprioritize in terms.ts). Its content
+ * is not drawn, and xterm's own visibility check pauses the terminal's drawing. Out of layout (display: none),
+ * showing the tab laid out the whole terminal again, 15 to 40 ms with the DOM renderer.
+ */
+export const PARKED: React.CSSProperties = { contentVisibility: 'hidden' }
+
+/**
+ * How a kept tab hides: it keeps its box and its layout (so its scroll position), but paints nothing. Content
+ * that content-visibility hides is also out of the tab order, find-in-page and hit testing; the box itself sits
+ * under the shown tab. No inherited property changes (visibility, pointer-events, inert): each of those restyled
+ * every element of the tab on show and hide, 10 to 20 ms per switch for a chat of 150 rows.
+ */
+export const HIDDEN: React.CSSProperties = { contentVisibility: 'hidden', zIndex: -1 }
+
+/** A tab that hides with the focus inside gives it up, so keys do not go to what nobody sees. */
+export function useLetGo(box: React.RefObject<HTMLElement | null>, active: boolean): void {
+  useLayoutEffect(() => {
+    const f = document.activeElement
+    if (!active && f instanceof HTMLElement && box.current?.contains(f)) f.blur()
+  }, [active, box])
+}
 
 /**
  * Run `f` once the next frame is painted; returns a cancel. A tab switch reads layout here (focus, a tab's

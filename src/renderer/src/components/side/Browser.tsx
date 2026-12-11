@@ -106,9 +106,12 @@ function Toolbar({ session, page, ps }: { session: string; page: SidePage | null
   const url = ps?.url && ps.url !== 'about:blank' ? ps.url : (page?.url ?? '')
   const id = page?.id ?? null
   const loading = !!ps?.loading && !!page?.url
+  // A copy of this panel that a pane keeps hidden (lib/shown.ts) leaves the cursor to the one in view.
+  const shown = useShown()
 
   // Ctrl+L in the page, and a new page, put the cursor here.
   useEffect(() => {
+    if (!shown) return
     const h = (e: Event): void => {
       if ((e as CustomEvent<string>).detail !== id) return
       input.current?.focus()
@@ -116,10 +119,10 @@ function Toolbar({ session, page, ps }: { session: string; page: SidePage | null
     }
     addEventListener('larp:page-address', h)
     return () => removeEventListener('larp:page-address', h)
-  }, [id])
+  }, [id, shown])
   useEffect(() => {
-    if (page && !page.url) input.current?.focus()
-  }, [page])
+    if (shown && page && !page.url) input.current?.focus()
+  }, [page, shown])
 
   const submit = (): void => {
     const u = addressToUrl(draft ?? '')

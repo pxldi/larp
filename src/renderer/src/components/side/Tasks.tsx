@@ -1,6 +1,7 @@
 // What a session has going on besides its own turn: commands left running in the background, subagents, and the
 // helper sessions it started through the LARP MCP server. Running ones as cards with a live clock, finished ones
 // folded away below.
+import { useShown } from '@/lib/shown'
 import {
   Ban,
   Bot,
@@ -307,9 +308,10 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
   // The count takes nested agents too, as the tab's badge does; they are listed under their parent.
   const runningCount = useMemo(() => groupBg(every, hidden).running.length, [every, hidden])
   const helpers = Object.values(ctx.sessions).filter((x) => x.parent === s.id && !x.archived)
-  // Zen hides the run times, so nothing needs the clock to tick.
+  // Zen hides the run times, so nothing needs the clock to tick; nor does a hidden view.
   const zen = usePref('zen')
-  const now = useNow(running.length > 0 && !zen)
+  const shown = useShown()
+  const now = useNow(running.length > 0 && !zen && shown)
   const [open, setOpen] = useState<Set<string>>(() => new Set())
   const [showFinished, setShowFinished] = useState(false)
   const toggle = (id: string): void =>

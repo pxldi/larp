@@ -7,6 +7,7 @@ import type { Session } from '../../../../shared/protocol'
 import type { ReviewRange } from '../../../../shared/review.mts'
 import { getPref, onPrefs, usePref } from './prefs'
 import { storedWidth } from './sidedock.mts'
+import { useShown } from './shown'
 
 /** What the panel can show, one tab each. */
 export type SideTab = 'changes' | 'browser' | 'files' | 'terminal' | 'tasks' | 'forge' | 'vault' | 'agent'
@@ -233,32 +234,44 @@ export const POLL_MS = 3000
  * Run `load` now, on every status change of the session, and every POLL_MS while it works. A tick while the
  * last run is still busy is skipped. Returns whether a run is busy and a function to run it again now. Changes
  * and the explorer share it, so both follow the session the same way.
+ *
+ * A view the panel keeps hidden (lib/shown.ts) does not run it. Shown again, it runs once if anything it follows
+ * changed meanwhile or the last run is older than POLL_MS.
  */
 export function useSessionRefresh(s: Session, load: (live: () => boolean) => Promise<unknown>, deps: unknown[] = []): { busy: boolean; again: () => void } {
   const [busy, setBusy] = useState(false)
   const [n, setN] = useState(0)
   const fn = useRef(load)
   fn.current = load
+  const shown = useShown()
   const working = s.running && (s.status === 'working' || s.status === 'new')
+  const key = JSON.stringify([s.id, s.status, working, n, ...deps])
+  // What the last finished run was for, and when it started. A run cut off by a hide does not count.
+  const last = useRef<{ key: string; at: number } | null>(null)
   useEffect(() => {
+    if (!shown) return
     let live = true
     let running = false
     const tick = (): void => {
       if (running) return
       running = true
+      const run = { key, at: Date.now() }
       setBusy(true)
       fn.current(() => live).finally(() => {
         running = false
-        if (live) setBusy(false)
+        if (!live) return
+        setBusy(false)
+        last.current = run
       })
     }
-    tick()
+    const l = last.current
+    if (!l || l.key !== key || Date.now() - l.at >= POLL_MS) tick()
     const t = working ? setInterval(tick, POLL_MS) : undefined
     return () => {
       live = false
       clearInterval(t)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.id, s.status, working, n, ...deps])
+  }, [shown, s.id, s.status, working, n, ...deps])
   return { busy, again: () => setN((x) => x + 1) }
 }
