@@ -1,38 +1,9 @@
-// Opening, closing and growing parts of a view by height, the way the working line opens its details.
-import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
+// Parts of a view that change height or arrive after a wait: they slide to the new height or fade in, instead of
+// jumping. Opening and closing a part is Reveal's job (Reveal.tsx).
+import { useReducedMotionConfig } from 'motion/react'
 import { type ReactNode, useLayoutEffect, useRef } from 'react'
 import { usePref } from '@/lib/prefs'
 import { EXPAND, quiet } from '@/lib/viewmotion.mts'
-
-/**
- * Its children while `open`, unfolding to their height and folding away. Reduced motion keeps only the fade.
- * In zen it moves only right after a press or a key: a list that opens because something happened elsewhere
- * just appears. `grow` also follows later changes of the content's height (a skeleton that turns into rows).
- */
-export function Expand({ open, children, className, grow }: { open: boolean; children: ReactNode; className?: string; grow?: boolean }) {
-  const zen = usePref('zen')
-  const still = !!useReducedMotionConfig()
-  const now = quiet(zen)
-  // The way out is read when the section closes: AnimatePresence hands `custom` to a child that is leaving.
-  const shut = (q: boolean) => ({ opacity: 0, ...(still ? {} : { height: 0 }), transition: q ? { duration: 0 } : EXPAND })
-  return (
-    <AnimatePresence initial={false} custom={now}>
-      {open && (
-        <motion.div
-          key="open"
-          custom={now}
-          variants={{ shut, open: { opacity: 1, height: 'auto', transition: still ? { height: { duration: 0 }, default: EXPAND } : EXPAND } }}
-          initial={now ? false : 'shut'}
-          animate="open"
-          exit="shut"
-          className={['overflow-hidden', className ?? ''].join(' ')}
-        >
-          {grow ? <Grow>{children}</Grow> : children}
-        </motion.div>
-      )}
-    </AnimatePresence>
-  )
-}
 
 /**
  * Follows its content's height with a short slide instead of a jump. The box keeps its own height (auto); a

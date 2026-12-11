@@ -6,8 +6,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { ForgeInbox, ForgeItem } from '../../../../shared/forge.mts'
 import type { Session } from '../../../../shared/protocol'
 import { useShown } from '@/lib/shown'
-import { useReducedMotionConfig } from 'motion/react'
-import { Grow, useArrival } from './Expand'
+import { Grow, useArrival } from './Grow'
 
 const EVERY_MS = 3 * 60_000
 
@@ -55,8 +54,6 @@ export function ForgePage({ sessions, onOpen }: { sessions: Record<string, Sessi
     }
   }, [visible, shown, n])
   const now = Date.now()
-  // The app's motion choice and the desktop's, as motion reads them; `motion-safe:` saw the desktop's only.
-  const still = !!useReducedMotionConfig()
   // Fades in once, when the first answer comes; the answers every few minutes after it change rows in place.
   const arrival = useArrival(!!inbox)
   // GitHub's PR of a session is in its record (the daemon reads it for the sidebar).
@@ -74,7 +71,7 @@ export function ForgePage({ sessions, onOpen }: { sessions: Record<string, Sessi
             onClick={() => setN((x) => x + 1)}
             className="grid size-8 place-items-center rounded-lg text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
           >
-            <RefreshCw size={14} className={busy && !still ? 'animate-spin' : ''} />
+            <RefreshCw size={14} className={busy ? 'motion-app motion-safe:animate-spin' : ''} />
           </button>
         </div>
         {/* The skeleton gives way to the sections with a fade, and the page grows to their height. */}

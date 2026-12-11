@@ -3,7 +3,7 @@
 import { appPageId } from '../../../../shared/webapps.mts'
 import { usePageState } from '@/lib/browser'
 import { useWebApps } from '@/lib/webapps'
-import { useArrival } from './Expand'
+import { useArrival } from './Grow'
 import { PageHost, why } from './side/Browser'
 
 /** Not a daemon session: main never closes these pages with one. */
