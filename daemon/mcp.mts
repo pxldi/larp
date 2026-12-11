@@ -25,6 +25,7 @@ import { isSessionTool, SESSION_TOOL_NAMES, SESSION_TOOLS, sessionToolCall, sess
 import { AUTO, COLORS, findProject, membership, moveTarget, normFolder, type Project } from '../shared/projects.mts'
 import { statSync } from 'node:fs'
 import { MANAGER_NAMES, MANAGER_TOOL_NAMES, MANAGER_TOOLS, managerCall, questReadOnly } from './manager-mcp.mts'
+import { pickLine } from '../shared/model-choice.mts'
 
 const SOCKET = socketPath()
 const ME = appEnv('SESSION') ?? null
@@ -199,7 +200,7 @@ const TOOLS: Tool[] = [
         },
         name: { type: 'string', description: 'Short name for its card and pane.' },
         agent: { type: 'string', enum: ['claude', 'agy'], description: 'claude (Claude Code) or agy (Antigravity CLI, Google models: a second opinion, or when Claude limits run low). Default: yours.' },
-        model: { type: 'string', description: 'Claude: opus, or sonnet for a small, well-defined task. agy: a slug from `agy models`. Default: the account\'s.' },
+        model: { type: 'string', description: 'Claude: opus, or sonnet for a small, well-defined task. agy: a slug from `agy models`. Default: auto, LARP picks by the brief (the user can turn that off; then the account\'s).' },
         effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'] },
         account: { type: 'string', description: 'Claude Code account id from config.json. Default: the one with the most headroom on its plan limits, else yours.' },
         base: { type: 'string', description: "Branch its worktree is cut from (default origin's default branch)." },
@@ -491,7 +492,7 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
         sharedGates: str(a, 'shared_gates') || undefined,
         parent: ME
       })
-      return { ...brief(s), ...startedNotes(s), ...(picked.line ? { account: picked.line } : {}) }
+      return { ...brief(s), ...startedNotes(s), ...(picked.line ? { account: picked.line } : {}), ...(s.pick ? { model: pickLine(s.pick) } : {}) }
     }
     case 'message_helper': {
       // A helper waiting in ask_lead gets the text as its answer; otherwise it is typed in.

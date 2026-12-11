@@ -1,6 +1,6 @@
 // The two menus at the bottom right of the input box: how full the context is (click for the details and
 // the auto-compact window), and which model at which effort.
-import { Check, ChevronDown, Minimize2, RotateCcw } from 'lucide-react'
+import { Check, ChevronDown, Minimize2, RotateCcw, Sparkles } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { useEffect, useMemo, useState } from 'react'
 import type { TranscriptItem } from '../../../../shared/protocol'
@@ -240,7 +240,9 @@ export function ModelMenu({
   bordered,
   chip,
   quiet,
-  onClosed
+  onClosed,
+  auto,
+  onAuto
 }: {
   /** Model id (claude-opus-5-5) or alias (opus). */
   model: string | null
@@ -256,6 +258,9 @@ export function ModelMenu({
   quiet?: boolean
   /** Where focus goes when the menu closes (the form's text field), in place of the trigger. */
   onClosed?: () => void
+  /** New session only: "Auto" is picked (shared/model-choice.mts), and picking it. Never for a running session. */
+  auto?: boolean
+  onAuto?: () => void
 }) {
   const [open, setOpen] = useState(false)
   // What was just picked shows at once; Claude Code confirms it a moment later.
@@ -263,12 +268,13 @@ export function ModelMenu({
   const [pickedEffort, setPickedEffort] = useState<string | null>(null)
   useEffect(() => setPickedModel(null), [model])
   useEffect(() => setPickedEffort(null), [effort])
-  const alias = pickedModel ?? MODELS.find((m) => model?.includes(m.alias))?.alias ?? null
-  const name =
-    pickedModel != null
+  const alias = auto ? null : (pickedModel ?? MODELS.find((m) => model?.includes(m.alias))?.alias ?? null)
+  const name = auto
+    ? 'Auto'
+    : pickedModel != null
       ? MODELS.find((m) => m.alias === pickedModel)!.name
       : (modelName ?? (model ? (model.startsWith('claude-') ? modelLabel(model) : (MODELS.find((m) => m.alias === model)?.name ?? model)) : 'Model'))
-  const cur = pickedEffort ?? effort
+  const cur = auto ? null : (pickedEffort ?? effort)
   const note = EFFORT.find((e) => e.v === cur)?.note
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
@@ -281,6 +287,7 @@ export function ModelMenu({
           chip ? 'h-8 w-full min-w-0 border border-line bg-surface-2/60 px-2.5' : bordered ? 'h-9 shrink-0 border border-line bg-surface-2/60 px-3' : quiet ? '' : 'h-7 shrink-0'
         ].join(' ')}
       >
+        {auto && <Sparkles size={12} className="shrink-0 text-brand" />}
         <span className={chip || quiet ? 'truncate' : ''}>{name}</span>
         {cur && (
           <>
@@ -303,6 +310,24 @@ export function ModelMenu({
           className={[panel, 'w-[310px] p-1.5'].join(' ')}
         >
           <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium text-fg-3">Model</div>
+          {onAuto && (
+            <button
+              data-model-auto
+              onClick={() => {
+                onAuto()
+                setOpen(false)
+              }}
+              className={['flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-surface-2', auto ? 'bg-surface-2/70' : ''].join(' ')}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5 text-[13px] font-medium text-fg">
+                  <Sparkles size={12} className="text-brand" /> Auto
+                </span>
+                <span className="block text-[11.5px] text-fg-3">Model and effort picked from the task</span>
+              </span>
+              {auto && <Check size={14} className="text-fg-2" />}
+            </button>
+          )}
           {MODELS.map((m) => {
             const on = alias === m.alias
             return (
@@ -328,9 +353,9 @@ export function ModelMenu({
           <div className="mx-1 mt-1.5 border-t border-line px-1.5 pt-3 pb-1.5">
             <div className="mb-2 flex items-baseline justify-between">
               <span className="text-[11px] font-medium text-fg-3">Effort</span>
-              <span className="text-[11px] text-fg-3">{note}</span>
+              <span className="text-[11px] text-fg-3">{auto ? 'Auto picks it with the model' : note}</span>
             </div>
-            <div className="flex rounded-lg bg-surface-2 p-0.5">
+            <div className={['flex rounded-lg bg-surface-2 p-0.5', auto ? 'pointer-events-none opacity-50' : ''].join(' ')}>
               {EFFORT.map((e) => {
                 const on = e.v === cur
                 return (
