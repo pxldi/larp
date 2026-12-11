@@ -172,7 +172,7 @@ const PR_POLL = 5 * 60_000
  */
 export function sessionConfigDir(a: Account, home = homedir()): string | null {
   const dir = expandHome(a.configDir, home)
-  return dir === join(home, '.claude') ? null : dir
+  return resolve(dir) === resolve(home, '.claude') ? null : dir
 }
 
 interface Live {
@@ -816,8 +816,8 @@ export class Sessions {
   }
 
   private spawn(s: Session, l: Launch, cols = 120, rows = 34): void {
-    // Windows: node-pty's own ConPTY (conpty.dll and OpenConsole.exe). The one built into Windows can block the
-    // daemon's exit in ClosePseudoConsole, and its kill path forks a helper that fails with "AttachConsole failed".
+    // Windows: node-pty's own ConPTY (conpty.dll and OpenConsole.exe), newer than the one built into Windows. With
+    // the built-in one, processes on the CI runner did not exit after their sessions were killed.
     const p = pty.spawn(l.command, l.args, { name: 'xterm-256color', cols, rows, cwd: s.dir, env: sessionEnv(process.env, l.env, s), useConptyDll: true })
     // A little scrollback, so an exit keeps the lines above the last screen (see exitLines).
     const term = new headless.Terminal({ cols, rows, scrollback: 100, allowProposedApi: true })

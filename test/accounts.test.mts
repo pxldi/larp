@@ -151,7 +151,8 @@ function poller(files: Record<string, string>, answer: (url: string, init: Reque
   const p = new UsagePoller(
     {
       accounts: async () => ACCOUNTS,
-      readText: async (path) => files[path] ?? null,
+      // Keys with /, whatever separator join() used.
+      readText: async (path) => files[path.replaceAll('\\', '/')] ?? null,
       fetch: async (url, init) => {
         calls.push({ url, init })
         const a = answer(url, init)
