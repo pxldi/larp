@@ -148,6 +148,7 @@ test('mcp: each kind gets its tools; read_session stops at its cap and says what
     'archive_self',
     'rename_session',
     'show_in_panel',
+    'usage',
     'projects',
     'project_create',
     'project_update',
@@ -157,7 +158,7 @@ test('mcp: each kind gets its tools; read_session stops at its cap and says what
     ...SESSION_TOOL_NAMES
   ])
   assert.ok(!names('plain').includes('ask_lead'))
-  assert.deepEqual(names('helper'), ['sessions', 'read_session', 'ask_lead', 'archive_self', 'rename_session', 'show_in_panel', 'projects', ...SESSION_TOOL_NAMES], 'a helper cannot start sessions or change projects')
+  assert.deepEqual(names('helper'), ['sessions', 'read_session', 'ask_lead', 'archive_self', 'rename_session', 'show_in_panel', 'usage', 'projects', ...SESSION_TOOL_NAMES], 'a helper cannot start sessions or change projects')
   assert.ok(!toolsFor('plain', ['notify', 'open_view']).some((t) => t.name === 'notify' || t.name === 'open_view'), 'a session tool turned off is not listed')
   assert.ok(!toolsFor('plain').some((t) => t.name === 'set_progress' || t.name === 'wake_me'), 'set_progress and wake_me are gone')
   // The session picks the helper's agent, model, account and worktree itself; every helper starts at once.

@@ -23,6 +23,7 @@
 //                                         and the one with the most headroom on its plan limits)
 //        PUT    /usage                    {list: AccountUsage[]} -> {}   (the app's meters with forecasts, daemon/usage.mts)
 //        GET    /usage                    -> AccountUsage[]   (what the app sent last)
+//        GET    /usage/report?account=    -> {report, text}   (the `usage` MCP tool: names, limits, forecasts, best, spend today; shared/usage-report.mts)
 //        POST   /sessions/:id/send        {text} -> {}   (typed in and sent, as at the prompt)
 //        GET    /sessions/:id/voice       -> VoiceCheck   (whether the chat view shows the mic, and why it is off)
 //        POST   /sessions/:id/voice       {action: start|keep|stop|cancel} -> {text}   (dictation, see daemon/voice.mts)

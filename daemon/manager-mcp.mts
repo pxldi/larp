@@ -75,7 +75,7 @@ export const MANAGER_TOOLS: Tool[] = [
 export const MANAGER_TOOL_NAMES = MANAGER_TOOLS.map((t) => t.name)
 
 /** What the manager gets: read tools every session has, its own, and notify (the one session tool it may use). */
-export const MANAGER_NAMES = ['sessions', 'read_session', 'projects', ...MANAGER_TOOL_NAMES, 'notify']
+export const MANAGER_NAMES = ['sessions', 'read_session', 'projects', 'usage', ...MANAGER_TOOL_NAMES, 'notify']
 
 /** QUEST's tools the manager may use: only the ones that read (by their own hint, or by name). */
 export function questReadOnly(t: { name: string; annotations?: { readOnlyHint?: boolean } }): boolean {

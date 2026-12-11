@@ -351,6 +351,12 @@ const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: {} }
   },
   {
+    name: 'usage',
+    description:
+      "Plan usage of every account LARP knows (Claude Code accounts, Antigravity): each limit's percent used, reset, forecast at this pace, the reading's age, the account a new helper would get, and today's estimated spend. Read-only.",
+    inputSchema: { type: 'object', properties: { account: { type: 'string', description: 'One account by name. Default: all.' } } }
+  },
+  {
     name: 'rename_session',
     description: "Rename this session in LARP, or one of this session's helpers. The name shows in the sidebar, tabs and office.",
     inputSchema: {
@@ -400,10 +406,10 @@ const LEAD = [
   'open_gate'
 ]
 const TOOLS_FOR: Record<'plain' | 'helper', string[]> = {
-  plain: ['sessions', ...LEAD, 'read_session', 'archive_self', 'rename_session', PANEL_TOOL, ...PROJECT_TOOL_NAMES],
+  plain: ['sessions', ...LEAD, 'read_session', 'archive_self', 'rename_session', PANEL_TOOL, 'usage', ...PROJECT_TOOL_NAMES],
   // A helper may archive itself; its lead sees it as archived in the roster.
   // A helper goes with its lead's project, so it only reads them.
-  helper: ['sessions', 'read_session', 'ask_lead', 'archive_self', 'rename_session', PANEL_TOOL, 'projects']
+  helper: ['sessions', 'read_session', 'ask_lead', 'archive_self', 'rename_session', PANEL_TOOL, 'usage', 'projects']
 }
 
 /**
@@ -649,6 +655,10 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
         note: 'Finish your reply now and call no more tools. LARP archives this session once the turn ends; a new message from the user calls it off.',
         ...(reviews ? { reviews } : {})
       }
+    }
+    case 'usage': {
+      const q = str(a, 'account') ? `?${new URLSearchParams({ account: str(a, 'account') })}` : ''
+      return { [PLAIN_TEXT]: (await api<{ text: string }>('GET', `/usage/report${q}`)).text }
     }
     case 'rename_session': {
       // The daemon allows the caller itself and its helpers only (x-larp-caller).

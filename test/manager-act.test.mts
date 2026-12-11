@@ -309,6 +309,9 @@ test('costs: per project and day, each reply counted once, subagents included; a
   assert.equal(p.days[today].tokens, 200_000)
   // 200k output at $20 per million.
   assert.equal(Math.round(p.days[today].usd * 100), 400)
+  // The same spend under the session's account, for the usage tool.
+  assert.equal(api.account, 'only')
+  assert.equal(c.accounts.only[today].tokens, 200_000)
   // Read again: the same, from the file's end only.
   assert.equal((await m.costs(1)).projects.find((x) => x.id === 'p-api')!.days[today].tokens, 200_000)
   await mgrFree(mgr)
