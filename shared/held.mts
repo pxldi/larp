@@ -2,11 +2,12 @@
 // session: sidebar, tabs, office, `larp ls`, the MCP tools and the desktop notification. The daemon counts what
 // will come back to the session (Session.waitsOn); every view reads it through these. Free of the chat code, so
 // the daemon and the main process can load it.
+import { endedBlocked } from './blocked.mts'
 import type { Session, WaitsOn } from './protocol.ts'
 
 const isAgent = (tool: string): boolean => tool === 'Agent' || tool === 'Task'
 
-type Held = Pick<Session, 'running' | 'status' | 'ask' | 'asking' | 'waitsOn'> & Partial<Pick<Session, 'wake'>>
+type Held = Pick<Session, 'running' | 'status' | 'ask' | 'asking' | 'waitsOn'> & Partial<Pick<Session, 'wake' | 'blocked'>>
 
 /**
  * What the session waits for after its turn ended, or null when that is the user. Something on its screen that
@@ -44,11 +45,11 @@ export function turnOf(s: Held): Turn {
  * helpers or agents work on earns none; "your turn" comes once the last of them has reported back and Claude is
  * done with that, or at once when they were stopped. A turn a background event started (`wake`: a Monitor event, a
  * finished command, a scheduled wake-up) earns no "your turn" unless `wakeups` is on; a prompt it ends on still
- * needs the user and rings.
+ * needs the user and rings, and so does a turn auto mode blocked a call in: nothing goes on until the user acts.
  */
 export function ringFor(prev: Held | undefined, s: Held, wakeups = false): 'attention' | 'waiting' | null {
   const kind = ring(prev, s)
-  return kind === 'waiting' && s.wake && !wakeups ? null : kind
+  return kind === 'waiting' && s.wake && !wakeups && !endedBlocked(s) ? null : kind
 }
 
 function ring(prev: Held | undefined, s: Held): 'attention' | 'waiting' | null {

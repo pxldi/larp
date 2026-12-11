@@ -32,6 +32,7 @@ const api: AgentApi = {
   setConfig: (c) => ipcRenderer.invoke('set-config', c),
   remove: (id, worktree) => ipcRenderer.invoke('remove', id, !!worktree),
   say: (id, text) => ipcRenderer.invoke('say', id, text),
+  reviewBlocks: (id) => ipcRenderer.invoke('review-blocks', id),
   voice: (id, action) => ipcRenderer.invoke('voice', id, action),
   voiceCheck: (id) => ipcRenderer.invoke('voice-check', id),
   rename: (id, name, key) => ipcRenderer.invoke('rename', id, name, key),

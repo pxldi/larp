@@ -31,6 +31,7 @@
 //        PATCH  /projects/:id             {name?, color?, folders?, collapsed?} -> Project
 //        POST   /projects/order           {ids} -> Project[]   (the sidebar order, first to last)
 //        DELETE /projects/:id             -> {}   (its sessions go back to their folders' project, or Other)
+//        POST   /sessions/:id/review-blocks   -> {open}   (the app only: /permissions on its "Recently blocked" tab)
 //        POST   /sessions/:id/archive-helpers  -> Session[]   (its helpers that are done: archived)
 //        POST   /sessions/:id/archive-self     -> Session   (only the session itself: archived once its turn ends)
 //        POST   /sessions/:id/rename   {name} -> Session   (the session itself or its lead: rename_session)
@@ -194,6 +195,11 @@ export interface Session {
   manager?: boolean
   /** It looks stuck, as the daemon judges it without a model (shared/manager.mts stuckOf). */
   stuck?: Stuck | null
+  /**
+   * Auto mode blocked a call in the turn under way or the last one: the newest such call and how many there were.
+   * Cleared when the next turn starts. Views show it once the turn is over (shared/blocked.mts endedBlocked).
+   */
+  blocked?: { at: string; category: string; tool: string; command: string; count: number } | null
   /** The manager's icon, from Settings → Manager (a lucide name, shared/manager.mts MANAGER_ICONS). */
   managerIcon?: string
   /** The manager only: its short brief for the user back from away, shown at the top of its row until dismissed. */
@@ -309,8 +315,11 @@ export type TranscriptItem =
   | { k: 'queue'; id: string; at: string; op: 'enqueue' | 'dequeue' | 'remove' | 'popAll'; text?: string }
   | { k: 'assistant'; id: string; at: string; text: string; model?: string }
   | { k: 'tool'; id: string; at: string; name: string; tool: string; summary: string; args: Record<string, unknown> }
-  /** `taskId`: the id a TaskCreate call got. `bg`: the background task a command or subagent was handed to. */
-  | { k: 'result'; id: string; at: string; ok: boolean; text: string; images?: string[]; taskId?: string; bg?: string }
+  /**
+   * `taskId`: the id a TaskCreate call got. `bg`: the background task a command or subagent was handed to.
+   * `blocked`: auto mode blocked the call; the category it named (shared/blocked.mts).
+   */
+  | { k: 'result'; id: string; at: string; ok: boolean; text: string; images?: string[]; taskId?: string; bg?: string; blocked?: string }
   /** Token use of the last API call: how full the context is. */
   | {
       k: 'usage'

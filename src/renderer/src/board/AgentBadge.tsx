@@ -5,6 +5,7 @@ import { StatusIcon } from '../components/StatusIcon'
 import { COLOR, type Group } from '../lib/status.mts'
 import { agentGroup } from './agents.mts'
 import { waitsOn, waitsOnText } from '../../../../shared/held.mts'
+import { blockedLabel, endedBlocked } from '../../../../shared/blocked.mts'
 
 export { agentGroup, byUrgency } from './agents.mts'
 
@@ -31,7 +32,8 @@ export function AgentBadge({
   const g = agentGroup(session)
   const c = COLOR[g]
   const held = g === 'held' ? waitsOn(session) : null
-  const label = held ? waitsOnText(held) : AGENT_LABEL[g]
+  const blocked = g === 'waiting' ? endedBlocked(session) : null
+  const label = held ? waitsOnText(held) : blocked ? blockedLabel(blocked) : AGENT_LABEL[g]
   return (
     <Hint label={`${AGENT_NAMES[agentOf(session)]} ${label}${count > 1 ? ` (+${count - 1} more)` : ''}${session.worktree?.branch ? ` · ${session.worktree.branch}` : ''}${onOpen ? ' · open in LARP' : ''}`}>
     <span

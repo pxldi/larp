@@ -26,6 +26,7 @@ import {
   MessageSquareText,
   Minus,
   Network,
+  ShieldAlert,
   Square,
   Sunrise,
   Wallet,
@@ -72,6 +73,7 @@ import { ActivityLoader, MiniLoader, type ActivityKind } from './Activity'
 import { currentKind } from './WorkingLine'
 import { MessageActions, QuotedText } from './Quotes'
 import { RunInBackground } from './RunInBackground'
+import { type BlockActions, BlockedCall, BlocksNotice } from './Blocked'
 
 // Only a fence that names its language is highlighted: guessing turned plain prose into "perl".
 const md = { remarkPlugins: [remarkGfm, linkFiles], rehypePlugins: [[rehypeHighlight, { detect: false, ignoreMissing: true }]] as never, urlTransform }
@@ -567,6 +569,8 @@ function eventIcon(e: NoteEvent): { Icon: LucideIcon; tone?: string } {
       return { Icon: e.what.startsWith('asks') ? MessageCircleQuestion : Hand, tone: 'text-[var(--amber)]' }
     case 'stuck':
       return { Icon: Hourglass, tone: 'text-[var(--amber)]' }
+    case 'blocked':
+      return { Icon: ShieldAlert, tone: 'text-[var(--amber)]' }
     case 'pr':
       return { Icon: GitPullRequest }
     case 'exited':
@@ -899,6 +903,7 @@ export function ChatView({
   exit,
   endNote,
   background = null,
+  blockActions = null,
   agentInfos,
   agentSession
 }: {
@@ -932,6 +937,8 @@ export function ChatView({
   endNote?: string | null
   /** The session to send Ctrl+B to, for "Run in background" on a running command or subagent; null hides it. */
   background?: string | null
+  /** The buttons of the newest auto mode notice, while the session waits for me; null shows the notice without them. */
+  blockActions?: BlockActions | null
 }) {
   const all = useTranscript(id)
   const loaded = useTranscriptLoaded(id)
@@ -1132,6 +1139,23 @@ export function ChatView({
   const leadRef = useRef(brief)
   leadRef.current = brief
   const leadName = brief?.lead ?? null
+  // The notice's buttons, through a ref for the same reason; only whether there are any changes the rows.
+  const blockRef = useRef(blockActions)
+  blockRef.current = blockActions
+  const canAct = !!blockActions
+  const stableActions = useMemo<BlockActions>(
+    () => ({ review: () => blockRef.current?.review() ?? Promise.resolve(false), carryOn: () => blockRef.current?.carryOn() }),
+    []
+  )
+  // Only the newest notice, with no prompt of mine after it, gets the buttons.
+  const actOn = useMemo(() => {
+    for (let i = list.length - 1; i >= 0; i--) {
+      const r = list[i]
+      if (r.k === 'blocks') return r.id
+      if (r.k === 'user' || r.k === 'to-agent' || r.k === 'larp') return null
+    }
+    return null
+  }, [list])
   const rows = useMemo(
     () =>
       list.slice(from).map((r, j) => {
@@ -1183,6 +1207,17 @@ export function ChatView({
             {r.text}
             <span className="h-px flex-1 bg-[var(--border)]" />
           </div>
+        ) : r.k === 'blocked' ? (
+          <div key={r.id} data-row={r.id}>
+            <BlockedCall c={r.call} fresh={fresh(r.id)} />
+          </div>
+        ) : r.k === 'blocks' ? (
+          // A turn without its end in the transcript may still be under way: Claude can find another way.
+          r.ended || !working ? (
+            <div key={r.id} data-row={r.id}>
+              <BlocksNotice calls={r.calls} actions={canAct && r.id === actOn && !working ? stableActions : null} fresh={fresh(r.id)} />
+            </div>
+          ) : null
         ) : r.k === 'turn' ? (
           r.id === folded ? null : <Turn key={r.id} ms={r.ms} at={r.at} fresh={fresh(r.id)} grow={grown.current.has(r.id) && fresh(r.id)} />
         ) : r.k === 'compact' ? (
@@ -1260,7 +1295,7 @@ export function ChatView({
       }),
     // fresh() changes only with the session and its history loading, both in here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, from, working, turnStart, folded, images, agents, children, id, background, nested, loaded, agentSession, leadName]
+    [list, from, working, turnStart, folded, images, agents, children, id, background, nested, loaded, agentSession, leadName, canAct, actOn, stableActions]
   )
 
   return (

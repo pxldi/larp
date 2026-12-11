@@ -97,6 +97,7 @@ export function noteEvent(line: string): NoteEvent {
     if ((r = rest.match(new RegExp(`^ waits for the user(?: \\((.*)\\))?: ${Q}$`))))
       return { k: 'asks', ...base, what: r[1]?.startsWith('a question') ? 'asks you a question' : 'waits for you', quote: unbox(r[2]) }
     if ((r = rest.match(new RegExp(`^ looks stuck: ${Q}$`)))) return { k: 'stuck', ...base, what: 'looks stuck', quote: r[1] }
+    if ((r = rest.match(new RegExp(`^ was blocked by auto mode: ${Q}$`)))) return { k: 'blocked', ...base, what: 'was blocked by auto mode', quote: r[1] }
     if ((r = rest.match(new RegExp(`^ stopped: ${Q}$`)))) return { k: 'exited', ...base, what: 'stopped', quote: r[1] }
     if ((r = rest.match(/^: (CI (?:failed|green).*)$/))) return { k: 'ci', ...base, what: r[1], green: /CI green$/.test(r[1]) }
     if ((r = rest.match(/^: (PR #\d+ \w+)$/))) return { k: 'pr', ...base, what: r[1] }
