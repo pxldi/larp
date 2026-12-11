@@ -13,7 +13,8 @@
 //        GET    /quest-mcp/tools      -> {tools}   POST /quest-mcp/call {name, arguments} -> MCP result
 //        GET    /version                  -> {version, startedAt}   (the install it runs from)
 //        GET    /config                   -> DaemonConfig
-//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, delegation?, sharedGates?, approve?, autoTitles?, voice?} -> DaemonConfig
+//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, delegation?, sharedGates?, approve?, autoTitles?, voice?, manager?} -> DaemonConfig
+//        /manager/...                      the manager session's routes, see daemon/manager.mts
 //        GET    /accounts?dir=&key=       -> AccountChoice   (the accounts, and the one a start there would get)
 //        POST   /sessions/:id/send        {text} -> {}   (typed in and sent, as at the prompt)
 //        GET    /sessions/:id/voice       -> VoiceCheck   (whether the chat view shows the mic, and why it is off)
@@ -47,6 +48,7 @@ import type { NoWorktree } from './branch.mts'
 import type { Approval, Delegation, Gate, GateEvent, HelperMode, Kind, RepoRules, SharedGates } from './orchestrator.mts'
 import type { PendingArchive } from './self-archive.mts'
 import type { Proposal, Result, SessionToolEvent } from './session-tools.mts'
+import type { ManagerConfig, Stuck } from './manager.mts'
 import type { Project } from './projects.mts'
 import type { Task } from './tasks.mts'
 
@@ -174,6 +176,10 @@ export interface Session {
   results?: Result[]
   /** New sessions it proposes (propose_session), until I start or dismiss them. */
   proposals?: Proposal[]
+  /** The manager (shared/manager.mts): one per install, pinned apart in the sidebar and counted nowhere else. */
+  manager?: boolean
+  /** It looks stuck, as the daemon judges it without a model (shared/manager.mts stuckOf). */
+  stuck?: Stuck | null
 }
 
 /** What a session whose turn ended still waits for (see Session.waitsOn). */
@@ -256,6 +262,8 @@ export interface StartRequest {
   prompt?: string
   cols?: number
   rows?: number
+  /** The manager: only the daemon's own start (daemon/manager.mts) may set it; POST /sessions drops it. */
+  manager?: boolean
 }
 
 /** One readable piece of a session's transcript (<config dir>/projects/<dir>/<id>.jsonl), already simplified. */
@@ -348,6 +356,8 @@ export interface DaemonConfig {
   voice: boolean
   /** Session tools turned off for every session (shared/session-tools.mts): not offered at all. */
   toolsOff: string[]
+  /** The manager session (shared/manager.mts); off by default. */
+  manager: ManagerConfig
 }
 
 /** The composer's mic for a session: shown with Settings > Voice dictation on; `reason` says why it cannot be used. */

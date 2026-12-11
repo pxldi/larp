@@ -110,6 +110,10 @@ export interface Options extends ClaudeOptions, AgyOptions {
   titleTimeoutMs?: number
   /** Why sessions cannot dictate on this Claude Code and login (default voice.mts voiceProbe; tests pass fakes). */
   voiceProbe?: (claude: string, env: NodeJS.ProcessEnv) => Promise<string | null>
+  /** The manager's role on every start and resume (daemon/manager.mts). */
+  managerRole?: (s: Session) => Promise<Role>
+  /** Transcript items of a running session as they come (the manager's stuck rules). */
+  onItems?: (s: Session, items: TranscriptItem[]) => void
 }
 
 /** The crew's notes folder: orchestrator and helpers hand long material over here. */
@@ -690,7 +694,7 @@ export class Sessions {
   }
 
   /** Set what the session tools keep on a session (daemon/session-tools.mts), then save and send it. */
-  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals'>>): void {
+  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals' | 'stuck'>>): void {
     Object.assign(s, patch)
     this.changed(s)
   }
@@ -861,6 +865,7 @@ export class Sessions {
     // Tool calls without a result: a permission prompt is about one of them.
     const calls = new Map<string, TranscriptItem>()
     const track = (items: TranscriptItem[]): void => {
+      this.opts.onItems?.(s, items)
       const reported = bg.reported
       bg.add(items)
       countAgents(bg.reported > reported)
@@ -1019,6 +1024,7 @@ export class Sessions {
       account: account?.id ?? null,
       configDir: account ? sessionConfigDir(account) : null,
       ...(agent === 'claude' ? {} : { agent, agentId: null }),
+      ...(req.manager ? { manager: true } : {}),
       ...(orchestrator
         ? {
             kind: 'orchestrator' as const,
@@ -1085,6 +1091,7 @@ export class Sessions {
    * <STATE>/<id>.prompt.md), the crew's notes folder, its hooks and an orchestrator's smaller compaction window.
    */
   async role(s: Session): Promise<Role | null> {
+    if (s.manager) return this.opts.managerRole ? this.opts.managerRole(s) : null
     const kind = kindOf(s)
     if (kind === 'plain') return null
     const leadId = kind === 'orchestrator' ? s.id : s.parent!
