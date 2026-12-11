@@ -12,6 +12,9 @@ const s = (description: string) => ({ type: 'string', description })
 export function ticketTools(boards: readonly TicketBoard[], reads = false): Tool[] {
   if (!boards.length) return []
   const on = boardsLine(boards)
+  // Only QUEST has checklists; Jira boards answer that they have none.
+  const quest = boards.filter((b) => b.kind === 'quest')
+  const item = { type: ['string', 'number'], description: 'An item id, or its text.' }
   const board = s(`The board: its name. ${boards.length === 1 ? `Default: ${boards[0].name}.` : 'Default: all (tickets), the key\'s board (others).'}`)
   const all: Tool[] = [
     {
@@ -30,7 +33,8 @@ export function ticketTools(boards: readonly TicketBoard[], reads = false): Tool
     },
     {
       name: 'ticket',
-      description: 'Read one ticket by key: title, status, type, assignee, description as text, sub-tasks, links, attachments (addresses only) and the latest comments.',
+      description:
+        'Read one ticket by key: title, status, type, assignee, description as text, sub-tasks, checklists (QUEST: items with id, text, done, position, and done/total), links, attachments (addresses only) and the latest comments.',
       inputSchema: {
         type: 'object',
         required: ['key'],
@@ -88,6 +92,41 @@ export function ticketTools(boards: readonly TicketBoard[], reads = false): Tool
         }
       }
     },
+    ...(quest.length
+      ? [
+          {
+            name: 'ticket_checklist',
+            description: `Change a ticket's checklists on ${boardsLine(quest)}: add items, tick, untick, rename, move or remove them, many in one call; rename or remove a whole checklist. Items are named by id (from ticket; a number is always an id) or by their text, and only items there before the call can be named. Every name is checked before anything is written; then the changes run in this order: add, rename, tick, untick, move, remove. Answers with the checklists as they are now.`,
+            inputSchema: {
+              type: 'object',
+              required: ['key'],
+              properties: {
+                key: s('Like ABC-12.'),
+                checklist: s(
+                  "A checklist's name or id. Default: the first for add, all of the ticket's checklists for finding items. Adding to a name the ticket has no checklist of makes that checklist."
+                ),
+                add: { type: 'array', items: { type: 'string' }, description: 'New items, in order; at the end unless add_at.' },
+                add_at: { type: 'number', description: 'Position of the first new item, from 0.' },
+                tick: { type: 'array', items: item, description: 'Items to mark done.' },
+                untick: { type: 'array', items: item, description: 'Items to mark not done.' },
+                rename: {
+                  type: 'array',
+                  items: { type: 'object', required: ['item', 'text'], properties: { item, text: s('The new text.') } },
+                  description: 'Items to give a new text.'
+                },
+                move: {
+                  type: 'array',
+                  items: { type: 'object', required: ['item', 'position'], properties: { item, position: { type: 'number', description: 'From 0, within its checklist.' } } },
+                  description: 'Items to move, one after the other.'
+                },
+                remove: { type: 'array', items: item, description: 'Items to delete.' },
+                rename_checklist: s('A new name for the checklist given in checklist.'),
+                remove_checklist: { type: 'boolean', description: 'Delete the checklist given in checklist with all its items. Only on its own.' }
+              }
+            }
+          }
+        ]
+      : []),
     {
       name: 'ticket_comment',
       description: "Add a comment to a ticket (Markdown). It is posted under the user's board login.",

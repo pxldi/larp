@@ -4,7 +4,7 @@
 import type { TicketBoard } from './trackers-config.mts'
 
 export const TICKET_READS = ['tickets', 'ticket'] as const
-export const TICKET_WRITES = ['ticket_create', 'ticket_update', 'ticket_comment', 'ticket_attach'] as const
+export const TICKET_WRITES = ['ticket_create', 'ticket_update', 'ticket_comment', 'ticket_attach', 'ticket_checklist'] as const
 export const TICKET_TOOL_NAMES: readonly string[] = [...TICKET_READS, ...TICKET_WRITES]
 
 export const isTicketTool = (n: unknown): n is string => typeof n === 'string' && TICKET_TOOL_NAMES.includes(n)
@@ -16,6 +16,12 @@ export const COMMENT_CAP = 2_000
 /** Search results per call: the default and the most. */
 export const LIST_DEFAULT = 30
 export const LIST_MAX = 100
+
+/** ticket_checklist: item changes per call. Each is one request to the board, and the relay waits 60 s for all. */
+export const CHECKLIST_OPS = 200
+/** QUEST's limits for an item's text and a checklist's name. */
+export const ITEM_TEXT_MAX = 1000
+export const CHECKLIST_NAME_MAX = 200
 
 /** ticket_attach: files per call, and bytes per file (QUEST takes 25 MB). */
 export const ATTACH_FILES = 10

@@ -241,3 +241,157 @@ test('ticket_attach: the daemon checks the paths, the app reads the files and up
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+type View = { done: number; total: number; lists: { id: string; name: string; done: number; total: number; items: { id: string; text: string; done: boolean; position: number }[] }[] }
+const texts = (v: View, list = 0) => v.lists[list].items.map((i) => `${i.done ? 'x' : ' '} ${i.text}`)
+
+test('ticket reads the checklists with item ids, positions and done/total', async () => {
+  const { tools, stop } = await setup()
+  try {
+    const read = (await tools.call('ticket', { key: 'GARDEN-2' })).result as { checklists: View }
+    assert.equal(read.checklists.done, 2)
+    assert.equal(read.checklists.total, 7)
+    assert.deepEqual(read.checklists.lists.map((l) => [l.id, l.name, l.done, l.total]), [['1', 'Steps', 2, 5], ['2', 'Checks', 0, 2]])
+    assert.deepEqual(read.checklists.lists[0].items[2], { id: '103', text: 'Sort by sowing month', done: false, position: 2 })
+    // A card without a checklist has no field for it.
+    assert.equal('checklists' in ((await tools.call('ticket', { key: 'GARDEN-1' })).result as object), false)
+  } finally {
+    stop()
+  }
+})
+
+test('ticket_checklist: many ticks in one call, one toast, items already so are skipped', async () => {
+  const { r: reg, tools, changed, stop } = await setup()
+  try {
+    await reg.refresh('garden')
+    const before = quest.writes.length
+    const r = await tools.call('ticket_checklist', { key: 'garden-2', tick: ['sowing month', 104, '105', 'Empty the tins', 'no damp'], untick: ['Wipe the shelf'] })
+    const w = quest.writes.slice(before)
+    // "Empty the tins" was done already: four ticks and one untick reach QUEST.
+    assert.deepEqual(w.map((x) => `${x.method} ${x.path} ${JSON.stringify(x.body)}`), [
+      'PATCH /api/v1/checklist-items/103 {"done":true}',
+      'PATCH /api/v1/checklist-items/104 {"done":true}',
+      'PATCH /api/v1/checklist-items/105 {"done":true}',
+      'PATCH /api/v1/checklist-items/106 {"done":true}',
+      'PATCH /api/v1/checklist-items/102 {"done":false}'
+    ])
+    assert.ok(w.every((x) => x.auth === 'Bearer sn_personal_example'))
+    assert.deepEqual(r.wrote, { board: 'Garden Shed', key: 'GARDEN-2', what: 'changed the checklist of GARDEN-2: ticked 4, unticked 1' })
+    const v = (r.result as { checklists: View; changed: string[] }).checklists
+    assert.deepEqual([v.done, v.total], [5, 7])
+    assert.deepEqual(texts(v), ['x Empty the tins', '  Wipe the shelf', 'x Sort by sowing month', 'x Write new labels', 'x Put the tins back'])
+    assert.ok(changed.includes('garden'))
+    // The board's card shows the new count at once.
+    assert.deepEqual(reg.last('garden')!.issues.find((i) => i.key === 'GARDEN-2')!.checklist, { done: 5, total: 7 })
+
+    // Nothing left to do: no write, no toast.
+    const n = quest.writes.length
+    const again = await tools.call('ticket_checklist', { key: 'GARDEN-2', tick: ['Write new labels'] })
+    assert.equal(quest.writes.length, n)
+    assert.equal(again.wrote, undefined)
+    assert.match(String((again.result as { note: string }).note), /already so/)
+  } finally {
+    stop()
+  }
+})
+
+test('ticket_checklist: add several, rename, move and remove; make, rename and remove a checklist', async () => {
+  const { tools, stop } = await setup()
+  try {
+    const r = await tools.call('ticket_checklist', {
+      key: 'GARDEN-3',
+      add: ['Read the gauge', 'Clean the funnel', 'Note the rain'],
+      checklist: 'Weekly'
+    })
+    assert.equal(r.wrote!.what, 'changed the checklist of GARDEN-3: made the list "Weekly", added 3')
+    let v = (r.result as { checklists: View }).checklists
+    assert.deepEqual(texts(v), ['  Read the gauge', '  Clean the funnel', '  Note the rain'])
+    const [read, clean] = v.lists[0].items
+
+    const r2 = await tools.call('ticket_checklist', {
+      key: 'GARDEN-3',
+      add: ['Fetch a cloth'],
+      add_at: 0,
+      rename: [{ item: clean.id, text: 'Clean the funnel and the tube' }],
+      move: [{ item: 'Note the rain', position: 1 }],
+      remove: [read.id]
+    })
+    v = (r2.result as { checklists: View }).checklists
+    assert.deepEqual(texts(v), ['  Fetch a cloth', '  Note the rain', '  Clean the funnel and the tube'])
+    assert.deepEqual(v.lists[0].items.map((i) => i.position), [0, 1, 2])
+    assert.equal(r2.wrote!.what, 'changed the checklist of GARDEN-3: added 1, renamed 1, moved 1, removed 1')
+
+    const listId = v.lists[0].id
+    const r3 = await tools.call('ticket_checklist', { key: 'GARDEN-3', checklist: 'weekly', rename_checklist: 'Every week' })
+    assert.equal((r3.result as { checklists: View }).checklists.lists[0].name, 'Every week')
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-3', remove_checklist: true }), /remove_checklist needs checklist/)
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-3', checklist: listId, remove_checklist: true, tick: ['cloth'] }), /goes alone/)
+    const r4 = await tools.call('ticket_checklist', { key: 'GARDEN-3', checklist: listId, remove_checklist: true })
+    assert.equal(r4.wrote!.what, 'removed the checklist "Every week" from GARDEN-3')
+    assert.deepEqual((r4.result as { checklists: View }).checklists.lists, [])
+  } finally {
+    stop()
+  }
+})
+
+test('ticket_checklist checks every reference on the ticket itself before it writes', async () => {
+  const { tools, stop } = await setup()
+  try {
+    const before = quest.writes.length
+    // 108 is an item of KITE-2: QUEST ids are global, so it must not be reachable through GARDEN-2.
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-2', tick: ['Lids shut', 108] }), /No checklist item with id 108 on GARDEN-2/)
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-2', checklist: '3', rename_checklist: 'Mine' }), /GARDEN-2 has no checklist "3"\. Checklists: Steps \(id 1\), Checks \(id 2\)/)
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-2', checklist: '3', add: ['x'] }), /has no checklist "3"/)
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-2', tick: ['the'] }), /"the" matches \d items on GARDEN-2 .*use the item id/)
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-2', tick: ['Lids shut'], untick: [107] }), /both tick and untick/)
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-2', checklist: 'Checks', tick: ['Empty the tins'] }), /No checklist item "Empty the tins" on GARDEN-2 in "Checks"/)
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-2', add: [' '] }), /add 1: text missing/)
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-2', tick: Array(201).fill(101) }), /At most 200 item changes/)
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-2' }), /Nothing to change/)
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-1', tick: ['x'] }), /GARDEN-1 has no checklist; add makes one/)
+    assert.equal(quest.writes.length, before)
+
+    // A position given where an id belongs never matches an item by a digit in its text.
+    await tools.call('ticket_checklist', { key: 'GARDEN-4', add: ['Buy 5 hooks', 'Fit 2 shelves'] })
+    const n = quest.writes.length
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-4', remove: [5] }), /No checklist item with id 5 on GARDEN-4; ids come from ticket \(not positions\)/)
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-4', tick: ['2'] }), /No checklist item with id 2/)
+    assert.equal(quest.writes.length, n)
+    const byText = await tools.call('ticket_checklist', { key: 'GARDEN-4', tick: ['5 hooks'] })
+    assert.equal(byText.wrote!.what, 'changed the checklist of GARDEN-4: ticked 1')
+  } finally {
+    stop()
+  }
+})
+
+test('ticket_checklist: a board switched off is out of reach, a read-only run refuses, Jira says it has none', async () => {
+  const { tools, stop } = await setup({ open: ['garden'] })
+  const before = quest.writes.length
+  try {
+    await assert.rejects(tools.call('ticket_checklist', { key: 'KITE-2', tick: ['Count the spools'] }), (e: Error) => /No board open to sessions holds KITE-/.test(e.message) && !/Kite/.test(e.message))
+    await assert.rejects(tools.call('ticket', { key: 'KITE-2' }), /No board open to sessions holds KITE-/)
+  } finally {
+    stop()
+  }
+  const ro = await setup({ readonly: true })
+  try {
+    await assert.rejects(ro.tools.call('ticket_checklist', { key: 'GARDEN-2', tick: [101] }), /read-only/)
+  } finally {
+    ro.stop()
+  }
+  assert.equal(quest.writes.length, before)
+
+  const r = new TrackerRegistry({ cacheDir: null, events: { snapshot() {}, refreshing() {}, activity() {} } })
+  await r.add(
+    new JiraTracker({ id: 'jira', kind: 'jira', name: 'Orbit', site: jira.url, email: 'robin@example.com', board: 7, jql: 'project = ORBIT', backlogJql: null, prefixes: ['ORBIT'] }, 'jira-example-token')
+  )
+  const jt = new TicketTools({ registry: r, open: async () => new Set(['jira']) })
+  try {
+    const jw = jira.writes.length
+    await assert.rejects(jt.call('ticket_checklist', { key: 'ORBIT-1', tick: ['x'] }), /Orbit is a Jira board, and Jira has no checklists\. Sub-tasks come closest/)
+    assert.equal(jira.writes.length, jw)
+    assert.equal('checklists' in ((await jt.call('ticket', { key: 'ORBIT-1' })).result as object), false)
+  } finally {
+    r.stop()
+  }
+})

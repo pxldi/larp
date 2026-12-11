@@ -40,7 +40,15 @@ export interface Issue {
 export interface Checklist {
   id: string
   name: string
-  items: { id: string; text: string; done: boolean }[]
+  /** `position`: 0-based place in the list, as QUEST keeps it. */
+  items: { id: string; text: string; done: boolean; position: number }[]
+}
+
+/** A checklist item's change for the ticket tools; only the fields present. `position` is 0-based within its list. */
+export interface ChecklistItemPatch {
+  text?: string
+  done?: boolean
+  position?: number
 }
 
 /** A file on a ticket (capabilities.attachments). Its bytes come from `Tracker.attachment()` with the tracker's auth. */
@@ -94,6 +102,8 @@ export interface TicketDetails {
   /** `url` needs the board's login to load; the session gets the address only. */
   attachments: { name: string; type: string; size: number; url: string | null }[]
   subtasks: { key: string; summary: string; status: string }[]
+  /** Only trackers with checklists (QUEST) give them. */
+  checklists?: Checklist[]
 }
 
 /** A search of the ticket tools. `statusIds`: a column's statuses. */
@@ -273,6 +283,17 @@ export interface Tracker {
   edit?(key: string, patch: TicketPatch): Promise<Issue>
   /** Attach a file to the ticket. */
   upload?(key: string, file: Upload): Promise<Uploaded>
+  /**
+   * Checklist edits for the ticket tools (capabilities.checklists). Ids are the tracker's own and not tied to a
+   * ticket, so callers check that an id belongs to the ticket they act on before they pass it here.
+   */
+  addChecklist?(key: string, name: string): Promise<Checklist>
+  renameChecklist?(id: string, name: string): Promise<Checklist>
+  removeChecklist?(id: string): Promise<void>
+  /** Adds an item at `position` (0-based; default last); returns the whole list. */
+  addItem?(listId: string, text: string, position?: number): Promise<Checklist>
+  editItem?(itemId: string, patch: ChecklistItemPatch): Promise<Checklist>
+  removeItem?(itemId: string): Promise<Checklist>
   /** The others' pointers on the board, and mine to them (capabilities.cursors). */
   readonly cursors?: TrackerCursors
 }
