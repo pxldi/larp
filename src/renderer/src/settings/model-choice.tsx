@@ -74,7 +74,7 @@ function AskSettings({ cfg, change }: { cfg: DaemonConfig | null; change: Change
       title="Ask before starting when the task is unclear"
       text="The call that picks the tier also names what a brief leaves open (scope, target, what counts as done), up to four questions. A clear brief gets none and starts at once. The answers go into the brief as a short Clarified block."
     >
-      <Item label="New session" text="One card with the questions before the session starts; Start anyway keeps the brief as it is. Each start has its own Ask first switch.">
+      <Item label="New session" text="One card with the questions before the session starts; Start anyway keeps the brief as it is. Each start has its own Clarify first switch.">
         <Switch label="Ask in New session" on={ask.newSession} disabled={!cfg} onChange={(on) => set('newSession', on)} />
       </Item>
       <Item label="Helpers" text="The questions go back to the lead as start_helper's result; it answers them or asks you. A lead can ask for this on a single start too.">

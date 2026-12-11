@@ -1,7 +1,7 @@
 // The New session dialog: the prompt first, then one row of chips (folder, agent, account, model) that
 // keep their places, then the session's name and an optional ticket. Every part has a fixed size, so the dialog
 // does not move while choices change or data arrives; a choice that does not apply is disabled with a reason.
-// With "Ask first" on, Start reads the brief first (shared/clarify.mts): a brief that leaves questions open gets
+// With "Clarify first" on, Start reads the brief first (shared/clarify.mts): a brief that leaves questions open gets
 // them as one card in the same frame, a clear one starts at once.
 import { Hint } from '@/components/ui/tooltip'
 import { sendKey, usePref } from '@/lib/prefs'
@@ -302,6 +302,8 @@ export function NewSession({
           e.preventDefault()
           back()
         }}
+        // Three or four questions get room to show without scrolling; the form keeps its fixed height.
+        style={asking ? { height: `min(${Math.max(408, 164 + check!.questions.length * 97)}px, calc(100vh - 4rem))` } : undefined}
         className="flex h-[408px] w-[760px] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-2xl border-line-strong bg-surface p-0 shadow-[var(--shadow-lift)] sm:max-w-[min(760px,calc(100%-2rem))]"
       >
         <div className="shrink-0 px-5 pt-4 pb-3">
@@ -578,7 +580,7 @@ export function NewSession({
                   askFirst ? 'border-line-strong text-fg' : 'border-line text-fg-3 hover:text-fg-2'
                 ].join(' ')}
               >
-                <CircleHelp size={13} className={askFirst ? 'text-brand' : ''} /> Ask first
+                <CircleHelp size={13} className={askFirst ? 'text-brand' : ''} /> Clarify first
               </button>
               <button
                 onClick={() => onOpenChange(false)}
