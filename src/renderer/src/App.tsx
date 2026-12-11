@@ -90,6 +90,7 @@ import { APP_NAME } from '../../../shared/brand.mts'
 import { ProposalCards, SessionToolEffects, useProposalDraft } from './components/SessionTools'
 import { askBrief, ManagerPin, managerOf, StuckMark } from './components/ManagerPin'
 import { ManagerActionToasts } from './components/ManagerTab'
+import { TicketChangeToasts } from './components/TicketToasts'
 import { dailySeenToday } from './components/DailyPane'
 import { inboxOf } from '../../../shared/manager.mts'
 import { publishSessions } from '@/lib/helpers'
@@ -1407,6 +1408,7 @@ export function App() {
       <ImageViewer />
       <SessionToolEffects sessions={sessions} />
       <ManagerActionToasts />
+      <TicketChangeToasts />
       <DragLayer />
       <TicketGhost />
       <BoardOverlays />

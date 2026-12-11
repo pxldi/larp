@@ -422,6 +422,8 @@ export type DaemonEvent =
   | { type: 'project-change'; by: string; byName: string; text: string; undo: UndoStep[] }
   /** The manager acted by a standing rule (shared/manager.mts ManagerAction): the app toasts it with Undo. */
   | { type: 'manager-action'; action: import('./manager.mts').ManagerAction; byName: string }
+  /** A session changed a ticket through LARP's ticket tools: the app names the session in a toast. */
+  | { type: 'ticket-change'; by: string; byName: string; board: string; key: string; what: string }
 
 /** One daemon call of an undo (project-change). */
 export interface UndoStep {

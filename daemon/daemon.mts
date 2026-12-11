@@ -23,6 +23,8 @@ import { Projects } from './projects.mts'
 import { Manager } from './manager.mts'
 import { UsageBoard } from './usage.mts'
 import { parseManagerConfig, patchManagerConfig } from '../shared/manager.mts'
+import { checkFiles, TicketRelay } from './tickets.mts'
+import { isTicketTool, isTicketWrite } from '../shared/tickets.mts'
 
 export { SOCKET }
 
@@ -230,6 +232,7 @@ export async function runDaemon(): Promise<void> {
   })
   await tools.load()
   const questMcp = new QuestMcp()
+  const tickets = new TicketRelay(join(configDir(), 'trackers.json'))
 
   const body = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
     let raw = ''
@@ -368,6 +371,28 @@ export async function runDaemon(): Promise<void> {
           await questMcp.off()
           return send(res, 200, { connection: null })
         }
+      }
+      if (parts[0] === 'tickets') {
+        if (parts[1] === 'boards' && req.method === 'GET') return send(res, 200, { boards: await tickets.boards(), app: tickets.connected })
+        if (parts[1] === 'call' && req.method === 'POST') {
+          // Only sessions LARP started: the app runs the call with the user's board login and names the session.
+          const by = byCaller(req)
+          if (!by) return send(res, 403, { error: 'ticket tools are for sessions LARP started' })
+          const b = await body(req)
+          if (!isTicketTool(b.tool)) return send(res, 400, { error: 'tool: a ticket tool' })
+          if (by.manager && isTicketWrite(b.tool)) return send(res, 403, { error: 'the manager only reads the board' })
+          const args = b.args && typeof b.args === 'object' && !Array.isArray(b.args) ? (b.args as Record<string, unknown>) : {}
+          try {
+            if (b.tool === 'ticket_attach') args.files = await checkFiles(args.paths, by.worktree?.path ?? by.dir)
+            // Uploads of up to ten 25 MB files take longer than a read.
+            const r = await tickets.call({ id: by.id, name: by.key ?? by.name }, b.tool, args, b.tool === 'ticket_attach' ? 300_000 : undefined)
+            if (r.wrote) emit({ type: 'ticket-change', by: by.id, byName: by.key ?? by.name, ...r.wrote })
+            return send(res, 200, r.result)
+          } catch (e) {
+            return send(res, 400, { error: (e as Error).message })
+          }
+        }
+        return send(res, 404, { error: 'not found' })
       }
       if (parts[0] === 'projects') {
         // A change a session made (MCP, x-larp-caller): the apps say which session made it, with an undo.
@@ -629,6 +654,10 @@ export async function runDaemon(): Promise<void> {
       if (parts[0] === 'events') {
         events.add(ws)
         ws.on('close', () => events.delete(ws))
+        return
+      }
+      if (parts[0] === 'tickets' && parts[1] === 'app') {
+        tickets.attach(ws)
         return
       }
       if (parts[0] === 'sessions' && parts[2] === 'transcript') {

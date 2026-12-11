@@ -11,11 +11,13 @@ import { basename, join, resolve } from 'node:path'
 import type { Activity, Boot, Issue, JiraAddRequest, QuestAddRequest, Snapshot, Tracker, TrackerList } from '../../../shared/board'
 import { isTicketKey, issueUrl, keyInHref } from '../../../shared/keys.mts'
 import type { Session, StartRequest } from '../../../shared/protocol'
-import { api } from '../daemon-client'
+import { api, socket } from '../daemon-client'
 import { pickerStart, recentRepos } from '../repos.mts'
 import { DEMO } from '../jira/demo'
 import { startExtensions, stopExtensions } from '../extensions'
-import { addJira, addQuest, jiraProbe, loadSetup, removeTracker, questLogin, type Setup } from './config'
+import { addJira, addQuest, jiraProbe, loadSetup, removeTracker, questLogin, sessionsOff, setSessions, type Setup } from './config'
+import { TicketTools } from './tickets.mts'
+import type { TicketAnswerMsg, TicketCallMsg } from '../../../shared/tickets.mts'
 import { openBrowser } from '../browser'
 import { probe } from '../quest/tracker.mts'
 import { TrackerRegistry } from './registry.mts'
@@ -203,6 +205,47 @@ export async function startTicketSession(req: StartRequest): Promise<Session> {
   return s
 }
 
+/**
+ * Run the sessions' ticket tools (daemon/tickets.mts relays them): the app holds the board logins, so the calls come
+ * here over a socket of the daemon's and only their answers go back. Reconnects while the app runs.
+ */
+function serveTickets(r: TrackerRegistry): void {
+  const tools = new TicketTools({
+    registry: r,
+    open: async () => {
+      const off = await sessionsOff()
+      return new Set(off.all ? [] : r.ids().filter((id) => !off.ids.has(id)))
+    },
+    readonly: READONLY,
+    changed: (id) => void feedManager(id, r.last(id))
+  })
+  let wait = 1000
+  const connect = (): void => {
+    const ws = socket('/tickets/app')
+    ws.on('open', () => (wait = 1000))
+    ws.on('message', async (raw) => {
+      let m: TicketCallMsg
+      try {
+        m = JSON.parse(String(raw)) as TicketCallMsg
+      } catch {
+        return
+      }
+      let answer: TicketAnswerMsg
+      try {
+        const a = await tools.call(m.tool, m.args ?? {})
+        answer = { id: m.id, ok: true, result: a.result, ...(a.wrote ? { wrote: a.wrote } : {}) }
+        if (a.wrote) console.log(`board: ${m.by.name} ${a.wrote.what} (${a.wrote.board})`)
+      } catch (e) {
+        answer = { id: m.id, ok: false, error: (e as Error).message }
+      }
+      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(answer))
+    })
+    ws.on('close', () => setTimeout(connect, (wait = Math.min(wait * 2, 15_000))))
+    ws.on('error', () => ws.close())
+  }
+  connect()
+}
+
 export function stopBoard(): void {
   stopExtensions()
   registry?.stop()
@@ -255,7 +298,20 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
     if (f) cursorsOf(id)?.send(f)
   })
 
-  ipcMain.handle('board:trackers', (): TrackerList => ({ trackers: r.info(), error: setup.error }))
+  /** The trackers for the window, each with its "Sessions may use this board" switch. */
+  const list = async (): Promise<TrackerList> => {
+    const off = await sessionsOff()
+    return { trackers: r.info().map((t) => ({ ...t, sessions: !off.all && !off.ids.has(t.id) })), error: setup.error }
+  }
+  ipcMain.handle('board:trackers', list)
+  ipcMain.handle('board:sessions', async (_e, id: string, on: boolean): Promise<TrackerList> => {
+    if (!r.ids().includes(String(id))) throw new Error(`Unknown tracker "${id}"`)
+    await setSessions(String(id), on === true)
+    const l = await list()
+    send('board:trackers', l)
+    return l
+  })
+  serveTickets(r)
   ipcMain.handle('board:boot', async (_e, id: string): Promise<Boot> => {
     // A tracker that cannot run (no token …) says so right away instead of with the first fetch.
     let error: string | null = null
@@ -387,11 +443,11 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
     await r.add(t)
     relayCursors(t)
     setup.error = null
-    const list: TrackerList = { trackers: r.info(), error: null }
-    send('board:trackers', list)
+    const l = await list()
+    send('board:trackers', l)
     r.refresh(t.id).catch(() => {})
     onTickets()
-    return list
+    return l
   }
   ipcMain.handle('board:quest-add', async (_e, req: QuestAddRequest) => added(await addQuest(req)))
   let login: AbortController | null = null
@@ -412,10 +468,10 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
     await removeTracker(String(id))
     if (r.ids().includes(String(id))) r.get(String(id)).cursors?.show(false)
     r.remove(String(id))
-    const list: TrackerList = { trackers: r.info(), error: setup.error }
-    send('board:trackers', list)
+    const l = await list()
+    send('board:trackers', l)
     onTickets()
-    return list
+    return l
   })
 
   ipcMain.handle('jira:confluence', async (_e, id: string, url: string) => {
