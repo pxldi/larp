@@ -2,7 +2,7 @@
 // chat, never a prompt of mine, and the turn it lands in goes on.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseLines } from '../daemon/transcript.mts'
+import { parseLines, projectDirName, transcriptPath } from '../daemon/transcript.mts'
 import { chatRows, endedTurn } from '../shared/chat.mts'
 import type { TranscriptItem } from '../shared/protocol.ts'
 
@@ -87,4 +87,10 @@ test('without a summary (agy) /compact still leaves its note', () => {
     { k: 'user', id: 'u3', at, text: '/compact' }
   ])
   assert.deepEqual(rows.at(-1), { k: 'note', id: 'u3', text: 'Conversation compacted' })
+})
+
+test('transcriptPath: Claude Code turns every character but letters and digits into a dash', () => {
+  assert.equal(projectDirName('/home/demo/projects/homeplant_watering'), '-home-demo-projects-homeplant-watering')
+  assert.equal(projectDirName('/home/demo/.config/app v2'), '-home-demo--config-app-v2')
+  assert.ok(transcriptPath('/home/demo/a_b', 'x', '/cfg').endsWith('/cfg/projects/-home-demo-a-b/x.jsonl'))
 })
