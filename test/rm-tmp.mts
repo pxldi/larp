@@ -1,15 +1,12 @@
 import { rmSync } from 'node:fs'
 
 /** Removes a test's temp folder. Windows will not remove a folder while a session's process still runs in it, and
- * a ConPTY process ends a moment after its kill: try again for two seconds there, then leave it to the runner.
- * rmSync's own maxRetries retries every subfolder again at each level; with it, three test files never ended on CI. */
+ * a ConPTY process ends a moment after its kill. Retrying there made three daemon test files hang on CI and three
+ * crash, so Windows tries once and leaves the rest in the temp folder (on CI, the runner deletes it). */
 export function rmTmp(dir: string): void {
-  if (process.platform !== 'win32') return rmSync(dir, { recursive: true, force: true })
-  for (let i = 0; i < 20; i++) {
-    try {
-      return rmSync(dir, { recursive: true, force: true })
-    } catch {
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
-    }
+  try {
+    rmSync(dir, { recursive: true, force: true })
+  } catch (e) {
+    if (process.platform !== 'win32') throw e
   }
 }
