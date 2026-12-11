@@ -19,7 +19,7 @@ import { notesLine } from '../shared/clarify.mts'
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
 import { mayTitle, type NameFrom, nameFrom, wantsTitle } from '../shared/auto-title.mts'
 import { Background } from '../shared/background.mts'
-import { agentsIn, helpersOwed } from '../shared/held.mts'
+import { agentsIn, helpersNeedingYou, helpersOwed } from '../shared/held.mts'
 import { turnOrigin } from '../shared/turn-origin.mts'
 import { NO_RECENT, PERMISSION_TABS, RECENT_TAB, TurnBlocks } from '../shared/blocked.mts'
 import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
@@ -446,6 +446,7 @@ export class Sessions {
     if (st === 'waiting') {
       if (s.parent) void this.noteLead(s, was === 'working')
       void this.refreshGit(s)
+      this.gatesToUser(s)
     }
     // A lead back at its prompt takes the notes that waited for it.
     this.flushNotes(s.id)
@@ -513,6 +514,22 @@ export class Sessions {
     this.rehold(lead.id)
   }
 
+  /**
+   * The lead ended its turn with a helper's gate still shut after it got the question: from now on the go is the
+   * user's, and the helper rings "needs you" for it (shared/held.mts). A question whose note has not reached the
+   * lead yet waits for the lead's next turn.
+   */
+  private gatesToUser(lead: Session): void {
+    const queued = this.notes.get(lead.id)
+    const typed = this.typed.get(lead.id)
+    for (const c of this.all) {
+      if (c.parent !== lead.id || !c.asking?.gate || c.asking.answer != null || c.asking.leadDone) continue
+      if (this.owing.has(c.id) || queued?.has(`${c.id}:ask`) || typed?.has(c.id)) continue
+      c.asking.leadDone = true
+      this.changed(c)
+    }
+  }
+
   /** Notes about a helper that are old news (it works again): its report, its wait for the user. */
   private dropNotes(leadId: string, helperId: string): void {
     const q = this.notes.get(leadId)
@@ -555,6 +572,9 @@ export class Sessions {
       if (this.typed.get(leadId) !== typed) return
       this.typed.delete(leadId)
       this.rehold(leadId)
+      // The lead never started on what was typed in: a gate in it is the user's to open.
+      const l = this.find(leadId)
+      if (l?.status === 'waiting') this.gatesToUser(l)
     }, this.opts.owedMs ?? OWED_MS)
     this.timers.add(t)
     this.say(lead, text)
@@ -757,7 +777,8 @@ export class Sessions {
     for (const id of this.owing) if (this.find(id)?.parent === s.id) owed.add(id)
     const helpers = helpersOwed(s.id, this.all, owed)
     const agents = this.live.get(s.id)?.agents() ?? 0
-    return helpers || agents ? { helpers, agents } : null
+    const needs = helpersNeedingYou(s.id, this.all).map((c) => c.key ?? c.name)
+    return helpers || agents ? { helpers, agents, ...(needs.length ? { needs } : {}) } : null
   }
 
   /** Send the session again when what it waits for changed. */
@@ -1222,8 +1243,15 @@ export class Sessions {
     void (g ? this.standing(s, g).catch(() => null) : Promise.resolve(null)).then((standing) => {
       this.owing.delete(s.id)
       // Answered or withdrawn while the config was read: no note.
-      if (s.asking === asking) this.queueNote(s, askNote(s, q, g, standing), 'ask')
-      else this.rehold(s.parent!)
+      if (s.asking === asking) {
+        this.queueNote(s, askNote(s, q, g, standing), 'ask')
+        // A lead that is stopped or archived cannot take the question: a gate's go is the user's at once.
+        const lead = this.find(s.parent!)
+        if (g && (!lead?.running || lead.archived) && !asking.leadDone) {
+          asking.leadDone = true
+          this.changed(s)
+        }
+      } else this.rehold(s.parent!)
     })
     return id
   }
