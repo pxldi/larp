@@ -16,7 +16,9 @@ import { search } from './search.mts'
 import { follow } from './transcript.mts'
 import { QuestMcp } from './quest-mcp.mts'
 import { APP_ID } from '../shared/brand.mts'
-import { AUTO } from '../shared/projects.mts'
+import { SessionTools } from './session-tools.mts'
+import { isSessionTool } from '../shared/session-tools.mts'
+import { AUTO, findProject } from '../shared/projects.mts'
 import { Projects } from './projects.mts'
 
 export { SOCKET }
@@ -63,6 +65,8 @@ interface Config {
   autoTitles?: boolean
   /** Dictation in the chat view through Claude Code's voice mode (default false). */
   voice?: boolean
+  /** Session tools turned off for every session (shared/session-tools.mts SESSION_TOOL_NAMES). */
+  toolsOff?: string[]
 }
 
 const CONFIG = join(configDir(), 'config.json')
@@ -106,8 +110,11 @@ const configView = async (c: Config): Promise<DaemonConfig> => ({
   accounts: await accounts(),
   ...parseOrchestratorConfig(c as Record<string, unknown>),
   autoTitles: c.autoTitles !== false,
-  voice: c.voice === true
+  voice: c.voice === true,
+  toolsOff: toolsOffOf(c)
 })
+
+const toolsOffOf = (c: Config): string[] => (Array.isArray(c.toolsOff) ? c.toolsOff.filter(isSessionTool) : [])
 
 const taskListOn = (c: Config): boolean => c.taskList !== false
 
@@ -152,9 +159,11 @@ export async function runDaemon(): Promise<void> {
   renameOnStart()
   const cfg = await config()
   const events = new Set<WebSocket>()
+  let tools: SessionTools | null = null
   const emit = (e: DaemonEvent): void => {
     const msg = JSON.stringify(e)
     for (const ws of events) ws.send(msg)
+    tools?.observe(e)
   }
   const sessions = new Sessions(
     {
@@ -191,6 +200,12 @@ export async function runDaemon(): Promise<void> {
     return typeof h === 'string' && h ? sessions.find(h) : undefined
   }
   const told = (by: Session, text: string, undo: UndoStep[]): void => emit({ type: 'project-change', by: by.id, byName: by.key ?? by.name, text, undo })
+  tools = new SessionTools(sessions, emit, {
+    listeners: () => events.size,
+    off: async () => toolsOffOf(await config()),
+    project: (ref) => findProject(projects.all(), ref).id
+  })
+  await tools.load()
   const questMcp = new QuestMcp()
 
   const body = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
@@ -258,6 +273,10 @@ export async function runDaemon(): Promise<void> {
           if ('voice' in b) {
             if (typeof b.voice !== 'boolean') return send(res, 400, { error: 'voice: true or false' })
             next.voice = b.voice
+          }
+          if ('toolsOff' in b) {
+            if (!Array.isArray(b.toolsOff) || !b.toolsOff.every(isSessionTool)) return send(res, 400, { error: 'toolsOff: names of session tools' })
+            next.toolsOff = b.toolsOff
           }
           if ('approve' in b) {
             // Gate name -> "ci-green" | "always"; null removes that gate's approval.
@@ -445,6 +464,9 @@ export async function runDaemon(): Promise<void> {
         fromApp || (!!caller && s.parent === caller.id && (!orchestrator || kindOf(caller) === 'orchestrator'))
       const refuse = (): void => send(res, 403, { error: `${s.key ?? s.name} is not one of this session's helpers` })
       try {
+        // The session tools: the session on itself, the app's cancel and dismiss (daemon/session-tools.mts).
+        const t = await tools!.http(s, parts.slice(2), req.method ?? '', () => body(req), { app: fromApp, caller })
+        if (t) return send(res, t.code, t.data)
         if (parts[2] === 'ask' && parts.length === 3 && req.method === 'POST') {
           if (!caller || caller.id !== s.id) return send(res, 403, { error: 'only the helper itself can ask its lead' })
           const b = await body(req)
@@ -610,6 +632,7 @@ export async function runDaemon(): Promise<void> {
   server.listen(SOCKET, () => void chmod(SOCKET, 0o600))
   console.log(`larp: listening on ${SOCKET}`)
   const stop = (): void => {
+    tools?.close()
     try {
       projects.close()
     } catch (e) {

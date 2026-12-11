@@ -3,11 +3,13 @@ import type { AccountUsage } from './accounts.mts'
 import type { Folder, NoFolder } from './setup.ts'
 import type { AccountChoice, AgentInfo, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
 import type { Project, ProjectColor, ProjectPatch } from './projects.mts'
+import type { Result } from './session-tools.mts'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 
 export type { AccountUsage } from './accounts.mts'
 
+export type SessionToolEventOf = Extract<DaemonEvent, { type: 'session-tool' }>
 export type ProjectChange = Extract<DaemonEvent, { type: 'project-change' }>
 
 export interface Boot {
@@ -157,6 +159,12 @@ export interface AgentApi {
   onData(cb: (id: string, data: string) => void): () => void
   onDetached(cb: (id: string, reason: string) => void): () => void
   onSession(cb: (s: Session) => void): () => void
+  /** What a session's tool did that is not kept on the session (open_view, notify; shared/session-tools.mts). */
+  onSessionTool(cb: (e: SessionToolEventOf) => void): () => void
+  /** A session's results, each with whether its file is gone. */
+  toolResults(id: string): Promise<(Result & { gone: boolean })[]>
+  /** The user dismisses a result or proposal, or cancels a wake. */
+  toolDrop(id: string, what: 'results' | 'wakes' | 'proposals', item: string): Promise<Session>
   onRemoved(cb: (id: string) => void): () => void
   onDaemon(cb: (online: boolean) => void): () => void
   onFocus(cb: (id: string) => void): () => void

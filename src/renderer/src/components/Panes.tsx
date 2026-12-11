@@ -35,6 +35,7 @@ import type {
   TranscriptItem,
 } from "../../../../shared/protocol";
 import { ChatView } from "./ChatView";
+import { SessionBar } from "./SessionTools";
 import { CrewView } from "./CrewView";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
 import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
@@ -1433,6 +1434,7 @@ function ChatPane({
         void addFiles([...e.dataTransfer.files]);
       }}
     >
+      <SessionBar s={s} />
       <div className="relative min-h-0 flex-1">
         <ChatView
           id={s.id}

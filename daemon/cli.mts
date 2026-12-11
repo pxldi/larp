@@ -202,7 +202,7 @@ async function main(): Promise<void> {
           console.log(`${DOT[e.session.status]} ${e.session.key ?? e.session.name}  ${e.session.running ? LABEL[e.session.status] : 'stopped'}`)
         else if (e.type === 'removed') console.log(`removed ${e.id}`)
         else if (e.type === 'projects') console.log(`projects: ${e.projects.map((p) => p.name).join(', ') || 'none'}`)
-        else console.log(`${e.byName} ${e.text}`)
+        else if (e.type === 'project-change') console.log(`${e.byName} ${e.text}`)
       })
       return
     }

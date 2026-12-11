@@ -89,6 +89,7 @@ import { addTicketContext } from '@/lib/ticketctx'
 import { base, COLOR, type Group, groupOf, labelOf } from '@/lib/session'
 import { drop as dropTerm, retheme } from '@/lib/terms'
 import { APP_NAME } from '../../../shared/brand.mts'
+import { ProposalCards, progressText, SessionToolEffects, useProposalDraft, WakeMark } from './components/SessionTools'
 
 const resolveDark = (m: ThemeMode): boolean =>
   m === 'dark' || (m === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
@@ -223,10 +224,11 @@ const SessionRow = memo(
                 {orchestrator && <Network size={12} className="-mx-0.5 shrink-0 text-fg-3" aria-label="Orchestrator" />}
                 <span className="min-w-0 flex-1 truncate text-[12.5px]">
                   <span className="font-medium">{s.key ?? s.name}</span>
-                  {s.key && name && <span className="text-fg-2"> {name}</span>}
+                  {progressText(s) ? <span data-row-progress className="text-fg-3"> {progressText(s)}</span> : s.key && name && <span className="text-fg-2"> {name}</span>}
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5">
                   {s.queued && <span className="text-[10.5px] text-fg-3">queued</span>}
+                  <WakeMark wakes={s.wakes} />
                   {showPr && s.pr && <PrIcon pr={s.pr} />}
                   <AnimatePresence initial={false}>
                     {(s.agents ?? 0) > 0 && (
@@ -303,6 +305,7 @@ export function App() {
   const [creating, setCreating] = useState(false)
   /** The ticket the New session dialog opened for (its session button); null for a plain new session. */
   const [startFor, setStartFor] = useState<{ key: string; epic: string | null } | null>(null)
+  const proposal = useProposalDraft(() => setCreating(true))
   /** The project whose "+" opened the New session dialog. */
   const [startIn, setStartIn] = useState<Project | null>(null)
   const [palette, setPalette] = useState(false)
@@ -1028,7 +1031,7 @@ export function App() {
     sessionMenu,
     paneOf: (id) => L.paneOf(layoutRef.current, id)?.id ?? null
   })
-  const row = (s: Session, depth: number, helpers: Session[] = [], open = true): React.ReactNode => (
+  const row = (s: Session, depth: number, helpers: Session[] = [], open = true): React.ReactNode => [
     <SessionRow
       key={s.id}
       s={s}
@@ -1044,8 +1047,10 @@ export function App() {
       dimStopped={!!dimStopped}
       fns={rowFns}
       order={order}
-    />
-  )
+    />,
+    // A session's proposed sessions (propose_session), under its row.
+    !rail && !!s.proposals?.length && <ProposalCards key={`proposals:${s.id}`} s={s} />
+  ]
 
   const rowOf = ({ s, depth, helpers, open }: { s: Session; depth: number; helpers: Session[]; open: boolean }): Row => ({
     s,
@@ -1057,7 +1062,7 @@ export function App() {
     inPane: shown.has(s.id)
   })
   const sectionFns = useLatest<SectionFns>({
-    render: (r, sectionOrder) => (
+    render: (r, sectionOrder) => [
       <SessionRow
         key={r.s.id}
         s={r.s}
@@ -1073,8 +1078,9 @@ export function App() {
         dimStopped={!!dimStopped}
         fns={rowFns}
         order={sectionOrder}
-      />
-    ),
+      />,
+      !rail && !!r.s.proposals?.length && <ProposalCards key={`proposals:${r.s.id}`} s={r.s} />
+    ],
     newIn: (p) => {
       setStartIn(p)
       setCreating(true)
@@ -1346,10 +1352,12 @@ export function App() {
           if (!o) {
             setStartFor(null)
             setStartIn(null)
+            proposal.clear()
           }
         }}
         ticket={startFor}
-        folder={startIn?.folders[0] ?? null}
+        folder={proposal.draft?.dir ?? startIn?.folders[0] ?? null}
+        draft={proposal.draft}
         ticketTitle={(k) => tickets.tickets[k]?.summary ?? null}
         prefix={projectPrefix(tickets.tickets)}
         onStart={async (req) => {
@@ -1362,6 +1370,9 @@ export function App() {
             setStartIn(null)
             // From a project's "+": the session stays in that project, also when its folder puts it in another.
             if (startIn && ownProject(s, projects) !== startIn.id) setSessionProject(s.id, startIn.id)
+            // From a session's proposal: the proposal goes, and a project it named gets the session.
+            const proposed = proposal.started()
+            if (proposed && proposed !== ownProject(s, projects)) setSessionProject(s.id, proposed)
             // From a ticket's button the session starts in the background: it shows in the sidebar and on the
             // ticket, and the board or ticket stays in front.
             if (!startFor) show(s.id)
@@ -1374,6 +1385,7 @@ export function App() {
       />
 
       <ImageViewer />
+      <SessionToolEffects sessions={sessions} />
       <DragLayer />
       <TicketGhost />
       <BoardOverlays />

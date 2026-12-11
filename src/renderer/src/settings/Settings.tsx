@@ -23,6 +23,7 @@ import { openSetup } from '../setup/store'
 import { closeSettings, type SectionId, useSettingsOpen } from './store'
 import { Board, General, Notifications, Sessions, type SettingsProps, Sidebar } from './look'
 import { Group, Item, Switch } from './ui'
+import { SessionToolSettings } from './session-tools'
 import { Shortcuts } from './keys'
 import { ForgeSettings } from './forge'
 import { WebApps } from './webapps'
@@ -312,6 +313,7 @@ function Agents() {
           <Switch label="Voice dictation" on={cfg?.voice === true} disabled={!cfg} onChange={(voice) => change({ voice })} />
         </Item>
       </Group>
+      <SessionToolSettings cfg={cfg} change={change} />
       {agyFound && (
         <Group title="New Antigravity sessions">
           <Item label="Model" text="Antigravity runs on its own login. Its models carry the effort in their name.">

@@ -20,6 +20,7 @@ import { checkTarget } from './panel.mts'
 import { APP_ID } from '../shared/brand.mts'
 import { appEnv } from '../shared/env.mts'
 import { socketPath } from '../shared/paths.mts'
+import { isSessionTool, SESSION_TOOL_NAMES, SESSION_TOOLS, sessionToolCall, sessionToolsOff } from './mcp-session-tools.mts'
 import { AUTO, COLORS, findProject, membership, moveTarget, normFolder, type Project } from '../shared/projects.mts'
 import { statSync } from 'node:fs'
 
@@ -368,11 +369,16 @@ const TOOLS_FOR: Record<Kind, string[]> = {
   helper: ['sessions', 'read_session', 'ask_lead', 'archive_self', 'rename_session', PANEL_TOOL, 'projects']
 }
 
-/** The tool names a session gets: an orchestrator with subagents only has no start_helper. */
-const namesFor = (kind: Kind, delegation?: Delegation): string[] => [
+/**
+ * The tool names a session gets: an orchestrator with subagents only has no start_helper. `off`: session tools the
+ * user turned off (Settings → Agents); they are not listed at all.
+ */
+const namesFor = (kind: Kind, delegation?: Delegation, off: readonly string[] = []): string[] => [
   ...TOOLS_FOR[kind].filter((n) => !(n === 'start_helper' && kind === 'orchestrator' && delegation === 'subagents-only')),
   // Every session may read and answer its own code reviews.
-  ...REVIEW_TOOL_NAMES
+  ...REVIEW_TOOL_NAMES,
+  // And change what LARP shows about itself (daemon/session-tools.mts).
+  ...SESSION_TOOL_NAMES.filter((n) => !off.includes(n))
 ]
 
 async function mine(): Promise<{ kind: Kind; delegation?: Delegation }> {
@@ -381,8 +387,8 @@ async function mine(): Promise<{ kind: Kind; delegation?: Delegation }> {
   return me ? { kind: kindOf(me), delegation: me.delegation } : { kind: 'plain' }
 }
 
-export function toolsFor(kind: Kind, delegation?: Delegation): Tool[] {
-  return namesFor(kind, delegation).map((n) => (n === 'start_helper' && kind === 'orchestrator' ? START_ORCHESTRATED : [...TOOLS, ...PROJECT_TOOLS, ...REVIEW_TOOLS].find((t) => t.name === n)!))
+export function toolsFor(kind: Kind, delegation?: Delegation, off: readonly string[] = []): Tool[] {
+  return namesFor(kind, delegation, off).map((n) => (n === 'start_helper' && kind === 'orchestrator' ? START_ORCHESTRATED : [...TOOLS, ...PROJECT_TOOLS, ...REVIEW_TOOLS, ...SESSION_TOOLS].find((t) => t.name === n)!))
 }
 
 /** The start of a transcript's last items, capped in total so one read cannot flood the lead. */
@@ -402,6 +408,7 @@ export function capItems(items: Record<string, unknown>[], cap: number): Record<
 }
 
 async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unknown> {
+  if (isSessionTool(name)) return sessionToolCall(api, ME, name, a)
   // The kind is checked on every call: tools/list may be older than a change.
   const { kind, delegation } = await mine()
   if (name === 'start_helper' && kind === 'orchestrator' && delegation === 'subagents-only')
@@ -735,7 +742,7 @@ export function runMcp(): void {
         // QUEST's tools when the user connected it for sessions (Setup in the app).
         const extra = await api<{ tools: unknown[] }>('GET', '/quest-mcp/tools').then((r) => r.tools, () => [])
         const m = await mine()
-        return reply({ tools: [...toolsFor(m.kind, m.delegation), ...extra] })
+        return reply({ tools: [...toolsFor(m.kind, m.delegation, await sessionToolsOff(api)), ...extra] })
       }
       if (m.method === 'tools/call') {
         const name = String(m.params?.name ?? '')
