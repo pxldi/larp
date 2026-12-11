@@ -1077,7 +1077,18 @@ function ChatPane({
   // card shows it: Claude Code's own cursor stays where it is until a pick. A new prompt starts without one.
   const [hi, setHi] = useState<number | null>(null);
   const askKey = promptKey(ask);
-  useEffect(() => setHi(null), [askKey]);
+  // The row just picked, by click or key, shows as picked while the card leaves; if Claude Code did not take
+  // the key and the prompt stays, it lets go after a moment.
+  const [picked, setPicked] = useState<number | null>(null);
+  useEffect(() => {
+    setHi(null);
+    setPicked(null);
+  }, [askKey]);
+  useEffect(() => {
+    if (picked == null) return;
+    const t = setTimeout(() => setPicked(null), 1500);
+    return () => clearTimeout(t);
+  }, [picked]);
   // "Type your own answer" without text: the composer lights up for a moment, where the answer goes.
   const [cue, setCue] = useState(0);
   useEffect(() => {
@@ -1121,6 +1132,8 @@ function ChatPane({
     // A tick in a multi-select keeps the highlight where it is, for the next tick; any other pick lets it go, so a
     // second Enter cannot answer the prompt that comes next.
     if (!ask.multi || c.submit || c.other) setHi(null);
+    // A tick and "type your own" without text keep the card: nothing to show as picked.
+    if (!(ask.multi && !c.submit && !c.other) && !(c.other && !text.trim())) setPicked(c.i);
     if (c.other) {
       const t = text.trim();
       if (!t) {
@@ -1313,6 +1326,7 @@ function ChatPane({
                 typed={text}
                 hi={ask ? hi : null}
                 setHi={setHi}
+                picked={picked}
               />
             )}
           </Reveal>

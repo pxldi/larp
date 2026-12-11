@@ -1,14 +1,12 @@
 import { Check, Copy, CornerDownLeft, FilePen, FolderLock, ListChecks, MessageCircleQuestion, PencilLine, ShieldQuestion, SquareTerminal, Timer, X } from 'lucide-react'
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useRef, useState } from 'react'
 import { type Choice, deadline, type Prompt } from '../../../../shared/screen.mts'
 import type { PendingCall } from '../../../../shared/pending.mts'
-import { bodyLines, cardKey, headOf, hintOf, type Kind, type Look, lookOf, promptKey, promptKind, rowsOf } from '@/lib/promptcard.mts'
+import { bodyLines, cardKey, headOf, hintOf, type Kind, type Look, lookOf, promptKind, rowsOf } from '@/lib/promptcard.mts'
 import { Countdown } from './Countdown'
 
 /** A command's first lines before "Show all". */
 const COMMAND_LINES = 8
-/** How long a picked row shows as picked if the prompt does not go (Claude Code did not take the key). */
-const PICKED_MS = 1500
 
 const TONE: Record<Kind, { border: string; tile: string }> = {
   question: { border: 'border-brand/35', tile: 'bg-brand-soft text-brand' },
@@ -65,7 +63,8 @@ export function PromptCard({
   onCancel,
   typed,
   hi,
-  setHi
+  setHi,
+  picked
 }: {
   /** The session, for the rows' ids (the composer points at the highlighted one). */
   sid: string
@@ -83,6 +82,8 @@ export function PromptCard({
   /** The highlighted row (a choice's index), moved by the arrows in the composer or by the focus here. */
   hi: number | null
   setHi: (i: number | null) => void
+  /** The row just picked, by click or key: it shows as picked while the card leaves. */
+  picked: number | null
 }) {
   const kind = promptKind(p)
   const tone = TONE[kind]
@@ -100,22 +101,7 @@ export function PromptCard({
   blocks.current = deadline(p, blocks.current)
   const box = useRef<HTMLDivElement>(null)
   const [copied, setCopied] = useState(false)
-  // The row I picked shows as picked while the card leaves.
-  const [picked, setPicked] = useState<number | null>(null)
-  const sig = promptKey(p)
-  useEffect(() => setPicked(null), [sig])
-  useEffect(() => {
-    if (picked == null) return
-    const t = setTimeout(() => setPicked(null), PICKED_MS)
-    return () => clearTimeout(t)
-  }, [picked])
-
-  const pick = (c: Choice): void => {
-    // A tick in a multi-select and "type your own" without text keep the card: nothing to show as picked.
-    const stays = (p.multi && !c.submit && !c.other) || (c.other && !answer)
-    if (!stays) setPicked(c.i)
-    onPick(c)
-  }
+  const pick = (c: Choice): void => onPick(c)
   const focusRow = (i: number): void => box.current?.querySelector<HTMLElement>(`[data-choice="${i}"]`)?.focus()
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-choice]')
