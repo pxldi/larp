@@ -181,7 +181,8 @@ test('Pause stops every Auto action and survives a restart; Observe allows no ca
   await until('badge paused', () => mgr.auto?.paused === true)
   await assert.rejects(act({ action: 'nudge', session: one.id, text: 'Go on', why: 'x' }), /Auto is paused/)
   await until('saved', () => read(join(mdir, 'auto.json')).includes('"paused": true'))
-  assert.match(read(join(mdir, 'state.sent.md')), /paused by the user/)
+  // The daemon writes it after the change, without waiting: a read right away can come before it (or mid-write).
+  await until('state sent', () => /paused by the user/.test(read(join(mdir, 'state.sent.md'))))
   // A new daemon reads it back.
   const m2 = new Manager(a, { config: async () => cfg, dir: mdir })
   await m2.auto.load()
@@ -208,12 +209,14 @@ test('every proposal stays a card at the Auto level: nothing happens before the 
     soul: { text: 'I like short answers.', why: 'said so twice' },
     automode: { session: one.id }
   }
-  for (const action of PROPOSAL_ACTIONS) {
+  // A grouping only sorts the sidebar: Auto applies it with an Undo (test/groups-manager.test.mts).
+  const cards = PROPOSAL_ACTIONS.filter((a) => a !== 'group')
+  for (const action of cards) {
     assert.ok(args[action], `a test case for ${action}`)
     await m.propose(mgr, { action, title: `A ${action}`, ...args[action] })
   }
   await sleep(300)
-  assert.equal(mgr.proposals!.length, PROPOSAL_ACTIONS.length)
+  assert.equal(mgr.proposals!.length, cards.length)
   assert.deepEqual({ one: typed(one.id), two: typed(two.id) }, before)
   assert.ok(!two.archived)
   a.update(mgr, { proposals: [] })
@@ -321,7 +324,7 @@ test("the manager's own turns past the budget: back to Suggest for today, said o
   assert.match(fb[0].what, /back to Suggest for today/)
   assert.equal(await m.auto.checkBudget(mgr), false, 'said once')
   await assert.rejects(act({ action: 'nudge', session: two.id, text: 'Go on', why: 'x' }), /back to Suggest for today/)
-  assert.match(read(join(mdir, 'state.sent.md')), /back to Suggest for today/)
+  await until('state sent', () => /back to Suggest for today/.test(read(join(mdir, 'state.sent.md'))))
 })
 
 test('Done on its own: the Auto actions of a day, refusals left out', () => {

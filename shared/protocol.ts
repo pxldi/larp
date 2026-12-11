@@ -115,6 +115,8 @@ export interface Session {
   } | null
   /** Put away: not in the main list (stopped when archived). */
   archived?: boolean
+  /** When it was archived; cleared when it is unarchived. A topic group shows it as done for a while (shared/groups.mts). */
+  archivedAt?: string | null
   /** The session asked to be archived (archive_self): LARP archives it once this turn ends (shared/self-archive.mts). */
   archiveAfterTurn?: PendingArchive | null
   /** When the session was archived at its own request; cleared when it is unarchived. */
@@ -434,7 +436,7 @@ export type DaemonEvent =
 
 /** One daemon call of an undo (project-change). */
 export interface UndoStep {
-  method: 'POST' | 'PATCH' | 'DELETE'
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   path: string
   body?: Record<string, unknown>
 }
