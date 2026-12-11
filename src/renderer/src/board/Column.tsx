@@ -13,9 +13,10 @@ import { SortableCard } from './Card'
 import { StatusIcon, type StatusLook, statusLook } from './icons'
 import { type DragState, type Fold, type Live, useLive } from './store'
 
-/** A column's width, open or folded into a strip; it slides between the two (Column). */
-const OPEN = { flexGrow: 1, minWidth: 164, maxWidth: 380 }
-const STRIP = { flexGrow: 0, minWidth: 40, maxWidth: 40 }
+/** A column's width, open or folded into a strip; it slides between the two (Column). With units: motion writes a
+ *  bare number for min-width as it is, and the browser drops it. */
+const OPEN = { flexGrow: 1, minWidth: '164px', maxWidth: '380px' }
+const STRIP = { flexGrow: 0, minWidth: '40px', maxWidth: '40px' }
 
 /**
  * A card coming or going (a refresh, another user, a move from the menu); `custom` is whether it does so at once:
