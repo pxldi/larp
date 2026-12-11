@@ -6,6 +6,8 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { ForgeInbox, ForgeItem } from '../../../../shared/forge.mts'
 import type { Session } from '../../../../shared/protocol'
 import { useShown } from '@/lib/shown'
+import { useReducedMotionConfig } from 'motion/react'
+import { Grow, useArrival } from './Expand'
 
 const EVERY_MS = 3 * 60_000
 
@@ -53,6 +55,10 @@ export function ForgePage({ sessions, onOpen }: { sessions: Record<string, Sessi
     }
   }, [visible, shown, n])
   const now = Date.now()
+  // The app's motion choice and the desktop's, as motion reads them; `motion-safe:` saw the desktop's only.
+  const still = !!useReducedMotionConfig()
+  // Fades in once, when the first answer comes; the answers every few minutes after it change rows in place.
+  const arrival = useArrival(!!inbox)
   // GitHub's PR of a session is in its record (the daemon reads it for the sidebar).
   const sessionOf = (it: ForgeItem): Session | undefined => Object.values(sessions).find((s) => s.pr?.url === it.url && !s.archived)
   return (
@@ -68,16 +74,18 @@ export function ForgePage({ sessions, onOpen }: { sessions: Record<string, Sessi
             onClick={() => setN((x) => x + 1)}
             className="grid size-8 place-items-center rounded-lg text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
           >
-            <RefreshCw size={14} className={busy ? 'motion-safe:animate-spin' : ''} />
+            <RefreshCw size={14} className={busy && !still ? 'animate-spin' : ''} />
           </button>
         </div>
+        {/* The skeleton gives way to the sections with a fade, and the page grows to their height. */}
+        <Grow>
         {!inbox ? (
           <div className="space-y-2">
             <div className="skel h-12 rounded-xl" />
             <div className="skel h-12 rounded-xl" />
           </div>
         ) : (
-          <>
+          <div className={arrival}>
             <Section title="Review requests" icon={<UserCheck size={13} />} items={inbox.review} empty="Nobody waits for your review." now={now} sessionOf={sessionOf} onOpen={onOpen} />
             <Section title="Yours" icon={<GitPullRequest size={13} />} items={inbox.mine} empty="No open pull or merge request of yours." now={now} sessionOf={sessionOf} onOpen={onOpen} />
             {inbox.notes.length > 0 && (
@@ -89,8 +97,9 @@ export function ForgePage({ sessions, onOpen }: { sessions: Record<string, Sessi
                 ))}
               </div>
             )}
-          </>
+          </div>
         )}
+        </Grow>
       </div>
     </div>
   )

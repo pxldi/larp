@@ -36,6 +36,7 @@ import { PR_LOOK } from '../PrIcon'
 import { RUN_LOOK, RunIcon } from '../ForgeDot'
 import { JobLog } from './ForgeLog'
 import { ReaderButton } from './Reader'
+import { Expand, useArrival } from '../Expand'
 
 const FORGE_NAME = { github: 'GitHub', gitlab: 'GitLab' } as const
 
@@ -444,6 +445,7 @@ function PipelineRow({
 }) {
   const [open, setOpen] = useState(first && (isLive(p.status) || p.status === 'failed'))
   const { jobs, error } = useJobs(s.id, open ? p.id : null, tick, p.status)
+  const arrival = useArrival(!!jobs?.length)
   const time = runTime(p, now)
   const stages = useMemo(() => {
     const m = new Map<string, ForgeJob[]>()
@@ -475,7 +477,8 @@ function PipelineRow({
         </div>
         <PipelineActions s={s} p={p} can={view.can} onAct={onAct} />
       </div>
-      {open && (
+      {/* Unfolds, then follows the skeleton turning into the jobs, which fade in. */}
+      <Expand open={open} grow>
         <div className="border-t border-line bg-surface-2/50 px-2.5 py-2">
           {error ? (
             <div className="text-[11.5px] text-[var(--bad-text)]">{error}</div>
@@ -484,17 +487,19 @@ function PipelineRow({
           ) : !jobs.length ? (
             <div className="text-[11.5px] text-fg-3">No jobs.</div>
           ) : (
-            stages.map(([stage, list]) => (
-              <Fragment key={stage}>
-                {stage && <div className="mt-1.5 mb-0.5 px-1 text-[10.5px] font-semibold tracking-wide text-fg-3 uppercase first:mt-0">{stage}</div>}
-                {list.map((j) => (
-                  <JobRow key={j.id} s={s} j={j} p={p} view={view} now={now} onAct={onAct} onOpen={() => onJob(j)} />
-                ))}
-              </Fragment>
-            ))
+            <div className={arrival}>
+              {stages.map(([stage, list]) => (
+                <Fragment key={stage}>
+                  {stage && <div className="mt-1.5 mb-0.5 px-1 text-[10.5px] font-semibold tracking-wide text-fg-3 uppercase first:mt-0">{stage}</div>}
+                  {list.map((j) => (
+                    <JobRow key={j.id} s={s} j={j} p={p} view={view} now={now} onAct={onAct} onOpen={() => onJob(j)} />
+                  ))}
+                </Fragment>
+              ))}
+            </div>
           )}
         </div>
-      )}
+      </Expand>
     </div>
   )
 }
