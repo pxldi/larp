@@ -295,6 +295,9 @@ steer), and picks the agent, model, account and worktree for it. Each helper sta
 limit on how many run. Every session, helpers included, also gets `archive_self`: asked by the user, it archives that session alone once its turn ends
 (a new message calls it off, a daemon restart too), and the app offers Undo.
 Every session also gets `rename_session`: it renames that session, or one of its own helpers, in LARP.
+Every session and the manager also get `usage`: each account's plan limits as the app last fetched them
+(percent used, reset, forecast at this pace, how old the reading is), the account a new helper would get,
+and today's estimated spend per account. It reads only, and shows account names, never logins or folders.
 Every session also gets `show_in_panel`: it puts a card into the session's chat that opens a file at its
 lines, a commit range in Changes, a web page or a background task in the side panel when clicked.
 

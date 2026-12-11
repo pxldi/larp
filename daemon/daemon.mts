@@ -23,6 +23,8 @@ import { AUTO, findProject, membership, type TopicGroup } from '../shared/projec
 import { groupHooks, Projects } from './projects.mts'
 import { Manager } from './manager.mts'
 import { UsageBoard } from './usage.mts'
+import { reportText, usageReport } from '../shared/usage-report.mts'
+import { zero } from '../shared/costs.mts'
 import { parseManagerConfig, patchManagerConfig } from '../shared/manager.mts'
 import { checkFiles, TicketRelay } from './tickets.mts'
 import { isTicketTool, isTicketWrite } from '../shared/tickets.mts'
@@ -510,6 +512,24 @@ export async function runDaemon(): Promise<void> {
       }
       // The model choice's history: the app's table and the manager's costs tool.
       if (parts[0] === 'models' && parts.length === 1 && req.method === 'GET') return send(res, 200, models!.stats())
+      // The `usage` MCP tool: any session reads it; it holds names only, no ids or config folders.
+      if (parts[0] === 'usage' && parts[1] === 'report' && req.method === 'GET') {
+        const list = (await accounts()).filter((a) => a.provider === 'claude')
+        const c = await config()
+        const caller = byCaller(req)
+        // A tie goes to the caller's account, as start_helper's pick does for its lead.
+        const prefer = pickAccount(list, sessions.list(), { dir: '', parent: caller?.id ?? null }).id
+        const best = usage.best({ model: c.model ?? 'opus', effort: c.effort ?? 'medium', accounts: list }, { prefer })
+        const spent = await manager!.costs(1).catch(() => null)
+        const costs = spent ? Object.fromEntries(list.map((a) => [a.id, spent.accounts[a.id]?.[spent.days[0]] ?? zero()])) : null
+        try {
+          const now = Date.now()
+          const rep = usageReport({ accounts: list, list: usage.get(), agyInstalled: existsSync(agyPath({ agy: cfg.agy })), best, costs, only: url.searchParams.get('account'), now })
+          return send(res, 200, { report: rep, text: reportText(rep, now) })
+        } catch (e) {
+          return send(res, 404, { error: (e as Error).message })
+        }
+      }
       if (parts[0] === 'usage' && req.method === 'PUT') {
         usage.set((await body(req)).list)
         return send(res, 200, {})
