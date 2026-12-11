@@ -8,6 +8,7 @@ import {
   Columns2,
   Copy,
   Eye,
+  FolderTree,
   FolderX,
   GitBranch,
   GitPullRequestArrow,
@@ -70,8 +71,14 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger
 } from '@/components/ui/context-menu'
+import { FocusChips, ProjectMark, ProjectSidebar, type Row, type SectionFns, SuggestProjects } from './components/ProjectSections'
+import { followProjects, noteSessions, setProjects, setSessionProject, useProjects } from '@/lib/projects'
+import { AUTO, membership, ownProject, type Project } from '../../../shared/projects.mts'
 import * as L from '@/lib/layout'
 import { Hint } from '@/components/ui/tooltip'
 import { reveal } from '@/lib/reveal'
@@ -194,7 +201,7 @@ const SessionRow = memo(
           animate={{ opacity: 1 }}
           exit={zen ? undefined : { opacity: 0 }}
           onPointerDown={(e) =>
-            pressToDrag(e, { id: s.id, from: fns.paneOf(s.id), label: s.key ?? s.name, color: COLOR[g] })
+            pressToDrag(e, { id: s.id, from: fns.paneOf(s.id), label: s.key ?? s.name, color: COLOR[g], row: true })
           }
           onClick={() => !justDragged() && fns.show(s.id)}
           className={[
@@ -299,6 +306,8 @@ export function App() {
   /** The ticket the New session dialog opened for (its session button); null for a plain new session. */
   const [startFor, setStartFor] = useState<{ key: string; epic: string | null } | null>(null)
   const proposal = useProposalDraft(() => setCreating(true))
+  /** The project whose "+" opened the New session dialog. */
+  const [startIn, setStartIn] = useState<Project | null>(null)
   const [palette, setPalette] = useState(false)
   const [renaming, setRenaming] = useState<Session | null>(null)
   const [showArchived, setShowArchived] = useState(false)
@@ -409,7 +418,9 @@ export function App() {
   }, [show])
 
   useEffect(() => {
+    followProjects()
     void Promise.all([window.larp.boot(), window.ext.list().catch(() => [])]).then(([b, ext]) => {
+      setProjects(b.projects ?? [])
       // Before the panels show: a profile from before the sidebar switches keeps their entries.
       adoptPanels(ext)
       setExtIds(ext)
@@ -592,6 +603,13 @@ export function App() {
     maximized: maximized && L.findPane(layout, maximized) ? maximized : null,
     setFocused,
     drop: (item, t) => {
+      // A session row onto a project's header in the sidebar: the session goes in that project, by hand.
+      if (t.kind === 'project') {
+        const s = sessions[item.id]
+        // A helper goes where its lead is (shared/projects.mts), so only a lead moves.
+        if (s && !(s.parent && sessions[s.parent]) && (projectOf.get(s.id) ?? null) !== t.project) setSessionProject(s.id, t.project)
+        return
+      }
       // Middle: a tab in that pane; a side: a new pane there; the tab bar: a tab at that spot.
       // Either way the session moves (a session lives in one pane).
       const cur = layoutRef.current
@@ -802,6 +820,11 @@ export function App() {
   sortedIds.current = sorted.map((s) => s.id)
   const [held, setHeld] = useState<string[] | null>(null)
   const list = useMemo(() => holdOrder(sorted, held), [sorted, held])
+  const projects = useProjects()
+  noteSessions(list)
+  const projectOf = useMemo(() => membership(list, projects), [list, projects])
+  const focusPref = usePref('projects.focus')
+  const focus = projects.some((p) => p.id === focusPref) ? focusPref : ''
   const shown = new Set(L.panes(layout).flatMap((p) => p.tabs))
   const needs = list.filter((s) => s.running && s.status === 'attention').length
   useEffect(() => {
@@ -811,7 +834,8 @@ export function App() {
   // Drops from the pointer drag (lib/drag) land here; the handler reads the layout through refs.
   setDropHandler(actions.drop)
   // The list: helpers right under their lead (a lead's group folds), archived ones apart.
-  const archived = list.filter((x) => x.archived)
+  // Archived sessions keep their block at the bottom; with one project shown alone, only that project's.
+  const archived = list.filter((x) => x.archived && (!focus || projectOf.get(x.id) === focus))
   // The narrow rail has no fold toggles: every helper shows, so one that needs me cannot hide in a folded group.
   const folded = rail ? new Set<string>() : collapsed
   const ordered = sessionTree(
@@ -863,6 +887,7 @@ export function App() {
           <ContextMenuItem onSelect={() => setTimeout(() => setRenaming(s), 0)}>
             <Pencil /> Rename …
           </ContextMenuItem>
+          {projects.length > 0 && !(s.parent && sessions[s.parent]) && projectMenu(s)}
           {s.running && isTicket(s.key) && (
             <ContextMenuItem
               onSelect={() =>
@@ -927,6 +952,38 @@ export function App() {
           )}
     </>
   )
+
+  /** "Move to project": a project by hand, Other (none), or back to the one its folders give it. Helpers go with their lead. */
+  const projectMenu = (s: Session): React.ReactNode => {
+    const now = projectOf.get(s.id) ?? null
+    const byHand = s.project !== undefined
+    return (
+      <ContextMenuSub>
+        <ContextMenuSubTrigger>
+          <FolderTree /> Move to project
+        </ContextMenuSubTrigger>
+        <ContextMenuSubContent>
+          {projects.map((p) => (
+            <ContextMenuItem key={p.id} disabled={now === p.id} onSelect={() => setSessionProject(s.id, p.id)}>
+              <span className="grid size-4 place-items-center">
+                <ProjectMark color={p.color} />
+              </span>
+              {p.name}
+            </ContextMenuItem>
+          ))}
+          <ContextMenuItem disabled={now === null} onSelect={() => setSessionProject(s.id, null)}>
+            <span className="size-4" />
+            Other
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem disabled={!byHand} onSelect={() => setSessionProject(s.id, AUTO)}>
+            <span className="size-4" />
+            Automatic (by folder)
+          </ContextMenuItem>
+        </ContextMenuSubContent>
+      </ContextMenuSub>
+    )
+  }
 
   /** A lead's menu: put its finished helpers away, or the whole group (back). */
   const helpersMenu = (s: Session): React.ReactNode => {
@@ -994,6 +1051,50 @@ export function App() {
     // A session's proposed sessions (propose_session), under its row.
     !rail && !!s.proposals?.length && <ProposalCards key={`proposals:${s.id}`} s={s} />
   ]
+
+  const rowOf = ({ s, depth, helpers, open }: { s: Session; depth: number; helpers: Session[]; open: boolean }): Row => ({
+    s,
+    depth,
+    helpers,
+    open,
+    name: title(s),
+    active: activeSession === s.id,
+    inPane: shown.has(s.id)
+  })
+  const sectionFns = useLatest<SectionFns>({
+    render: (r, sectionOrder) => [
+      <SessionRow
+        key={r.s.id}
+        s={r.s}
+        depth={r.depth}
+        helpers={r.helpers}
+        open={r.open}
+        name={r.name}
+        active={r.active}
+        inPane={r.inPane}
+        rail={rail}
+        showPr={!!showPr}
+        agentMarks={!!agentMarks}
+        dimStopped={!!dimStopped}
+        fns={rowFns}
+        order={sectionOrder}
+      />,
+      !rail && !!r.s.proposals?.length && <ProposalCards key={`proposals:${r.s.id}`} s={r.s} />
+    ],
+    newIn: (p) => {
+      setStartIn(p)
+      setCreating(true)
+    },
+    editFolders: () => openSettings('projects')
+  })
+  // Projects with a session that asks me something (a question, a permission), for the focus chips' dots. Not
+  // "your turn": nearly every project has one of those, and a dot on every chip says nothing.
+  const waitingIn = new Map<string, Group>()
+  if (projects.length)
+    for (const x of list) {
+      const p = projectOf.get(x.id)
+      if (p && !x.archived && groupOf(x) === 'attention') waitingIn.set(p, 'attention')
+    }
 
   const focusedTab = focused ? (L.findPane(layout, focused)?.session ?? null) : null
   const shownTabs = new Set(L.panes(layout).flatMap((p) => (p.session ? [p.session] : [])))
@@ -1105,13 +1206,30 @@ export function App() {
       <div className="flex min-h-0 flex-1 gap-1.5 px-1.5 pb-1.5">
         <div data-sidebar="" data-rail={rail ? '' : undefined} className="relative flex shrink-0">
         <motion.aside style={{ width: sideWidth }} className="flex shrink-0 flex-col overflow-hidden">
+          {projects.length > 0 && !rail && <FocusChips projects={projects} focus={focus} needs={waitingIn} />}
           <div
             className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-1"
             onPointerEnter={() => setHeld(sortedIds.current)}
             onPointerLeave={() => setHeld(null)}
           >
             <BoardNav rail={rail} shown={shown} onShow={show} onNew={() => setCreating(true)} />
-            <AnimatePresence initial={false}>{ordered.map(({ s, depth, helpers, open }) => row(s, depth, helpers, open))}</AnimatePresence>
+            {projects.length ? (
+              <ProjectSidebar
+                projects={projects}
+                rows={ordered.map(rowOf)}
+                live={list.filter((x) => !x.archived)}
+                of={projectOf}
+                focus={focus}
+                rail={rail}
+                flags={`${rail}${showPr}${agentMarks}${dimStopped}`}
+                fns={sectionFns}
+              />
+            ) : (
+              <>
+                {!rail && <SuggestProjects sessions={list} />}
+                <AnimatePresence initial={false}>{ordered.map(({ s, depth, helpers, open }) => row(s, depth, helpers, open))}</AnimatePresence>
+              </>
+            )}
             <Fade show={archived.length > 0 && !rail}>
               <div className="mt-3">
                 <button
@@ -1231,10 +1349,14 @@ export function App() {
         open={creating}
         onOpenChange={(o) => {
           setCreating(o)
-          if (!o) setStartFor(null)
-          if (!o) proposal.clear()
+          if (!o) {
+            setStartFor(null)
+            setStartIn(null)
+            proposal.clear()
+          }
         }}
         ticket={startFor}
+        folder={proposal.draft?.dir ?? startIn?.folders[0] ?? null}
         draft={proposal.draft}
         ticketTitle={(k) => tickets.tickets[k]?.summary ?? null}
         prefix={projectPrefix(tickets.tickets)}
@@ -1245,7 +1367,12 @@ export function App() {
             setSessions((m) => ({ ...m, [s.id]: s }))
             setCreating(false)
             setStartFor(null)
-            proposal.started()
+            setStartIn(null)
+            // From a project's "+": the session stays in that project, also when its folder puts it in another.
+            if (startIn && ownProject(s, projects) !== startIn.id) setSessionProject(s.id, startIn.id)
+            // From a session's proposal: the proposal goes, and a project it named gets the session.
+            const proposed = proposal.started()
+            if (proposed && proposed !== ownProject(s, projects)) setSessionProject(s.id, proposed)
             // From a ticket's button the session starts in the background: it shows in the sidebar and on the
             // ticket, and the board or ticket stays in front.
             if (!startFor) show(s.id)

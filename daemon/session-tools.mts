@@ -64,6 +64,8 @@ export interface ToolOptions {
   clock?: () => number
   progressEveryMs?: number
   notifyEveryMs?: number
+  /** A proposal's project (id or name) to the project's id; throws when there is none such. */
+  project?: (ref: string) => string
   /** Where wakes are kept (default <state>/wakes.json). */
   file?: string
 }
@@ -203,6 +205,7 @@ export class SessionTools {
         const dir = raw ? expand(raw, s.cwd ?? s.dir) : s.dir
         if (raw && !(await stat(dir).then((x) => x.isDirectory(), () => false))) throw new Error(`dir ${raw} is not a folder`)
         const p = proposalArgs(a, dir, shortId('p'), at)
+        if (p.project) p.project = this.opts.project ? this.opts.project(p.project) : null
         this.sessions.update(s, { proposals: [...open, p] })
         return { proposed: p.id, note: 'The user sees a card with Start and Dismiss. Nothing starts until they click Start.' }
       }

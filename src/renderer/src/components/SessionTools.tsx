@@ -20,7 +20,7 @@ const nameOf = (s: Pick<Session, 'key' | 'name'>): string => s.key ?? s.name
 const at = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const fileUrl = (p: string): string => `adfile://${encodeURI(p)}`
 const drop = (id: string, what: 'results' | 'wakes' | 'proposals', item: string): void =>
-  void window.larp.toolDrop(id, what, item).catch((e: Error) => toast.error('Could not undo', { description: e.message }))
+  void window.larp.toolDrop(id, what, item).catch((e: Error) => toast.error('Not undone', { description: e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '') }))
 
 // ---- Progress and wakes
 
@@ -255,15 +255,17 @@ export interface ProposalDraft {
   prompt: string
   dir: string
   name: string
+  /** The project's id, as the daemon checked it. */
+  project: string | null
 }
 
 function startProposal(s: Session, p: Proposal): void {
-  const d: ProposalDraft = { from: s.id, id: p.id, prompt: p.brief, dir: p.dir, name: p.title }
+  const d: ProposalDraft = { from: s.id, id: p.id, prompt: p.brief, dir: p.dir, name: p.title, project: p.project }
   dispatchEvent(new CustomEvent('larp:propose-start', { detail: d }))
 }
 
 /** App's side of Start: the draft New session opens with; `open` opens the dialog. Start there drops the proposal. */
-export function useProposalDraft(open: () => void): { draft: ProposalDraft | null; clear: () => void; started: () => void } {
+export function useProposalDraft(open: () => void): { draft: ProposalDraft | null; clear: () => void; started: () => string | null } {
   const [draft, setDraft] = useState<ProposalDraft | null>(null)
   const openRef = useRef(open)
   openRef.current = open
@@ -278,9 +280,12 @@ export function useProposalDraft(open: () => void): { draft: ProposalDraft | nul
   return {
     draft,
     clear: () => setDraft(null),
+    /** After a start from the dialog: drops the proposal it came from; returns the project it named. */
     started: () => {
-      if (draft) void window.larp.toolDrop(draft.from, 'proposals', draft.id).catch(() => {})
+      if (!draft) return null
+      void window.larp.toolDrop(draft.from, 'proposals', draft.id).catch(() => {})
       setDraft(null)
+      return draft.project
     }
   }
 }

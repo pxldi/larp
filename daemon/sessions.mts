@@ -56,7 +56,7 @@ import {
   settled,
   toStart
 } from '../shared/orchestrator.mts'
-import { commonDir, currentBranch, helperFacts, type HelperFacts, pullRequest } from './git.mts'
+import { commonDir, currentBranch, helperFacts, type HelperFacts, mainCheckout, pullRequest } from './git.mts'
 import { TaskList } from '../shared/tasks.mts'
 import type { AgentCli, Launch, Role, Signals } from './agent-cli.mts'
 import { agyCli, type AgyOptions } from './agy-cli.mts'
@@ -84,6 +84,8 @@ export interface Options extends ClaudeOptions, AgyOptions {
     branch: (dir: string) => Promise<string | null>
     pr: (dir: string, branch: string) => Promise<PullRequest | null>
     facts?: (dir: string, pr: PullRequest | null) => Promise<HelperFacts>
+    /** The main checkout of the repo a folder is in (Session.repo); fakes without it say none. */
+    repo?: (dir: string) => Promise<string | null>
   }
   /** When to look for a helper's answer after its turn ended (ms): the Stop hook can run before the transcript has it. */
   noteDelays?: number[]
@@ -514,15 +516,20 @@ export class Sessions {
     if (this.gitBusy.has(s.id)) return
     this.gitBusy.add(s.id)
     try {
-      const git = this.opts.git ?? { branch: currentBranch, pr: pullRequest }
+      const git = this.opts.git ?? { branch: currentBranch, pr: pullRequest, repo: mainCheckout }
       // A helper without a worktree of its own may make one and move there: its branch is where it works now.
       const dir = s.cwd && existsSync(s.cwd) ? s.cwd : s.dir
-      const branch = existsSync(dir) ? await git.branch(dir).catch(() => null) : null
+      const here = existsSync(dir)
+      const branch = here ? await git.branch(dir).catch(() => null) : null
       const pr = branch ? await git.pr(dir, branch).catch(() => s.pr ?? null) : null
-      if (branch === (s.branch ?? null) && JSON.stringify(pr) === JSON.stringify(s.pr ?? null)) return
+      // A git stand-in without `repo` (tests) leaves it as it is.
+      const repo = !git.repo ? s.repo : here ? await git.repo(dir).catch(() => s.repo ?? null) : (s.repo ?? null)
+      // repo null is an answer too (no git repo): unlike undefined, it is not looked up again for a project suggestion.
+      if (branch === (s.branch ?? null) && JSON.stringify(pr) === JSON.stringify(s.pr ?? null) && repo === s.repo) return
       if (!this.all.includes(s)) return
       s.branch = branch
       s.pr = pr
+      if (git.repo) s.repo = repo
       this.changed(s)
     } finally {
       this.gitBusy.delete(s.id)
@@ -1045,7 +1052,18 @@ export class Sessions {
     await this.launch(s, model, effort, req.cols, req.rows)
     // The prompt is the first message; one typed later comes through the transcript (followTasks).
     if (s.prompt) this.autoTitle(s, s.prompt)
+    void this.refreshRepo(s)
     return s
+  }
+
+  /** The repo a new session runs in, right away: its project (shared/projects.mts) should not wait for the first turn. */
+  private async refreshRepo(s: Session): Promise<void> {
+    const look = this.opts.git ? this.opts.git.repo : mainCheckout
+    if (!look || s.repo !== undefined || !existsSync(s.dir)) return
+    const repo = await look(s.dir).catch(() => null)
+    if (s.repo !== undefined || !this.all.includes(s)) return
+    s.repo = repo
+    this.changed(s)
   }
 
   /** A ticket session's own worktree (git), or the reason it runs in its folder (hg, no repository). */
@@ -1495,6 +1513,21 @@ export class Sessions {
     }
     this.kill(s)
     this.notes.delete(s.id)
+  }
+
+  /** Put a session in a project by hand (an id), in none (null), or back to its folders (undefined). */
+  setProject(s: Session, project: string | null | undefined): Session {
+    if (project === undefined) delete s.project
+    else s.project = project
+    this.changed(s)
+    return s
+  }
+
+  /** A project is gone: the sessions put in it by hand go back to their folders. Returns their ids. */
+  dropProject(id: string): string[] {
+    const moved = this.all.filter((x) => x.project === id)
+    for (const s of moved) this.setProject(s, undefined)
+    return moved.map((s) => s.id)
   }
 
   helpers(s: Session): Session[] {

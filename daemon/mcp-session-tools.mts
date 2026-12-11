@@ -83,10 +83,9 @@ export const SESSION_TOOLS: Tool[] = [
 
 export { isSessionTool, SESSION_TOOL_NAMES }
 
-/** The tools this session gets: all but the ones turned off. A daemon that cannot say offers all of them. */
-export async function sessionTools(api: Api): Promise<Tool[]> {
-  const off = await api<{ toolsOff?: string[] }>('GET', '/config').then((c) => c.toolsOff ?? [], () => [] as string[])
-  return SESSION_TOOLS.filter((t) => !off.includes(t.name))
+/** The session tools the user turned off in Settings → Agents. A daemon that cannot say offers all of them. */
+export async function sessionToolsOff(api: Api): Promise<string[]> {
+  return api<{ toolsOff?: string[] }>('GET', '/config').then((c) => c.toolsOff ?? [], () => [] as string[])
 }
 
 /** A call: the daemon does it for the calling session (x-larp-caller), and only for that one. */

@@ -28,6 +28,7 @@ import { summarizeChecks } from '../daemon/git.mts'
 import { roleArgs } from '../daemon/claude-cli.mts'
 import { capItems, toolsFor } from '../daemon/mcp.mts'
 import { REVIEW_TOOL_NAMES } from '../daemon/review-mcp.mts'
+import { SESSION_TOOL_NAMES } from '../shared/session-tools.mts'
 
 const at = '2026-01-01T10:00:00Z'
 const mk = (id: string, p: Partial<Session> = {}): Session => ({
@@ -141,10 +142,11 @@ test('prompts and launch flags: placeholders filled; the role prompt and notes f
 test('mcp: each kind gets its tools; read_session stops at its cap and says what it left out', () => {
   // Every kind gets the code review tools (test/review-mcp-server.test.mts); here the rest.
   const names = (k: Parameters<typeof toolsFor>[0]) => toolsFor(k).map((t) => t.name).filter((n) => !REVIEW_TOOL_NAMES.includes(n))
-  assert.deepEqual(names('plain'), ['sessions', 'start_helper', 'message_helper', 'read_session', 'read_report', 'wait_for_helpers', 'stop_helper', 'archive_self', 'rename_session', 'show_in_panel'])
+  assert.deepEqual(names('plain'), ['sessions', 'start_helper', 'message_helper', 'read_session', 'read_report', 'wait_for_helpers', 'stop_helper', 'archive_self', 'rename_session', 'show_in_panel', 'projects', 'project_create', 'project_update', 'project_delete', 'move_session', ...SESSION_TOOL_NAMES])
   assert.ok(names('orchestrator').includes('open_gate') && names('orchestrator').includes('mark_verified'))
   assert.ok(!names('orchestrator').includes('ask_lead'))
-  assert.deepEqual(names('helper'), ['sessions', 'read_session', 'ask_lead', 'archive_self', 'rename_session', 'show_in_panel'], 'a helper cannot start sessions')
+  assert.deepEqual(names('helper'), ['sessions', 'read_session', 'ask_lead', 'archive_self', 'rename_session', 'show_in_panel', 'projects', ...SESSION_TOOL_NAMES], 'a helper cannot start sessions or change projects')
+  assert.ok(!toolsFor('plain', undefined, ['notify', 'wake_me']).some((t) => t.name === 'notify' || t.name === 'wake_me'), 'a session tool turned off is not listed')
   const orchestrated = toolsFor('orchestrator').find((t) => t.name === 'start_helper')!
   assert.ok('after' in orchestrated.inputSchema.properties && 'agent' in orchestrated.inputSchema.properties)
   assert.ok(!('after' in toolsFor('plain').find((t) => t.name === 'start_helper')!.inputSchema.properties))

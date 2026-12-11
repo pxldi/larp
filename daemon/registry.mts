@@ -1,4 +1,4 @@
-// sessions.json: written whole to a temporary file and renamed over the old one, one write at a time, so a reader
+// sessions.json (and projects.json): written whole to a temporary file and renamed over the old one, one write at a time, so a reader
 // (the daemon after a restart or a crash) never sees half a file. A list that cannot be read is moved aside and
 // kept, instead of being replaced by an empty one on the next save.
 import { renameSync, writeFileSync } from 'node:fs'
@@ -11,10 +11,13 @@ export class Registry<T> {
 
   private readonly path: string
   private readonly snapshot: () => T[]
+  private readonly parse: (v: unknown) => T[]
 
-  constructor(path: string, snapshot: () => T[]) {
+  /** `parse` checks what was read and throws when it is not a list of T; that counts as a broken file. */
+  constructor(path: string, snapshot: () => T[], parse: (v: unknown) => T[] = (v) => v as T[]) {
     this.path = path
     this.snapshot = snapshot
+    this.parse = parse
   }
 
   /** Read the list. A missing file is an empty list; a broken one is moved to `<path>.broken-<time>` and logged. */
@@ -26,7 +29,7 @@ export class Registry<T> {
       return []
     }
     try {
-      return JSON.parse(text) as T[]
+      return this.parse(JSON.parse(text))
     } catch (e) {
       const aside = `${this.path}.broken-${Date.now()}`
       await rename(this.path, aside).catch(() => {})

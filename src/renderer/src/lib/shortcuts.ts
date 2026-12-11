@@ -54,6 +54,14 @@ export function shortcutGroups(send: Keys): ShortcutGroup[] {
       ]
     },
     {
+      title: 'Projects',
+      text: 'Once there are projects. Ctrl with a digit stays the pane keys.',
+      items: [
+        { label: 'Show only project 1 to 9', keys: [['Alt', '1–9']], note: 'In the order of the chips above the sidebar.' },
+        { label: 'Show all projects', keys: [['Alt', '0']], note: 'Esc does the same while the sidebar has the keyboard.' }
+      ]
+    },
+    {
       title: 'Panes',
       items: [
         { label: 'Focus pane 1 to 9', keys: [['Ctrl', '1–9']] },
