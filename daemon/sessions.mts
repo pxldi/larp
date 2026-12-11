@@ -682,6 +682,12 @@ export class Sessions {
     return this.all
   }
 
+  /** Set what the session tools keep on a session (daemon/session-tools.mts), then save and send it. */
+  update(s: Session, patch: Partial<Pick<Session, 'progress' | 'wakes' | 'results' | 'proposals'>>): void {
+    Object.assign(s, patch)
+    this.changed(s)
+  }
+
   /**
    * Sessions whose account id is not in the list (renamed, or from before accounts, which ran on ~/.claude)
    * belong to the account with their config dir, if there is one. The config dir itself never changes.

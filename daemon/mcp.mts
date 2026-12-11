@@ -20,6 +20,7 @@ import { checkTarget } from './panel.mts'
 import { APP_ID } from '../shared/brand.mts'
 import { appEnv } from '../shared/env.mts'
 import { socketPath } from '../shared/paths.mts'
+import { isSessionTool, sessionToolCall, sessionTools } from './mcp-session-tools.mts'
 
 const SOCKET = socketPath()
 const ME = appEnv('SESSION') ?? null
@@ -315,6 +316,7 @@ export function capItems(items: Record<string, unknown>[], cap: number): Record<
 }
 
 async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unknown> {
+  if (isSessionTool(name)) return sessionToolCall(api, ME, name, a)
   // The kind is checked on every call: tools/list may be older than a change.
   const { kind, delegation } = await mine()
   if (name === 'start_helper' && kind === 'orchestrator' && delegation === 'subagents-only')
@@ -548,7 +550,7 @@ export function runMcp(): void {
         // QUEST's tools when the user connected it for sessions (Setup in the app).
         const extra = await api<{ tools: unknown[] }>('GET', '/quest-mcp/tools').then((r) => r.tools, () => [])
         const m = await mine()
-        return reply({ tools: [...toolsFor(m.kind, m.delegation), ...extra] })
+        return reply({ tools: [...toolsFor(m.kind, m.delegation), ...(await sessionTools(api)), ...extra] })
       }
       if (m.method === 'tools/call') {
         const name = String(m.params?.name ?? '')

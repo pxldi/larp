@@ -2,7 +2,7 @@
 // (the daemon after a restart or a crash) never sees half a file. A list that cannot be read is moved aside and
 // kept, instead of being replaced by an empty one on the next save.
 import { renameSync, writeFileSync } from 'node:fs'
-import { readFile, rename, writeFile } from 'node:fs/promises'
+import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 
 export class Registry<T> {
   private chain: Promise<void> = Promise.resolve()
@@ -45,6 +45,8 @@ export class Registry<T> {
       if (this.closed) return
       const tmp = `${this.path}.tmp-${process.pid}`
       await writeFile(tmp, JSON.stringify(this.snapshot(), null, 2))
+      // close() wrote a newer list while this one was on its way: this one must not land on top of it.
+      if (this.closed) return void (await rm(tmp, { force: true }))
       await rename(tmp, this.path)
     }).catch((e) => console.error(`larp: could not save ${this.path}: ${(e as Error).message}`))
     return this.chain

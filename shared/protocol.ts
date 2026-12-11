@@ -24,6 +24,10 @@
 //        POST   /sessions/:id/rename   {name} -> Session   (the session itself or its lead: rename_session)
 //        GET    /search?q=                -> SearchHit[]   (prompts and answers in all transcripts)
 //        DELETE /sessions/:id[?worktree=1] -> {}   (also removes the session's own worktree, if clean)
+//        POST   /sessions/:id/tool/:name  {args} -> result   (the session itself only: set_progress, wake_me, attach_result,
+//                                         open_view, propose_session, notify; see daemon/session-tools.mts)
+//        GET    /sessions/:id/results     -> (Result & {gone})[]   DELETE /sessions/:id/results/:rid   (the app)
+//        DELETE /sessions/:id/wakes/:wid  DELETE /sessions/:id/proposals/:pid   (the app: cancel, dismiss)
 // WS     /sessions/:id/attach?cols&rows   server: terminal output as text frames (first the scrollback)
 //                                         client: JSON ClientFrame
 // WS     /events                          server: JSON DaemonEvent
@@ -36,6 +40,7 @@ import type { NameFrom } from './auto-title.mts'
 import type { NoWorktree } from './branch.mts'
 import type { Approval, Delegation, Gate, GateEvent, HelperMode, Kind, RepoRules, SharedGates } from './orchestrator.mts'
 import type { PendingArchive } from './self-archive.mts'
+import type { Progress, Proposal, Result, SessionToolEvent, WakeView } from './session-tools.mts'
 import type { Task } from './tasks.mts'
 
 /** working: Claude is busy. attention: it needs me (permission, question). waiting: turn done, my move. */
@@ -151,6 +156,14 @@ export interface Session {
   exit?: ExitInfo | null
   /** A queued helper LARP could not start (its worktree, say); cleared once it starts. */
   startError?: { at: string; message: string } | null
+  /** Set by the session (set_progress, shared/session-tools.mts); cleared when its turn ends with my turn. */
+  progress?: Progress | null
+  /** Messages LARP will send it later (wake_me); the daemon keeps them in wakes.json. */
+  wakes?: WakeView[]
+  /** What it handed me (attach_result), oldest first. */
+  results?: Result[]
+  /** New sessions it proposes (propose_session), until I start or dismiss them. */
+  proposals?: Proposal[]
 }
 
 /** What a session whose turn ended still waits for (see Session.waitsOn). */
@@ -323,6 +336,8 @@ export interface DaemonConfig {
   autoTitles: boolean
   /** Dictation in the chat view through Claude Code's voice mode, for sessions started after it is on (default off). */
   voice: boolean
+  /** Session tools turned off for every session (shared/session-tools.mts): not offered at all. */
+  toolsOff: string[]
 }
 
 /** The composer's mic for a session: shown with Settings > Voice dictation on; `reason` says why it cannot be used. */
@@ -352,6 +367,8 @@ export type ClientFrame = { t: 'in'; d: string } | { t: 'resize'; cols: number; 
 export type DaemonEvent =
   | { type: 'session'; session: Session }
   | { type: 'removed'; id: string }
+  /** Something a session's tool did that is not kept on the session (open_view, notify): the apps act on it. */
+  | { type: 'session-tool'; session: string; event: SessionToolEvent }
 
 /** What LARP sees itself in a helper's worktree and on GitHub (the crew view's "observed" column). */
 export interface HelperFacts {

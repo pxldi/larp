@@ -135,7 +135,7 @@ async function main(): Promise<void> {
         const e = JSON.parse(d.toString()) as DaemonEvent
         if (e.type === 'session')
           console.log(`${DOT[e.session.status]} ${e.session.key ?? e.session.name}  ${e.session.running ? LABEL[e.session.status] : 'stopped'}`)
-        else console.log(`removed ${e.id}`)
+        else if (e.type === 'removed') console.log(`removed ${e.id}`)
       })
       return
     }
