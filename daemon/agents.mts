@@ -19,6 +19,23 @@ interface Meta {
   model?: string
   requestShape?: string
   finished?: boolean
+  /** Set on an agent another subagent started. */
+  parentAgentId?: string
+}
+
+/**
+ * How far a message of the agent may come after its meta was last written and still count as part of the run the
+ * meta says finished. Claude Code writes the meta in the same second as the last message of a run.
+ */
+const RESUME_SLACK_MS = 5000
+
+/**
+ * Whether a meta's `finished` still holds. Claude Code keeps `finished: true` when a message resumes a finished
+ * agent and writes the meta again only when that run ends, so messages well after the meta's last write mean it
+ * works again.
+ */
+export function stillFinished(meta: Pick<Meta, 'finished'>, metaWritten: number, lastMessage: number | null): boolean {
+  return !!meta.finished && (lastMessage == null || lastMessage <= metaWritten + RESUME_SLACK_MS)
 }
 
 /** What Claude Code writes into a subagent's transcript when it stops: TaskStop from any thread, Esc, a refused call. */
@@ -50,8 +67,8 @@ export function noteIn(line: string, r: Rec): { task: string | null; use: string
   return task || use ? { task, use, status: line.match(/<status>(\w+)<\/status>/)?.[1] ?? null, at: r.timestamp } : null
 }
 
-/** Whether the end of a subagent's transcript says it was stopped. */
-async function stoppedLog(log: string, bytes = 64 * 1024): Promise<boolean> {
+/** What the end of a subagent's transcript says: whether it was stopped, and when its last message is from. */
+async function tailOf(log: string, bytes = 64 * 1024): Promise<{ stopped: boolean; lastMessage: number | null }> {
   const size = statSync(log).size
   const from = Math.max(0, size - bytes)
   const fh = await open(log, 'r')
@@ -61,15 +78,21 @@ async function stoppedLog(log: string, bytes = 64 * 1024): Promise<boolean> {
   } finally {
     await fh.close()
   }
-  let ended = false
+  let stopped = false
+  let lastMessage: number | null = null
   for (const l of buf.toString('utf8').split('\n')) {
     try {
-      ended = endsRun(JSON.parse(l) as Rec) ?? ended
+      const r = JSON.parse(l) as Rec
+      const ends = endsRun(r)
+      if (ends == null) continue
+      stopped = ends
+      const t = Date.parse(r.timestamp ?? '')
+      if (Number.isFinite(t)) lastMessage = t
     } catch {
       /* cut or partial line */
     }
   }
-  return ended
+  return { stopped, lastMessage }
 }
 
 export function agentsDir(dir: string, id: string, configDir?: string | null): string {
@@ -89,9 +112,12 @@ export async function runningAgents(dir: string, id: string, configDir?: string 
     if (!f.endsWith('.meta.json')) continue
     try {
       const meta = JSON.parse(await readFile(join(d, f), 'utf8')) as Meta
-      if (meta.finished) continue
       const log = join(d, f.replace(/\.meta\.json$/, '.jsonl'))
-      if (existsSync(log) && Date.now() - statSync(log).mtimeMs < 600_000 && !(await stoppedLog(log))) n++
+      if (!existsSync(log)) continue
+      if (meta.finished && statSync(log).mtimeMs <= statSync(join(d, f)).mtimeMs + RESUME_SLACK_MS) continue
+      if (Date.now() - statSync(log).mtimeMs >= 600_000) continue
+      const tail = await tailOf(log)
+      if (!tail.stopped && !stillFinished(meta, statSync(join(d, f)).mtimeMs, tail.lastMessage)) n++
     } catch {
       /* being written */
     }
@@ -107,6 +133,9 @@ interface Track {
   call: { id: string; tool: string; args: Record<string, unknown> } | null
   /** Its meta says it finished. */
   done: boolean
+  /** When its meta was last written, and when its own last message is from: a later message means it was resumed. */
+  metaAt: number
+  msgAt: number | null
   /** Its own transcript ends with an interrupt. */
   interrupted: boolean
 }
@@ -150,6 +179,8 @@ export function followAgents(
             rest: '',
             call: null,
             done: false,
+            metaAt: 0,
+            msgAt: null,
             interrupted: false,
             item: {
               k: 'agent',
@@ -162,6 +193,7 @@ export function followAgents(
               description: meta.description ?? '',
               background: meta.requestShape === 'background',
               finished: !!meta.finished,
+              parent: meta.parentAgentId ?? null,
               tools: 0,
               last: null,
               startedAt: null,
@@ -170,8 +202,12 @@ export function followAgents(
           }
           tracks.set(agentId, t)
         }
-        t.done = !!meta.finished
         t.item.model = meta.model ?? t.item.model
+        try {
+          t.metaAt = statSync(join(d, f)).mtimeMs
+        } catch {
+          /* gone meanwhile */
+        }
         // New lines of its transcript: count tool calls, remember the latest one and the time span.
         const log = join(d, `agent-${agentId}.jsonl`)
         const size = existsSync(log) ? statSync(log).size : 0
@@ -191,7 +227,9 @@ export function followAgents(
                 t.item.startedAt ??= r.timestamp
                 t.item.lastAt = r.timestamp
               }
-              t.interrupted = endsRun(r) ?? t.interrupted
+              const ends = endsRun(r)
+              t.interrupted = ends ?? t.interrupted
+              if (ends != null && r.timestamp) t.msgAt = Date.parse(r.timestamp)
               // An agent's own agents report back into its file, not into the session's.
               const n = noteIn(l, r)
               if (n) for (const k of [n.task, n.use]) if (k) notes.set(k, { status: n.status, at: n.at })
@@ -206,6 +244,7 @@ export function followAgents(
             }
           }
         }
+        t.done = stillFinished(meta, t.metaAt, t.msgAt)
       }
       // Notifications can sit in another agent's file, so each agent's state is settled once all files are read.
       for (const [agentId, t] of tracks) {
@@ -247,9 +286,10 @@ export async function agentTails(dir: string, id: string, configDir?: string | n
     if (!f.endsWith('.meta.json')) continue
     try {
       const meta = JSON.parse(await readFile(join(d, f), 'utf8')) as Meta
-      if (meta.finished) continue
       const log = join(d, f.replace(/\.meta\.json$/, '.jsonl'))
       if (!existsSync(log)) continue
+      // A resumed agent keeps `finished` in its meta while it writes on (see stillFinished).
+      if (meta.finished && statSync(log).mtimeMs <= statSync(join(d, f)).mtimeMs + RESUME_SLACK_MS) continue
       const size = statSync(log).size
       const from = Math.max(0, size - bytes)
       const fh = await open(log, 'r')

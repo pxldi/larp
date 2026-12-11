@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { endsRun, followAgents, runningAgents } from '../daemon/agents.mts'
-import { parseLines } from '../daemon/transcript.mts'
+import { claudeParser, parseLines } from '../daemon/transcript.mts'
 import { background } from '../shared/background.mts'
 import { bgItems } from '../shared/bg-panel.mts'
 import type { TranscriptItem } from '../shared/protocol.ts'
@@ -187,4 +187,88 @@ test('which records end a run, go on with it, or say nothing', () => {
   // A child's report in the parent's file, and Claude Code's bookkeeping records.
   assert.equal(endsRun(user('<task-notification>…</task-notification>', { isMeta: true })), null)
   assert.equal(endsRun({ type: 'api-request' }), null)
+})
+
+test('an agent names the agent that started it', async () => {
+  const config = configDir()
+  try {
+    const items = await agentItems(config)
+    const parentOf = new Map(items.map((i) => (i.k === 'agent' ? [i.description, i.parent] : ['', undefined])))
+    assert.equal(parentOf.get('Shop audit'), null)
+    assert.equal(parentOf.get('Tax tables'), 'a1parent0000000aa')
+  } finally {
+    rmSync(config, { recursive: true, force: true })
+  }
+})
+
+test('a finished agent that a message resumed runs again, though its meta still says finished', async () => {
+  const config = configDir((c) => {
+    const log = agentLog(c, 'a1parent0000000aa')
+    // The meta was written when its first run ended; the message and its answer come a minute later.
+    const meta = log.replace(/\.jsonl$/, '.meta.json')
+    const ended = new Date(Date.now() - 120_000)
+    utimesSync(meta, ended, ended)
+    const rec = (r: object): string => JSON.stringify({ isSidechain: true, agentId: 'a1parent0000000aa', ...r }) + '\n'
+    appendFileSync(
+      log,
+      rec({
+        type: 'user',
+        isMeta: true,
+        origin: { kind: 'coordinator' },
+        uuid: 'resume-1',
+        timestamp: new Date(Date.now() - 60_000).toISOString(),
+        message: { role: 'user', content: 'The coordinator sent a message while you were working:\nCheck the refunds too.\n\nAddress this before completing your current task.' }
+      }) +
+        rec({
+          type: 'assistant',
+          uuid: 'resume-2',
+          timestamp: new Date(Date.now() - 55_000).toISOString(),
+          message: { role: 'assistant', model: 'claude-demo', content: [{ type: 'tool_use', id: 'toolu_r', name: 'Grep', input: { pattern: 'refund' } }] }
+        })
+    )
+  })
+  try {
+    const items = await agentItems(config)
+    const audit = items.find((i) => i.k === 'agent' && i.description === 'Shop audit')
+    assert.equal(audit?.k === 'agent' && audit.finished, false)
+    // The badge counts it with the two unfinished ones whose logs the copy made fresh.
+    assert.equal(await runningAgents(DIR, SID, config), 3)
+  } finally {
+    rmSync(config, { recursive: true, force: true })
+  }
+})
+
+test("a subagent's own transcript shows what the session's Claude sent it", () => {
+  const items = parseLines(
+    [
+      { type: 'user', isSidechain: true, uuid: 'u1', timestamp: '2026-12-10T16:20:00Z', message: { role: 'user', content: 'Audit the shop.' } },
+      {
+        type: 'attachment',
+        isSidechain: true,
+        uuid: 'q1',
+        timestamp: '2026-12-10T16:21:00Z',
+        attachment: { type: 'queued_command', prompt: 'Skip the coupons.', origin: { kind: 'coordinator' }, isMeta: true }
+      },
+      {
+        type: 'user',
+        isSidechain: true,
+        isMeta: true,
+        origin: { kind: 'coordinator' },
+        uuid: 'r1',
+        timestamp: '2026-12-10T16:40:00Z',
+        message: { role: 'user', content: 'The coordinator sent a message while you were working:\nNow the refunds.\n\nAddress this before completing your current task.' }
+      }
+    ].map((r) => JSON.stringify(r)),
+    claudeParser({ sidechain: true })
+  )
+  assert.deepEqual(
+    items.map((i) => (i.k === 'user' ? [i.text, i.from ?? null, !!i.queued] : null)),
+    [
+      ['Audit the shop.', null, false],
+      ['Skip the coupons.', 'lead', true],
+      ['Now the refunds.', 'lead', false]
+    ]
+  )
+  // In the session's own transcript such records are someone else's.
+  assert.deepEqual(parseLines([JSON.stringify({ type: 'attachment', uuid: 'q', timestamp: 'x', attachment: { type: 'queued_command', prompt: 'x', origin: { kind: 'coordinator' }, isMeta: true } })]), [])
 })

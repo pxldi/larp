@@ -252,7 +252,8 @@ export interface StartRequest {
 /** One readable piece of a session's transcript (<config dir>/projects/<dir>/<id>.jsonl), already simplified. */
 export type TranscriptItem =
   /** `queued`: typed while Claude worked and handed over in the middle of its turn; it starts no turn. */
-  | { k: 'user'; id: string; at: string; text: string; images?: string[]; queued?: boolean }
+  /** `from`: in a subagent's own transcript, a message the session's Claude sent it (SendMessage), not its task. */
+  | { k: 'user'; id: string; at: string; text: string; images?: string[]; queued?: boolean; from?: 'lead' }
   /**
    * Claude Code's queue of messages typed while it works: `enqueue` when one is typed, `dequeue` when the next one
    * becomes a prompt (the oldest first), `remove` when one is handed over mid-turn, `popAll` when they all go back
@@ -299,6 +300,8 @@ export type TranscriptItem =
       finished: boolean
       /** It was stopped (TaskStop, Esc) and did not finish its work. Claude Code marks no such end in the meta. */
       stopped?: boolean
+      /** The subagent that started it; null or missing for one the session started (and from a daemon before it). */
+      parent?: string | null
       /** Tool calls so far, and the latest one in words ("Reading stock.ts"; see activity() in shared/tool-phrases.mts). */
       tools: number
       last: string | null

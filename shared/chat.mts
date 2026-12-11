@@ -1,6 +1,7 @@
 // The session chat as rows: runs of tool calls folded into one line, subagents as cards, the plan under the
 // newest message of its turn. Pure, so the rules can be tested without a renderer.
 import { diffLines } from 'diff'
+import { readAgentMessage, readAgentStop } from './agent-view.mts'
 import { backgroundId } from './background.mts'
 import { isReviewShowCall } from './review.mts'
 import { isPanelCall } from './panel.mts'
@@ -16,7 +17,8 @@ export type CallData = {
   tool: string
   summary: string
   args: Record<string, unknown>
-  result?: { ok: boolean; text: string; images?: string[] }
+  /** `at`: when it came; `stopped`: the notification of a background agent says it was stopped. */
+  result?: { ok: boolean; text: string; images?: string[]; at?: string; stopped?: boolean }
   /** A background agent's launch receipt came back: it runs until it reports back. */
   launched?: boolean
 }
@@ -24,7 +26,9 @@ export type CallData = {
 export type AgentInfo = Extract<TranscriptItem, { k: 'agent' }>
 
 export type Row =
-  | { k: 'user'; id: string; text: string; images?: string[] }
+  | { k: 'user'; id: string; text: string; images?: string[]; lead?: true }
+  /** A message I sent a subagent through the session's Claude, or a stop I asked for (see agent-view.mts). */
+  | { k: 'to-agent'; id: string; agentId: string; description: string; message: string; stop: boolean }
   | { k: 'assistant'; id: string; text: string }
   /** A run of tool calls between two texts, shown folded as one line. */
   | { k: 'tools'; id: string; calls: CallData[] }
@@ -106,7 +110,7 @@ export function chatRows(
       const c = calls.get(it.id)
       // A background agent's launch receipt is not its result; that comes later as a notification.
       if (c && isAgent(c.tool) && backgroundId(it, c.tool)) c.launched = true
-      else if (c) c.result = { ok: it.ok, text: it.text, images: it.images }
+      else if (c) c.result = { ok: it.ok, text: it.text, images: it.images, at: it.at }
       if (it.images) images.push(...it.images)
     } else if (it.k === 'user' && it.text.trimStart().startsWith('<task-notification>')) {
       // A background agent reporting back: a quiet line, its result belongs to its card.
@@ -114,8 +118,9 @@ export function chatRows(
       const tool = it.text.match(/<tool-use-id>([^<]+)<\/tool-use-id>/)?.[1]
       const res = it.text.match(/<result>([\s\S]*?)<\/result>/)?.[1]?.trim()
       const call = tool ? calls.get(tool) : undefined
-      if (call && res != null) call.result = { ok: !/<status>failed/.test(it.text), text: res }
-      out.push({ k: 'note', id: it.id, text: sum ?? 'A background agent reported back' })
+      if (call && res != null) call.result = { ok: !/<status>failed/.test(it.text), text: res, at: it.at, ...(/<status>killed/.test(it.text) ? { stopped: true } : {}) }
+      // A stopped agent's card says so; a second line in the chat would only repeat it.
+      if (!(call && /<status>killed/.test(it.text))) out.push({ k: 'note', id: it.id, text: sum ?? 'A background agent reported back' })
     } else if (it.k === 'user' && /^\/compact\s*$/.test(it.text)) {
       // agy keeps the command as a prompt row; the summary after it is not shown.
       if (!compacted) out.push({ k: 'note', id: it.id, text: 'Conversation compacted' })
@@ -128,9 +133,21 @@ export function chatRows(
       const [cmd, arg] = it.text.slice(1).split(/\s+/)
       const what = cmd === 'model' ? 'Model' : cmd === 'effort' ? 'Effort' : cmd === 'fast' ? 'Fast mode' : 'Auto-compact'
       out.push({ k: 'note', id: it.id, text: arg ? `${what} → ${arg}` : what })
+    } else if (it.k === 'user' && (readAgentMessage(it.text) || readAgentStop(it.text))) {
+      // A message for a subagent or a stop I asked for: a prompt like any other, but it shows whom it is for.
+      const m = readAgentMessage(it.text)
+      const stop = m ? null : readAgentStop(it.text)
+      if (!it.queued) {
+        flush(false)
+        touched = false
+        compacted = false
+        start = out.length
+        startId = it.id
+      }
+      out.push({ k: 'to-agent', id: it.id, agentId: m?.agentId ?? stop ?? '', description: m?.description ?? '', message: m?.message ?? '', stop: !m })
     } else if (it.k === 'user' && it.queued) {
       // Typed while Claude worked and handed over mid-turn: it joins the turn, so the turn's start and plan stay.
-      out.push({ k: 'user', id: it.id, text: it.text, images: it.images })
+      out.push({ k: 'user', id: it.id, text: it.text, images: it.images, ...(it.from === 'lead' ? { lead: true as const } : {}) })
       if (it.images) images.push(...it.images)
     } else if (it.k === 'user') {
       flush(false)
@@ -138,7 +155,7 @@ export function chatRows(
       compacted = false
       start = out.length
       startId = it.id
-      out.push({ k: 'user', id: it.id, text: it.text, images: it.images })
+      out.push({ k: 'user', id: it.id, text: it.text, images: it.images, ...(it.from === 'lead' ? { lead: true as const } : {}) })
       if (it.images) images.push(...it.images)
     } else if (it.k === 'assistant') out.push({ k: 'assistant', id: it.id, text: it.text })
     else if (it.k === 'turn' || it.k === 'recap') out.push(it)
@@ -152,22 +169,12 @@ export function chatRows(
   if (turnStart < 0) {
     turnStart = 0
     for (let i = out.length - 1; i >= 0; i--)
-      if (out[i].k === 'user') {
+      if (out[i].k === 'user' || out[i].k === 'to-agent') {
         turnStart = i
         break
       }
   }
   return { rows: out, images, agents, turnStart }
-}
-
-/**
- * How a subagent's card shows it. Its result ends it; else its own transcript's meta says whether it finished.
- * Without meta, a background agent runs until it reports back and a foreground one while its parent works.
- */
-export function agentState(call: Pick<CallData, 'result' | 'launched'>, info: AgentInfo | undefined, live: boolean): 'run' | 'done' | 'error' {
-  if (call.result) return call.result.ok ? 'done' : 'error'
-  if (info) return info.finished ? 'done' : 'run'
-  return call.launched || live ? 'run' : 'done'
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')

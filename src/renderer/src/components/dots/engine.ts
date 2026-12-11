@@ -29,8 +29,23 @@ function wake(g: DotGrid): void {
 export function drawAll(): void {
   const now = clock()
   // A grid in a tab its pane keeps hidden leaves the loop; wakeIn() brings it back when the tab shows.
-  for (const g of live) if (g.hidden() || !g.draw(now)) live.delete(g)
+  for (const g of live) if (g.offscreen || g.hidden() || !g.draw(now)) live.delete(g)
 }
+
+// A grid scrolled out of view leaves the loop too and comes back when it scrolls in: a chat with several agents at
+// work would otherwise draw every loader above the fold each frame. One observer serves all grids.
+const byRoot = new Map<Element, DotGrid>()
+const seen =
+  typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver((entries) => {
+        for (const e of entries) {
+          const g = byRoot.get(e.target)
+          if (!g) continue
+          g.offscreen = !e.isIntersecting
+          if (e.isIntersecting) wake(g)
+        }
+      })
+    : null
 
 /** A hidden tab shows again: the grids in it that still move go back into the loop. */
 export function wakeIn(el: Element): void {
@@ -65,6 +80,8 @@ export class DotGrid {
   private hueTo: string[] = []
   private hueAt: Float32Array = new Float32Array(0)
   private reduced = reducedQuery?.matches ?? false
+  /** Out of view, as the shared observer last said. */
+  offscreen = false
   private onReduced = (e: MediaQueryListEvent): void => {
     this.reduced = e.matches
     wake(this)
@@ -85,6 +102,8 @@ export class DotGrid {
     this.from = new Float32Array(n * n) // all dark: the first kind lights up from the centre
     reducedQuery?.addEventListener('change', this.onReduced)
     all.add(this)
+    byRoot.set(root, this)
+    seen?.observe(root)
   }
 
   hidden(): boolean {
@@ -149,6 +168,8 @@ export class DotGrid {
   destroy(): void {
     live.delete(this)
     all.delete(this)
+    seen?.unobserve(this.root)
+    byRoot.delete(this.root)
     reducedQuery?.removeEventListener('change', this.onReduced)
     for (const d of this.dots) d.remove()
     this.dots = []
