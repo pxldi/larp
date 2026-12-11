@@ -55,6 +55,9 @@ export interface Proposal {
   text?: string | null
   /** start: the board ticket it is for; Start links the session to it (its own worktree, /ticket). */
   key?: string | null
+  /** soul: the text of the soul file it replaces (empty: the new text is added at the end), and why. */
+  old?: string | null
+  why?: string | null
 }
 
 /** A view opened next to the session: what the app's side panel does with it. */

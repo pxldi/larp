@@ -445,17 +445,20 @@ export function batchText(events: ManagerEvent[], find: (id: string) => Session 
   return [head, ...ls, 'Note what matters in your notes; propose only what the user should decide. No answer is needed when nothing needs the user.'].join('\n')
 }
 
+/** Added to a brief or plan ask when the user wrote a soul: what comes first is what it says matters. */
+export const SOUL_ORDER = ' Rank by what the user’s soul says matters.'
+
 /** What the Brief button types into the manager; pending events ride along, so they cost no turn of their own. */
-export function briefText(events: ManagerEvent[], find: (id: string) => Session | undefined): string {
-  const ask = `${MANAGER_PREFIX} The user asks for a brief: what waits on them (inbox), which sessions finished with results, which look stuck, which PRs are green or red (session_facts). Short, most urgent first, with the session names.`
+export function briefText(events: ManagerEvent[], find: (id: string) => Session | undefined, soul = false): string {
+  const ask = `${MANAGER_PREFIX} The user asks for a brief: what waits on them (inbox), which sessions finished with results, which look stuck, which PRs are green or red (session_facts). Short, most urgent first, with the session names.${soul ? SOUL_ORDER : ''}`
   if (!events.length) return ask
   return `${ask}\nNew since your last update:\n${lines(events, find).join('\n')}`
 }
 
 /** What LARP types into the manager when the user is back after a while away; waiting events ride along. */
-export function awayText(since: number, now: number, events: ManagerEvent[], find: (id: string) => Session | undefined): string {
+export function awayText(since: number, now: number, events: ManagerEvent[], find: (id: string) => Session | undefined, soul = false): string {
   const min = Math.max(1, Math.round((now - since) / 60_000))
-  const ask = `${MANAGER_PREFIX} The user is back after ${min} min away (since ${hhmm(since)}). Write them a brief of at most five short lines: what happened since then that they should know or decide, most urgent first, with session names. Plain lines, no heading. LARP shows your answer as a card.`
+  const ask = `${MANAGER_PREFIX} The user is back after ${min} min away (since ${hhmm(since)}). Write them a brief of at most five short lines: what happened since then that they should know or decide, most urgent first, with session names. Plain lines, no heading. LARP shows your answer as a card.${soul ? SOUL_ORDER : ''}`
   const ls = lines(events, find)
   return ls.length ? `${ask}\nNot yet told to you:\n${ls.join('\n')}` : ask
 }
@@ -631,8 +634,8 @@ export function inboxOf(sessions: Session[]): InboxItem[] {
 
 // ---- Proposals: what the manager suggests, as cards the user clicks
 
-export type ProposalAction = 'start' | 'message' | 'archive' | 'open' | 'automode'
-export const PROPOSAL_ACTIONS: ProposalAction[] = ['start', 'message', 'archive', 'open', 'automode']
+export type ProposalAction = 'start' | 'message' | 'archive' | 'open' | 'soul' | 'automode'
+export const PROPOSAL_ACTIONS: ProposalAction[] = ['start', 'message', 'archive', 'open', 'soul', 'automode']
 /** Open cards the manager may have at once. */
 export const MANAGER_PROPOSALS_MAX = 8
 export const MESSAGE_MAX = 4000
@@ -643,6 +646,7 @@ export const ACTION_TEXT: Record<ProposalAction, { head: string; button: string 
   message: { head: 'Message', button: 'Send' },
   archive: { head: 'Archive', button: 'Archive' },
   open: { head: 'Look at', button: 'Open' },
+  soul: { head: 'Soul edit', button: 'Apply' },
   automode: { head: 'Auto mode', button: 'Switch' }
 }
 
