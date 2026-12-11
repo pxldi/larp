@@ -56,8 +56,9 @@ export interface ScreenState {
 
 const SPIN = /^\s*[·✻✽✶✳✢*✦⏺]\s+([A-Z][\w-]*….*)$/
 // A hint row too long for the screen is cut at the end, so "Esc to cancel" may be gone where a permission prompt
-// also offers amending or stopping background agents.
-const HINT = /Esc to cancel|Enter to (?:confirm|select|submit)|Space to toggle|to navigate|^\s*Tab to amend\b|to stop background agents/
+// also offers amending or stopping background agents. Claude Code 2.1.341 writes the key names in lower case
+// ("enter to confirm · esc to cancel"); earlier versions capitalize them, so the dialog texts match in any case.
+const HINT = /Esc to cancel|Enter to (?:confirm|select|submit)|Space to toggle|to navigate|^\s*Tab to amend\b|to stop background agents/i
 const RULE = /^[─━▔]{20,}\s*$/
 const DASHED = /^\s*╌{10,}\s*$/
 const EFFORT = /[○◔◑◕●◐◒◓]\s+(low|medium|high|xhigh|max|ultracode)\s+·\s+\/effort/
@@ -68,13 +69,13 @@ const BOX = /^\s*[│┃]\s?|\s?[│┃]\s*$/g
 const REASON = /^\s*[│┃]\s/
 const RIGHT_BAR = /[│┃]\s*$/
 /** A prompt taller than its space says how much is above, in a free row near its end. */
-const SCROLL = /^\s*↑\s*(\d+)\s+more\s+lines?\b/
-const BLOCK = /^\s*⚠\s*Claude Code will automatically block this request\b/
-const BLOCK_IN = /block this request in (?:(\d+):(\d{2})|about (\d+) (minute|second)s?)\b/
+const SCROLL = /^\s*↑\s*(\d+)\s+more\s+lines?\b/i
+const BLOCK = /^\s*⚠\s*Claude Code will automatically block this request\b/i
+const BLOCK_IN = /block this request in (?:(\d+):(\d{2})|about (\d+) (minute|second)s?)\b/i
 /** "· from the general-purpose agent", beside the title or on its own row under it. */
-const FROM = /(?:^|\s)·\s+from\s+((?:the|a|an)\s.+)$/
+const FROM = /(?:^|\s)·\s+from\s+((?:the|a|an)\s.+)$/i
 // "ctrl+x ctrl+k twice to stop background agents", possibly cut at the end of the row.
-const BACKGROUND = /\b(?:twice|again) to st/
+const BACKGROUND = /\b(?:twice|again) to st/i
 
 const indent = (l: string): number => l.length - l.trimStart().length
 
@@ -238,7 +239,7 @@ function readPrompt(lines: string[], end: number, boxed: boolean[], scroll: numb
     ? null
     : bm[1]
       ? { ms: (Number(bm[1]) * 60 + Number(bm[2])) * 1000, about: false }
-      : { ms: Number(bm[3]) * (bm[4] === 'minute' ? 60_000 : 1000), about: true }
+      : { ms: Number(bm[3]) * (bm[4].toLowerCase() === 'minute' ? 60_000 : 1000), about: true }
   return { title, body, question, choices, cursor, multi, hidden, cut, reason: reason.join(' ') || null, autoBlock, from }
 }
 
