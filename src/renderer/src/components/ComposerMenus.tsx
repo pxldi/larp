@@ -14,7 +14,7 @@ export const kTokens = (n: number): string => (n >= 1_000_000 ? `${(n / 1_000_00
 export const modelLabel = (m: string): string =>
   m.replace(/^claude-/, '').replace(/^(\w)(\w*)-(\d+)-(\d+).*$/, (_x, a: string, b: string, v: string, w: string) => `${a.toUpperCase()}${b} ${v}.${w}`)
 
-const panel = 'ad-pop z-50 p-3.5 outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95'
+const panel = 'ad-pop z-50 origin-(--radix-popover-content-transform-origin) p-3.5 outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95'
 
 export function Seg<T extends string | number | null>({
   options,

@@ -4,6 +4,7 @@
 import { Tooltip, TooltipTrigger } from '@/components/ui/tooltip'
 import { level, type Level, resetText, rowState, tightest, until } from '@/lib/usage.mts'
 import { Tooltip as TooltipPrimitive } from 'radix-ui'
+import { usePref } from '@/lib/prefs'
 import { useEffect, useState } from 'react'
 import type { AccountUsage, UsageWindow } from '../../../../shared/accounts.mts'
 
@@ -18,7 +19,8 @@ function Bar({ pct, className }: { pct: number; className?: string }) {
   return (
     <div className={['overflow-hidden rounded-full bg-[var(--border)]', className ?? 'h-[3px]'].join(' ')}>
       <div
-        className="h-full rounded-full transition-[width] duration-500"
+        data-usage-bar=""
+        className="h-full rounded-full transition-[width]"
         style={{ width: `${Math.min(100, pct)}%`, background: BAR[level(pct)] }}
       />
     </div>
@@ -73,7 +75,8 @@ function UsagePop({ u, now, children }: { u: AccountUsage; now: number; children
           align="end"
           sideOffset={10}
           collisionPadding={8}
-          className="ad-pop z-[100] w-[248px] p-3 outline-none animate-in fade-in-0 zoom-in-95"
+          data-usage-pop=""
+          className="ad-pop z-[100] w-[248px] origin-(--radix-tooltip-content-transform-origin) p-3 outline-none animate-in fade-in-0 zoom-in-95"
         >
           <Details u={u} now={now} />
         </TooltipPrimitive.Content>
@@ -82,14 +85,15 @@ function UsagePop({ u, now, children }: { u: AccountUsage; now: number; children
   )
 }
 
-/** Right of the name: "63% · 2 h 36 min", the problem, or a placeholder of the same height while loading. */
-function Summary({ u, now }: { u: AccountUsage; now: number }) {
+/** Right of the name: "63% · 2 h 36 min", the problem, or a placeholder of the same height while loading. The
+ *  text fades in where the placeholder was (`fade`, off in zen). */
+function Summary({ u, now, fade }: { u: AccountUsage; now: number; fade: string }) {
   const state = rowState(u)
   if (state === 'loading') return <span className="skeleton block h-[11px] w-16 self-center rounded" />
-  if (state !== 'numbers') return <span className="min-w-0 truncate text-fg-3">{u.problem ?? 'No limits'}</span>
+  if (state !== 'numbers') return <span className={['min-w-0 truncate text-fg-3', fade].join(' ')}>{u.problem ?? 'No limits'}</span>
   const w = tightest(u.windows)!
   return (
-    <span className="min-w-0 truncate text-fg-3 tabular-nums">
+    <span className={['min-w-0 truncate text-fg-3 tabular-nums', fade].join(' ')}>
       <span className="font-medium" style={{ color: TEXT[level(w.pct)] }}>
         {pctText(w.pct)}
       </span>
@@ -104,18 +108,73 @@ function label(u: AccountUsage, now: number): string {
   return `${u.account.name} plan usage: ${w.label} ${pctText(w.pct)}${w.resetsAt ? `, resets in ${until(w.resetsAt, now)}` : ''}`
 }
 
+/** How many meters the sidebar showed last, so the next start keeps their room free until the first answer. */
+const ROWS_KEY = 'usage-rows'
+const rememberedRows = (): number => {
+  try {
+    return Math.min(8, Math.max(0, Number(localStorage.getItem(ROWS_KEY)) || 0))
+  } catch {
+    return 0
+  }
+}
+/** How long an empty first answer may stand for "not yet" (main has no accounts yet) before the room goes. */
+const WAIT_MS = 10_000
+
 export function UsageMeter({ rail }: { rail: boolean }) {
-  const [list, setList] = useState<AccountUsage[]>([])
+  // null until the first answer: until then the remembered number of rows stands in as placeholders.
+  const [list, setList] = useState<AccountUsage[] | null>(null)
+  const [reserved] = useState(rememberedRows)
   const [now, setNow] = useState(Date.now())
+  const zen = usePref('zen')
   useEffect(() => {
-    void window.larp.usage().then(setList)
-    const off = window.larp.onUsage(setList)
+    let got = false
+    const take = (l: AccountUsage[]): void => {
+      got = true
+      setList(l)
+      try {
+        localStorage.setItem(ROWS_KEY, String(l.length))
+      } catch {
+        /* storage off */
+      }
+    }
+    // An empty first answer while rows were there last time: main has not read the accounts yet, the event follows.
+    void window.larp.usage().then((l) => (l.length || !reserved ? take(l) : undefined))
+    const off = window.larp.onUsage(take)
+    const give = setTimeout(() => got || take([]), WAIT_MS)
     const t = setInterval(() => setNow(Date.now()), 30_000)
     return () => {
       off()
+      clearTimeout(give)
       clearInterval(t)
     }
-  }, [])
+  }, [reserved])
+  // Numbers fade in where their placeholder was; in zen they are just there (they arrive on their own).
+  const fade = zen ? '' : 'fade-in'
+  if (!list) {
+    if (!reserved) return null
+    const slots = Array.from({ length: reserved }, (_, i) => i)
+    return rail ? (
+      <div aria-hidden className="flex flex-col items-center gap-1.5 py-2">
+        {slots.map((i) => (
+          <div key={i} className="flex rounded-md p-1">
+            <span className="skeleton block h-8 w-1.5 rounded-full" />
+          </div>
+        ))}
+      </div>
+    ) : (
+      <div aria-hidden className="space-y-px border-t border-line/70 px-1.5 pt-2 pb-1.5">
+        {slots.map((i) => (
+          <div key={i} className="rounded-lg px-[7px] py-[5px]">
+            <div className="mb-[5px] flex h-[15px] items-center justify-between gap-2">
+              <span className="skeleton block h-[11px] w-14 rounded" />
+              <span className="skeleton block h-[11px] w-16 rounded" />
+            </div>
+            <div className="skeleton h-[3px] rounded-full" />
+          </div>
+        ))}
+      </div>
+    )
+  }
   if (!list.length) return null
   if (rail)
     return (
@@ -128,11 +187,15 @@ export function UsageMeter({ rail }: { rail: boolean }) {
                 {rowState(u) === 'loading' ? (
                   <span className="skeleton block h-8 w-1.5 rounded-full" />
                 ) : w ? (
-                  <span className="flex h-8 w-1.5 flex-col justify-end overflow-hidden rounded-full bg-[var(--border)]">
-                    <span className="block w-full rounded-full" style={{ height: `${Math.min(100, w.pct)}%`, background: BAR[level(w.pct)] }} />
+                  <span className={['flex h-8 w-1.5 flex-col justify-end overflow-hidden rounded-full bg-[var(--border)]', fade].join(' ')}>
+                    <span
+                      data-usage-bar=""
+                      className="block w-full rounded-full transition-[height,background-color]"
+                      style={{ height: `${Math.min(100, w.pct)}%`, background: BAR[level(w.pct)] }}
+                    />
                   </span>
                 ) : (
-                  <span className="h-8 w-1.5 rounded-full border border-dashed border-[var(--border-strong)]" />
+                  <span className={['h-8 w-1.5 rounded-full border border-dashed border-[var(--border-strong)]', fade].join(' ')} />
                 )}
               </div>
             </UsagePop>
@@ -152,9 +215,13 @@ export function UsageMeter({ rail }: { rail: boolean }) {
           >
             <div className="mb-[5px] flex items-baseline justify-between gap-2 text-[11.5px] leading-[15px]">
               <span className="max-w-[55%] shrink-0 truncate font-medium text-fg-2">{u.account.name}</span>
-              <Summary u={u} now={now} />
+              <Summary u={u} now={now} fade={fade} />
             </div>
-            {rowState(u) === 'loading' ? <div className="skeleton h-[3px] rounded-full" /> : <Bar pct={tightest(u.windows)?.pct ?? 0} />}
+            {rowState(u) === 'loading' ? (
+              <div className="skeleton h-[3px] rounded-full" />
+            ) : (
+              <Bar pct={tightest(u.windows)?.pct ?? 0} className={['h-[3px]', fade].join(' ')} />
+            )}
           </div>
         </UsagePop>
       ))}
