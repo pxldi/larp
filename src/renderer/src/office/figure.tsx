@@ -239,11 +239,6 @@ export function BlobFigure({ kind, walker, id }: { kind: BlobKind; walker: Walke
           </g>
           <rect className="o-closed" x="72" y="96.5" width="56" height="4" rx="2" fill="var(--o-laptop)" stroke="var(--o-laptop-edge)" />
           <rect x="70" y="100" width="60" height="2.6" rx="1.3" fill="var(--o-laptop-edge)" />
-          {/* A sticky note on the lid of a desk that is still to be taken. */}
-          <g className="o-only o-queued">
-            <rect x="89" y="82" width="22" height="16" rx="2" fill="#f5d36b" transform="rotate(-6 100 90)" />
-            <text x="100" y="92.5" fontSize="7" fontWeight="700" textAnchor="middle" fill={INK} transform="rotate(-6 100 90)" fontFamily="var(--font-sans)">soon</text>
-          </g>
           <DeskDeco id={id} />
         </g>
       </svg>

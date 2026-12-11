@@ -103,8 +103,6 @@ export interface AgentApi {
   openGate(id: string, gate: string, words: string): Promise<Session>
   /** Keep the gate shut: the helper's question gets that answer, the lead a note. */
   holdGate(id: string, gate: string, words: string): Promise<Session>
-  /** Start a queued helper now, past its queue. */
-  startNow(id: string): Promise<Session>
   /** What LARP sees in a helper's worktree and on GitHub (branch, PR, CI). Slow: it runs git and gh. */
   facts(id: string): Promise<HelperFacts>
   /** Write to a helper: typed in, or the result of its waiting ask_lead call. */

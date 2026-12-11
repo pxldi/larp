@@ -128,7 +128,7 @@ test('mcp: a helper gets archive_self; its lead and the app cannot archive it th
   await leadRpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } })
   const refused = (await leadRpc('tools/call', { name: 'archive_self', arguments: {} })).result!
   assert.ok(refused.isError)
-  assert.match(refused.content[0].text, /still runs or waits/)
+  assert.match(refused.content[0].text, /still runs under this session/)
 
   const ok = (await helperRpc('tools/call', { name: 'archive_self', arguments: {} })).result!
   assert.ok(!ok.isError, ok.content[0].text)

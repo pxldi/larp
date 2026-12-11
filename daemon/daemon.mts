@@ -51,7 +51,7 @@ interface Config {
   taskList?: boolean | string
   /** The logins sessions can run on (see shared/accounts.mts); missing = one account for ~/.claude. */
   accounts?: unknown
-  /** Gone: helpers an orchestrator ran at once. Every session decides now, up to shared/helpers.mts HARD_MAX. Ignored. */
+  /** Gone: helpers an orchestrator ran at once. Every session decides now, with no cap. Ignored. */
   maxHelpers?: number
   /** The permission mode helpers start in (Claude Code's --permission-mode; default auto). */
   helperMode?: string
@@ -514,10 +514,6 @@ export async function runDaemon(): Promise<void> {
           if (!leadOk()) return refuse()
           const b = await body(req)
           return send(res, 200, sessions.archiveHelper(s, b.force === true, String(b.reason ?? '')))
-        }
-        if (parts[2] === 'start-now' && req.method === 'POST') {
-          if (!leadOk()) return refuse()
-          return send(res, 200, await sessions.startQueued(s))
         }
         if (parts[2] === 'facts' && req.method === 'GET') {
           if (!leadOk()) return refuse()

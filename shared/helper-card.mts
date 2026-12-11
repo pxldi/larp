@@ -33,7 +33,7 @@ export type HelperMark = 'running' | 'done' | 'stopped' | 'failed'
 export interface HelperCardState {
   state: CrewState
   mark: HelperMark
-  /** One word or two after the name: "working", "queued", "needs you", "reported". */
+  /** One word or two after the name: "working", "needs you", "reported". */
   label: string
   /** What it does now or how it ended, one line. */
   line: string
@@ -45,8 +45,8 @@ export interface HelperCardState {
 
 const first = (t: string | null | undefined): string | null => t?.trim().split('\n').find((l) => l.trim())?.trim() ?? null
 
-/** What the card says about a helper. `nameOf` names the helpers a queued one waits for. */
-export function helperCard(h: Session, nameOf: (id: string) => string = (id) => id.slice(0, 8)): HelperCardState {
+/** What the card says about a helper. */
+export function helperCard(h: Session): HelperCardState {
   const state = crewState(h)
   const gate = h.asking && !h.asking.answer ? h.asking.gate : null
   const needsYou = state === 'attention' || !!gate
@@ -54,19 +54,6 @@ export function helperCard(h: Session, nameOf: (id: string) => string = (id) => 
   const mark: HelperMark =
     state === 'failed' ? 'failed' : state === 'stopped' || state === 'archived' ? 'stopped' : state === 'reported' || state === 'verified' ? 'done' : 'running'
   switch (state) {
-    case 'queued':
-      return {
-        state,
-        mark,
-        label: 'queued',
-        line: h.startError
-          ? `Could not start: ${first(h.startError.message)}`
-          : h.queued?.after.length
-            ? `Waits for ${h.queued.after.map(nameOf).join(', ')}`
-            : 'Waits for a free slot',
-        needsYou,
-        gate
-      }
     case 'asking':
       return gate
         ? { state, mark, label: 'needs you', line: `Asks to run the gated step "${gate}"`, needsYou, gate }

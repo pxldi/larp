@@ -181,7 +181,7 @@ const SessionRow = memo(
   }) {
   const g = groupOf(s)
   const zen = usePref('zen')
-  const state = s.queued ? 'Queued' : cap(labelOf(s))
+  const state = cap(labelOf(s))
   const full = [s.key ?? s.name, name].filter(Boolean).join(' ')
   // Folded: the most urgent helper's state stands in for the group, so one that needs me does not disappear.
   const urgent = !open && helpers.length ? helpers.map(groupOf).sort((a, b) => RANK[a] - RANK[b])[0] : null
@@ -225,7 +225,6 @@ const SessionRow = memo(
                   {s.key && name && <span className="text-fg-2"> {name}</span>}
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5">
-                  {s.queued && <span className="text-[10.5px] text-fg-3">queued</span>}
                   {showPr && s.pr && <PrIcon pr={s.pr} />}
                   <AnimatePresence initial={false}>
                     {(s.agents ?? 0) > 0 && (

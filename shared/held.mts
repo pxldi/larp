@@ -51,24 +51,21 @@ export function ringFor(prev: Held | undefined, s: Held): 'attention' | 'waiting
   return s.status === 'waiting' && turnOf(s) !== 'held' ? 'waiting' : null
 }
 
-type Helper = Pick<Session, 'id' | 'parent' | 'archived' | 'queued' | 'startError' | 'running' | 'status' | 'ask' | 'asking' | 'waitsOn'>
+type Helper = Pick<Session, 'id' | 'parent' | 'archived' | 'running' | 'status' | 'ask' | 'asking' | 'waitsOn'>
 
 /**
  * How many of a lead's helpers will come back to it on their own. One at work or waiting for the user does, and
  * so does one whose report is on its way (`owed`: the daemon has it queued, is reading it or typed it in and the
  * lead has not started on it yet), or one that itself waits for its agents. One that asked the lead waits for the
- * lead. A queued helper starts only once its lead verifies or archives one (holdsSlot), so it counts only while
- * another one is still at work: alone it would hold the lead's "your turn" for good.
+ * lead.
  */
 export function helpersOwed(leadId: string, all: Helper[], owed: ReadonlySet<string> = new Set()): number {
-  const mine = all.filter((c) => c.parent === leadId && !c.archived)
-  const active = mine.filter(
+  return all.filter(
     (c) =>
-      owed.has(c.id) ||
-      (!c.queued && c.running && (c.status !== 'waiting' || !!c.ask || !!waitsOn(c)) && !(c.asking && c.asking.answer == null))
-  )
-  if (!active.length) return 0
-  return active.length + mine.filter((c) => c.queued && !c.startError && !owed.has(c.id)).length
+      c.parent === leadId &&
+      !c.archived &&
+      (owed.has(c.id) || (c.running && (c.status !== 'waiting' || !!c.ask || !!waitsOn(c)) && !(c.asking && c.asking.answer == null)))
+  ).length
 }
 
 /** Background agents among background() tasks, counting only those started at `since` or later (this process). */

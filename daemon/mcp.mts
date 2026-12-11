@@ -4,13 +4,13 @@
 // session the daemon starts gets this server (claude: --mcp-config; agy: the .agents/mcp_config.json of its own
 // --add-dir folder).
 //
-// Limits, so a lead cannot run away: helpers cannot start helpers of their own, a lead has at most six running
-// at once and the rest queue, and a lead can only write to and stop its own helpers. The daemon enforces these
+// Limits, so a lead cannot run away: helpers cannot start helpers of their own, and a lead can only write to and
+// stop its own helpers. The daemon enforces these
 // (own() here and leadOk in daemon.mts); this server only offers each kind of session its tools (see TOOLS_FOR).
 import { request } from 'node:http'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
-import { ASK_TIMEOUT_MS, crewState, HARD_MAX, type Kind, kindOf } from '../shared/helpers.mts'
+import { ASK_TIMEOUT_MS, crewState, type Kind, kindOf } from '../shared/helpers.mts'
 import { waitsOn, waitsOnText } from '../shared/held.mts'
 import type { Session, TranscriptItem } from '../shared/protocol.ts'
 import { errorLine, failedExit } from '../shared/exit.mts'
@@ -63,7 +63,7 @@ const brief = (s: Session) => ({
   branch: s.worktree?.branch ?? null,
   // The lead must know a helper on an hg repo shares the working copy with every other session there.
   ...(s.noWorktree ? { noWorktree: noWorktreeLine(s.noWorktree) } : {}),
-  status: s.archived ? 'archived' : s.queued ? 'queued' : s.running ? s.status : 'stopped',
+  status: s.archived ? 'archived' : s.running ? s.status : 'stopped',
   kind: kindOf(s),
   ...(s.parent ? { crew: crewState(s) } : {}),
   ...(s.verified ? { verified: s.verified.evidence } : {}),
@@ -72,7 +72,6 @@ const brief = (s: Session) => ({
   // Its turn ended, but helpers or background agents work on and come back to it: not the user's turn.
   ...(s.running && !s.archived && waitsOn(s) ? { waitsOn: waitsOnText(waitsOn(s)!) } : {}),
   ...(!s.running && failedExit(s.exit) ? { exited: { code: s.exit.code, reason: errorLine(s.exit.lines), lines: s.exit.lines.slice(-8) } } : {}),
-  ...(s.queued && s.startError ? { startError: s.startError.message } : {}),
   last: s.last?.text ?? null,
   agents: s.agents ?? 0,
   helperOf: s.parent ?? null
@@ -183,7 +182,7 @@ const TOOLS: Tool[] = [
   {
     name: 'start_helper',
     description:
-      `Start a helper: a session of its own that the user sees under this one, as a card in your chat, and can talk to directly. Use it instead of a subagent (Agent tool) for work that should be visible, runs long, needs its own worktree and branch, should run on another agent (agy) or account, or that the user may want to steer. A subagent fits a short piece whose result you need in this turn. You choose agent, model, account and worktree. At most ${HARD_MAX} run at once; more are queued and the result says so. Its merges and pushes to main are gated: it asks you first. Give it a complete, self-contained brief. Returns its id.`,
+      `Start a helper: a session of its own that the user sees under this one, as a card in your chat, and can talk to directly. Use it instead of a subagent (Agent tool) for work that should be visible, runs long, needs its own worktree and branch, should run on another agent (agy) or account, or that the user may want to steer. A subagent fits a short piece whose result you need in this turn. You choose agent, model, account and worktree. It starts at once. Its merges and pushes to main are gated: it asks you first. Give it a complete, self-contained brief. Returns its id.`,
     inputSchema: {
       type: 'object',
       required: ['dir', 'prompt'],
@@ -201,7 +200,6 @@ const TOOLS: Tool[] = [
         effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'] },
         account: { type: 'string', description: 'Claude Code account id from config.json. Default: yours.' },
         base: { type: 'string', description: "Branch its worktree is cut from (default origin's default branch)." },
-        after: { type: 'array', items: { type: 'string' }, description: 'Helper ids it waits for (verified or archived) before it starts, so two helpers never edit the same files at once.' },
         gates: {
           type: 'array',
           description: 'Extra gated command patterns, on top of merges, pushes to main, deploys and releases: {name, pattern} with a regular expression.',
@@ -254,13 +252,13 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'stop_helper',
-    description: "Stop one of this session's helpers (it can be resumed later; its worktree stays). Frees its slot for a queued helper.",
+    description: "Stop one of this session's helpers (it can be resumed later; its worktree stays).",
     inputSchema: { type: 'object', required: ['session'], properties: { session: { type: 'string' } } }
   },
   {
     name: 'crew',
     description:
-      'Your helpers in one block: state (queued, working, asking, attention = waits for the user, reported = turn over and not verified, verified, archived), agent, branch, PR, open gates, open questions and the first line of the last report. LARP gives it back after a compaction.',
+      'Your helpers in one block: state (working, asking, attention = waits for the user, reported = turn over and not verified, verified, archived), agent, branch, PR, open gates, open questions and the first line of the last report. LARP gives it back after a compaction.',
     inputSchema: { type: 'object', properties: {} }
   },
   {
@@ -272,7 +270,7 @@ const TOOLS: Tool[] = [
   {
     name: 'mark_verified',
     description:
-      'Record that you checked a helper\'s report against the source, with one line of evidence (e.g. "PR #12 merged, CI green, digest sha256:… deployed"). Helpers queued after it may start then.',
+      'Record that you checked a helper\'s report against the source, with one line of evidence (e.g. "PR #12 merged, CI green, digest sha256:… deployed").',
     inputSchema: { type: 'object', required: ['session', 'evidence'], properties: { session: { type: 'string' }, evidence: { type: 'string' } } }
   },
   {
@@ -417,13 +415,9 @@ export function capItems(items: Record<string, unknown>[], cap: number): Record<
   return out
 }
 
-/** What start_helper adds to the helper's line: why it waits, and what the lead should know about its gates. */
-function startedNotes(s: Session): { queued?: string; note?: string } {
-  const out: { queued?: string; note?: string } = {}
-  if (s.queued)
-    out.queued = s.queued.after.length
-      ? `Queued: it starts by itself once ${s.queued.after.map((x) => x.slice(0, 8)).join(', ')} ${s.queued.after.length === 1 ? 'is' : 'are'} verified or archived and a slot is free.`
-      : `Queued: ${HARD_MAX} of your helpers are running. It starts by itself when one is verified (mark_verified), archived (archive_helper) or stopped (stop_helper).`
+/** What start_helper adds to the helper's line: what the lead should know about its gates. */
+function startedNotes(s: Session): { note?: string } {
+  const out: { note?: string } = {}
   if ((s.agent ?? 'claude') === 'agy' && s.gates?.length)
     out.note = 'LARP cannot block gated commands in an agy helper: name its gated steps in the brief and tell it to ask you first.'
   return out
@@ -461,7 +455,6 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
         effort: str(a, 'effort') || undefined,
         account: str(a, 'account') || undefined,
         base: str(a, 'base') || undefined,
-        after: Array.isArray(a.after) ? a.after.map(String) : undefined,
         gates: a.gates,
         sharedGates: str(a, 'shared_gates') || undefined,
         parent: ME
@@ -564,7 +557,7 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
       for (;;) {
         const all = await api<Session[]>('GET', `/sessions?only=${ids.map(encodeURIComponent).join(',')}`, undefined, true)
         const mine = ids.map((id) => all.find((s) => s.id === id || s.key === id)).filter((s): s is Session => !!s)
-        const busy = mine.filter((s) => s.queued || (s.running && (s.status === 'working' || s.status === 'new')))
+        const busy = mine.filter((s) => s.running && (s.status === 'working' || s.status === 'new'))
         if (!busy.length || Date.now() > until) return { timedOut: busy.length > 0, sessions: mine.map(brief) }
         await new Promise((r) => setTimeout(r, 2000))
       }

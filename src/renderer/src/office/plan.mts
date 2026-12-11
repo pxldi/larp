@@ -9,10 +9,10 @@ import { currentTurn } from '../../../../shared/chat.mts'
  * type: edits and writes. read: reads and searches. web: fetches and browses. command: watches a command run.
  * think: between tools. hand: waits for the user (permission, question). ask: waits for its lead's answer.
  * turn: done with its turn, waiting for the user. sleepy: started, nothing asked yet. gone: stopped.
- * queued: a helper that has not started yet. wait: done with its turn, waiting for its helpers or background
- * agents to come back (sits back, thinking dots, hands off the keys).
+ * wait: done with its turn, waiting for its helpers or background agents to come back (sits back, thinking dots,
+ * hands off the keys).
  */
-export type Pose = 'type' | 'read' | 'web' | 'command' | 'think' | 'hand' | 'ask' | 'turn' | 'wait' | 'sleepy' | 'gone' | 'queued'
+export type Pose = 'type' | 'read' | 'web' | 'command' | 'think' | 'hand' | 'ask' | 'turn' | 'wait' | 'sleepy' | 'gone'
 
 type Tool = Extract<TranscriptItem, { k: 'tool' }>
 
@@ -43,7 +43,7 @@ export function poseOfTool(tool: string | null): Pose {
 
 /** The pose from the session alone; `tool` is what its transcript says runs now (only asked while it works). */
 export function poseOf(s: Session, group: Group, tool: string | null): Pose {
-  if (!s.running) return s.queued ? 'queued' : 'gone'
+  if (!s.running) return 'gone'
   if (group === 'attention') return 'hand'
   if (s.asking && s.asking.answer == null) return 'ask'
   // A session that finished a turn waits for the user, awake; one never asked anything dozes.
@@ -108,8 +108,7 @@ export const POSE_WORDS: Record<Pose, string> = {
   turn: 'Your turn',
   wait: 'Waiting on its helpers or agents',
   sleepy: 'Idle',
-  gone: 'Gone home',
-  queued: 'Waits for a free desk'
+  gone: 'Gone home'
 }
 
 // The LARP MCP tools that a lead uses on one of its helpers. Claude Code names them mcp__larp__<name>;
@@ -200,9 +199,9 @@ export function seating(all: Session[], max = 16): Seating {
 
   // A stopped session is in only while it is one of the `room` newest stopped ones; a helper of a running lead
   // always is, so a team stays together.
-  const running = list.filter((s) => s.running || s.queued).length
+  const running = list.filter((s) => s.running).length
   const room = Math.max(0, max - running)
-  const stopped = list.filter((s) => !s.running && !s.queued)
+  const stopped = list.filter((s) => !s.running)
   const teamOfLive = (s: Session): boolean => !!s.parent && !!list.find((l) => l.id === s.parent && l.running)
   const keep = new Set(stopped.filter(teamOfLive).map((s) => s.id))
   const rest = stopped.filter((s) => !keep.has(s.id)).sort((a, b) => (b.statusAt ?? b.createdAt).localeCompare(a.statusAt ?? a.createdAt))
@@ -211,8 +210,8 @@ export function seating(all: Session[], max = 16): Seating {
     keep.add(s.id)
   }
   // A lead with a helper in the office keeps its own desk too.
-  for (const [lead, hs] of helpersOf) if (hs.some((h) => h.running || h.queued || keep.has(h.id))) keep.add(lead)
-  const shown = (s: Session): boolean => s.running || !!s.queued || keep.has(s.id)
+  for (const [lead, hs] of helpersOf) if (hs.some((h) => h.running || keep.has(h.id))) keep.add(lead)
+  const shown = (s: Session): boolean => s.running || keep.has(s.id)
 
   const pods: Pod[] = []
   let loose: Pod | null = null

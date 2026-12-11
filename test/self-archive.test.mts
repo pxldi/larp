@@ -221,7 +221,7 @@ test('daemon: a helper archives itself and its lead sees it archived; a lead wit
   const lead = await a.start({ dir: repo, prompt: 'lead' })
   const h = await a.start({ dir: repo, parent: lead.id, prompt: 'help' })
   await turn(a, lead.id, false)
-  assert.throws(() => a.archiveSelf(lead), /still runs or waits under this session/)
+  assert.throws(() => a.archiveSelf(lead), /still runs under this session/)
   assert.equal(lead.archiveAfterTurn, undefined)
 
   await turn(a, h.id)

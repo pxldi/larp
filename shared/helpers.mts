@@ -1,7 +1,7 @@
 // Helper sessions: any session can start them through the LARP MCP server. What is pure about them lives here, so
 // the daemon, the MCP server, the CLI hooks and the app agree on it: the kinds, the helper prompt's placeholder,
 // the notes a lead gets (a question, a helper waiting for the user, a gate the user opened), gates on helper
-// commands, the queue's rules and the roster ("crew") a lead gets back after a compaction.
+// commands and the roster ("crew") a lead gets back after a compaction.
 import type { Session } from './protocol.ts'
 import { cleanReport, NOTE_PREFIX } from './subsessions.mts'
 import { errorLine, exitHeadline, failedExit } from './exit.mts'
@@ -25,16 +25,17 @@ export const kindOf = (s: Pick<Session, 'kind' | 'parent'>): Kind => {
 
 /**
  * A session as it was saved, made current: an orchestrator becomes a plain session with its helpers, and the
- * fields only orchestrators had (their slot count and hand-off setting) go. Returns whether anything changed.
+ * fields only orchestrators had (their slot count and hand-off setting) go, as do the queue's (read savedQueue
+ * first). Returns whether anything changed.
  */
 export function migrateSession(s: Session): boolean {
-  const o = s as Session & { kind?: string; maxHelpers?: unknown; delegation?: unknown }
+  const o = s as Session & { kind?: string; maxHelpers?: unknown; delegation?: unknown; queued?: unknown; startError?: unknown }
   let changed = false
   if (o.kind === 'orchestrator') {
     delete o.kind
     changed = true
   }
-  for (const k of ['maxHelpers', 'delegation'] as const)
+  for (const k of ['maxHelpers', 'delegation', 'queued', 'startError'] as const)
     if (k in o) {
       delete o[k]
       changed = true
@@ -42,11 +43,22 @@ export function migrateSession(s: Session): boolean {
   return changed
 }
 
-/**
- * Helpers of one lead that run at once. More are queued and start when one is verified, archived or stopped.
- * A safety cap, not a setting: the session decides how many it starts.
- */
-export const HARD_MAX = 6
+/** How a helper queued before 2026-12-11 was to start. The queue and its cap are gone; such a helper starts on load. */
+export interface SavedQueue {
+  model: string | null
+  effort: string | null
+  base: string | null
+  worktree: boolean
+  title?: string | null
+}
+
+/** The start settings of a helper saved while it waited in its lead's queue; null when it was not queued. */
+export function savedQueue(s: Session): SavedQueue | null {
+  const q = (s as Session & { queued?: Partial<SavedQueue> | null }).queued
+  if (!q || typeof q !== 'object') return null
+  return { model: q.model ?? null, effort: q.effort ?? null, base: q.base ?? null, worktree: !!q.worktree, title: q.title ?? null }
+}
+
 /** How long `ask_lead` blocks before it tells the helper to stop and report. */
 export const ASK_TIMEOUT_MS = 30 * 60_000
 
@@ -317,48 +329,19 @@ export function lateAnswer(text: string): string {
   return `[${APP_ID}] Your lead answers your question: ${cleanReport(text, 4000)}`
 }
 
-// ---- Queue -------------------------------------------------------------------------------------------------
-
-/** A helper that ended its job: verified by its lead, or archived. Only these free what waits `after` them. */
-export const settled = (s: Pick<Session, 'verified' | 'archived'>): boolean => !!s.verified || !!s.archived
-
-/** A helper that holds one of its lead's slots: it has a process and its lead has not settled it. */
-export const holdsSlot = (s: Pick<Session, 'running' | 'archived' | 'verified' | 'queued'>): boolean =>
-  !s.queued && s.running && !s.archived && !s.verified
-
-/**
- * The queued helpers to start now, oldest first: as many as the free slots allow, each only when every
- * helper it waits for is settled (or gone).
- */
-export function toStart<S extends Pick<Session, 'id' | 'createdAt' | 'running' | 'archived' | 'verified' | 'queued'>>(
-  helpers: S[],
-  max: number
-): S[] {
-  let free = max - helpers.filter(holdsSlot).length
-  const byId = new Map(helpers.map((h) => [h.id, h]))
-  const out: S[] = []
-  const waiting = helpers.filter((h) => h.queued && !h.archived).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
-  for (const h of waiting) {
-    if (free <= 0) break
-    const ready = (h.queued!.after ?? []).every((id) => {
-      const d = byId.get(id)
-      return !d || settled(d)
-    })
-    if (!ready) continue
-    out.push(h)
-    free--
-  }
-  return out
-}
-
 // ---- Roster ------------------------------------------------------------------------------------------------
 
-export type CrewState = 'queued' | 'working' | 'asking' | 'attention' | 'reported' | 'verified' | 'archived' | 'stopped' | 'failed'
+/** A helper that ended its job: verified by its lead, or archived. */
+export const settled = (s: Pick<Session, 'verified' | 'archived'>): boolean => !!s.verified || !!s.archived
+
+/** A helper at work for its lead: it has a process and its lead has not settled it. */
+const atWork = (s: Pick<Session, 'running' | 'archived' | 'verified'>): boolean => s.running && !settled(s)
+
+export type CrewState = 'working' | 'asking' | 'attention' | 'reported' | 'verified' | 'archived' | 'stopped' | 'failed'
 
 export function crewState(s: Session): CrewState {
   if (s.archived) return 'archived'
   if (s.verified) return 'verified'
-  if (s.queued) return 'queued'
   if (s.asking && !s.asking.answer) return 'asking'
   // Its process ended on its own with an error (or right after its start): no report is coming.
   if (!s.running && failedExit(s.exit)) return 'failed'
@@ -374,7 +357,7 @@ export const claimsMerge = (s: Pick<Session, 'last' | 'pr'>): boolean =>
 
 /** The roster as one compact block: what `crew` returns and what comes back after a compaction. */
 export function crewText(lead: Session, helpers: Session[]): string {
-  const lines = [`Helpers of "${lead.name}" (${lead.id}): ${helpers.filter(holdsSlot).length} of ${HARD_MAX} running.`]
+  const lines = [`Helpers of "${lead.name}" (${lead.id}): ${helpers.filter(atWork).length} running.`]
   if (!helpers.length) lines.push('No helpers yet.')
   for (const h of helpers) {
     const st = crewState(h)
@@ -382,8 +365,6 @@ export function crewText(lead: Session, helpers: Session[]): string {
     const branch = h.branch ?? h.worktree?.branch
     if (branch) bits.push(`branch ${branch}`)
     if (h.pr) bits.push(`PR #${h.pr.number} ${h.pr.state}`)
-    if (h.queued?.after?.length) bits.push(`after ${h.queued.after.map((x) => x.slice(0, 8)).join(', ')}`)
-    if (h.queued && h.startError) bits.push(`could not start: ${cleanReport(h.startError.message, 140).split('\n')[0]}`)
     if (st === 'failed') bits.push(`${exitHeadline(h.exit!, h.agent ?? 'claude')} ${cleanReport(errorLine(h.exit!.lines) ?? '', 140)}`.trim())
     const open = (h.gates ?? []).filter((g) => g.open).map((g) => `${g.name} (${openerText(g.open!, 'user')})`)
     if (open.length) bits.push(`open gate ${open.join(', ')}`)
@@ -392,7 +373,7 @@ export function crewText(lead: Session, helpers: Session[]): string {
     if (h.asking && !h.asking.answer) bits.push(`asks: ${cleanReport(h.asking.question, 120).split('\n')[0]}`)
     if (h.verified) bits.push(`verified: ${h.verified.evidence}`)
     else if (claimsMerge(h)) bits.push('report says merged, PR is not')
-    if (h.last?.text && st !== 'queued') bits.push(`last: ${cleanReport(h.last.text, 140).split('\n')[0]}`)
+    if (h.last?.text) bits.push(`last: ${cleanReport(h.last.text, 140).split('\n')[0]}`)
     lines.push(bits.join(' · '))
   }
   return lines.join('\n')

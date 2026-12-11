@@ -64,7 +64,7 @@ export function exitNote(s: Pick<Session, 'id' | 'name' | 'key' | 'agent'>, e: E
   return `${head} The likely reason: "${cleanReport(why, 200)}". The last lines of its terminal, quoted:\n${quoted}\n${tail}`
 }
 
-/** The note a lead gets when LARP could not start its queued helper (its worktree, say). */
+/** The note a lead gets when LARP could not start a helper it had kept queued (its worktree, say). */
 export function startErrorNote(s: Pick<Session, 'id' | 'name' | 'key'>, message: string): string {
-  return `${NOTE_PREFIX}"${label(s)}" (${s.id}) could not be started: ${cleanReport(message, 400)}. It stays queued and LARP tries again when a slot frees; stop it or start a corrected helper instead.`
+  return `${NOTE_PREFIX}"${label(s)}" (${s.id}) could not be started: ${cleanReport(message, 400)}. It stays stopped; archive it or start a corrected helper instead.`
 }

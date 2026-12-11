@@ -1,6 +1,7 @@
-// Helpers of any session: gates, queue, roster and notes as pure functions, then the daemon with a fake claude
-// that records its arguments and what is typed into it (role prompt and hooks on start and resume, the queue,
-// ask_lead and its answers, notes for attention and opened gates, archive rules, sessions saved as orchestrators).
+// Helpers of any session: gates, roster and notes as pure functions, then the daemon with a fake claude that
+// records its arguments and what is typed into it (role prompt and hooks on start and resume, no cap on running
+// helpers, ask_lead and its answers, notes for attention and opened gates, archive rules, sessions saved as
+// orchestrators or with queued helpers).
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -17,13 +18,11 @@ import {
   DEFAULT_GATES,
   gateFor,
   gateOpenedNote,
-  HARD_MAX,
-  holdsSlot,
   kindOf,
   migrateSession,
   parseGates,
   renderPrompt,
-  toStart
+  savedQueue
 } from '../shared/helpers.mts'
 import { isHelperNote, withoutBrief } from '../shared/subsessions.mts'
 import { summarizeChecks } from '../daemon/git.mts'
@@ -65,34 +64,14 @@ test('gates: merges only while another helper works in the repo; pushes to main 
   assert.equal(gateFor('psql -c "DROP TABLE x"', extra, false)?.name, 'db')
 })
 
-test('queue: a slot frees when a helper is verified, stopped or archived; `after` waits for verified or archived', () => {
-  const a = mk('a')
-  const b = mk('b', { running: false, queued: { after: [], model: null, effort: null, base: null, worktree: false }, createdAt: '2026-01-01T10:00:01Z' })
-  const c = mk('c', { running: false, queued: { after: ['a'], model: null, effort: null, base: null, worktree: false }, createdAt: '2026-01-01T10:00:02Z' })
-  assert.equal(holdsSlot(a), true)
-  assert.equal(holdsSlot(b), false, 'a queued helper holds no slot')
-  assert.deepEqual(toStart([a, b, c], 1), [], 'the one slot is taken')
-  assert.deepEqual(
-    toStart([a, b, c], 2).map((x) => x.id),
-    ['b'],
-    'c waits for a'
-  )
-  a.status = 'waiting'
-  assert.deepEqual(
-    toStart([a, b, c], 2).map((x) => x.id),
-    ['b'],
-    'a reported but is not verified: still holds its slot, c still waits'
-  )
-  a.verified = { at, evidence: 'PR #1 merged' }
-  assert.deepEqual(
-    toStart([a, b, c], 1).map((x) => x.id),
-    ['b'],
-    'oldest first'
-  )
-  assert.deepEqual(
-    toStart([a, b, c], 2).map((x) => x.id),
-    ['b', 'c']
-  )
+test('a helper saved in the queue (before 2026-12-11) keeps its start settings; the queue fields go', () => {
+  const q = { after: ['a'], model: 'sonnet', effort: 'high', base: 'dev', worktree: true, title: 'API' }
+  const s = mk('q', { running: false, ...({ queued: q, startError: { at, message: 'x' } } as object) })
+  assert.deepEqual(savedQueue(s), { model: 'sonnet', effort: 'high', base: 'dev', worktree: true, title: 'API' })
+  assert.equal(migrateSession(s), true)
+  assert.ok(!('queued' in s) && !('startError' in s), JSON.stringify(s))
+  assert.equal(savedQueue(s), null)
+  assert.equal(savedQueue(mk('n', { ...({ queued: null } as object) })), null)
 })
 
 test('kinds: an orchestrator saved before 2026-12-11 loads as a plain session; unknown kinds stay as they are', () => {
@@ -109,19 +88,17 @@ test('kinds: an orchestrator saved before 2026-12-11 loads as a plain session; u
 
 test('crew: states, the roster block and a report that claims a merge LARP does not see', () => {
   const lead = mk('lead', { name: 'Ship v2' })
-  const q = mk('q', { running: false, queued: { after: ['w'], model: null, effort: null, base: null, worktree: false } })
   const w = mk('w', { name: 'API', kind: 'helper', parent: 'lead', branch: 'feat/api', pr: { number: 4, url: 'u', state: 'open' } })
   const r = mk('r', { status: 'waiting', last: { text: 'PR #5 merged, CI green.', at }, pr: { number: 5, url: 'u', state: 'open' } })
   const v = mk('v', { status: 'waiting', verified: { at, evidence: 'PR #6 merged' } })
   const asking = mk('k', { asking: { id: '1', question: 'Which DB?', gate: null, at } })
   const att = mk('t', { status: 'attention' })
-  assert.deepEqual([q, w, r, v, asking, att].map(crewState), ['queued', 'working', 'reported', 'verified', 'asking', 'attention'])
+  assert.deepEqual([w, r, v, asking, att].map(crewState), ['working', 'reported', 'verified', 'asking', 'attention'])
   assert.equal(claimsMerge(r), true)
   assert.equal(claimsMerge(v), false)
-  const text = crewText(lead, [w, q, r])
-  assert.match(text, new RegExp(`^Helpers of "Ship v2" \\(lead\\): 2 of ${HARD_MAX} running\\.`))
+  const text = crewText(lead, [w, r, v])
+  assert.match(text, /^Helpers of "Ship v2" \(lead\): 2 running\./)
   assert.match(text, /- API \(w\) working · claude · branch feat\/api · PR #4 open/)
-  assert.match(text, /q \(q\) queued · claude · after w/)
   assert.match(text, /report says merged, PR is not/)
 })
 
@@ -182,11 +159,13 @@ test('mcp: each kind gets its tools; read_session stops at its cap and says what
   assert.deepEqual(names('helper'), ['sessions', 'read_session', 'ask_lead', 'archive_self', 'rename_session', 'show_in_panel', 'projects', ...SESSION_TOOL_NAMES], 'a helper cannot start sessions or change projects')
   assert.ok(!toolsFor('plain', ['notify', 'open_view']).some((t) => t.name === 'notify' || t.name === 'open_view'), 'a session tool turned off is not listed')
   assert.ok(!toolsFor('plain').some((t) => t.name === 'set_progress' || t.name === 'wake_me'), 'set_progress and wake_me are gone')
-  // The session picks the helper's agent, model, account, worktree and order itself.
+  // The session picks the helper's agent, model, account and worktree itself; every helper starts at once.
   const start = toolsFor('plain').find((t) => t.name === 'start_helper')!
-  for (const k of ['agent', 'model', 'effort', 'account', 'worktree', 'after', 'base', 'gates']) assert.ok(k in start.inputSchema.properties, k)
+  for (const k of ['agent', 'model', 'effort', 'account', 'worktree', 'base', 'gates']) assert.ok(k in start.inputSchema.properties, k)
+  assert.ok(!('after' in start.inputSchema.properties), 'no queue to wait in')
   assert.match(start.description, /instead of a subagent/)
-  assert.match(start.description, new RegExp(`At most ${HARD_MAX} run at once`))
+  assert.match(start.description, /It starts at once\./)
+  assert.doesNotMatch(JSON.stringify(toolsFor('plain')), /queue/i)
   assert.equal((start.inputSchema.properties.account as { enum?: string[] }).enum, undefined, 'one account: no list')
   const two = toolsFor('plain', [], ['work', 'home']).find((t) => t.name === 'start_helper')!
   assert.deepEqual((two.inputSchema.properties.account as { enum?: string[] }).enum, ['work', 'home'])
@@ -270,24 +249,37 @@ async function daemon(): Promise<InstanceType<typeof Sessions>> {
 }
 
 // First of the daemon tests: no other daemon in this process writes sessions.json yet.
-test('daemon: an orchestrator saved in sessions.json loads as a plain session with its helpers, gates and queue', async () => {
-  // A registry as an older daemon left it: an orchestrator that ran with subagents only, a helper with a gate log
-  // and one queued behind it.
+test('daemon: an orchestrator saved in sessions.json loads as a plain session with its helpers and gates; queued helpers start', async () => {
+  // A registry as an older daemon left it: an orchestrator that ran with subagents only, a helper with a gate log,
+  // one queued behind it (from the hours a lead ran at most six) and one queued and then archived.
   const lead = mk('old-lead', { kind: 'orchestrator' as Session['kind'], name: 'Old lead', dir: repo, running: false, status: 'waiting', ...({ maxHelpers: 2, delegation: 'subagents-only' } as object) })
   const gates = DEFAULT_GATES.map((g) => ({ ...g, open: null }))
-  const h = mk('old-helper', { kind: 'helper', parent: 'old-lead', dir: repo, running: false, status: 'waiting', gates, gateLog: [{ gate: 'merge', by: 'user', words: 'Go', at }], verified: { at, evidence: 'PR #1 merged' } })
-  const q = mk('old-queued', { kind: 'helper', parent: 'old-lead', dir: repo, running: false, status: 'new', gates, queued: { after: ['old-helper'], model: null, effort: null, base: null, worktree: false } })
+  const h = mk('old-helper', { kind: 'helper', parent: 'old-lead', dir: repo, running: false, status: 'waiting', gates, gateLog: [{ gate: 'merge', by: 'user', words: 'Go', at }] })
+  const queued = (after: string[]) => ({ queued: { after, model: 'sonnet', effort: null, base: null, worktree: false } }) as object
+  const q = mk('old-queued', { kind: 'helper', parent: 'old-lead', dir: repo, running: false, status: 'new', gates, ...queued(['old-helper']) })
+  const dropped = mk('old-dropped', { kind: 'helper', parent: 'old-lead', dir: repo, running: false, status: 'new', gates, archived: true, ...queued([]) })
   mkdirSync(STATE, { recursive: true })
-  writeFileSync(join(STATE, 'sessions.json'), JSON.stringify([q, h, lead]))
+  writeFileSync(join(STATE, 'sessions.json'), JSON.stringify([dropped, q, h, lead]))
   const a = await daemon()
   const l = a.find('old-lead')!
   assert.equal(l.kind, undefined)
   assert.ok(!('maxHelpers' in l) && !('delegation' in l))
   assert.equal(kindOf(l), 'plain')
-  assert.deepEqual(a.helpers(l).map((x) => x.id).sort(), ['old-helper', 'old-queued'], 'its helpers stay attached')
+  assert.deepEqual(a.helpers(l).map((x) => x.id).sort(), ['old-dropped', 'old-helper', 'old-queued'], 'its helpers stay attached')
   assert.equal(a.find('old-helper')!.gateLog?.length, 1, 'the gate log stays')
-  await until('the queued helper starts: what it waited for is verified', () => !!a.find('old-queued')!.running)
-  const saved = JSON.parse(readFileSync(join(STATE, 'sessions.json'), 'utf8')) as Session[]
+  // There is no queue any more: it starts although what it waited for is not verified, with its saved model.
+  await until('the queued helper starts', () => !!a.find('old-queued')!.running)
+  await until('launched', () => launches('old-queued').length === 1)
+  assert.match(launches('old-queued')[0], /--model sonnet/)
+  assert.ok(!('queued' in a.find('old-queued')!))
+  const gone = a.find('old-dropped')!
+  assert.ok(!gone.running && !('queued' in gone), 'an archived one stays as it is, without its queue')
+  assert.equal(launches('old-dropped').length, 0)
+  let saved: Session[] = []
+  await until('saved migrated', () => {
+    saved = JSON.parse(readFileSync(join(STATE, 'sessions.json'), 'utf8')) as Session[]
+    return !saved.some((x) => 'queued' in x)
+  })
   assert.ok(!saved.some((x) => (x.kind as string) === 'orchestrator'), 'saved migrated')
   // A lead that ran with subagents only may start helpers now.
   const fresh = await a.start({ dir: repo, parent: 'old-lead', prompt: 'more' })
@@ -352,27 +344,20 @@ test('daemon: a session and its helper get their folder and hooks on start and o
   await assert.rejects(a.start({ dir: repo, parent: helper.id }), /cannot start helpers/)
 })
 
-test(`daemon: past ${HARD_MAX} running helpers the rest queue, also after what they wait for, and start once it is verified`, async () => {
+test('daemon: a lead\'s helpers all start at once, with no cap', async () => {
   const a = await daemon()
   const lead = await a.start({ dir: repo })
-  const one = await a.start({ dir: repo, parent: lead.id, prompt: 'one' })
-  const others = []
-  for (let i = 1; i < HARD_MAX; i++) others.push(await a.start({ dir: repo, parent: lead.id, prompt: `filler ${i}` }))
-  const two = await a.start({ dir: repo, parent: lead.id, prompt: 'two' })
-  const three = await a.start({ dir: repo, parent: lead.id, prompt: 'three', after: [two.id] })
-  assert.equal(one.running, true)
-  assert.ok(others.every((o) => o.running))
-  assert.ok(two.queued && !two.running, 'no free slot')
-  assert.deepEqual(three.queued?.after, [two.id])
-  assert.match(a.crew(lead), new RegExp(`${HARD_MAX} of ${HARD_MAX} running`))
+  const hs = []
+  for (let i = 1; i <= 8; i++) hs.push(await a.start({ dir: repo, parent: lead.id, prompt: `helper ${i}` }))
+  assert.ok(hs.every((h) => h.running), 'all eight run')
+  for (const h of hs) await until(`${h.id} launched`, () => launches(h.id).length === 1)
+  assert.match(a.crew(lead), /: 8 running\./)
 
-  assert.throws(() => a.archiveHelper(one), /not verified/)
-  a.verify(one, 'PR #1 merged, CI green')
-  await until('two started', () => two.running && !two.queued)
-  assert.ok(three.queued, 'three waits for two, not for a slot')
-  a.archiveHelper(two, true, 'the user dropped it')
-  assert.equal(two.archiveReason, 'the user dropped it')
-  await until('three started', () => three.running && !three.queued)
+  assert.throws(() => a.archiveHelper(hs[0]), /not verified/)
+  a.verify(hs[0], 'PR #1 merged, CI green')
+  assert.match(a.crew(lead), /: 7 running\./)
+  a.archiveHelper(hs[1], true, 'the user dropped it')
+  assert.equal(hs[1].archiveReason, 'the user dropped it')
 })
 
 test('daemon: ask_lead notes the lead; a waiting call gets the answer, a call that gave up gets it typed in', async () => {
