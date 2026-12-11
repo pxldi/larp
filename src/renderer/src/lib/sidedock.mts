@@ -42,3 +42,14 @@ export const SLIDE = { duration: 0.2, ease: [0.215, 0.61, 0.355, 1] } as const
 export function dockInstant(o: { was: string | undefined; now: string | undefined; popped: boolean; zen: boolean; acted: boolean }): boolean {
   return o.was !== o.now || o.popped || (o.zen && !o.acted)
 }
+
+/**
+ * The side panel views that stay mounted: every tab open in the strip that has shown since the panel mounted.
+ * The shown one joins; a tab closed or no longer offered (the vault without its folder) drops out, and its view
+ * goes with it. Returns `prev` itself when nothing changed. There are at most as many as there are kinds of view.
+ */
+export function keptSide<T extends string>(prev: readonly T[], shown: T | null, open: readonly T[]): T[] {
+  const next = prev.filter((t) => open.includes(t))
+  if (shown && open.includes(shown) && !next.includes(shown)) next.push(shown)
+  return next.length === prev.length && next.every((t, i) => t === prev[i]) ? (prev as T[]) : next
+}

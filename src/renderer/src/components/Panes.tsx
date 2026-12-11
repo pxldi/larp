@@ -133,7 +133,7 @@ import { clearQuotes, onQuoteAdded, useQuotes } from "@/lib/quotes";
 import { withQuotes } from "../../../../shared/quotes.mts";
 import { QuoteChips } from "./Quotes";
 import { useTranscript } from "@/lib/transcripts";
-import { afterPaint, Shown, useShown } from "@/lib/shown";
+import { afterPaint, HIDDEN, PARKED, Shown, useLetGo, useShown } from "@/lib/shown";
 import { overlay, useLatest } from "@/lib/stable";
 import { wakeIn } from "./dots/engine";
 import { sentAlive, shownWaiting, unsent, waiting, type Sent } from "../../../../shared/queue.mts";
@@ -438,30 +438,12 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
   const defaults = useSideDefaults();
   const popped = !!s && a.isPopped(s.id);
   const docked = !!s && !!side?.open && !popped;
-  // The panel slides only when it opens or closes on the session the pane already shows.
-  const zen = usePref("zen");
-  const was = useRef(s?.id);
-  const instant = dockInstant({ was: was.current, now: s?.id, popped, zen, acted: actedWithin(performance.now()) });
-  useEffect(() => {
-    was.current = s?.id;
-  });
   // The pane of a popped-out panel has the button that puts it back next to its chat.
   const sideOf = tool && isSideTab(tool) ? a.sessions[ownerOf(tool)] : undefined;
   // What this pane's content opens (a helper from its lead, a session from the office) is a tab opened from
   // the current one. The same object for the pane's life: its other fields read App's latest actions when used.
   const paneId = useLatest({ id: pane.id });
   const bodyA = useMemo(() => overlay(a, { show: (id: string) => a.show(id, paneId.id) }), [a, paneId]);
-  const ctx: SideCtx = {
-    sessions: a.sessions,
-    show: bodyA.show,
-    paneTerminal: view === "terminal",
-    toPaneTerminal: s
-      ? () => {
-          a.setView(pane.id, "terminal");
-          closeSideTab(s.id, "terminal");
-        }
-      : undefined,
-  };
 
   // The active tab stays in view when the strip scrolls: after a key steps or moves it, or a tab opens.
   // offsetLeft (the strip is its offset parent) ignores the transform of a tab that is still sliding.
@@ -591,14 +573,7 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
         </div>
       </header>
       <TicketDropHint pane={pane} s={s} />
-      {/* Positioned: a closing panel leaves the layout at once and slides out over the chat from here. */}
-      <div className="relative flex min-h-0 flex-1">
-      <AnimatePresence initial={false} mode="popLayout" custom={instant}>
-        {docked && s && side && defaults.side === "left" && (
-          <DockedPanel key="dock" s={s} state={side} ctx={ctx} side="left" instant={instant} />
-        )}
-      </AnimatePresence>
-      {/* Its own container, so the chat's container queries measure the chat, not chat plus panel. */}
+      {/* A session's side panel sits in its tab's body (SessionBody), so a kept tab keeps its panel too. */}
       <div className="@container/pane relative min-h-0 min-w-0 flex-1">
         {!tool && !s && (
           a.online === false ? (
@@ -617,6 +592,7 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
               <SessionBody
                 key={id}
                 s={k}
+                paneId={pane.id}
                 view={want}
                 focused={focused}
                 active={active}
@@ -626,12 +602,6 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
             )
           );
         })}
-      </div>
-      <AnimatePresence initial={false} mode="popLayout" custom={instant}>
-        {docked && s && side && defaults.side === "right" && (
-          <DockedPanel key="dock" s={s} state={side} ctx={ctx} side="right" instant={instant} />
-        )}
-      </AnimatePresence>
       </div>
     </section>
   );
@@ -643,22 +613,6 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
  * place its chat was scrolled to.
  */
 const KEEP = 8;
-
-/**
- * A terminal host nobody sees: a hidden tab's, and the chat's own. The host keeps its size, so the session's
- * screen keeps its size too, and the terminal stays in the document (see reprioritize in terms.ts). Its content
- * is not drawn, and xterm's own visibility check pauses the terminal's drawing. Out of layout (display: none),
- * showing the tab laid out the whole terminal again, 15 to 40 ms with the DOM renderer.
- */
-const PARKED: React.CSSProperties = { contentVisibility: "hidden" };
-
-/**
- * How a kept tab hides: it keeps its box and its layout (so its scroll position), but paints nothing. Content
- * that content-visibility hides is also out of the tab order, find-in-page and hit testing; the box itself sits
- * under the shown tab. No inherited property changes (visibility, pointer-events, inert): each of those restyled
- * every element of the tab on show and hide, 10 to 20 ms per switch for a chat of 150 rows.
- */
-const HIDDEN: React.CSSProperties = { contentVisibility: "hidden", zIndex: -1 };
 
 /** A hidden tab does not render. A shown one renders when one of its props changes. */
 function sameBody<P extends { active: boolean }>(prev: P, next: P): boolean {
@@ -684,16 +638,8 @@ function HoldWhileHidden({ children }: { children: ReactNode }) {
   );
 }
 
-/** A tab that hides with the focus inside gives it up, so keys do not go to what nobody sees. */
-function useLetGo(box: React.RefObject<HTMLElement | null>, active: boolean) {
-  useLayoutEffect(() => {
-    const f = document.activeElement;
-    if (!active && f instanceof HTMLElement && box.current?.contains(f)) f.blur();
-  }, [active, box]);
-}
-
 /**
- * A session tab's content: its chat, crew or terminal view, or the resume button. A pane keeps this mounted
+ * A session tab's content: its chat or terminal view, or the resume button. A pane keeps this mounted
  * while the tab is hidden, so a switch back shows it at once and where it was scrolled to. While hidden it does
  * not render (the comparator below) and what is in it holds still (`Shown`): new transcript lines, timers and
  * loaders wait until it shows. Inert, it takes no focus, keys or find-in-page hits.
@@ -701,12 +647,14 @@ function useLetGo(box: React.RefObject<HTMLElement | null>, active: boolean) {
 const SessionBody = memo(
   function SessionBody({
     s,
+    paneId,
     view,
     focused,
     active,
     a,
   }: {
     s: Session;
+    paneId: string;
     view: View;
     focused: boolean;
     /** The tab the pane shows. */
@@ -738,16 +686,49 @@ const SessionBody = memo(
       if (active && box.current) wakeIn(box.current);
     }, [active]);
     useLetGo(box, active);
+    // The side panel docked beside the chat. It belongs to the tab, so a switch to another session tab and back
+    // finds it as it was, with every view in it (SidePanel.tsx). It slides only when it opens or closes here.
+    const side = useSide(s.id);
+    const defaults = useSideDefaults();
+    const popped = a.isPopped(s.id);
+    const docked = !!side?.open && !popped;
+    const zen = usePref("zen");
+    const instant = dockInstant({ was: s.id, now: s.id, popped, zen, acted: actedWithin(performance.now()) });
+    // The same object while nothing in it changed, so a side tab switch does not render the view it shows.
+    const sessions = a.sessions;
+    const ctx: SideCtx = useMemo(
+      () => ({
+        sessions,
+        show: a.show,
+        paneTerminal: view === "terminal",
+        toPaneTerminal: () => {
+          a.setView(paneId, "terminal");
+          closeSideTab(s.id, "terminal");
+        },
+      }),
+      [sessions, a, view, paneId, s.id],
+    );
+    const dock = (at: "left" | "right") => (
+      // Positioned (the body): a closing panel leaves the layout at once and slides out over the chat from here.
+      <AnimatePresence initial={false} mode="popLayout" custom={instant}>
+        {docked && side && defaults.side === at && (
+          <DockedPanel key="dock" s={s} state={side} ctx={ctx} side={at} instant={instant} />
+        )}
+      </AnimatePresence>
+    );
     return (
       <div
         ref={box}
         data-tab-body={s.id}
         data-tab-hidden={active ? undefined : ""}
-        className="absolute inset-0"
+        className="absolute inset-0 flex"
         style={active ? undefined : HIDDEN}
       >
         <Shown.Provider value={active}>
           <HoldWhileHidden>
+          {dock("left")}
+          {/* Its own container, so the chat's container queries measure the chat, not chat plus panel. */}
+          <div className="@container/pane relative min-h-0 min-w-0 flex-1">
           {view === "chat" ? (
             <ChatPane s={s} running={running} focused={focused} active={active} host={host} a={a} />
           ) : running ? (
@@ -759,6 +740,8 @@ const SessionBody = memo(
               </button>
             </div>
           )}
+          </div>
+          {dock("right")}
           </HoldWhileHidden>
         </Shown.Provider>
       </div>
