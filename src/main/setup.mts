@@ -170,7 +170,7 @@ export async function roots(e: Env): Promise<RootsInfo> {
   const there = await Promise.all(list.map((r) => stat(r).then((s) => s.isDirectory(), () => false)))
   const repos = await recentRepos(list, 40)
   return {
-    roots: list.map((r, i) => ({ path: short(r, e.home), exists: there[i], repos: repos.filter((x) => x.startsWith(`${r}/`)).length })),
+    roots: list.map((r, i) => ({ path: short(r, e.home), exists: there[i], repos: repos.filter((x) => x.startsWith(`${r}${sep}`)).length })),
     custom,
     repos: repos.map((r) => short(r, e.home)),
     defaults: DEFAULT_ROOTS.map((r) => `~/${r}`)

@@ -68,6 +68,6 @@ export const defaultClaude = (home = homedir(), platform = process.platform): st
 /** A path git printed, in Node's form: Git for Windows prints C:/x/y where Node builds C:\\x\\y. */
 export const gitPath = (p: string): string => (p ? resolve(p) : p)
 
-/** `~` and `~/…` with the home folder put in; on Windows `~\…` too. Other paths come back as they are. */
+/** `~` and `~/…` with the home folder put in; on Windows `~\…` too, with backslashes throughout. Other paths come back as they are. */
 export const expandHome = (p: string, home = homedir(), platform = process.platform): string =>
-  p.replace(platform === 'win32' ? /^~(?=[\\/]|$)/ : /^~(?=\/|$)/, () => home)
+  platform === 'win32' ? (/^~(?=[\\/]|$)/.test(p) ? win32.join(home, p.slice(1)) : p) : p.replace(/^~(?=\/|$)/, () => home)

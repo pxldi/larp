@@ -36,6 +36,7 @@ test('~ expansion: ~ and ~/ everywhere, ~\\ on Windows only', () => {
   assert.equal(expandHome('~other', '/home/demo', 'linux'), '~other')
   assert.equal(expandHome('~\\x', 'C:\\Users\\demo', 'win32'), 'C:\\Users\\demo\\x')
   assert.equal(expandHome('~', 'C:\\Users\\demo', 'win32'), 'C:\\Users\\demo')
+  assert.equal(expandHome('~/acme/x', 'C:\\Users\\demo', 'win32'), 'C:\\Users\\demo\\acme\\x')
 })
 
 test("git's paths in Node's form: Git for Windows prints C:/x, Node builds C:\\x; Linux paths stay", () => {
