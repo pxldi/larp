@@ -1,6 +1,6 @@
-// An orchestrator through the night: default gates that see options before the subcommand, a repository's own
+// A lead's helpers through the night: default gates that see options before the subcommand, a repository's own
 // gates.json, the merge rule as a setting, standing approvals with what they record, the mode helpers start in,
-// whole reports for the lead and the lead's delegation (helpers, subagents or both).
+// whole reports for the lead, and helper worktrees with and without a ticket.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -13,16 +13,15 @@ import {
   askNote,
   crewText,
   DEFAULT_GATES,
-  delegationText,
   gateFor,
   logGate,
   markRan,
   mergeGates,
+  type HelperConfig,
   parseGates,
-  parseOrchestratorConfig,
-  parseRepoRules,
-  type OrchestratorConfig
-} from '../shared/orchestrator.mts'
+  parseHelperConfig,
+  parseRepoRules
+} from '../shared/helpers.mts'
 import { helperNote, NOTE_MAX } from '../shared/subsessions.mts'
 import { roleArgs } from '../daemon/claude-cli.mts'
 import { toolsFor } from '../daemon/mcp.mts'
@@ -130,25 +129,22 @@ test('gates: the merge rule is a setting; repository and brief gates only add', 
   assert.equal(gateFor('python3 shipit.py', all, false), null)
 })
 
-test('settings: config.json parts, agy flags, delegation text, launch flags', () => {
-  assert.deepEqual(parseOrchestratorConfig({}), { helperMode: 'auto', delegation: 'helpers+subagents', sharedGates: 'when-shared', approve: {} })
+test('settings: config.json parts, agy flags, launch flags', () => {
+  assert.deepEqual(parseHelperConfig({}), { helperMode: 'auto', sharedGates: 'when-shared', approve: {} })
   assert.deepEqual(
-    parseOrchestratorConfig({ helperMode: 'default', delegation: 'subagents-only', sharedGates: 'off', approve: { merge: 'ci-green' } }),
-    { helperMode: 'manual', delegation: 'subagents-only', sharedGates: 'off', approve: { merge: 'ci-green' } }
+    parseHelperConfig({ helperMode: 'default', delegation: 'subagents-only', maxHelpers: 2, sharedGates: 'off', approve: { merge: 'ci-green' } }),
+    { helperMode: 'manual', sharedGates: 'off', approve: { merge: 'ci-green' } },
+    'the old orchestrator keys are ignored'
   )
-  assert.equal(parseOrchestratorConfig({ helperMode: 'yolo' }).helperMode, 'auto')
+  assert.equal(parseHelperConfig({ helperMode: 'yolo' }).helperMode, 'auto')
   assert.deepEqual(agyModeArgs('auto'), ['--mode', 'auto'])
   assert.deepEqual(agyModeArgs('acceptEdits'), ['--mode', 'accept-edits'])
   assert.deepEqual(agyModeArgs('bypassPermissions'), ['--dangerously-skip-permissions'])
   assert.deepEqual(agyModeArgs('manual'), [])
   assert.deepEqual(roleArgs({ prompt: null, addDirs: ['/crew'], hooks: {}, window: null, mode: 'auto' }), ['--permission-mode', 'auto'])
-  assert.match(delegationText('helpers+subagents'), /Agent tool.*hand their result back/)
-  assert.match(delegationText('subagents-only'), /start_helper is off/)
-  assert.match(delegationText('helpers-only'), /Do not use the Agent tool/)
-  const names = (d?: Parameters<typeof toolsFor>[1]) => toolsFor('orchestrator', d).map((t) => t.name)
-  assert.ok(names().includes('start_helper') && names().includes('read_report'))
-  assert.ok(!names('subagents-only').includes('start_helper'), 'subagents only: no start_helper offered')
-  assert.ok('rule' in toolsFor('orchestrator').find((t) => t.name === 'open_gate')!.inputSchema.properties)
+  const names = toolsFor('plain').map((t) => t.name)
+  assert.ok(names.includes('start_helper') && names.includes('read_report'))
+  assert.ok('rule' in toolsFor('plain').find((t) => t.name === 'open_gate')!.inputSchema.properties)
 })
 
 test('notes and roster: a long report is cut and names read_report; standing approvals are named and logged', () => {
@@ -190,7 +186,7 @@ const repo = join(tmp, 'repo')
 mkdirSync(join(repo, '.larp'), { recursive: true })
 const configDir = join(tmp, 'claude-config')
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir }
-let orch: Partial<OrchestratorConfig> = {}
+let orch: Partial<HelperConfig> = {}
 let facts: HelperFacts['checks'] = null
 const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
   claude: fake,
@@ -208,7 +204,7 @@ const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
   noteDelays: [30, 150, 400],
   settleMs: 0,
   attentionMs: 50,
-  orchestrator: async () => ({ ...parseOrchestratorConfig({}), ...orch })
+  helpers: async () => ({ ...parseHelperConfig({}), ...orch })
 })
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
@@ -234,11 +230,9 @@ async function daemon(): Promise<InstanceType<typeof Sessions>> {
 test('daemon: helpers start and resume in the configured permission mode; leads get theirs from the setting', async () => {
   orch = {}
   const a = await daemon()
-  const lead = await a.start({ dir: repo, kind: 'orchestrator', prompt: 'Ship' })
+  const lead = await a.start({ dir: repo, prompt: 'Ship' })
   await until('lead launched', () => launches(lead.id).length === 1)
   assert.ok(!launches(lead.id)[0].includes('--permission-mode'), 'the lead keeps the account default')
-  assert.equal(lead.delegation, 'helpers+subagents')
-  assert.match(readFileSync(join(STATE, `${lead.id}.prompt.md`), 'utf8'), /Subagents and helpers\n- Claude Code's own subagents/)
 
   const h = await a.start({ dir: repo, parent: lead.id, prompt: 'Build it' })
   await until('helper launched', () => launches(h.id).length === 1)
@@ -253,25 +247,13 @@ test('daemon: helpers start and resume in the configured permission mode; leads 
   orch = {}
 })
 
-test('daemon: subagents only refuses helpers; helpers only says so in the prompt', async () => {
-  const a = await daemon()
-  const sub = await a.start({ dir: repo, kind: 'orchestrator', delegation: 'subagents-only' })
-  await assert.rejects(a.start({ dir: repo, parent: sub.id, prompt: 'x' }), /subagents only: start_helper is off/)
-  assert.match(readFileSync(join(STATE, `${sub.id}.prompt.md`), 'utf8'), /Delegation: subagents only/)
-  orch = { delegation: 'helpers-only' }
-  const only = await a.start({ dir: repo, kind: 'orchestrator' })
-  assert.equal(only.delegation, 'helpers-only', 'the setting is the default')
-  assert.match(readFileSync(join(STATE, `${only.id}.prompt.md`), 'utf8'), /Do not use the Agent tool/)
-  orch = {}
-})
-
 test('daemon: gates.json adds gates and approvals, read once when the lead starts; standing approvals open gates and are logged', async () => {
   writeFileSync(
     join(repo, '.larp', 'gates.json'),
     JSON.stringify({ gates: [{ name: 'ship', pattern: '\\bship\\.py\\b' }], approve: { ship: 'always' } })
   )
   const a = await daemon()
-  const lead = await a.start({ dir: repo, kind: 'orchestrator' })
+  const lead = await a.start({ dir: repo })
   assert.equal(lead.repoRules?.gates[0].name, 'ship')
   // A helper that rewrites the file later does not change its lead's rules.
   writeFileSync(join(repo, '.larp', 'gates.json'), JSON.stringify({ approve: { 'push-main': 'always' } }))
@@ -329,7 +311,7 @@ test('daemon: gates.json adds gates and approvals, read once when the lead start
 
 test('daemon: the lead gets a long report whole through report(); the note says how much it cut', async () => {
   const a = await daemon()
-  const lead = await a.start({ dir: repo, kind: 'orchestrator' })
+  const lead = await a.start({ dir: repo })
   const h = await a.start({ dir: repo, parent: lead.id, prompt: 'write it up' })
   status(lead.id, 'waiting')
   await until('lead waiting', () => lead.status === 'waiting')
@@ -358,18 +340,23 @@ test('daemon: a helper in a ticket worktree and one in the main checkout share t
   git('add', 'README.md')
   git('commit', '-qm', 'init')
   const a = await daemon()
-  const lead = await a.start({ dir: g, kind: 'orchestrator' })
+  const lead = await a.start({ dir: g })
   const wt = await a.start({ dir: g, parent: lead.id, prompt: 'api', key: 'PROJ-1', worktree: true })
   assert.ok(wt.worktree?.path && wt.dir !== g, 'the helper got its own worktree')
   assert.equal((await a.gate(wt, 'gh pr merge 1')).blocked, false, 'alone in the repository')
   const main = await a.start({ dir: g, parent: lead.id, prompt: 'docs' })
   assert.equal((await a.gate(wt, 'gh pr merge 1')).blocked, true, 'the other helper works in the main checkout of the same repository')
   assert.equal((await a.gate(main, 'gh pr merge 1')).blocked, true)
+  // A helper without a ticket gets a worktree of its own when its lead asks for one, named after it.
+  const own = await a.start({ dir: g, parent: lead.id, prompt: 'Tidy the docs', name: 'Docs tidy', worktree: true })
+  assert.ok(own.worktree?.path && own.dir !== g && own.key === null, JSON.stringify(own.worktree))
+  assert.match(own.worktree!.branch, new RegExp(`h-${own.id.slice(0, 8)}`))
+  assert.match(own.worktree!.branch, /docs-tidy/)
 })
 
 test('daemon: one open gate does not let a second gated step chained to it through', async () => {
   const a = await daemon()
-  const lead = await a.start({ dir: repo, kind: 'orchestrator' })
+  const lead = await a.start({ dir: repo })
   const h = await a.start({ dir: repo, parent: lead.id, prompt: 'api', sharedGates: 'always' })
   a.openGate(h, 'merge', 'Go, merge it', 'lead')
   const chained = await a.gate(h, 'gh pr merge 12 --squash && git push origin HEAD:main')

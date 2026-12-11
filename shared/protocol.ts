@@ -13,7 +13,7 @@
 //        GET    /quest-mcp/tools      -> {tools}   POST /quest-mcp/call {name, arguments} -> MCP result
 //        GET    /version                  -> {version, startedAt}   (the install it runs from)
 //        GET    /config                   -> DaemonConfig
-//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, delegation?, sharedGates?, approve?, autoTitles?, voice?} -> DaemonConfig
+//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, sharedGates?, approve?, autoTitles?, voice?} -> DaemonConfig
 //        GET    /accounts?dir=&key=       -> AccountChoice   (the accounts, and the one a start there would get)
 //        POST   /sessions/:id/send        {text} -> {}   (typed in and sent, as at the prompt)
 //        GET    /sessions/:id/voice       -> VoiceCheck   (whether the chat view shows the mic, and why it is off)
@@ -44,7 +44,7 @@ import type { Account } from './accounts.mts'
 import type { AgentKind } from './agent-kind.mts'
 import type { NameFrom } from './auto-title.mts'
 import type { NoWorktree } from './branch.mts'
-import type { Approval, Delegation, Gate, GateEvent, HelperMode, Kind, RepoRules, SharedGates } from './orchestrator.mts'
+import type { Approval, Gate, GateEvent, HelperMode, Kind, RepoRules, SharedGates } from './helpers.mts'
 import type { PendingArchive } from './self-archive.mts'
 import type { Proposal, Result, SessionToolEvent } from './session-tools.mts'
 import type { Project } from './projects.mts'
@@ -144,25 +144,21 @@ export interface Session {
   agent?: AgentKind
   /** The CLI's own conversation id when it picks it itself (agy, known after the first prompt); else `id` is it. */
   agentId?: string | null
-  /** What it is for: an orchestrator runs helpers, a helper was started by a lead; missing = plain (or helper with a parent). */
+  /** What it is for: a helper was started by a lead; missing = plain (or helper with a parent). See kindOf. */
   kind?: Kind
-  /** An orchestrator: how many of its helpers may run at once (default 3, at most 6). */
-  maxHelpers?: number
   /** A helper waiting in its lead's queue: no process yet, started when a slot frees and `after` is settled. */
   queued?: Queued | null
   /** Its lead checked its report against the source: one line of evidence. */
   verified?: { at: string; evidence: string } | null
   /** Archived without being verified: the lead's reason. */
   archiveReason?: string | null
-  /** A helper's gated commands (see shared/orchestrator.mts). */
+  /** A helper's gated commands (see shared/helpers.mts). */
   gates?: Gate[]
   /** A helper: how its `shared` gates (merges) apply, from its brief, its lead's repository or config.json. */
   sharedGates?: SharedGates
-  /** A helper: every opening of its gates and whether the command ran, for the crew view. */
+  /** A helper: every opening of its gates and whether the command ran, for its card. */
   gateLog?: GateEvent[]
-  /** An orchestrator: whether it hands work to helpers, to subagents or to both. */
-  delegation?: Delegation
-  /** An orchestrator: .larp/gates.json of the repository it works in, as read when it started. */
+  /** A lead: .larp/gates.json of the repository it works in, as read when it started (or started its first helper). */
   repoRules?: RepoRules | null
   /** A helper's question to its lead (ask_lead), until it is answered. */
   asking?: { id: string; question: string; gate: string | null; at: string; answer?: string | null } | null
@@ -226,18 +222,12 @@ export interface StartRequest {
   parent?: string
   /** The CLI to run (default claude; a helper gets its lead's). */
   agent?: AgentKind
-  /** orchestrator: a lead with the orchestrator prompt and tools (Claude Code only). A start with `parent` is a helper. */
-  kind?: 'plain' | 'orchestrator'
-  /** An orchestrator's helper slots (default 3, at most 6). */
-  maxHelpers?: number
   /** A helper: start only once these helpers of the same lead are verified or archived. */
   after?: string[]
   /** A helper: gated command patterns on top of the defaults. */
   gates?: unknown
   /** A helper: how its merge gate applies (see SharedGates); default from .larp/gates.json, then config.json. */
   sharedGates?: SharedGates
-  /** An orchestrator: helpers, subagents or both (default from config.json). */
-  delegation?: Delegation
   /** The branch a new worktree is cut from. */
   base?: string
   /** Model (claude: alias like opus; agy: a slug from `agy models`) and effort; claude's default from the daemon
@@ -245,8 +235,8 @@ export interface StartRequest {
   model?: string
   effort?: string
   key?: string
-  /** With a key: work in the ticket's own worktree next to the repo (made if missing). Git only: an hg repo or a
-   * plain folder runs the session in the folder itself and sets `noWorktree`. */
+  /** Work in its own worktree next to the repo (made if missing): the ticket's with a key, else one named after the
+   * session (helpers). Git only: an hg repo or a plain folder runs the session in the folder itself and sets `noWorktree`. */
   worktree?: boolean
   /** Ticket title, for the branch name. */
   title?: string
@@ -337,9 +327,8 @@ export interface DaemonConfig {
   /** The `agy models` slug new Antigravity sessions start with; null: agy's own choice. */
   agyModel: string | null
   accounts: Account[]
-  /** The permission mode helpers start in, a new lead's delegation, the merge gate's rule, standing approvals. */
+  /** The permission mode helpers start in, the merge gate's rule, standing approvals. */
   helperMode: HelperMode
-  delegation: Delegation
   sharedGates: SharedGates
   approve: Record<string, Approval>
   /** A session named after its first message gets a short title from a small model (default on). */

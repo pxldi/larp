@@ -121,7 +121,7 @@ function transcript(s: Session, ...lines: string[]): void {
 
 test('a lead whose turn ended while its helper works waits on it, not on me, until the report is in and done', async () => {
   const { a, sent } = await daemon()
-  const lead = await a.start({ dir: repo, kind: 'orchestrator', prompt: 'Ship v2' })
+  const lead = await a.start({ dir: repo, prompt: 'Ship v2' })
   const h = await a.start({ dir: repo, parent: lead.id, prompt: 'Build the API' })
   status(h.id, 'working')
   await until('helper at work', () => h.status === 'working')
@@ -156,7 +156,7 @@ test('a lead whose turn ended while its helper works waits on it, not on me, unt
 
 test('a turn that ends with a helper at work does not move the lead up the list; the end of the wait does', async () => {
   const { a } = await daemon()
-  const lead = await a.start({ dir: repo, kind: 'orchestrator', prompt: 'Ship v2' })
+  const lead = await a.start({ dir: repo, prompt: 'Ship v2' })
   const h = await a.start({ dir: repo, parent: lead.id, prompt: 'Build the API' })
   status(h.id, 'working')
   status(lead.id, 'working')
@@ -181,9 +181,9 @@ test('a turn that ends with a helper at work does not move the lead up the list;
 
 test('a lead waits on queued helpers only while another one is at work', async () => {
   const { a } = await daemon()
-  const lead = await a.start({ dir: repo, kind: 'orchestrator', maxHelpers: 1 })
+  const lead = await a.start({ dir: repo })
   const one = await a.start({ dir: repo, parent: lead.id, prompt: 'one' })
-  const two = await a.start({ dir: repo, parent: lead.id, prompt: 'two' })
+  const two = await a.start({ dir: repo, parent: lead.id, prompt: 'two', after: [one.id] })
   assert.ok(two.queued)
   status(one.id, 'working')
   status(lead.id, 'waiting')
@@ -193,7 +193,7 @@ test('a lead waits on queued helpers only while another one is at work', async (
 
 test('a stopped or archived helper ends the wait at once', async () => {
   const { a } = await daemon()
-  const lead = await a.start({ dir: repo, kind: 'orchestrator' })
+  const lead = await a.start({ dir: repo })
   const one = await a.start({ dir: repo, parent: lead.id, prompt: 'one' })
   const two = await a.start({ dir: repo, parent: lead.id, prompt: 'two' })
   status(one.id, 'working')
@@ -209,7 +209,7 @@ test('a stopped or archived helper ends the wait at once', async () => {
 
 test('a prompt that needs me wins over the wait', async () => {
   const { a } = await daemon()
-  const lead = await a.start({ dir: repo, kind: 'orchestrator' })
+  const lead = await a.start({ dir: repo })
   const h = await a.start({ dir: repo, parent: lead.id, prompt: 'work' })
   status(h.id, 'working')
   status(lead.id, 'waiting')
@@ -222,7 +222,7 @@ test('a prompt that needs me wins over the wait', async () => {
 test('a helper that crashes or asks its lead keeps the lead waiting until the lead takes the note', async () => {
   for (const how of ['crash', 'ask'] as const) {
     const { a, sent } = await daemon()
-    const lead = await a.start({ dir: repo, kind: 'orchestrator' })
+    const lead = await a.start({ dir: repo })
     const h = await a.start({ dir: repo, parent: lead.id, prompt: 'work' })
     status(h.id, 'working')
     status(lead.id, 'working')
