@@ -4,6 +4,7 @@
 import { PREFIX as QUEST } from './quest-mcp.mts'
 import { PROPOSAL_ACTIONS } from '../shared/manager.mts'
 import { MANAGER_VERBS } from '../shared/manager-auto.mts'
+import type { ModelStats } from '../shared/model-choice.mts'
 
 type Tool = { name: string; description: string; inputSchema: { type: string; required?: string[]; properties: Record<string, unknown> } }
 type Api = <T>(method: string, path: string, body?: unknown) => Promise<T>
@@ -66,7 +67,7 @@ export const MANAGER_TOOLS: Tool[] = [
   },
   {
     name: 'costs',
-    description: 'Estimated spend per project and day from transcript token counts, at API list prices (not what a subscription pays).',
+    description: 'Estimated spend per project and day from transcript token counts, at API list prices (not what a subscription pays). Also models: per model in the last 7 days, picked sessions that finished, needed a stronger model or were given up.',
     inputSchema: { type: 'object', properties: { days: { type: 'number', description: '1 to 31, default 7.' } } }
   }
 ]
@@ -100,8 +101,16 @@ export async function managerCall(api: Api, name: string, a: Record<string, unkn
       const days = typeof a.days === 'number' ? a.days : 7
       const c = await api<{ days: string[]; projects: { name: string; days: Record<string, { tokens: number; usd: number; unpriced: number }>; budget: number | null }[] }>('GET', `/manager/costs/${days}`)
       const r2 = (n: number): number => Math.round(n * 100) / 100
+      // Auto model choice (shared/model-choice.mts); a daemon from before it has no /models.
+      const models = await api<ModelStats>('GET', '/models').catch(() => null)
       return {
         note: 'Estimate at API list prices.',
+        ...(models?.records
+          ? {
+              models: models.recent.map((m) => ({ model: m.model, sessions: m.sessions, finished: m.done, escalated: m.escalated, givenUp: m.abandoned, ...(m.usd != null ? { usd: m.usd } : {}) })),
+              byLabel: models.labels.slice(0, 8).map((l) => ({ label: l.label, sessions: l.runs, worked: l.worked, ...(l.avgUsd != null ? { avgUsd: r2(l.avgUsd) } : {}) }))
+            }
+          : {}),
         projects: c.projects.map((p) => ({
           project: p.name,
           ...(p.budget ? { budgetPerDay: p.budget } : {}),

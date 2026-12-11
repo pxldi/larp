@@ -26,6 +26,7 @@ import { Group, Item, Switch } from './ui'
 import { SessionToolSettings } from './session-tools'
 import { ManagerSettings } from './manager'
 import { ReviewSettings } from './review'
+import { ModelChoiceSettings } from './model-choice'
 import { Shortcuts } from './keys'
 import { ForgeSettings } from './forge'
 import { WebApps } from './webapps'
@@ -250,7 +251,7 @@ function Agents() {
   useEffect(() => {
     void window.larp.config().then(setCfg, (e) => setError(errText(e)))
   }, [])
-  const change = (c: Partial<DaemonConfig> | { accounts: AccountPatch[] }): void => {
+  const change = (c: Partial<DaemonConfig> | { accounts: AccountPatch[] } | { modelChoice: unknown }): void => {
     setError(null)
     void window.larp.setConfig(c as Partial<DaemonConfig>).then(setCfg, (e) => setError(errText(e)))
   }
@@ -314,6 +315,7 @@ function Agents() {
           <Switch label="Voice dictation" on={cfg?.voice === true} disabled={!cfg} onChange={(voice) => change({ voice })} />
         </Item>
       </Group>
+      <ModelChoiceSettings cfg={cfg} change={change} agy={agy} />
       <SessionToolSettings cfg={cfg} change={change} />
       <HelperSettings cfg={cfg} change={change} />
       {agyFound && (

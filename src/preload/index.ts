@@ -93,6 +93,8 @@ const api: AgentApi = {
   proposalRun: (id) => ipcRenderer.invoke('proposal-run', id),
   managerActions: () => ipcRenderer.invoke('manager-actions'),
   managerUndo: (id) => ipcRenderer.invoke('manager-undo', id),
+  escalate: (id, action) => ipcRenderer.invoke('escalate', id, action),
+  modelStats: () => ipcRenderer.invoke('model-stats'),
   managerCosts: (days) => ipcRenderer.invoke('manager-costs', days),
   managerAwayDismiss: () => ipcRenderer.invoke('manager-away-dismiss'),
   managerPause: (paused) => ipcRenderer.invoke('manager-pause', paused === true),

@@ -105,6 +105,8 @@ export interface ManagerOptions {
   carried?: (today: string) => Promise<DailyPlanItem[]>
   /** The card summary the manager writes at the Auto level (act summary; daemon/review-queue.mts). */
   reviewNote?: (s: Session, text: string) => void
+  /** Takes back a model escalation Auto made (daemon/model-choice.mts). */
+  undoModel?: (s: Session) => Promise<boolean>
 }
 
 /** A rule's budget check runs at most this often, and only while transcripts grow. */
@@ -671,6 +673,8 @@ export class Manager {
       this.sessions.rename(s, undefined, undefined, false)
       // Its process may still be on its way out (running is still true then): resume waits for that.
       if (a.wasRunning) await this.sessions.resume(s)
+    } else if (a.undo === 'model') {
+      if (!(await this.opts.undoModel?.(s))) throw new Error('this one cannot be taken back')
     } else if (!(await this.auto.undo(a, s))) throw new Error('this one cannot be taken back')
     a.undone = new Date(this.now()).toISOString()
     void this.actionsFile.save()
