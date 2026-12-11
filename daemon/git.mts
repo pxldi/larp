@@ -39,18 +39,23 @@ export function ciOf(rollup: Rollup | undefined): CiState | null {
 }
 
 /** gh's answer as LARP keeps it. */
-export function toPullRequest(j: { number?: number; url?: string; state?: string; isDraft?: boolean; statusCheckRollup?: Rollup }): PullRequest | null {
+export function toPullRequest(j: { number?: number; url?: string; state?: string; isDraft?: boolean; statusCheckRollup?: Rollup; title?: string; createdAt?: string; mergedAt?: string | null }): PullRequest | null {
   if (typeof j.number !== 'number' || typeof j.url !== 'string') return null
   const st = (j.state ?? '').toUpperCase()
   const state = st === 'MERGED' ? 'merged' : st === 'CLOSED' ? 'closed' : j.isDraft ? 'draft' : 'open'
   const ci = 'statusCheckRollup' in j ? ciOf(j.statusCheckRollup) : undefined
-  return { number: j.number, url: j.url, state, ...(ci ? { ci } : {}) }
+  const when = {
+    ...(typeof j.title === 'string' ? { title: j.title } : {}),
+    ...(typeof j.createdAt === 'string' ? { createdAt: j.createdAt } : {}),
+    ...(typeof j.mergedAt === 'string' && !j.mergedAt.startsWith('0001') ? { mergedAt: j.mergedAt } : {})
+  }
+  return { number: j.number, url: j.url, state, ...(ci ? { ci } : {}), ...when }
 }
 
 /** The branch's PR and its checks in one gh call (the sidebar's PR and the manager's CI events share it). */
 export async function pullRequest(dir: string, branch: string): Promise<PullRequest | null> {
   if (TRUNK.has(branch)) return null
-  const out = await run('gh', ['pr', 'view', branch, '--json', 'number,url,state,isDraft,statusCheckRollup'], dir, 10_000)
+  const out = await run('gh', ['pr', 'view', branch, '--json', 'number,url,state,isDraft,statusCheckRollup,title,createdAt,mergedAt'], dir, 10_000)
   if (!out) return null
   try {
     return toPullRequest(JSON.parse(out))

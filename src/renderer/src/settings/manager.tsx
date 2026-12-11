@@ -165,6 +165,11 @@ export function ManagerSettings() {
           />
         </Item>
       </Group>
+      <Group title="Daily">
+        <Item label="Open Daily on the first start of the day" text="Yesterday and today on one page. Its Daily button and the palette open it any time.">
+          <Switch label="Open Daily on the first start of the day" on={!!m?.dailyOnStart} disabled={!m} onChange={(dailyOnStart) => change({ dailyOnStart })} />
+        </Item>
+      </Group>
       <Group title="While you were away">
         <Item label="Brief me when I come back after" text="Window in the background or screen locked this long, and something happened: a short brief at the top of its row. Nothing happened: no turn.">
           <div className="w-[260px]">

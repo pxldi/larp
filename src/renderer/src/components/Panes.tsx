@@ -38,11 +38,12 @@ import { ChatView } from "./ChatView";
 import { SessionBar } from "./SessionTools";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
 import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
-import { Armchair, Timer, Workflow } from "lucide-react";
+import { Armchair, Sunrise, Timer, Workflow } from "lucide-react";
 import { Office } from "../office/Office";
 import { ForgePage } from "./ForgePage";
 import { NotebookText } from "lucide-react";
 import { VaultPane } from "./VaultPane";
+import { DailyPane } from "./DailyPane";
 import { VoiceButton } from "./VoiceButton";
 import { ForgeDot } from "./ForgeDot";
 import { ManagerGlyph } from './ManagerIcon';
@@ -93,6 +94,7 @@ import {
   OFFICE,
   FORGE,
   VAULT,
+  DAILY,
   type View,
   TICKET_TAB,
 } from "@/lib/layout";
@@ -337,6 +339,7 @@ const TOOL: Record<string, { label: string; icon: React.ReactNode }> = {
   [OFFICE]: { label: "Office", icon: <Armchair size={12} /> },
   [FORGE]: { label: "Forge", icon: <Workflow size={12} /> },
   [VAULT]: { label: "Vault", icon: <NotebookText size={12} /> },
+  [DAILY]: { label: "Daily", icon: <Sunrise size={12} /> },
 };
 
 /** Tabs slide when one is moved, inserted or closed. */
@@ -812,6 +815,8 @@ const ToolBody = memo(
             <ForgePage sessions={a.sessions} onOpen={a.show} />
           ) : tool === VAULT ? (
             <VaultPane />
+          ) : tool === DAILY ? (
+            <DailyPane onOpen={a.show} />
           ) : ext ? (
             <ExtensionPane ext={ext} />
           ) : isTicketTab(tool) ? (

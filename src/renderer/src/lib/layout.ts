@@ -22,6 +22,8 @@ export const OFFICE = '@office'
 export const FORGE = '@forge'
 /** The vault (Settings → Vault) in a pane of its own: tree and note side by side. One per window. */
 export const VAULT = '@vault'
+/** The Daily overview: yesterday and today, with the manager's plan. One per window. */
+export const DAILY = '@daily'
 export const isTool = (id: string | null | undefined): boolean => !!id && id.startsWith('@')
 /** A tab that is not a session or a session to be: a board, a page, a panel. Sessions do not open in their panes. */
 const isPanelTab = (id: string): boolean => isTool(id) && !isDraftTab(id) && !isAgentTab(id)
@@ -42,7 +44,7 @@ export const isTicketTab = (id: string | null | undefined): boolean => !!id && i
  * whether or not an extension runs.
  */
 export const isExtTab = (id: string): boolean =>
-  isTool(id) && id !== BOARD && id !== TICKET && id !== OFFICE && id !== FORGE && id !== VAULT && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id) && !isAppTab(id) &&
+  isTool(id) && id !== BOARD && id !== TICKET && id !== OFFICE && id !== FORGE && id !== VAULT && id !== DAILY && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id) && !isAppTab(id) &&
   !isDraftTab(id) && !isAgentTab(id)
 /** A pinned web app (Settings → Web apps): `@app:<id>`. */
 export const APP = '@app:'

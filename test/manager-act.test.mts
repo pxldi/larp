@@ -273,7 +273,8 @@ test('away brief: none when nothing happened; after an event one ask, and its an
   appendFileSync(path, JSON.stringify(reply) + '\n')
   status(mgr.id, 'waiting')
   await until('card', () => !!mgr.awayBrief)
-  assert.match(mgr.awayBrief!.text, /API CI failed/)
+  await until('card text', () => mgr.awayBrief!.text.includes('\n'))
+  assert.equal(mgr.awayBrief!.text, 'API CI failed on lint.\nDocs finished.', 'its lines as written')
   await m.http(['away'], 'DELETE', async () => ({}), { app: true })
   assert.equal(mgr.awayBrief, null)
   // The clock stays two minutes ahead: it never goes back.
@@ -318,6 +319,37 @@ test('dispatch: a start proposal can name a ticket; the card gets its key, Start
   assert.equal(plain.key, undefined)
 })
 
+test('daily: the first open of the day asks the manager once; later opens and a refresh keep its plan; Regenerate asks again', async () => {
+  await mgrFree(mgr)
+  await sleep(1200)
+  const asks = () => messages(mgr.id).filter((x) => /opened today's Daily overview/.test(x)).length
+  const d1 = await m.daily([])
+  assert.equal(d1.planState, 'asked')
+  await until('plan asked', () => asks() === 1, 3000)
+  assert.match(messages(mgr.id).at(-1)!, /3 to 5 items/)
+  // Open again while it writes: no second ask.
+  assert.equal((await m.daily([])).planState, 'asked')
+  // Its answer, as Claude Code writes it.
+  status(mgr.id, 'working')
+  await until('manager works', () => mgr.status === 'working')
+  const path = transcriptPath(mgr.dir, mgr.id, mgr.configDir)
+  const reply = { type: 'assistant', uuid: 'm-2', isSidechain: false, timestamp: new Date(Date.now() + skew).toISOString(), message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: '1. Fix the lint failure on API: CI is red\n2. Review Export CSV: it waits for you' }] } }
+  appendFileSync(path, JSON.stringify(reply) + '\n')
+  status(mgr.id, 'waiting')
+  let d2 = await m.daily([])
+  for (let end = Date.now() + 4000; !d2.plan && Date.now() < end; await sleep(50)) d2 = await m.daily([])
+  assert.deepEqual(d2.plan?.items.map((i) => i.text), ['Fix the lint failure on API', 'Review Export CSV'])
+  assert.equal(d2.planState, 'none')
+  // Kept on disk for the day.
+  assert.ok(existsSync(join(m.dir, 'daily', `${d2.day}.json`)))
+  const d3 = await m.daily([], true)
+  assert.equal(d3.plan?.items.length, 2, 'a refresh keeps the plan')
+  await sleep(300)
+  assert.equal(asks(), 1, 'one turn for the day')
+  await m.dailyPlan()
+  await until('asked again', () => asks() === 2, 3000)
+})
+
 test('off: no CI poll, board changes dropped, no away brief', async () => {
   cfg = { ...cfg, on: false }
   await m.apply(cfg)
@@ -325,4 +357,10 @@ test('off: no CI poll, board changes dropped, no away brief', async () => {
   assert.deepEqual(m.ciPlan(), [])
   assert.deepEqual(m.board([{ tracker: 'demo', key: 'ACME-20', summary: 'S', kind: 'created', column: 'To do', assignee: null }]), { start: [] })
   assert.equal(m.away(Date.now() - 60 * 60_000).asked, false)
+  // The Daily data still comes; its plan waits for the manager.
+  const before = messages(mgr.id).length
+  const d = await m.dailyPlan()
+  assert.equal(d.planState, d.plan ? 'none' : 'off')
+  await sleep(300)
+  assert.equal(messages(mgr.id).length, before)
 })

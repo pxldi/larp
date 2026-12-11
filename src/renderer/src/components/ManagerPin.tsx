@@ -20,6 +20,7 @@ import { ProposalCards } from './SessionTools'
 import { ManagerGlyph } from './ManagerIcon'
 import { AwayCard } from './ManagerTab'
 import { showTab } from '@/lib/sidepanel'
+import { DAILY } from '@/lib/layout'
 
 const clean = (e: Error): string => e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '')
 
@@ -110,6 +111,15 @@ export function ManagerPin({
                   className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-fg-3 transition-colors hover:bg-line-strong hover:text-fg"
                 >
                   Log
+                </button>
+              )}
+              {!rail && (
+                <button
+                  data-manager-daily=""
+                  onClick={() => onShow(DAILY)}
+                  className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-fg-3 transition-colors hover:bg-line-strong hover:text-fg"
+                >
+                  Daily
                 </button>
               )}
               {!rail && (

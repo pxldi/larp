@@ -211,6 +211,10 @@ export interface PullRequest {
   state: 'open' | 'draft' | 'merged' | 'closed'
   /** Its CI checks in short, from the same `gh pr view` (statusCheckRollup); missing when the PR has none. */
   ci?: CiState | null
+  /** Its title and when it was opened and merged (ISO), from the same call; the Daily overview lists them. */
+  title?: string
+  createdAt?: string
+  mergedAt?: string | null
 }
 
 /** A PR's checks, coarse on purpose: counts would change on every poll while checks run. */

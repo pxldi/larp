@@ -1,4 +1,5 @@
 // Between the LARP app's main process and its window.
+import type { Daily } from './daily.mts'
 import type { AccountUsage } from './accounts.mts'
 import type { Folder, NoFolder } from './setup.ts'
 import type { AccountChoice, AgentInfo, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
@@ -182,6 +183,12 @@ export interface AgentApi {
   managerCosts(days: number): Promise<ManagerCosts>
   /** Put the away brief's card away. */
   managerAwayDismiss(): Promise<void>
+  /** Today's Daily overview: kept from earlier today, or built now (refresh builds it again). */
+  managerDaily(refresh?: boolean): Promise<Daily>
+  /** Ask the manager for a new plan (one turn). */
+  managerDailyPlan(): Promise<Daily>
+  /** The overview as the daemon has it now, without building (null before the first open). */
+  managerDailyRead(): Promise<Daily | null>
   /** A rule of the manager acted: a toast names it, with Undo. */
   onManagerAction(cb: (e: ManagerActionEvent) => void): () => void
   onRemoved(cb: (id: string) => void): () => void

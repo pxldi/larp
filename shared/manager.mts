@@ -32,6 +32,8 @@ export interface ManagerConfig {
   awayMin: number
   /** A daily budget in dollars per project id (an estimate at API prices); passing it is an event. */
   budgets: Record<string, number>
+  /** The first start of the app on a day opens the Daily tab. */
+  dailyOnStart: boolean
 }
 
 // ---- Standing rules ("act" level): each off by default, none answers a prompt, merges, pushes or deletes
@@ -72,7 +74,8 @@ export const MANAGER_DEFAULTS: ManagerConfig = {
   rules: NO_RULES,
   ticketColumn: '',
   awayMin: 20,
-  budgets: {}
+  budgets: {},
+  dailyOnStart: false
 }
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 const MODEL = /^[\w[\]-]+$/
@@ -106,7 +109,8 @@ export function parseManagerConfig(raw: unknown): ManagerConfig {
     rules: rulesOf(r.rules),
     ticketColumn: column(r.ticketColumn) ?? '',
     awayMin: int(r.awayMin, 0, 24 * 60) ?? MANAGER_DEFAULTS.awayMin,
-    budgets: budgetsOf(r.budgets)
+    budgets: budgetsOf(r.budgets),
+    dailyOnStart: r.dailyOnStart === true
   }
 }
 
@@ -118,6 +122,10 @@ export function patchManagerConfig(old: ManagerConfig, patch: unknown): ManagerC
   if ('on' in p) {
     if (typeof p.on !== 'boolean') throw new Error('manager.on: true or false')
     next.on = p.on
+  }
+  if ('dailyOnStart' in p) {
+    if (typeof p.dailyOnStart !== 'boolean') throw new Error('manager.dailyOnStart: true or false')
+    next.dailyOnStart = p.dailyOnStart
   }
   if ('model' in p) {
     if (typeof p.model !== 'string' || !MODEL.test(p.model)) throw new Error('manager.model: a model alias like opus')

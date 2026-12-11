@@ -49,6 +49,8 @@ import { addTally, budgetsPassed, dayOf, type ProjectCost, type Tally, zero } fr
 import { membership, type Project } from '../shared/projects.mts'
 import { KEY } from '../shared/keys.mts'
 import { CostLedger } from './costs.mts'
+import { DailyData } from './daily.mts'
+import { type Daily, type DailyTicket, dayWindow, parsePlan, planAsk, planDue } from '../shared/daily.mts'
 import { Registry } from './registry.mts'
 import { APP_ID } from '../shared/brand.mts'
 import type { Role } from './agent-cli.mts'
@@ -124,7 +126,7 @@ export class Manager {
   private stuckTimer: NodeJS.Timeout | null = null
   private briefAsked = false
   /** What was typed into the manager, for the API and tests: when, and how many events. */
-  readonly sent: { at: number; events: number; brief: boolean; away?: boolean }[] = []
+  readonly sent: { at: number; events: number; brief: boolean; away?: boolean; daily?: boolean }[] = []
   /** When it heard of something (any event), for the away brief. */
   private happened: number[] = []
   /** The user came back and a brief is due: since when they were away, and when it was asked. */
@@ -140,6 +142,11 @@ export class Manager {
   readonly ledger = new CostLedger()
   private budgetTimer: NodeJS.Timeout | null = null
   private budgetAt = -Infinity
+  /** Today's overview (kept in daily/<day>.json), whether its plan is still to be typed, and when it was typed. */
+  private dailyNow: Daily | null = null
+  private dailyAsk = false
+  private dailyTyped: { day: string; at: number } | null = null
+  private dailyData: DailyData
 
   constructor(sessions: Sessions, opts: ManagerOptions) {
     this.sessions = sessions
@@ -147,6 +154,7 @@ export class Manager {
     this.now = opts.clock ?? Date.now
     this.dir = opts.dir ?? MANAGER_DIR
     this.batch = new Batcher(this.every(this.cfg), opts.gatherMs)
+    this.dailyData = new DailyData({ list: () => sessions.list(), transcriptPath: (s) => sessions.cli(s).transcriptPath(s) }, () => opts.projects?.() ?? [], this.now)
     this.actionsFile = new Registry(join(this.dir, 'actions.json'), () => this.actions, (v) => {
       if (!Array.isArray(v)) throw new Error('not a list')
       return v as ManagerAction[]
@@ -325,8 +333,10 @@ export class Manager {
         return
       }
       this.catchAway(s)
+      this.catchDaily(s)
       // Its turn is free again: what waited for it goes in now.
       this.deliverAway()
+      this.deliverDaily()
       this.deliverBrief()
       this.flush()
       return
@@ -532,7 +542,7 @@ export class Manager {
 
   private deliverAway(): boolean {
     const m = this.session()
-    if (!this.awayAsk || !m || !canDeliver(m, m.running)) return false
+    if (!this.awayAsk || !m || !canDeliver(m, m.running) || this.dailyTyped) return false
     const ask = this.awayAsk
     this.awayAsk = null
     const events = this.batch.take((x) => stillTrue(x, this.sessions.find(x.id)), this.now())
@@ -548,7 +558,96 @@ export class Manager {
     const t = this.awayTyped
     if (!t || m.status === 'working' || !m.last?.text || !m.last.at || Date.parse(m.last.at) < t.at - 1000) return
     this.awayTyped = null
-    this.sessions.update(m, { awayBrief: { text: m.last.text.trim().slice(0, 1200), at: m.last.at, since: new Date(t.since).toISOString() } })
+    const at = m.last.at
+    // Session.last is a one-line preview: the card wants its lines as written.
+    void this.rawReply(m, m.last.text).then((text) => this.sessions.update(m, { awayBrief: { text: text.slice(0, 1200), at, since: new Date(t.since).toISOString() } }))
+  }
+
+  // ---- Daily: the overview's data, and its plan in one turn of the manager
+
+  private dailyFile(day: string): string {
+    return join(this.dir, 'daily', `${day}.json`)
+  }
+
+  private async saveDaily(d: Daily): Promise<void> {
+    await mkdir(join(this.dir, 'daily'), { recursive: true })
+    await writeFile(this.dailyFile(d.day), JSON.stringify(d, null, 2))
+  }
+
+  /**
+   * Today's overview: the one built earlier today, or a new one (the first open of the day, or refresh). A plan
+   * kept from earlier today stays; without one, the manager is asked once if it is on.
+   */
+  async daily(tickets: DailyTicket[], refresh = false): Promise<Daily> {
+    const day = dayWindow(this.now()).day
+    if (this.dailyNow?.day !== day) {
+      this.dailyNow = await readFile(this.dailyFile(day), 'utf8').then((t) => JSON.parse(t) as Daily, () => null)
+      if (this.dailyNow && this.dailyNow.planState === 'asked' && !this.dailyAsk && !this.dailyTyped) this.dailyNow.planState = 'none'
+    }
+    const had = this.dailyNow
+    if (!had || refresh) {
+      const data = await this.dailyData.build(tickets)
+      this.dailyNow = { ...data, plan: had?.plan ?? null, planState: had?.planState ?? 'none' }
+    }
+    this.askPlan(false)
+    await this.saveDaily(this.dailyNow!)
+    return this.dailyNow!
+  }
+
+  /** Regenerate: the plan again, one more turn. */
+  async dailyPlan(): Promise<Daily> {
+    const d = this.dailyNow?.day === dayWindow(this.now()).day ? this.dailyNow : await this.daily([])
+    this.askPlan(true)
+    await this.saveDaily(d!)
+    return d!
+  }
+
+  private askPlan(force: boolean): void {
+    const d = this.dailyNow
+    if (!d) return
+    const on = this.cfg.on && !!this.session()
+    if (!on) {
+      if (!d.plan) d.planState = 'off'
+      return
+    }
+    if (d.planState === 'off') d.planState = 'none'
+    if (!planDue({ on, plan: d.plan, asked: d.planState === 'asked', force })) return
+    d.planState = 'asked'
+    this.dailyAsk = true
+    this.deliverDaily()
+  }
+
+  private deliverDaily(): boolean {
+    const m = this.session()
+    const d = this.dailyNow
+    if (!this.dailyAsk || !d || !m || !canDeliver(m, m.running) || this.awayTyped || this.dailyTyped) return false
+    this.dailyAsk = false
+    this.dailyTyped = { day: d.day, at: this.now() }
+    this.sent.push({ at: this.now(), events: 0, brief: true, daily: true })
+    if (this.sent.length > 50) this.sent.shift()
+    this.sessions.say(m, planAsk(d))
+    return true
+  }
+
+  /** Its answer to the plan ask, once its turn ended with a reply newer than the ask. */
+  private catchDaily(m: Session): void {
+    const t = this.dailyTyped
+    if (!t || m.status === 'working' || !m.last?.text || !m.last.at || Date.parse(m.last.at) < t.at - 1000) return
+    this.dailyTyped = null
+    const d = this.dailyNow
+    if (!d || d.day !== t.day) return
+    const at = m.last.at
+    void this.rawReply(m, m.last.text).then((text) => {
+      d.plan = parsePlan(text, at)
+      d.planState = 'none'
+      return this.saveDaily(d)
+    }).catch((e: Error) => console.error(`larp: manager: daily: ${e.message}`))
+  }
+
+  /** Its last reply as written (line breaks kept); the preview if the transcript cannot be read. */
+  private async rawReply(m: Session, preview: string): Promise<string> {
+    const r = await this.sessions.cli(m).lastReply(m, 4000).catch(() => null)
+    return (r?.text ?? preview).trim()
   }
 
   // ---- CI: open PRs of live sessions, one gh call each (the PR lookup), slower while nothing changes
@@ -743,6 +842,17 @@ export class Manager {
       const b = await body()
       return { code: 200, data: this.board(Array.isArray(b.changes) ? (b.changes as BoardChange[]).filter(validChange) : []) }
     }
+    if (what === 'daily' && method === 'POST' && !id) {
+      if (!from.app) return { code: 403, data: { error: 'only the app opens the Daily overview' } }
+      const b = await body()
+      const tickets = Array.isArray(b.tickets) ? (b.tickets as DailyTicket[]).filter((t) => t && typeof t.key === 'string' && typeof t.summary === 'string') : []
+      return { code: 200, data: await this.daily(tickets, b.refresh === true) }
+    }
+    if (what === 'daily' && id === 'plan' && method === 'POST') {
+      if (!from.app) return { code: 403, data: { error: 'only the user asks for a new plan' } }
+      return { code: 200, data: await this.dailyPlan() }
+    }
+    if (what === 'daily' && method === 'GET' && (from.app || mine)) return { code: 200, data: this.dailyNow }
     if (what === 'away' && method === 'POST') {
       if (!from.app) return { code: 403, data: { error: 'only the app says the user is back' } }
       const b = await body()

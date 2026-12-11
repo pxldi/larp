@@ -1,6 +1,7 @@
 // The board side of LARP: every tracker in a registry, polled and cached, with change notifications,
 // comments, sub-tasks and sessions per ticket. IPC: `board:*` for any tracker (the renderer's
 // window.board, each call names its tracker), `jira:*` for Confluence pages (window.jira).
+import type { DailyTicket } from '../../../shared/daily.mts'
 import { notifyPrefs } from '../notify-prefs'
 import { type BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron'
 import { existsSync } from 'node:fs'
@@ -112,6 +113,16 @@ async function feedManager(id: string, snap: Snapshot | null): Promise<void> {
     await startTicketSession({ dir: x.dir, key: x.key, prompt: `/ticket ${x.key}`, worktree: true, title: x.title, rule: { id: 'ticketStart', why: x.why } }).catch((e: Error) =>
       console.log(`board: the manager's rule could not start ${x.key}: ${e.message}`)
     )
+}
+
+/** Every board's tickets as the Daily overview lists them. */
+export function dailyTickets(): DailyTicket[] {
+  if (!registry) return []
+  const out: DailyTicket[] = []
+  for (const id of registry.ids())
+    for (const i of registry.last(id)?.issues ?? [])
+      out.push({ tracker: id, key: i.key, summary: i.summary, status: i.statusName, category: i.statusCategory, priority: i.priority, updated: i.updated, mine: i.mine })
+  return out
 }
 
 /** Ticket titles and statuses of all boards, and where each prefix's tickets open (chat links, session titles). */

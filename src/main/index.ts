@@ -32,7 +32,7 @@ import { listAgyCommands, listCommands } from './commands'
 import { noFolder, pickerStart, recentFolders, recentRepos } from './repos.mts'
 import { demoUsage, UsagePoller } from './usage.mts'
 import { DEMO } from './jira/demo'
-import { boardTickets, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
+import { boardTickets, dailyTickets, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
 import { keyringName, listening, migrateFromAgentdash, migrateFromWusel, oldAppRunning, oldSocket, renamePairs } from '../../shared/migrate.mts'
 import { baseDirs, cacheDir, configDir, stateDir } from '../../shared/paths.mts'
 import { APP_NAME } from '../../shared/brand.mts'
@@ -347,6 +347,9 @@ ipcMain.handle('manager-actions', () => api('GET', '/manager/actions'))
 ipcMain.handle('manager-undo', (_e, id: string) => api('POST', `/manager/actions/${encodeURIComponent(String(id))}/undo`))
 ipcMain.handle('manager-costs', (_e, days: number) => api('GET', `/manager/costs/${Math.max(1, Math.min(31, Math.round(Number(days) || 7)))}`))
 ipcMain.handle('manager-away-dismiss', () => api('DELETE', '/manager/away'))
+ipcMain.handle('manager-daily', (_e, refresh: unknown) => api('POST', '/manager/daily', { tickets: dailyTickets(), refresh: refresh === true }))
+ipcMain.handle('manager-daily-plan', () => api('POST', '/manager/daily/plan'))
+ipcMain.handle('manager-daily-read', () => api('GET', '/manager/daily'))
 ipcMain.handle('proposal-run', (_e, id: string) => api('POST', `/manager/proposals/${encodeURIComponent(id)}/run`))
 ipcMain.handle('say', (_e, id: string, text: string) => api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text }))
 ipcMain.handle('voice', (_e, id: string, action: string) => api('POST', `${sid(id)}/voice`, { action }))
