@@ -84,8 +84,8 @@ export class ModelChoice {
   private seen = new Map<string, { archived: boolean; working: boolean; stuck: string | null; copy: Session }>()
   private timers = new Set<NodeJS.Timeout>()
   private busy = new Set<string>()
-  /** Slash commands held for a session at work, typed when its turn ends (observe). */
-  private held = new Map<string, string[]>()
+  /** A Claude Code switch waiting for the session's turn to end (observe): the restart on the new model. */
+  private held = new Map<string, () => void>()
 
   constructor(h: ModelChoiceHost) {
     this.h = h
@@ -98,12 +98,17 @@ export class ModelChoice {
 
   async load(): Promise<void> {
     this.records = parseRecords(JSON.parse(await readFile(this.file, 'utf8').catch(() => 'null')))
-    for (const s of this.h.sessions.list()) this.seen.set(s.id, this.snap(s))
+    for (const s of this.h.sessions.list()) {
+      this.seen.set(s.id, this.snap(s))
+      // A switch that waited for a turn end when the daemon went down still waits.
+      if (s.escalation?.state === 'done' && s.escalation.queued) this.held.set(s.id, () => void this.restartOn(s))
+    }
   }
 
   stop(): void {
     for (const t of this.timers) clearTimeout(t)
     this.timers.clear()
+    this.held.clear()
   }
 
   history(): ModelRecord[] {
@@ -256,15 +261,9 @@ export class ModelChoice {
     this.h.sessions.update(s, {})
   }
 
-  /** Type slash commands one after the other: each gets its Enter before the next is typed. A session that just
-   * started holds typed text back, and two held lines would land on one prompt line, so the first waits for that.
-   * While the session works they wait for its turn to end: typed mid-turn they would queue as a message. */
+  /** Type slash commands one after the other (agy): each gets its Enter before the next is typed. A session that
+   * just started holds typed text back, and two held lines would land on one prompt line, so the first waits. */
   private type(s: Session, lines: string[]): void {
-    if (s.status === 'working') {
-      this.held.set(s.id, lines)
-      return
-    }
-    this.held.delete(s.id)
     const gap = this.h.typeGapMs ?? 700
     const first = this.h.sessions.settleLeft(s)
     lines.forEach((line, n) => {
@@ -276,15 +275,49 @@ export class ModelChoice {
     })
   }
 
-  /** The held commands of a session whose turn just ended. */
-  private release(s: Session): void {
-    const lines = this.held.get(s.id)
-    if (!lines || s.status === 'working' || !s.running || s.ask || this.h.sessions.menuOnScreen(s)) return
-    this.type(s, lines)
-    if (s.escalation?.queued) {
-      s.escalation = { ...s.escalation, queued: false }
-      this.changed(s)
+  /** Whether a restart now would cut work off: a turn running, or background agents or helpers it waits on. */
+  private busyNow(s: Session): boolean {
+    return s.status === 'working' || (s.agents ?? 0) > 0 || !!s.waitsOn
+  }
+
+  /** Run now, or hold until the turn ends; a stuck session does not wait for a turn end that may never come. */
+  private later(s: Session, run: () => void): boolean {
+    if (this.busyNow(s) && !s.stuck) {
+      this.held.set(s.id, run)
+      return true
     }
+    this.held.delete(s.id)
+    run()
+    return false
+  }
+
+  /** The held switch of a session whose turn just ended or that got stuck. */
+  private release(s: Session): void {
+    const run = this.held.get(s.id)
+    if (!run) return
+    if (!s.running) {
+      // Stopped meanwhile: the next resume starts on the new model (pickModel reads the escalation).
+      this.held.delete(s.id)
+      s.live = null
+      if (s.escalation?.queued) s.escalation = { ...s.escalation, queued: false }
+      return this.changed(s)
+    }
+    if ((this.busyNow(s) && !s.stuck) || s.ask || this.h.sessions.menuOnScreen(s)) return
+    this.held.delete(s.id)
+    run()
+  }
+
+  /**
+   * Claude Code on another model in place: stop and resume with --model/--effort (pickModel). Typing /model in
+   * the running TUI asks "Switch model?" first (2.1.345) and saves the model as the account's default for new
+   * sessions, and /effort typed next lands in that dialog.
+   */
+  private async restartOn(s: Session): Promise<void> {
+    // live holds the model the process runs on now; pickModel takes it over the escalation.
+    s.live = null
+    if (s.escalation?.queued) s.escalation = { ...s.escalation, queued: false }
+    this.changed(s)
+    await this.h.sessions.restart(s).catch((e: Error) => console.error(`model switch of ${s.name}: ${e.message}`))
   }
 
   /** The switch itself: in place (/model, /effort), or a fresh session that takes over with a handoff brief. */
@@ -296,8 +329,10 @@ export class ModelChoice {
     const what = `${s.key ?? s.name} to ${choiceText(e)}`
     if (e.how === 'switch') {
       const was = { model: s.live?.model || s.pick?.model || null, effort: s.live?.effort ?? s.pick?.effort ?? null }
-      this.type(s, [...(e.model ? [`/model ${e.model}`] : []), ...(e.effort && agentOf(s) === 'claude' ? [`/effort ${e.effort}`] : [])])
-      s.escalation = { ...e, state: 'done', by, was, queued: this.held.has(s.id) }
+      s.escalation = { ...e, state: 'done', by, was, queued: false }
+      if (agentOf(s) === 'claude') s.escalation.queued = this.later(s, () => void this.restartOn(s))
+      // agy takes /model in a running TUI, also mid-turn (from its next turn on); it has no /effort.
+      else if (e.model) this.type(s, [`/model ${e.model}`])
     } else {
       const fresh = await this.takeOver(s, e)
       s.escalation = { ...e, state: 'done', by, fresh: fresh.id }
@@ -365,13 +400,16 @@ export class ModelChoice {
     const e = s.escalation
     if (!e || e.state !== 'done') return false
     if (e.how === 'switch' && this.held.has(s.id)) {
-      // Not typed yet: nothing to take back in the session.
+      // Not switched yet: nothing to take back in the session.
       this.held.delete(s.id)
     } else if (e.how === 'switch') {
       if (!s.running) throw new Error(`${s.key ?? s.name} is not running`)
       if (s.ask || this.h.sessions.menuOnScreen(s)) throw new Error(`${s.key ?? s.name} waits at a prompt: answer it first`)
       const was = e.was ?? { model: s.pick?.model ?? null, effort: s.pick?.effort ?? null }
-      this.type(s, [...(was.model ? [`/model ${was.model}`] : []), ...(was.effort && agentOf(s) === 'claude' ? [`/effort ${was.effort}`] : [])])
+      s.escalation = { ...e, state: 'undone', queued: false }
+      // Claude Code: back through a restart (pickModel reads the pick again once the escalation is undone).
+      if (agentOf(s) === 'claude') this.later(s, () => void this.restartOn(s))
+      else if (was.model) this.type(s, [`/model ${was.model}`])
     } else {
       const fresh = e.fresh ? this.h.sessions.find(e.fresh) : undefined
       if (fresh) {

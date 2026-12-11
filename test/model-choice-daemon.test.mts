@@ -46,6 +46,8 @@ const flag = (id: string, f: string): string | null => {
   const i = a.indexOf(f)
   return i < 0 ? null : a[i + 1]
 }
+/** The session's last launch was a resume on this model and effort. */
+const resumedOn = (id: string, model: string, effort: string): boolean => argv(id).includes('--resume') && flag(id, '--model') === model && flag(id, '--effort') === effort
 
 // The classifier stand-in: answers by the brief; "fail" gives no answer.
 const asked: { brief: string; history: string[] }[] = []
@@ -198,7 +200,7 @@ test('a resume keeps the model the session ran on', async () => {
   assert.equal(flag(s.id, '--effort'), 'medium')
 })
 
-test('escalation: two repeats give a card; Switch types /model and /effort; never a second card', async () => {
+test('escalation: two repeats give a card; Switch restarts on the stronger model; never a second card', async () => {
   const s = await start('Fix the typo in the install guide')
   models.items(s, fail(1))
   await sleep(50)
@@ -207,9 +209,9 @@ test('escalation: two repeats give a card; Switch types /model and /effort; neve
   await until('card', () => s.escalation?.state === 'proposed')
   assert.deepEqual([s.escalation!.from, s.escalation!.to, s.escalation!.model, s.escalation!.effort, s.escalation!.how], ['light', 'standard', 'opus', 'medium', 'switch'])
   await models.act(s, 'apply')
-  await until('typed', () => typed(s.id).includes('/effort medium\r'))
-  // Each command on its own line: its Enter comes before the next is typed.
-  assert.match(typed(s.id), /\/model opus\r\/effort medium\r/)
+  // A resume with --model and --effort: typed /model would ask "Switch model?" and change the account's default.
+  await until('restarted on opus', () => resumedOn(s.id, 'opus', 'medium'))
+  assert.ok(!typed(s.id).includes('/model'))
   assert.equal(s.escalation!.state, 'done')
   assert.equal(s.escalation!.by, 'user')
   // Done: more failures and an explicit ask change nothing.
@@ -217,16 +219,16 @@ test('escalation: two repeats give a card; Switch types /model and /effort; neve
   models.items(s, [{ k: 'user', id: 'u1', at: new Date().toISOString(), text: 'use a stronger model' }])
   await sleep(100)
   assert.equal(s.escalation!.state, 'done')
-  // Undo from the card: the old model and effort typed back.
+  // Undo from the card: back on the old model and effort.
   await models.act(s, 'undo')
-  await until('typed back', () => typed(s.id).includes('/model sonnet'))
+  await until('back on sonnet', () => resumedOn(s.id, 'sonnet', 'medium'))
   assert.equal(s.escalation!.state, 'undone')
   models.items(s, fail(3))
   await sleep(100)
   assert.equal(s.escalation!.state, 'undone')
 })
 
-test('a switch while the session works waits for the turn to end; Undo before that types nothing', async () => {
+test('a switch while the session works waits for the turn end or a stuck mark; Undo before that restarts nothing', async () => {
   const s = await start('Fix the typo in the support page')
   s.status = 'working'
   models.items(s, fail(2))
@@ -235,11 +237,21 @@ test('a switch while the session works waits for the turn to end; Undo before th
   assert.equal(s.escalation!.state, 'done')
   assert.equal(s.escalation!.queued, true)
   await sleep(300)
-  assert.ok(!typed(s.id).includes('/model'))
+  assert.ok(!argv(s.id).includes('--resume'))
   s.status = 'waiting'
   models.observe({ type: 'session', session: s })
-  await until('typed at the turn end', () => typed(s.id).includes('/effort medium\r'))
+  await until('restarted at the turn end', () => resumedOn(s.id, 'opus', 'medium'))
   assert.equal(s.escalation!.queued, false)
+  // Working, then marked stuck (a turn that may never end): the restart does not wait.
+  const q = await start('Fix the typo in the pricing table')
+  q.status = 'working'
+  models.items(q, fail(2))
+  await until('card', () => q.escalation?.state === 'proposed')
+  await models.act(q, 'apply')
+  assert.equal(q.escalation!.queued, true)
+  q.stuck = { k: 'quiet', text: 'working, nothing new for 15+ min', since: Date.now() }
+  models.observe({ type: 'session', session: q })
+  await until('restarted while stuck', () => resumedOn(q.id, 'opus', 'medium'))
   // Again on another session, taken back before the turn ends: nothing typed at all.
   const t = await start('Fix the typo in the about box')
   t.status = 'working'
@@ -251,7 +263,7 @@ test('a switch while the session works waits for the turn to end; Undo before th
   t.status = 'waiting'
   models.observe({ type: 'session', session: t })
   await sleep(400)
-  assert.equal(typed(t.id), '')
+  assert.ok(!argv(t.id).includes('--resume'))
 })
 
 test('Not now; only an explicit ask brings the card back; heavy never escalates', async () => {
@@ -283,7 +295,7 @@ test('Auto level: the switch happens by itself, logged with Undo, once; off: a c
   models.items(s, fail(2))
   await until('auto switch', () => s.escalation?.state === 'done')
   assert.equal(s.escalation!.by, 'auto')
-  await until('typed', () => typed(s.id).includes('/model opus'))
+  await until('restarted on opus', () => resumedOn(s.id, 'opus', 'medium'))
   const entry = told.find((x) => x.rule === 'autoModel' && x.session === s.id)!
   assert.ok(entry)
   assert.equal(entry.undo, 'model')
@@ -291,7 +303,7 @@ test('Auto level: the switch happens by itself, logged with Undo, once; off: a c
   // Undo from the manager's log.
   await m.undo(entry.id)
   assert.equal(s.escalation!.state, 'undone')
-  await until('typed back', () => typed(s.id).includes('/model sonnet'))
+  await until('back on sonnet', () => resumedOn(s.id, 'sonnet', 'medium'))
   models.items(s, fail(5))
   await sleep(100)
   assert.equal(told.filter((x) => x.rule === 'autoModel' && x.session === s.id).length, 1)
