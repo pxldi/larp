@@ -40,6 +40,16 @@ const cli = (voice: boolean) =>
 mkdirSync(STATE, { recursive: true })
 mkdirSync(join(tmp, 'cfg'), { recursive: true })
 
+// The editor folder is set up before the first test: on Windows the first tests are skipped and end at once, and
+// --test-force-exit would end the file while a later top-level await still runs, so its tests would never register.
+const ed = join(tmp, 'editor')
+mkdirSync(ed, { recursive: true })
+await writeVoiceEditor(ed)
+/** The person's own editor: notes its arguments, exits 3. */
+const mine = join(ed, 'my editor.sh')
+writeFileSync(mine, `#!/bin/sh\nprintf '%s\\n' "$@" > '${join(ed, 'mine.args')}'\nexit 3\n`)
+chmodSync(mine, 0o755)
+
 test('switch off: no voice settings, no editor, no LARP_ variables', LINUX_ONLY, async () => {
   const s = session('v-off')
   const l = await cli(false).start(s, { model: null, effort: null, role: null })
@@ -75,14 +85,6 @@ test('voiceEnv: the person editor is VISUAL, else EDITOR; an empty VISUAL counts
 })
 
 // ---- The editor
-
-const ed = join(tmp, 'editor')
-mkdirSync(ed, { recursive: true })
-await writeVoiceEditor(ed)
-/** The person's own editor: notes its arguments, exits 3. */
-const mine = join(ed, 'my editor.sh')
-writeFileSync(mine, `#!/bin/sh\nprintf '%s\\n' "$@" > '${join(ed, 'mine.args')}'\nexit 3\n`)
-chmodSync(mine, 0o755)
 
 const runEditor = (args: string[], env: Record<string, string>) => {
   const r = spawnSync(editorPath(ed), args, { env: { PATH: process.env.PATH ?? '', ...env }, encoding: 'utf8' })
