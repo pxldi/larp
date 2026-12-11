@@ -683,10 +683,12 @@ export class Sessions {
       live.check = undefined
       live.checkFrom = undefined
       if (this.live.get(s.id) !== live) return
-      const p =this.cli(s).readScreen(this.screenNow(live)).prompt
+      const p = this.cli(s).readScreen(this.screenNow(live)).prompt
       // A frame read mid-redraw can lack a prompt that is still up: it counts as gone when a second read agrees.
       if (!p && (s.ask || live.sig.prompt) && !live.promptGone) {
         live.promptGone = true
+        // The second read comes in 250 ms, whatever the output does meanwhile.
+        live.checkFrom = Date.now() - SCREEN_MAX_WAIT_MS
         this.checkScreen(s, live)
         return
       }

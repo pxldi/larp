@@ -5,12 +5,13 @@ import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { readAgyScreen } from '../shared/agy-screen.mts'
 import { helperCard } from '../shared/helper-card.mts'
 import { inboxOf } from '../shared/manager.mts'
 import { agyReadable, agyStatus, briefPaths } from '../daemon/agy-cli.mts'
+import { agyTranscriptPath } from '../daemon/agy-transcript.mts'
 
 const FIX = join(import.meta.dirname, 'fixtures/agy')
 const screen = (name: string): string[] => readFileSync(join(FIX, `screen-${name}.txt`), 'utf8').split('\n')
@@ -85,6 +86,7 @@ writeFileSync(
   `#!/bin/bash
 printf '%s\\n' "$@" > "$FAKE_LOG/$LARP_SESSION.args"
 stty -echo 2>/dev/null
+[ -e "$FAKE_LOG/quiet" ] && exec sleep 60
 draw() { printf '\\033[2J\\033[H%s' "$(sed "s/⡿/$2/" "$FAKE_SCREENS/screen-$1.txt")"; }
 draw file-access ⡿
 printf '\\033]9;Antigravity CLI needs tool confirmation\\007'
@@ -160,4 +162,31 @@ test('daemon: an answered agy prompt leaves the helper card, the Inbox and the s
   assert.ok(allow.includes(`read_file(${notes})`), 'the folder the brief names')
   assert.ok(allow.some((r) => /crews/.test(r)), 'the crew folder its role adds')
   assert.ok(!allow.some((r) => r.includes('/missing')), 'a path that does not exist')
+})
+
+test('daemon: each turn end of an agy helper reports to its lead, the one after a background wake too', async () => {
+  // From here the fake agy draws nothing: no prompt, so the status line alone says what the helper does.
+  writeFileSync(join(process.env.FAKE_LOG!, 'quiet'), '')
+  const lead = await d.start({ dir: repo, agent: 'agy', prompt: 'lead' })
+  const h = await d.start({ dir: wt, agent: 'agy', parent: lead.id, prompt: 'Build it and open the PR.' })
+  // The lead sits at its prompt card here, so the notes stay queued where the test can read them.
+  const note = (): string | undefined => (d as unknown as { notes: Map<string, Map<string, string>> }).notes.get(lead.id)?.get(h.id)
+  const lineOf = (state: string): void => writeFileSync(join(STATE, `${h.id}.line.json`), JSON.stringify({ agent_state: state, conversation_id: 'conv-report' }))
+  const path = agyTranscriptPath(join(tmp, 'agy-data'), 'conv-report')
+  mkdirSync(dirname(path), { recursive: true })
+  let step = 0
+  const reply = (at: string, content: string): void =>
+    writeFileSync(path, `${JSON.stringify({ step_index: step++, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: at, content })}\n`, { flag: 'a' })
+  lineOf('working')
+  await until('helper working', () => h.status === 'working')
+  // agy ends a turn while its build runs as a background task, then wakes when the build is done.
+  reply('2026-12-08T10:00:00Z', 'Building the tests, I will continue once the build finishes.')
+  lineOf('idle')
+  await until('the interim report', () => !!note()?.includes('once the build finishes'))
+  lineOf('working')
+  await until('working again', () => h.status === 'working' && !note())
+  reply('2026-12-08T10:20:00Z', 'Built the package, PR opened. Open: none.')
+  lineOf('idle')
+  await until('the final report', () => !!note()?.includes('PR opened'))
+  assert.equal(helperCard(h).label, 'reported')
 })
