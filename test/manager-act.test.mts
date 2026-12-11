@@ -19,7 +19,7 @@ const { Manager } = await import('../daemon/manager.mts')
 const fake = join(tmp, 'claude')
 writeFileSync(
   fake,
-  `#!/bin/sh\nprintf '%s\\n' "$@" > "$FAKE_DIR/$LARP_SESSION.argv"\nstty raw -echo 2>/dev/null\nexec 3<&0\ncat <&3 >> "$FAKE_DIR/$LARP_SESSION.in" &\nwhile :; do sleep 1; done\n`
+  `#!/bin/sh\nprintf '%s\\n' "$@" > "$FAKE_DIR/$LARP_SESSION.argv"\nstty raw -echo 2>/dev/null\nexec 3<&0\ncat <&3 >> "$FAKE_DIR/$LARP_SESSION.in" &\nwhile :; do if [ -f "$FAKE_DIR/$LARP_SESSION.show" ]; then cat "$FAKE_DIR/$LARP_SESSION.show"; rm -f "$FAKE_DIR/$LARP_SESSION.show"; fi; sleep 0.1; done\n`
 )
 chmodSync(fake, 0o755)
 const dirs = { api: join(tmp, 'acme-api'), web: join(tmp, 'acme-web'), docs: join(tmp, 'docs') }
@@ -194,8 +194,18 @@ test('nudgeStuck on: a quiet session gets one short message; Undo is not offered
   await m.apply(cfg)
   status(web.id, 'working')
   await until('web works', () => web.status === 'working')
+  // A menu the prompt reader does not know: Enter would pick its first option, so no nudge.
+  const show = (text: string) => writeFileSync(join(process.env.FAKE_DIR!, `${web.id}.show`), text)
+  show('\x1b[2J\x1b[HPick a theme\r\n\r\n\u276f 1. Dark\r\n  2. Light\r\n')
+  await until('menu drawn', () => a.menuOnScreen(web))
   web.stuck = { k: 'quiet', text: 'working, nothing new for 15+ min', since: '2026-12-11T10:00:00.000Z' }
   a.update(web, {})
+  await sleep(300)
+  assert.ok(!typed(web.id).includes(NUDGE_TEXT), 'not into a menu')
+  show('\x1b[2J\x1b[H')
+  await until('menu gone', () => !a.menuOnScreen(web))
+  // The stuck sweep has taken the hand-set mark off meanwhile (the fake writes no transcript): the same spell again.
+  a.update(web, { stuck: { k: 'quiet', text: 'working, nothing new for 15+ min', since: '2026-12-11T10:00:00.000Z' } })
   await until('nudged', () => typed(web.id).includes(NUDGE_TEXT))
   a.update(web, {})
   await sleep(200)
@@ -280,7 +290,7 @@ test('costs: per project and day, each reply counted once, subagents included; a
   mkdirSync(dirname(sub), { recursive: true })
   writeFileSync(sub, rec('m3', 50_000) + '\n')
   const c = await m.costs(1)
-  const today = dayOf(Date.now())
+  const today = dayOf(Date.now() + skew)
   const p = c.projects.find((x) => x.id === 'p-api')!
   assert.equal(p.days[today].tokens, 200_000)
   // 200k output at $20 per million.

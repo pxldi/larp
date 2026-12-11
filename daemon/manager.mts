@@ -446,7 +446,8 @@ export class Manager {
       return
     }
     const quiet = this.ruleOn('nudgeStuck') ? nudgeDue(s, marks) : null
-    if (quiet) {
+    // A menu the prompt reader missed: the nudge's Enter would answer it. It stays stuck, and the manager hears of it.
+    if (quiet && !this.sessions.menuOnScreen(s)) {
       this.act(s, 'message', NUDGE_TEXT)
       this.log({ rule: 'nudgeStuck', what: `nudged ${s.key ?? s.name}`, why: s.stuck!.text, session: s.id, undo: null, mark: quiet })
     }
@@ -457,7 +458,7 @@ export class Manager {
    * delete. It never types into a session that waits at a prompt, because the text would answer it.
    */
   private act(s: Session, what: 'archive' | 'message', text = ''): void {
-    if (s.ask && s.running) throw new Error(`${s.key ?? s.name} waits at a prompt; a rule never answers one`)
+    if (s.running && (s.ask || (what === 'message' && this.sessions.menuOnScreen(s)))) throw new Error(`${s.key ?? s.name} waits at a prompt; a rule never answers one`)
     if (what === 'archive') this.sessions.rename(s, undefined, undefined, true)
     else this.sessions.say(s, text)
   }

@@ -1614,6 +1614,19 @@ export class Sessions {
   }
 
   /** A message typed in and sent, as if at the prompt (multi-line text goes in as a paste). */
+  /**
+   * A prompt or a numbered menu on the screen right now, read without waiting for the screen check: text typed with
+   * Enter would pick its first option. A menu the prompt reader does not know still has a cursor on "1.".
+   */
+  menuOnScreen(s: Session): boolean {
+    const live = this.live.get(s.id)
+    if (!live) return false
+    const b = live.term.buffer.active
+    const lines: string[] = []
+    for (let y = 0; y < live.term.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '')
+    return !!this.cli(s).readScreen(lines).prompt || lines.some((l) => /^\s*[❯›>]\s*1[.)]\s/.test(l))
+  }
+
   say(s: Session, text: string): void {
     const live = this.live.get(s.id)
     if (!live) throw new Error('session is not running')
