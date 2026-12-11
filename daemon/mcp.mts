@@ -12,7 +12,8 @@ import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
 import { ASK_TIMEOUT_MS, crewState, type Kind, kindOf } from '../shared/helpers.mts'
 import { waitsOn, waitsOnText } from '../shared/held.mts'
-import type { AccountChoice, Session, TranscriptItem } from '../shared/protocol.ts'
+import type { AccountChoice, HeldStart, Session, TranscriptItem } from '../shared/protocol.ts'
+import { HELD_HELPER, isHeld, withClarified } from '../shared/clarify.mts'
 import { errorLine, failedExit } from '../shared/exit.mts'
 import { noWorktreeLine } from '../shared/branch.mts'
 import { archiveNote, defaultStore, PLAIN as PLAIN_TEXT, type Plain, type ReviewCtx, reviewCall, REVIEW_TOOL_NAMES, REVIEW_TOOLS } from './review-mcp.mts'
@@ -209,7 +210,7 @@ const TOOLS: Tool[] = [
   {
     name: 'start_helper',
     description:
-      `Start a helper: a session of its own that the user sees under this one, as a card in your chat, and can talk to directly. Use it instead of a subagent (Agent tool) for work that should be visible, runs long, needs its own worktree and branch, should run on another agent (agy) or account, or that the user may want to steer. A subagent fits a short piece whose result you need in this turn. You choose agent, model, account and worktree. It starts at once. Its merges and pushes to main are gated: it asks you first. Give it a complete, self-contained brief. Returns its id.`,
+      `Start a helper: a session of its own that the user sees under this one, as a card in your chat, and can talk to directly. Use it instead of a subagent (Agent tool) for work that should be visible, runs long, needs its own worktree and branch, should run on another agent (agy) or account, or that the user may want to steer. A subagent fits a short piece whose result you need in this turn. You choose agent, model, account and worktree. It starts at once. With ask_first (or the user's setting) LARP reads the brief first: one that leaves questions open starts nothing, and the result has the questions. Its merges and pushes to main are gated: it asks you first. Give it a complete, self-contained brief. Returns its id.`,
     inputSchema: {
       type: 'object',
       required: ['dir', 'prompt'],
@@ -236,6 +237,14 @@ const TOOLS: Tool[] = [
           type: 'string',
           enum: ['when-shared', 'off', 'always'],
           description: "How its merge gate applies: when-shared (only while another of your helpers works in the same repository), off, or always. Default: the repository's .larp/gates.json, else the user's setting."
+        },
+        ask_first: {
+          type: 'boolean',
+          description: "Let LARP read the brief first and return what it leaves open (questions with suggested answers) instead of starting. Default: the user's setting (off unless turned on)."
+        },
+        answers: {
+          type: 'string',
+          description: 'Your answers to the questions a held start returned, one line each ("question answer"). The brief gets them as a "Clarified:" block and the helper starts without asking again.'
         }
       }
     }
@@ -505,9 +514,12 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
       if (!ME) throw new Error('only sessions started by LARP can start helpers')
       const key = str(a, 'key').toUpperCase() || undefined
       const picked = str(a, 'account') ? {} : await helperAccount(a)
-      const s = await api<Session>('POST', '/sessions', {
+      const answers = str(a, 'answers')
+      const r = await api<Session | HeldStart>('POST', '/sessions', {
         dir: str(a, 'dir'),
-        prompt: str(a, 'prompt'),
+        // Answered: the questions go with the brief, and the start never asks again (no loop).
+        prompt: withClarified(str(a, 'prompt'), answers),
+        ...(answers ? { ask: false } : typeof a.ask_first === 'boolean' ? { ask: a.ask_first } : {}),
         key,
         name: str(a, 'name') || undefined,
         worktree: typeof a.worktree === 'boolean' ? a.worktree : !!key,
@@ -520,6 +532,8 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
         sharedGates: str(a, 'shared_gates') || undefined,
         parent: ME
       })
+      if (isHeld(r)) return { started: false, why: HELD_HELPER, questions: r.questions }
+      const s = r
       return { ...brief(s), ...startedNotes(s), ...(picked.line ? { account: picked.line } : {}), ...(s.pick ? { model: pickLine(s.pick) } : {}) }
     }
     case 'message_helper': {

@@ -7,6 +7,7 @@ import { crewState, type CrewState } from './helpers.mts'
 import { errorLine, failedExit } from './exit.mts'
 import { mcpCallArgs } from './panel.mts'
 import { stepOf } from './tasks.mts'
+import { parseQuestions, type Question } from './clarify.mts'
 
 export const START_HELPER = 'start_helper'
 
@@ -25,6 +26,22 @@ export function startedHelper(result: { ok: boolean; text: string } | undefined)
     // Not JSON alone: agy puts lines of its own around a result, and may quote it once more.
   }
   return result.text.match(/\\?"id\\?"\s*:\s*\\?"([0-9a-f]{8}-[0-9a-f-]{27})/)?.[1] ?? null
+}
+
+/** A start_helper call LARP held because the brief left questions open (shared/clarify.mts); null otherwise. */
+export function heldHelper(result: { ok: boolean; text: string } | undefined): Question[] | null {
+  if (!result?.ok) return null
+  const at = result.text.indexOf('{')
+  const end = result.text.lastIndexOf('}')
+  if (at < 0 || end <= at) return null
+  try {
+    const r = JSON.parse(result.text.slice(at, end + 1)) as { started?: unknown; questions?: unknown } | null
+    if (r?.started !== false) return null
+    const q = parseQuestions(r.questions)
+    return q.length ? q : null
+  } catch {
+    return null
+  }
 }
 
 /** The card's mark, as a subagent's: running, done, stopped or failed. */

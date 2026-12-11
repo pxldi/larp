@@ -6,7 +6,8 @@ import { existsSync, type FSWatcher, mkdirSync, watch } from 'node:fs'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import type { DaemonEvent, Session, TranscriptItem } from '../shared/protocol.ts'
+import type { CheckResult, DaemonEvent, HeldStart, Session, StartRequest, TranscriptItem } from '../shared/protocol.ts'
+import { heldTitle, heldWhy } from '../shared/clarify.mts'
 import { canDeliver } from '../shared/subsessions.mts'
 import {
   ACTIONS_MAX,
@@ -108,6 +109,8 @@ export interface ManagerOptions {
   reviewNote?: (s: Session, text: string) => void
   /** Takes back a model escalation Auto made (daemon/model-choice.mts). */
   undoModel?: (s: Session) => Promise<boolean>
+  /** Reads a board start's brief first (shared/clarify.mts); null when asking is off for board starts. */
+  check?: (req: StartRequest) => Promise<CheckResult | null>
   /** Topic groups in projects (daemon/manager-groups.mts): the manager proposes them. */
   groups?: GroupHooks
 }
@@ -657,16 +660,61 @@ export class Manager {
   }
 
   /** The app starts a ticket's session for the column rule: only while the rule is on, logged with stop-and-archive as undo. */
-  async startByRule(req: Parameters<Sessions['start']>[0], why: string, rule = 'ticketStart'): Promise<Session> {
-    if (rule === 'autoStart') return this.auto.start(req, why)
+  async startByRule(req: Parameters<Sessions['start']>[0], why: string, rule = 'ticketStart'): Promise<Session | HeldStart> {
+    if (rule === 'autoStart') {
+      // Auto's own gate first: a start it refuses anyway costs no call.
+      const held = this.auto.gate('start') ? null : await this.readFirst(req, why)
+      if (held) return held
+      return this.auto.start(req, why)
+    }
     if (!this.ruleOn('ticketStart')) throw new Error('the manager\'s board rule is off')
     const key = req.key ?? ''
     if (!KEY.test(key)) throw new Error('a ticket key')
     const mark = `ticketStart:${key}`
     if (this.marks().has(mark)) throw new Error(`the rule started ${key} before`)
+    const held = await this.readFirst(req, why)
+    if (held) return held
     const s = await this.sessions.start(req)
     this.log({ rule: 'ticketStart', what: `started a session for ${key}`, why, session: s.id, undo: 'stop-archive', mark })
     return s
+  }
+
+  /**
+   * A board start reads its ticket first. When it leaves questions open, nothing starts: one line in the log says
+   * why, and a card on the manager's session opens New session with the questions. Otherwise the start takes the
+   * check's pick (`checked`), so it costs one call.
+   */
+  private async readFirst(req: StartRequest, why: string): Promise<HeldStart | null> {
+    const key = (req.key ?? '').toUpperCase()
+    if (!this.opts.check || !KEY.test(key) || this.marks().has(`clarify:${key}`)) return null
+    const c = await this.opts.check(req).catch(() => null)
+    if (!c) return null
+    if (!c.questions.length) {
+      req.checked = c.id
+      return null
+    }
+    this.auto.forget(key)
+    this.log({ rule: 'clarify', what: `did not start ${key}`, why: `${why}; ${heldWhy(c.questions.length)}`, session: null, undo: null, mark: `clarify:${key}` })
+    const m = this.session()
+    const open = m?.proposals ?? []
+    // The log line stays when there is no room for a card: the user sees the ticket was held either way.
+    if (m && this.cfg.level !== 'observe' && open.length < MANAGER_PROPOSALS_MAX) {
+      const p: Proposal = {
+        id: shortId('p'),
+        title: heldTitle(key),
+        // The ticket skill reads the ticket itself; the answers go along as its words.
+        brief: `/ticket ${key}`,
+        dir: req.dir,
+        project: null,
+        at: new Date(this.now()).toISOString(),
+        action: 'start',
+        key,
+        why: heldWhy(c.questions.length),
+        questions: c.questions
+      }
+      this.sessions.update(m, { proposals: [...open, p] })
+    }
+    return { held: 'clarify', check: c.id, questions: c.questions }
   }
 
   /** Take an action back. The mark stays, so the rule does not do it again. */

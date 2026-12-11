@@ -1,7 +1,8 @@
 // What clients (the CLI, jiradash) and the daemon say to each other over the unix socket.
 //
 // HTTP   GET    /sessions                 -> Session[]
-//        POST   /sessions                 StartRequest -> Session (started)
+//        POST   /sessions                 StartRequest -> Session (started), or HeldStart (`ask`, the brief leaves questions open)
+//        POST   /sessions/check           StartRequest -> CheckResult   (the brief read before a start, shared/clarify.mts)
 //        POST   /sessions/:id/resume      {cols?, rows?} -> Session
 //        POST   /sessions/:id/kill        -> {}
 //        POST   /sessions/:id/restart     -> Session   (the CLI again, resumed: settings apply, conversation stays)
@@ -62,6 +63,7 @@ import type { Task } from './tasks.mts'
 import type { PromptKind } from './prompt-kind.mts'
 import type { AutoBadge } from './manager-auto.mts'
 import type { Escalation, ModelChoiceConfig, ModelPick } from './model-choice.mts'
+import type { Question } from './clarify.mts'
 
 /** working: Claude is busy. attention: it needs me (permission, question). waiting: turn done, my move. */
 export type Status = 'new' | 'working' | 'attention' | 'waiting'
@@ -301,6 +303,31 @@ export interface StartRequest {
   manager?: boolean
   /** Started by a standing rule of the manager (the app's board feed): the daemon checks the rule is on and logs it. */
   rule?: { id: 'ticketStart' | 'autoStart'; why: string }
+  /**
+   * Read the brief first and start only when it leaves nothing open; otherwise the answer is a HeldStart. Left
+   * out: a helper follows Settings (modelChoice.ask.helpers), any other start does not ask.
+   */
+  ask?: boolean
+  /** The check (POST /sessions/check) this start comes from: its pick and notes are taken, no second call. */
+  checked?: string
+}
+
+/** POST /sessions/check: what a brief leaves open (shared/clarify.mts), before its session starts. */
+export interface CheckResult {
+  /** Pass it as StartRequest.checked. */
+  id: string
+  questions: Question[]
+  /** Research notes the start adds as "Relevant notes:". */
+  notes: string[]
+  /** The tier the call picked; a start with model "auto" runs on it. */
+  pick?: ModelPick
+}
+
+/** POST /sessions with `ask` (or a board start by the manager), when the brief leaves something open: nothing started. */
+export interface HeldStart {
+  held: 'clarify'
+  check: string
+  questions: Question[]
 }
 
 /** One readable piece of a session's transcript (<config dir>/projects/<dir>/<id>.jsonl), already simplified. */

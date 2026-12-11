@@ -2,7 +2,7 @@
 import type { Daily } from './daily.mts'
 import type { AccountUsage } from './accounts.mts'
 import type { NoFolder } from './setup.ts'
-import type { AccountChoice, AgentInfo, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
+import type { AccountChoice, AgentInfo, CheckResult, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
 import type { Project, ProjectColor, ProjectPatch } from './projects.mts'
 import type { Result } from './session-tools.mts'
 
@@ -77,6 +77,8 @@ export interface WindowState {
 export interface AgentApi {
   boot(): Promise<Boot>
   start(req: StartRequest): Promise<Session>
+  /** Read a brief before its session starts (shared/clarify.mts): its open questions, and the check id to start with. */
+  check(req: StartRequest): Promise<CheckResult>
   resume(id: string, cols: number, rows: number): Promise<Session>
   kill(id: string): Promise<void>
   /** Restart claude for a session (new settings apply, the conversation stays). */

@@ -4,7 +4,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { WebSocketServer, type WebSocket } from 'ws'
-import type { ClientFrame, DaemonConfig, DaemonEvent, Session, StartRequest, UndoStep } from '../shared/protocol.ts'
+import type { ClientFrame, DaemonConfig, DaemonEvent, HeldStart, Session, StartRequest, UndoStep } from '../shared/protocol.ts'
+import { isHeld } from '../shared/clarify.mts'
 import { Sessions, STATE } from './sessions.mts'
 import { SOCKET } from './state.mts'
 import { HELPER_MODES, isApproval, isHelperMode, isSharedGates, parseApprovals, parseHelperConfig, SHARED_GATES } from '../shared/helpers.mts'
@@ -28,7 +29,7 @@ import { isTicketTool, isTicketWrite } from '../shared/tickets.mts'
 import { ReviewQueue, reviewSettingsOf } from './review-queue.mts'
 import { type Available, parseModelChoice, patchModelChoice } from '../shared/model-choice.mts'
 import { ModelChoice } from './model-choice.mts'
-import { sessionConfigDir } from './sessions.mts'
+import { sessionConfigDir, startDir } from './sessions.mts'
 import { signedInDir } from './auto-title.mts'
 import { existsSync } from 'node:fs'
 import { agyPath } from './agy-cli.mts'
@@ -219,7 +220,8 @@ export async function runDaemon(): Promise<void> {
       },
       models: {
         pick: (req, parent) => models!.pick(req, parent),
-        helpers: async () => parseModelChoice((await config()).modelChoice).helpers
+        helpers: async () => parseModelChoice((await config()).modelChoice).helpers,
+        checked: (req) => models!.checkedFor(req)
       }
     },
     emit
@@ -243,7 +245,8 @@ export async function runDaemon(): Promise<void> {
     carried: (day) => review!.priorities(day),
     reviewNote: (s, text) => void review!.note(s, text),
     groups: groupHooks(projects, (by, text, undo) => told(by, text, undo)),
-    undoModel: (s) => models!.undo(s)
+    undoModel: (s) => models!.undo(s),
+    check: async (req) => (parseModelChoice((await config()).modelChoice).ask.board && req.prompt?.trim() ? models!.check({ ...req, dir: startDir(req.dir) }) : null)
   })
   review = new ReviewQueue(sessions, emit, {
     settings: async () => reviewSettingsOf(await config()),
@@ -637,6 +640,15 @@ export async function runDaemon(): Promise<void> {
         if (lead) sessions.seen(lead, only ? only.split(',').map((x) => sessions.find(x)?.id ?? x) : undefined)
         return send(res, 200, sessions.list())
       }
+      if (parts.length === 2 && parts[1] === 'check' && req.method === 'POST') {
+        try {
+          const { manager: _m, rule: _r, ...start } = (await body(req)) as unknown as StartRequest
+          const parent = start.parent ? sessions.find(start.parent) : undefined
+          return send(res, 200, await models!.check({ ...start, dir: startDir(start.dir) }, parent))
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message })
+        }
+      }
       if (parts.length === 1 && req.method === 'POST') {
         try {
           // Only the daemon makes the manager (daemon/manager.mts): there is one per install.
@@ -644,7 +656,17 @@ export async function runDaemon(): Promise<void> {
           // A start by one of the manager's rules (the app's board feed): the manager checks the rule and logs it.
           if (rule) {
             if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the app starts for a rule' })
-            return send(res, 201, await manager.startByRule(start, typeof rule.why === 'string' ? rule.why.slice(0, 200) : 'a board rule', rule.id === 'autoStart' ? 'autoStart' : 'ticketStart'))
+            const r = await manager.startByRule(start, typeof rule.why === 'string' ? rule.why.slice(0, 200) : 'a board rule', rule.id === 'autoStart' ? 'autoStart' : 'ticketStart')
+            return send(res, isHeld(r) ? 202 : 201, r)
+          }
+          // Asked to read the brief first (a lead's start_helper, or Settings for helpers): held when it leaves
+          // questions open, so the lead answers them or asks its user; never a helper waiting on the user.
+          const parent = start.parent ? sessions.find(start.parent) : undefined
+          const ask = start.ask ?? (!!parent && parseModelChoice((await config()).modelChoice).ask.helpers)
+          if (ask && !start.checked && start.prompt?.trim()) {
+            const c = await models!.check({ ...start, dir: startDir(start.dir) }, parent)
+            if (c.questions.length) return send(res, 202, { held: 'clarify', check: c.id, questions: c.questions } satisfies HeldStart)
+            start.checked = c.id
           }
           return send(res, 201, await sessions.start(start))
         } catch (e) {
