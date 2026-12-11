@@ -104,7 +104,8 @@ await models.load()
 after(() => {
   m.stop()
   models.stop()
-  return rmTmp(tmp, [a.stopAll()])
+  a.stopAll()
+  return rmTmp(tmp)
 })
 
 /** The fake claude writes its argv once node has started it, a moment after start() returns (agy is no fake). */

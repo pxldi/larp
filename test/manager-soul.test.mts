@@ -55,7 +55,8 @@ const a = new Sessions(
 const m = new Manager(a, { config: async () => cfg, save: async (patch) => void (cfg = { ...cfg, ...patch }), gatherMs: 300, everyMs: 600, dir: join(tmp, 'manager') })
 after(() => {
   m.stop()
-  return rmTmp(tmp, [a.stopAll()])
+  a.stopAll()
+  return rmTmp(tmp)
 })
 await a.load()
 await m.load()

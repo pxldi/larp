@@ -17,7 +17,8 @@ const fake = fakeCli(tmp, { stay: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
-  return rmTmp(tmp, running.map((s) => s.stopAll()))
+  for (const s of running) s.stopAll()
+  return rmTmp(tmp)
 })
 
 const git = (cwd: string, ...args: string[]): string =>

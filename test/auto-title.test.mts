@@ -182,7 +182,8 @@ const sessions = new Sessions(
 )
 before(() => sessions.load())
 after(() => {
-  return rmTmp(tmp, [sessions.stopAll()])
+  sessions.stopAll()
+  return rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(what: string, ok: () => boolean, ms = 6000): Promise<void> {

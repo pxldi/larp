@@ -34,7 +34,8 @@ const config = join(tmp, 'claude-config')
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: config }
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
-  return rmTmp(tmp, running.map((s) => s.stopAll()))
+  for (const s of running) s.stopAll()
+  return rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(what: string, ok: () => boolean, ms = 6000): Promise<void> {
