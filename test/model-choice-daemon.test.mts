@@ -107,7 +107,13 @@ after(() => {
   rmSync(tmp, { recursive: true, force: true })
 })
 
-const start = (prompt: string, extra: Record<string, unknown> = {}): Promise<Session> => a.start({ dir: repo, prompt, model: 'auto', account: 'only', ...extra })
+/** The fake claude writes its argv once node has started it, a moment after start() returns (agy is no fake). */
+const started = async (s: Session): Promise<Session> => {
+  if ((s.agent ?? 'claude') === 'claude') await until(`${s.id} launched`, () => argv(s.id).length > 1)
+  return s
+}
+const start = async (prompt: string, extra: Record<string, unknown> = {}): Promise<Session> =>
+  started(await a.start({ dir: repo, prompt, model: 'auto', account: 'only', ...extra }))
 const fail = (n: number): TranscriptItem[] =>
   Array.from({ length: n }, (_, i) => ({ k: 'result' as const, id: `r${Date.now()}${i}`, at: new Date().toISOString(), ok: false, text: 'npm test: 3 failing' }) as TranscriptItem)
 
@@ -120,7 +126,7 @@ test('Auto at the start: the tier sets model and effort, and the pick says why',
   assert.equal(flag(h.id, '--model'), 'opus')
   assert.equal(flag(h.id, '--effort'), 'high')
   // A start that names its model gets no pick.
-  const own = await a.start({ dir: repo, prompt: 'Fix the typo', model: 'haiku', effort: 'low', account: 'only' })
+  const own = await started(await a.start({ dir: repo, prompt: 'Fix the typo', model: 'haiku', effort: 'low', account: 'only' }))
   assert.equal(own.pick, undefined)
   assert.equal(flag(own.id, '--model'), 'haiku')
 })
@@ -166,11 +172,11 @@ test('the real classifier call: JSON answer read; a CLI that hangs or fails give
 
 test('helpers get Auto when they name no model, unless it is off; a missing agy falls back to Claude Code', async () => {
   const lead = await a.start({ dir: repo, prompt: 'Lead the docs work', model: 'opus', account: 'only' })
-  const h = await a.start({ dir: repo, prompt: 'Fix the typo in the README intro', parent: lead.id })
+  const h = await started(await a.start({ dir: repo, prompt: 'Fix the typo in the README intro', parent: lead.id }))
   assert.equal(h.pick?.tier, 'light')
   assert.equal(flag(h.id, '--model'), 'sonnet')
   mc = parseModelChoice({ helpers: false })
-  const h2 = await a.start({ dir: repo, prompt: 'Fix the typo in the README footer', parent: lead.id })
+  const h2 = await started(await a.start({ dir: repo, prompt: 'Fix the typo in the README footer', parent: lead.id }))
   assert.equal(h2.pick, undefined)
   // Light set to agy, agy not installed: the Claude Code default of the tier.
   mc = parseModelChoice({ tiers: { light: { agent: 'agy', model: 'gemini-flash' } } })
