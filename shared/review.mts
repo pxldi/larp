@@ -167,6 +167,8 @@ export interface Review {
   title?: string
   /** The session's agent made it with review_show. */
   by?: 'agent'
+  /** My overall note, written in the panel: it goes out after the comments with the next Send review. */
+  note?: string
 }
 
 /**
@@ -257,7 +259,7 @@ export function diffHash(f: DiffFile): string {
   return (h >>> 0).toString(16).padStart(8, '0')
 }
 
-// ---- The message "Send review" puts in the composer
+// ---- The message "Send review" types into the session
 
 /** A code fence longer than any run of backticks in the code, so a fence inside the quoted lines stays code. */
 export function fenceFor(code: string): string {
@@ -304,13 +306,60 @@ export function reviewMessage(r: Pick<Review, 'id' | 'range'>, comments: ReviewC
     const side = c.side === 'old' ? ' before the change' : ''
     const now = opts.now?.get(c.n)
     const place = now && (now.state === 'moved' || now.state === 'changed') ? { ...c, start: now.start, end: now.end } : c
-    const tag = opts.followUp ? (c.sent == null ? ', new' : ', discuss further') : ''
+    // A comment whose lines are gone from the file says so: its place names where they were.
+    const tag = (opts.followUp ? (c.sent == null ? ', new' : ', discuss further') : '') + (now?.state === 'gone' ? ', outdated' : '')
     parts.push(`**R${c.n}** ${where(place)}${side} (${c.kind}${tag})\n${quoted(c)}\n${c.body.trim()}`)
   }
   const ns = list.map((c) => `R${c.n}`).join(', ')
   parts.push(`${CLOSING} (${ns}), or tell me per R number why you leave it as it is.`)
   return parts.join('\n\n')
 }
+
+/**
+ * The comments the next Send review takes without a click on their ticks: mine, open, and not sent yet or
+ * marked Discuss further. The panel calls them the pending review ("3 comments").
+ */
+export function pendingOf(r: Pick<Review, 'comments'>): ReviewComment[] {
+  return r.comments.filter((c) => c.by !== 'agent' && isOpen(c.status) && (c.sent == null || c.status === 'discuss'))
+}
+
+/**
+ * The message Send review puts into the session: the review message for comments `ns` (in the review as it is
+ * now; a comment deleted since is left out), then my note after the closing line, where parseReviewMessage
+ * reads it as the text after the review. Null when none of the comments is left.
+ */
+export function reviewText(
+  r: Pick<Review, 'id' | 'range' | 'comments'>,
+  ns: number[],
+  opts: { followUp?: boolean; now?: Record<number, Pick<Anchored, 'start' | 'end' | 'state'>>; note?: string } = {}
+): string | null {
+  const list = r.comments.filter((c) => ns.includes(c.n))
+  if (!list.length) return null
+  const now = opts.now ? new Map(Object.entries(opts.now).map(([n, a]) => [Number(n), a])) : undefined
+  const text = reviewMessage(r, list, { followUp: opts.followUp, now })
+  const note = opts.note?.trim()
+  return note ? `${text}\n\n${note}` : text
+}
+
+/**
+ * A Send review waiting in main for the session to take it: while a prompt waits there (nothing typed may
+ * land in it), or while the session is stopped. Main builds the text when it goes (reviewText), from the review
+ * as it is then, so an edit made while it waits goes along.
+ */
+export interface HeldReview {
+  session: string
+  review: string
+  ns: number[]
+  followUp: boolean
+  /** Where the comments sit now (Review fixes), by R number. */
+  now?: Record<number, Pick<Anchored, 'start' | 'end' | 'state'>>
+  note?: string
+  /** When I pressed Send, ms. */
+  at: number
+}
+
+/** What a Send review did: went into the session now, or waits (`why`: a prompt, a stopped session). */
+export type SendResult = { state: 'sent'; at: number } | { state: 'held'; why: 'prompt' | 'stopped' }
 
 const HEADER = /^(Follow-up to code review|Code review) (rv-[0-9a-f]{4}) of (.+), (\d+) comments?:$/
 
@@ -326,7 +375,7 @@ export interface SentComment {
   where: string
   side: 'old' | 'new'
   kind: CommentKind
-  /** `new` or `discuss further` in a follow-up. */
+  /** `new` or `discuss further` in a follow-up, `outdated` for lines gone from the file (both: `new, outdated`). */
   tag: string | null
   /** The first line of its text. */
   first: string
@@ -342,7 +391,7 @@ export interface SentReview {
   after: string
 }
 
-const ITEM = /^\*\*R(\d{1,4})\*\* (.+?)( before the change)? \((issue|question|nit)(?:, ([a-z ]+))?\)$/
+const ITEM = /^\*\*R(\d{1,4})\*\* (.+?)( before the change)? \((issue|question|nit)(?:, ([a-z ,]+))?\)$/
 
 /**
  * A sent message that holds a review message, split into the review and the text around it. Null when there
@@ -489,8 +538,17 @@ export interface ReviewsApi {
   /** Store a review (made or changed in the panel). */
   put(review: Review): Promise<void>
   remove(session: string, id: string): Promise<void>
-  /** Called when a session's reviews changed. */
+  /** Called when a session's reviews changed, or a held Send review went out or was cancelled. */
   onChange(f: (session: string) => void): () => void
+  /**
+   * Send a review into its session as one message. Main types it at once when no prompt waits there, else holds
+   * it and types it once the prompt is answered. The comments count as sent only when the message went in.
+   */
+  send(held: Omit<HeldReview, 'at'>): Promise<SendResult>
+  /** The session's Send reviews still waiting. */
+  held(session: string): Promise<HeldReview[]>
+  /** Take back a Send review that still waits; resolves to it (its note goes back into the panel), or null. */
+  cancel(session: string, review: string): Promise<HeldReview | null>
 }
 
 // ---- Where a comment sits in the diff shown
@@ -674,6 +732,24 @@ export function placeComment(
     if (!best || d < best.d) best = { first: on[k].i, last: on[k + want.length - 1].i, d, at: no(on[k].l)! }
   }
   return best && { first: best.first, last: best.last, state: best.at === c.start ? 'here' : 'moved' }
+}
+
+/**
+ * Where a comment shows in a file's diff in the Changes tab. `cur`: where it sits in the file's current text
+ * (locate), known on a diff that ends at the working copy. Review fixes places by the current text. Any other
+ * view tries the diff the comment was made on first (a deleted file has no current text), then the current
+ * text; null when it is not in this file's diff, which for a `gone` comment means outdated.
+ */
+export function placeInView(
+  c: Pick<ReviewComment, 'path' | 'side' | 'start' | 'end' | 'lines' | 'at'>,
+  f: DiffFile,
+  at: { from: string; to: string | null },
+  cur: (Anchored & { path?: string }) | null | undefined,
+  fixes: boolean
+): { first: number; last: number; state: AnchorState } | null {
+  const now = at.to === null ? cur : null
+  if (fixes) return placeComment(c, f, at, now)
+  return placeComment(c, f, at) ?? (now && now.state !== 'gone' ? placeComment(c, f, at, now) : null)
 }
 
 // ---- review_show in the chat
