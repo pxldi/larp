@@ -78,6 +78,17 @@ export function DragLayer() {
             </motion.span>
           </motion.div>
         )}
+        {t && t.kind === 'project' && (
+          <motion.div
+            key="project"
+            data-overlay
+            className="pointer-events-none fixed z-[90] rounded-lg border border-brand/70 bg-brand/[0.08]"
+            initial={{ opacity: 0, ...t.box }}
+            animate={{ opacity: 1, ...t.box }}
+            exit={{ opacity: 0, transition: { duration: 0.12 } }}
+            transition={glide}
+          />
+        )}
         {t && t.kind === 'tab' && (
           <motion.div
             key="slot"
@@ -113,6 +124,8 @@ export function DragLayer() {
 
 /** The tab a drop made: in the target pane if it has one, else in a shown pane other than the one it left. */
 function landingTab(item: DragItem, t: Target): HTMLElement | null {
+  // Onto a project's header: the row moves in the sidebar, no tab to land on.
+  if (t.kind === 'project') return null
   const all = [...document.querySelectorAll<HTMLElement>(`[data-pane]:not([data-pane-hidden]) [data-tab="${CSS.escape(item.id)}"]`)].filter(
     (el) => getComputedStyle(el).pointerEvents !== 'none'
   )

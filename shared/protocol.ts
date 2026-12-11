@@ -18,7 +18,13 @@
 //        POST   /sessions/:id/send        {text} -> {}   (typed in and sent, as at the prompt)
 //        GET    /sessions/:id/voice       -> VoiceCheck   (whether the chat view shows the mic, and why it is off)
 //        POST   /sessions/:id/voice       {action: start|keep|stop|cancel} -> {text}   (dictation, see daemon/voice.mts)
-//        PATCH  /sessions/:id             {name?, key?, archived?, helpers?} -> Session   (helpers: archive its helpers too)
+//        PATCH  /sessions/:id             {name?, key?, archived?, helpers?, project?} -> Session   (helpers: archive its helpers too;
+//                                         project: a project id, null for "Other", or "auto" to let its folders decide)
+//        GET    /projects                 -> Project[]   (shared/projects.mts; ~/.config/larp/projects.json)
+//        POST   /projects                 {name, color?, folders?} -> Project
+//        PATCH  /projects/:id             {name?, color?, folders?, collapsed?} -> Project
+//        POST   /projects/order           {ids} -> Project[]   (the sidebar order, first to last)
+//        DELETE /projects/:id             -> {}   (its sessions go back to their folders' project, or Other)
 //        POST   /sessions/:id/archive-helpers  -> Session[]   (its helpers that are done: archived)
 //        POST   /sessions/:id/archive-self     -> Session   (only the session itself: archived once its turn ends)
 //        POST   /sessions/:id/rename   {name} -> Session   (the session itself or its lead: rename_session)
@@ -36,6 +42,7 @@ import type { NameFrom } from './auto-title.mts'
 import type { NoWorktree } from './branch.mts'
 import type { Approval, Delegation, Gate, GateEvent, HelperMode, Kind, RepoRules, SharedGates } from './orchestrator.mts'
 import type { PendingArchive } from './self-archive.mts'
+import type { Project } from './projects.mts'
 import type { Task } from './tasks.mts'
 
 /** working: Claude is busy. attention: it needs me (permission, question). waiting: turn done, my move. */
@@ -119,6 +126,13 @@ export interface Session {
   branch?: string | null
   /** The GitHub pull request of that branch, when there is one. */
   pr?: PullRequest | null
+  /**
+   * The main checkout of the git repo the folder it works in belongs to (the same for every worktree of that repo),
+   * as of its last turn; null outside git. Projects match a worktree by it.
+   */
+  repo?: string | null
+  /** The project it is put in by hand (shared/projects.mts): a project id, or null for none ("Other"). Missing: its folders decide. */
+  project?: string | null
   /** A helper: when the last answer its lead got a note about was written (so a restart sends no note again). */
   reported?: string | null
   /** The CLI it runs; missing on sessions from before agy (all Claude Code). */
@@ -352,6 +366,20 @@ export type ClientFrame = { t: 'in'; d: string } | { t: 'resize'; cols: number; 
 export type DaemonEvent =
   | { type: 'session'; session: Session }
   | { type: 'removed'; id: string }
+  /** The project list changed: all of it, in order. */
+  | { type: 'projects'; projects: Project[] }
+  /**
+   * A session changed the projects or moved a session (MCP tools): the app says so, with `undo` to take it back
+   * (the daemon calls that put the state from before back; empty: no undo).
+   */
+  | { type: 'project-change'; by: string; byName: string; text: string; undo: UndoStep[] }
+
+/** One daemon call of an undo (project-change). */
+export interface UndoStep {
+  method: 'POST' | 'PATCH' | 'DELETE'
+  path: string
+  body?: Record<string, unknown>
+}
 
 /** What LARP sees itself in a helper's worktree and on GitHub (the crew view's "observed" column). */
 export interface HelperFacts {

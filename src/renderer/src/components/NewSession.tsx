@@ -53,7 +53,8 @@ export function NewSession({
   onStart,
   ticketTitle,
   prefix,
-  ticket: forTicket = null
+  ticket: forTicket = null,
+  folder = null
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
@@ -64,6 +65,8 @@ export function NewSession({
   prefix: string
   /** Opened from a ticket's session button: the ticket comes linked and its folder preselected. Otherwise "No folder" is. */
   ticket?: { key: string; epic: string | null } | null
+  /** Opened from a project's "+": its first folder comes preselected. */
+  folder?: string | null
 }) {
   const boards = useBoards()
   const agents = useAgents(open)
@@ -121,8 +124,9 @@ export function NewSession({
     setOrchestrator(!!last.orchestrator)
     setMaxHelpers(last.maxHelpers ?? DEFAULT_MAX)
     setDelegation(last.delegation ?? null)
-    // "No folder" unless a ticket's folder comes in (below) or one is picked.
-    setDir(null)
+    // "No folder" unless a project's or a ticket's folder comes in (below) or one is picked.
+    setDir(folder)
+    if (folder) offer(folder)
     void window.larp.folders().then((r) => {
       const f = foldersFrom(readLast(), r)
       // A ticket's folder may have come in first; it stays in the list.

@@ -12,6 +12,8 @@ export interface DragItem {
   label: string
   /** Dot colour (status); null for board tabs. */
   color: string | null
+  /** A session row from the sidebar: it can also go onto a project's header there. */
+  row?: boolean
 }
 
 export interface Box {
@@ -25,6 +27,8 @@ export type Target =
   | { pane: string; kind: 'zone'; zone: Side | 'center'; box: Box }
   /** Into the tab bar before tab `index`; `x` is where the insertion mark goes. */
   | { pane: string; kind: 'tab'; index: number; x: number; box: Box }
+  /** Onto a project's header in the sidebar: the session goes in that project (null: in none, "Other"). */
+  | { pane?: undefined; kind: 'project'; project: string | null; box: Box }
 
 export interface DragState {
   item: DragItem
@@ -105,9 +109,18 @@ function zoneBox(r: DOMRect, zone: Side | 'center'): Box {
   }
 }
 
-/** What is under the pointer: a pane's tab bar (with the slot), or one of its five zones. */
-function hit(x: number, y: number): Target | null {
+/** The value of data-drop-project on the "Other" header. */
+export const OTHER_DROP = 'other'
+
+/** What is under the pointer: a project's header (for a session row), a pane's tab bar (with the slot), or one of its five zones. */
+function hit(x: number, y: number, item: DragItem): Target | null {
   const el = document.elementFromPoint(x, y)
+  const head = item.row ? el?.closest<HTMLElement>('[data-drop-project]') : null
+  if (head) {
+    const r = head.getBoundingClientRect()
+    const p = head.dataset.dropProject!
+    return { kind: 'project', project: p === OTHER_DROP ? null : p, box: { left: r.left, top: r.top, width: r.width, height: r.height } }
+  }
   const pane = el?.closest<HTMLElement>('[data-pane]')
   if (!pane) return null
   const id = pane.dataset.pane!
@@ -158,7 +171,7 @@ export function pressToDrag(e: React.PointerEvent, item: DragItem): void {
       dragging = true
       document.body.classList.add('dragging-tab')
     }
-    emit({ item, x: ev.clientX, y: ev.clientY, target: hit(ev.clientX, ev.clientY) })
+    emit({ item, x: ev.clientX, y: ev.clientY, target: hit(ev.clientX, ev.clientY, item) })
   }
   const stop = (drop: boolean): void => {
     window.removeEventListener('pointermove', move)

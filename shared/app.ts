@@ -1,15 +1,20 @@
 // Between the LARP app's main process and its window.
 import type { AccountUsage } from './accounts.mts'
 import type { Folder, NoFolder } from './setup.ts'
-import type { AccountChoice, AgentInfo, DaemonConfig, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, VoiceCheck } from './protocol.ts'
+import type { AccountChoice, AgentInfo, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
+import type { Project, ProjectColor, ProjectPatch } from './projects.mts'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 
 export type { AccountUsage } from './accounts.mts'
 
+export type ProjectChange = Extract<DaemonEvent, { type: 'project-change' }>
+
 export interface Boot {
   theme: ThemeMode
   sessions: Session[]
+  /** The projects, in sidebar order (none from a daemon that has no projects yet). */
+  projects: Project[]
   /** The daemon could not be reached or started. */
   error: string | null
   /** The daemon answered. The window shows it offline from the first frame when it did not. */
@@ -72,6 +77,21 @@ export interface AgentApi {
   /** Whether the composer shows the mic for that session, and why it cannot be used. */
   voiceCheck(id: string): Promise<VoiceCheck>
   rename(id: string, name: string, key: string | null): Promise<Session>
+  /** The projects (shared/projects.mts), in sidebar order. */
+  projects(): Promise<Project[]>
+  addProject(p: { name: string; color?: ProjectColor; folders?: string[] }): Promise<Project>
+  updateProject(id: string, patch: ProjectPatch): Promise<Project>
+  /** The sidebar order, first to last. */
+  orderProjects(ids: string[]): Promise<Project[]>
+  /** Its sessions go back to their folders' project, or none. */
+  removeProject(id: string): Promise<void>
+  /** Put a session in a project by hand: an id, null for none, "auto" for its folders' one. Null: the daemon did not know it. */
+  setProject(id: string, project: string | null): Promise<Session | null>
+  /** The whole list, whenever it changes. */
+  onProjects(cb: (list: Project[]) => void): () => void
+  /** A session changed the projects or moved a session (LARP's MCP tools). */
+  onProjectChange(cb: (c: ProjectChange) => void): () => void
+  undoProjectChange(steps: UndoStep[]): Promise<void>
   /** Archive (stops it) or bring back. */
   /** `helpers`: the same for the session's helpers. Null: the daemon did not know it, and its stale entry went. */
   archive(id: string, on: boolean, helpers?: boolean): Promise<Session | null>
