@@ -53,8 +53,6 @@ interface Config {
   taskList?: boolean | string
   /** The logins sessions can run on (see shared/accounts.mts); missing = one account for ~/.claude. */
   accounts?: unknown
-  /** Gone: helpers an orchestrator ran at once. Every session decides now, with no cap. Ignored. */
-  maxHelpers?: number
   /** The permission mode helpers start in (Claude Code's --permission-mode; default auto). */
   helperMode?: string
   /** Gone with the orchestrator kind: a lead's hand-off to helpers or subagents. Ignored. */
