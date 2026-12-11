@@ -12,6 +12,7 @@ import type { DaemonEvent, Session, TranscriptItem } from '../shared/protocol.ts
 import { MANAGER_DEFAULTS, type ManagerAction, type ManagerConfig } from '../shared/manager.mts'
 import { AUTO_DEFAULTS } from '../shared/manager-auto.mts'
 import { type Classified, MODEL_CHOICE_DEFAULTS, type ModelChoiceConfig, parseModelChoice } from '../shared/model-choice.mts'
+import { fakeCli } from './fake-cli.mts'
 
 process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
@@ -21,12 +22,7 @@ const { ModelChoice } = await import('../daemon/model-choice.mts')
 const { classify } = await import('../daemon/classify.mts')
 const { CostLedger } = await import('../daemon/costs.mts')
 
-const fake = join(tmp, 'claude')
-writeFileSync(
-  fake,
-  `#!/bin/sh\nprintf '%s\\n' "$@" > "$FAKE_DIR/$LARP_SESSION.argv"\nstty raw -echo 2>/dev/null\nexec 3<&0\ncat <&3 >> "$FAKE_DIR/$LARP_SESSION.in" &\nwhile :; do sleep 0.1; done\n`
-)
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, { argv: '$FAKE_DIR/$LARP_SESSION.argv', input: '$FAKE_DIR/$LARP_SESSION.in', stay: true })
 const repo = join(tmp, 'acme-docs')
 mkdirSync(join(repo, 'src'), { recursive: true })
 writeFileSync(join(repo, 'README.md'), '# acme\n')
@@ -63,9 +59,9 @@ const told: ManagerAction[] = []
 let cfg: ManagerConfig = { ...MANAGER_DEFAULTS, on: false }
 const a = new Sessions(
   {
-    claude: fake,
+    claude: fake.command,
     remoteControl: false,
-    args: [],
+    args: fake.args,
     autoCompactWindow: null,
     model: 'opus',
     effort: 'medium',
@@ -89,7 +85,7 @@ const models = new ModelChoice({
   accounts: async () => [account],
   configDirOf: () => null,
   signedIn: () => null,
-  claude: fake,
+  claude: fake.command,
   dir: join(tmp, 'models'),
   ledger: new CostLedger(),
   projectOf: () => 'Acme',
@@ -142,7 +138,8 @@ test('a failed or hanging classifier never stops the start: standard, with the r
   assert.match(blank.pick!.reason, /no brief/)
 })
 
-test('the real classifier call: JSON answer read; a CLI that hangs or fails gives null within the timeout', async () => {
+// The classifier starts the CLI as one program, so its fake has to be one; a sh script cannot run on Windows.
+test('the real classifier call: JSON answer read; a CLI that hangs or fails gives null within the timeout', { skip: process.platform === 'win32' && 'needs a sh fake CLI' }, async () => {
   const cli = join(tmp, 'classify-cli')
   const out = { type: 'result', is_error: false, result: '{"tier":"light","label":"UI fix","reason":"button colour"}', total_cost_usd: 0.0003, modelUsage: { 'claude-haiku-5-5': {} } }
   writeFileSync(join(tmp, 'classify.out'), JSON.stringify(out))

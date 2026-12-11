@@ -61,6 +61,10 @@ export const socketPath = (env: Env = process.env, home = homedir(), platform = 
   appEnv('SOCKET', env) ??
   (platform === 'win32' ? `\\\\.\\pipe\\${APP_ID}-${(env.USERNAME ?? 'user').replace(/[\\/]/g, '_')}` : join(baseDirs(env, home, platform).runtime, `${APP_ID}.sock`))
 
+/** Where Claude Code's installer puts the CLI: ~/.local/bin/claude, claude.exe on Windows. */
+export const defaultClaude = (home = homedir(), platform = process.platform): string =>
+  join(home, '.local', 'bin', platform === 'win32' ? 'claude.exe' : 'claude')
+
 /** A path git printed, in Node's form: Git for Windows prints C:/x/y where Node builds C:\\x\\y. */
 export const gitPath = (p: string): string => (p ? resolve(p) : p)
 

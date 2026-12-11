@@ -4,11 +4,11 @@ import { execFile } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import type { AgentCheck, ClaudeDir, NoFolder, RootsInfo } from '../../shared/setup.ts'
 import { DEFAULT_ROOTS, noFolder, projectRoots, recentRepos } from './repos.mts'
 import { APP_ID } from '../../shared/brand.mts'
-import { baseDirs, expandHome } from '../../shared/paths.mts'
+import { baseDirs, defaultClaude, expandHome } from '../../shared/paths.mts'
 
 export interface Env {
   home: string
@@ -40,7 +40,7 @@ export async function patchConfig(e: Env, change: Record<string, unknown>): Prom
   await rename(`${configPath(e)}.tmp`, configPath(e))
 }
 
-const short = (p: string, home: string): string => (p === home ? '~' : p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p)
+const short = (p: string, home: string): string => (p === home ? '~' : p.startsWith(`${home}${sep}`) ? `~${p.slice(home.length)}` : p)
 const expand = (p: string, home: string): string => expandHome(p, home)
 
 const executable = (p: string): Promise<boolean> =>
@@ -90,7 +90,7 @@ let agyRound = 0
  */
 export async function checkAgents(e: Env, fresh = false, wait = true): Promise<AgentCheck[]> {
   const cfg = await readConfig(e)
-  const claude = typeof cfg.claude === 'string' && cfg.claude ? expand(cfg.claude, e.home) : join(e.home, '.local/bin/claude')
+  const claude = typeof cfg.claude === 'string' && cfg.claude ? expand(cfg.claude, e.home) : defaultClaude(e.home)
   const agy = typeof cfg.agy === 'string' && cfg.agy ? expand(cfg.agy, e.home) : join(e.home, '.local/bin/agy')
   const [hasClaude, hasAgy] = await Promise.all([executable(claude), executable(agy)])
   let agyIn: boolean | null = null
@@ -131,7 +131,7 @@ export async function checkAgents(e: Env, fresh = false, wait = true): Promise<A
       found: hasClaude,
       loggedIn: hasClaude ? await claudeLogin(join(e.home, '.claude')) : null,
       login: 'claude /login',
-      install: 'curl -fsSL https://claude.ai/install.sh | bash'
+      install: process.platform === 'win32' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash'
     },
     {
       kind: 'agy',

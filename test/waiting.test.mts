@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { callHookCommand } from '../daemon/claude-cli.mts'
+import { callHookCommand, execHook } from '../daemon/claude-cli.mts'
 import { followAgents } from '../daemon/agents.mts'
 import { parseLines, projectDirName } from '../daemon/transcript.mts'
 import type { Session, TranscriptItem } from '../shared/protocol.ts'
@@ -179,7 +179,9 @@ test('a background command alone is no wait: Claude Code waits for agents only',
 const status = join(tmp, 'state', 'hook-test.status')
 const hook = (payload: Record<string, unknown>, before: string): string => {
   writeFileSync(status, before)
-  execFileSync('sh', ['-c', callHookCommand(status)], { input: JSON.stringify(payload) })
+  // Windows runs the same hook in exec form (daemon/status-hook.mts).
+  if (process.platform === 'win32') execFileSync(process.execPath, execHook('call', status).args, { input: JSON.stringify(payload) })
+  else execFileSync('sh', ['-c', callHookCommand(status)], { input: JSON.stringify(payload) })
   return readFileSync(status, 'utf8')
 }
 const main = { session_id: 's1', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, tool_use_id: 't1' }
