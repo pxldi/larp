@@ -12,6 +12,7 @@ export class SessionMirror {
       this.forget(e.id)
       return true
     }
+    if (e.type !== 'session') return true
     if (this.gone.has(e.session.id)) return false
     this.known.set(e.session.id, e.session)
     return true

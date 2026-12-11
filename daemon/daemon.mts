@@ -16,6 +16,8 @@ import { search } from './search.mts'
 import { follow } from './transcript.mts'
 import { QuestMcp } from './quest-mcp.mts'
 import { APP_ID } from '../shared/brand.mts'
+import { AUTO } from '../shared/projects.mts'
+import { Projects } from './projects.mts'
 
 export { SOCKET }
 
@@ -181,6 +183,8 @@ export async function runDaemon(): Promise<void> {
     emit
   )
   await sessions.load()
+  const projects = new Projects(join(configDir(), 'projects.json'), (list) => emit({ type: 'projects', projects: list }))
+  await projects.load()
   const questMcp = new QuestMcp()
 
   const body = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
@@ -300,6 +304,26 @@ export async function runDaemon(): Promise<void> {
           return send(res, 200, { connection: null })
         }
       }
+      if (parts[0] === 'projects') {
+        try {
+          if (parts.length === 1 && req.method === 'GET') return send(res, 200, projects.all())
+          if (parts.length === 1 && req.method === 'POST') return send(res, 201, await projects.add(await body(req)))
+          if (parts[1] === 'order' && parts.length === 2 && req.method === 'POST') return send(res, 200, await projects.reorder((await body(req)).ids))
+          const id = decodeURIComponent(parts[1] ?? '')
+          if (parts.length === 2 && req.method === 'PATCH') {
+            if (!projects.find(id)) return send(res, 404, { error: 'no such project' })
+            return send(res, 200, await projects.update(id, await body(req)))
+          }
+          if (parts.length === 2 && req.method === 'DELETE') {
+            if (!(await projects.remove(id))) return send(res, 404, { error: 'no such project' })
+            sessions.dropProject(id)
+            return send(res, 200, {})
+          }
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message })
+        }
+        return send(res, 404, { error: 'not found' })
+      }
       if (parts[0] !== 'sessions') return send(res, 404, { error: 'not found' })
       // The LARP MCP server says which session asks: a lead that reads its helpers has seen their news.
       const viewer = req.headers['x-larp-session']
@@ -325,6 +349,13 @@ export async function runDaemon(): Promise<void> {
       }
       if (parts.length === 2 && req.method === 'PATCH') {
         const b = await body(req)
+        if ('project' in b) {
+          const p = b.project
+          if (p !== AUTO && p !== null && !(typeof p === 'string' && projects.find(p)))
+            return send(res, 400, { error: 'project: a project id, null for none, or "auto"' })
+          sessions.setProject(s, p === AUTO ? undefined : (p as string | null))
+          if (!['name', 'key', 'archived'].some((k) => k in b)) return send(res, 200, s)
+        }
         return send(
           res,
           200,
@@ -538,6 +569,11 @@ export async function runDaemon(): Promise<void> {
   server.listen(SOCKET, () => void chmod(SOCKET, 0o600))
   console.log(`larp: listening on ${SOCKET}`)
   const stop = (): void => {
+    try {
+      projects.close()
+    } catch (e) {
+      console.error(`larp: could not save projects.json: ${(e as Error).message}`)
+    }
     sessions.stopAll()
     server.close()
     process.exit(0)

@@ -56,7 +56,7 @@ import {
   settled,
   toStart
 } from '../shared/orchestrator.mts'
-import { commonDir, currentBranch, helperFacts, type HelperFacts, pullRequest } from './git.mts'
+import { commonDir, currentBranch, helperFacts, type HelperFacts, mainCheckout, pullRequest } from './git.mts'
 import { TaskList } from '../shared/tasks.mts'
 import type { AgentCli, Launch, Role, Signals } from './agent-cli.mts'
 import { agyCli, type AgyOptions } from './agy-cli.mts'
@@ -84,6 +84,8 @@ export interface Options extends ClaudeOptions, AgyOptions {
     branch: (dir: string) => Promise<string | null>
     pr: (dir: string, branch: string) => Promise<PullRequest | null>
     facts?: (dir: string, pr: PullRequest | null) => Promise<HelperFacts>
+    /** The main checkout of the repo a folder is in (Session.repo); fakes without it say none. */
+    repo?: (dir: string) => Promise<string | null>
   }
   /** When to look for a helper's answer after its turn ended (ms): the Stop hook can run before the transcript has it. */
   noteDelays?: number[]
@@ -514,15 +516,18 @@ export class Sessions {
     if (this.gitBusy.has(s.id)) return
     this.gitBusy.add(s.id)
     try {
-      const git = this.opts.git ?? { branch: currentBranch, pr: pullRequest }
+      const git = this.opts.git ?? { branch: currentBranch, pr: pullRequest, repo: mainCheckout }
       // A helper without a worktree of its own may make one and move there: its branch is where it works now.
       const dir = s.cwd && existsSync(s.cwd) ? s.cwd : s.dir
-      const branch = existsSync(dir) ? await git.branch(dir).catch(() => null) : null
+      const here = existsSync(dir)
+      const branch = here ? await git.branch(dir).catch(() => null) : null
       const pr = branch ? await git.pr(dir, branch).catch(() => s.pr ?? null) : null
-      if (branch === (s.branch ?? null) && JSON.stringify(pr) === JSON.stringify(s.pr ?? null)) return
+      const repo = here && git.repo ? await git.repo(dir).catch(() => s.repo ?? null) : (s.repo ?? null)
+      if (branch === (s.branch ?? null) && JSON.stringify(pr) === JSON.stringify(s.pr ?? null) && repo === (s.repo ?? null)) return
       if (!this.all.includes(s)) return
       s.branch = branch
       s.pr = pr
+      s.repo = repo
       this.changed(s)
     } finally {
       this.gitBusy.delete(s.id)
@@ -1489,6 +1494,19 @@ export class Sessions {
     }
     this.kill(s)
     this.notes.delete(s.id)
+  }
+
+  /** Put a session in a project by hand (an id), in none (null), or back to its folders (undefined). */
+  setProject(s: Session, project: string | null | undefined): Session {
+    if (project === undefined) delete s.project
+    else s.project = project
+    this.changed(s)
+    return s
+  }
+
+  /** A project is gone: the sessions put in it by hand go back to their folders. */
+  dropProject(id: string): void {
+    for (const s of this.all.filter((x) => x.project === id)) this.setProject(s, undefined)
   }
 
   helpers(s: Session): Session[] {

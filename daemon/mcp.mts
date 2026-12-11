@@ -20,6 +20,7 @@ import { checkTarget } from './panel.mts'
 import { APP_ID } from '../shared/brand.mts'
 import { appEnv } from '../shared/env.mts'
 import { socketPath } from '../shared/paths.mts'
+import { membership, type Project } from '../shared/projects.mts'
 
 const SOCKET = socketPath()
 const ME = appEnv('SESSION') ?? null
@@ -89,7 +90,7 @@ const TOOLS: Tool[] = [
   {
     name: 'sessions',
     description:
-      'List the sessions LARP keeps (Claude Code or Antigravity CLI): status (working, waiting = done with its turn, attention = needs the user, stopped, archived), what it waits for (waitsOn: a turn that ended while its helpers or background agents work on and will come back to it), the start of its last answer, and which ones are helpers of this session.',
+      'List the sessions LARP keeps (Claude Code or Antigravity CLI): status (working, waiting = done with its turn, attention = needs the user, stopped, archived), what it waits for (waitsOn: a turn that ended while its helpers or background agents work on and will come back to it), the start of its last answer, which ones are helpers of this session, and the project each is in (how the user groups sessions in the LARP sidebar; null: none).',
     inputSchema: { type: 'object', properties: { helpers_only: { type: 'boolean', description: 'Only the helpers this session started.' } } }
   },
   {
@@ -325,8 +326,15 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
   if (REVIEW_TOOL_NAMES.includes(name)) return reviewCall(await reviewCtx(), name, a)
   switch (name) {
     case 'sessions': {
-      const all = await api<Session[]>('GET', '/sessions', undefined, true)
-      return all.filter((s) => !a.helpers_only || (ME && s.parent === ME)).map(brief)
+      const [all, projects] = await Promise.all([
+        api<Session[]>('GET', '/sessions', undefined, true),
+        // A daemon from before projects has no list: no project field then.
+        api<Project[]>('GET', '/projects').catch(() => [] as Project[])
+      ])
+      const of = membership(all, projects)
+      const named = (s: Session): { project?: string | null } =>
+        projects.length ? { project: projects.find((p) => p.id === of.get(s.id))?.name ?? null } : {}
+      return all.filter((s) => !a.helpers_only || (ME && s.parent === ME)).map((s) => ({ ...brief(s), ...named(s) }))
     }
     case 'start_helper': {
       if (!ME) throw new Error('only sessions started by LARP can start helpers')
