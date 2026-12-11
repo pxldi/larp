@@ -52,7 +52,40 @@ export interface ScreenState {
   /** Reasoning effort shown above the input ("◐ medium · /effort"). */
   effort: string | null
   prompt: Prompt | null
+  /** A settings dialog with switches and selects ("Teach auto mode about your environment?"). */
+  form?: Form | null
+  /** A dialog the reader does not know, recognised by its key hints only: LARP shows its text and the terminal. */
+  dialog?: Dialog | null
 }
+
+/**
+ * One row of a settings dialog. toggle: "on"/"off", space flips it. select: one value of several, ←/→ step through
+ * them (Claude Code draws "‹ Mixed ›" while the row has the cursor). action: a row without a value ("Continue").
+ */
+export interface FormRow {
+  i: number
+  label: string
+  value: string | null
+  control: 'toggle' | 'select' | 'action'
+}
+
+export interface Form {
+  title: string | null
+  body: string[]
+  rows: FormRow[]
+  cursor: number
+}
+
+export interface Dialog {
+  title: string | null
+  /** Its text as the screen shows it, without the title and the hint row. */
+  body: string[]
+  /** Claude Code's key hints ("enter to confirm · esc to cancel"). */
+  hint: string
+}
+
+/** Any dialog is up: text typed into the session would land in it, and an Enter would answer it. */
+export const modalUp = (st: ScreenState): boolean => !!(st.prompt || st.form || st.dialog)
 
 const SPIN = /^\s*[·✻✽✶✳✢*✦⏺]\s+([A-Z][\w-]*….*)$/
 // A hint row too long for the screen is cut at the end, so "Esc to cancel" may be gone where a permission prompt
@@ -99,7 +132,94 @@ export function readScreen(raw: string[]): ScreenState {
     const ef = l.match(EFFORT)
     if (ef) effort = ef[1]
   }
-  return { working, mode, effort, prompt: readPrompt(lines, end, boxed, scroll) }
+  const prompt = readPrompt(lines, end, boxed, scroll)
+  const form = prompt ? null : readForm(lines, end)
+  const dialog = prompt || form ? null : readDialog(lines, end)
+  return { working, mode, effort, prompt, form, dialog }
+}
+
+/** The row with a dialog's key hints, as the last (or almost last) thing on screen; -1 when there is none. */
+function footOf(lines: string[], end: number, hint: (l: string) => boolean): number {
+  for (let k = end - 1, seen = 0; k >= 0 && seen < 2; k--) {
+    if (!lines[k].trim()) continue
+    seen++
+    if (hint(lines[k])) return k
+  }
+  return -1
+}
+
+/** The first row of a dialog: the one under the rule above its hints, or the top of the screen. */
+function topOf(lines: string[], foot: number): number {
+  let top = foot - 1
+  while (top >= 0 && !RULE.test(lines[top])) top--
+  return top + 1
+}
+
+/** A dialog's text above its rows: the first line is its title, the rest its body, without their shared indent. */
+function headText(lines: string[]): { title: string | null; body: string[] } {
+  const rows = lines.slice()
+  while (rows.length && !rows[0].trim()) rows.shift()
+  while (rows.length && !rows[rows.length - 1].trim()) rows.pop()
+  const cut = Math.min(...rows.filter((l) => l.trim()).map(indent), 99)
+  const text = rows.map((l) => l.slice(Math.min(cut, indent(l))))
+  const title = text.length ? text.shift()!.trim() : null
+  while (text.length && !text[0].trim()) text.shift()
+  return { title, body: text.filter((l, k) => l.trim() || (k > 0 && text[k - 1].trim())) }
+}
+
+/** "Also scan shell history     on", "How you use Claude here     ‹ Mixed ›": a label, two spaces or more, a value. */
+const FORM_ROW = /^(.*?\S)\s{2,}(?:‹\s*(.*?)\s*›|(\S.*))$/
+
+/**
+ * A settings dialog: rows of label and value under one cursor, with blank rows between groups, and action rows
+ * without a value. Claude Code 2.1.345 draws the auto mode setup this way. The prompt reader stops at the blank
+ * row before "Continue", so it finds too few choices and leaves the screen to this one.
+ */
+function readForm(lines: string[], end: number): Form | null {
+  const foot = footOf(lines, end, (l) => HINT.test(l) || /←\/→ to adjust/i.test(l))
+  if (foot < 0) return null
+  const top = topOf(lines, foot)
+  const cur = lines.slice(top, foot).findLastIndex((l) => /^\s*❯(\s|$)/.test(l))
+  if (cur < 0) return null
+  const cursorAt = top + cur
+  const itemCol = indent(lines[cursorAt]) + 2
+  const at: number[] = []
+  for (let k = foot - 1; k >= top; k--) {
+    const l = lines[k]
+    if (!l.trim()) continue
+    if (k === cursorAt || indent(l) === itemCol) at.unshift(k)
+    else break
+  }
+  if (at.length < 2) return null
+  const rows: FormRow[] = at.map((k, i) => {
+    const text = k === cursorAt ? lines[k].replace(/^\s*❯\s?/, '').trim() : lines[k].trim()
+    const m = text.match(FORM_ROW)
+    if (!m) return { i, label: text, value: null, control: 'action' as const }
+    const value = (m[2] ?? m[3]).trim()
+    return { i, label: m[1], value, control: /^(on|off)$/i.test(value) ? ('toggle' as const) : ('select' as const) }
+  })
+  if (!rows.some((r) => r.control !== 'action')) return null
+  const { title, body } = headText(lines.slice(top, at[0]))
+  return { title, body, rows, cursor: at.indexOf(cursorAt) }
+}
+
+// A key hint as dialogs write it ("esc to cancel", "enter to confirm", "↑/↓ to navigate"), but not the prompt's
+// own footer: "esc to interrupt" while Claude works, "shift+tab to cycle" and "? for shortcuts" under the input.
+const DIALOG_HINT = /\b(?:esc|enter|space|return)\s+to\s+[a-z]|[↑↓←→]\/[↑↓←→]\s+to\s/i
+const NOT_DIALOG = /\bto interrupt\b|shift\+tab to cycle|\? for shortcuts/i
+
+/**
+ * A dialog nobody taught the reader: key hints at the bottom of the screen and no input box above them. LARP
+ * cannot answer it, but it must not type into it either; the chat shows its text and offers the terminal.
+ */
+function readDialog(lines: string[], end: number): Dialog | null {
+  const foot = footOf(lines, end, (l) => (DIALOG_HINT.test(l) || HINT.test(l)) && !NOT_DIALOG.test(l) && !MODE.test(l))
+  if (foot < 0) return null
+  // The input box (a rule, the "❯" row, a rule) is not drawn while a dialog is up.
+  for (let k = Math.max(0, foot - 12); k < foot; k++) if (RULE.test(lines[k]) && /^❯(\s|$)/.test(lines[k + 1] ?? '')) return null
+  const top = Math.max(topOf(lines, foot), foot - 30)
+  const { title, body } = headText(lines.slice(top, foot))
+  return { title, body, hint: lines[foot].trim() }
 }
 
 function readPrompt(lines: string[], end: number, boxed: boolean[], scroll: number[]): Prompt | null {
@@ -281,6 +401,19 @@ const UP = '\x1b[A'
 function moveTo(p: Prompt, i: number): string[] {
   const d = i - p.cursor
   return Array.from({ length: Math.abs(d) }, () => (d > 0 ? DOWN : UP))
+}
+
+/**
+ * The keys for one row of a settings dialog: the arrows to it, then Space (a switch), Enter (an action) or one
+ * step of a select (`step` 1 is →, -1 is ←). A select's choices are not on the screen, so the caller steps and
+ * reads the screen again until the value it wants shows.
+ */
+export function formKeys(f: Form, r: FormRow, step: 1 | -1 = 1): string[] {
+  const d = r.i - f.cursor
+  const move = Array.from({ length: Math.abs(d) }, () => (d > 0 ? DOWN : UP))
+  if (r.control === 'toggle') return [...move, ' ']
+  if (r.control === 'action') return [...move, '\r']
+  return [...move, step > 0 ? '\x1b[C' : '\x1b[D']
 }
 
 /**
