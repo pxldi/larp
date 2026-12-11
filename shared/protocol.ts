@@ -383,7 +383,7 @@ export interface UndoStep {
   body?: Record<string, unknown>
 }
 
-/** What LARP sees itself in a helper's worktree and on GitHub (the crew view's "observed" column). */
+/** What LARP sees itself in a helper's worktree and on GitHub (the "observed" line in a helper card's details). */
 export interface HelperFacts {
   branch: string | null
   lastCommit: string | null

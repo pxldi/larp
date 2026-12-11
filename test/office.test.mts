@@ -67,7 +67,7 @@ test('the tooltip says what a call does', () => {
 })
 
 test('a lead walks to the helper its new calls name, once each', () => {
-  const lead = s({ kind: 'orchestrator' })
+  const lead = s()
   const h1 = s({ parent: lead.id, key: 'KITE-7' })
   const h2 = s({ parent: lead.id })
   const other = s()
@@ -87,7 +87,7 @@ test('a lead walks to the helper its new calls name, once each', () => {
 })
 
 test('history replayed on subscribe makes nobody walk', () => {
-  const lead = s({ kind: 'orchestrator' })
+  const lead = s()
   const h = s({ parent: lead.id })
   const seen = new Set<string>()
   const old = [tool('t1', 'mcp__larp__message_helper', { session: h.id }, at(0))]
@@ -96,7 +96,7 @@ test('history replayed on subscribe makes nobody walk', () => {
 })
 
 test('a lead walks to a new helper once its id is in the result', () => {
-  const lead = s({ kind: 'orchestrator' })
+  const lead = s()
   const h = s({ parent: lead.id })
   const seen = new Set<string>()
   const call = tool('t1', 'mcp__larp__start_helper', { dir: '/x', prompt: 'p' }, at(1))
@@ -107,7 +107,7 @@ test('a lead walks to a new helper once its id is in the result', () => {
 
 test('helpers sit next to their lead; sessions on their own share one group', () => {
   const a = s()
-  const lead = s({ kind: 'orchestrator' })
+  const lead = s()
   const b = s()
   const h1 = s({ parent: lead.id })
   const h2 = s({ parent: lead.id })
@@ -132,7 +132,7 @@ test('archived sessions leave; stopped ones keep a desk while there is room', ()
 })
 
 test('a stopped helper of a running lead stays with its team', () => {
-  const lead = s({ kind: 'orchestrator' })
+  const lead = s()
   const h = s({ parent: lead.id, running: false })
   const r = seating([lead, h, s(), s()], 3)
   assert.deepEqual(r.pods[0], { lead: lead.id, desks: [lead.id, h.id] })

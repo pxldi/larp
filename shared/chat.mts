@@ -5,6 +5,7 @@ import { readAgentMessage, readAgentStop } from './agent-view.mts'
 import { backgroundId } from './background.mts'
 import { isReviewShowCall } from './review.mts'
 import { isPanelCall } from './panel.mts'
+import { isStartHelperCall } from './helper-card.mts'
 import type { TranscriptItem } from './protocol.ts'
 import { TaskList, type Task } from './tasks.mts'
 import { toolPhraseInline } from './tool-phrases.mts'
@@ -40,6 +41,8 @@ export type Row =
   | { k: 'review'; id: string; call: CallData }
   /** A card the agent put into the chat (show_in_panel) that opens something in the side panel. */
   | { k: 'panel'; id: string; call: CallData }
+  /** Helpers started next to each other (start_helper): cards, side by side, like subagents. */
+  | { k: 'helpers'; id: string; calls: CallData[] }
   | { k: 'turn'; id: string; at: string; ms: number }
   | { k: 'note'; id: string; text: string }
   | { k: 'recap'; id: string; at: string; text: string }
@@ -101,6 +104,10 @@ export function chatRows(
       if (it.tool === 'AskUserQuestion') out.push({ k: 'ask', id: it.id, call })
       else if (isReviewShowCall(it)) out.push({ k: 'review', id: it.id, call })
       else if (isPanelCall(it)) out.push({ k: 'panel', id: it.id, call })
+      else if (isStartHelperCall(it)) {
+        if (last?.k === 'helpers') last.calls.push(call)
+        else out.push({ k: 'helpers', id: `h-${it.id}`, calls: [call] })
+      }
       else if (isAgent(it.tool)) {
         if (last?.k === 'agents') last.calls.push(call)
         else out.push({ k: 'agents', id: `a-${it.id}`, calls: [call] })

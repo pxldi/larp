@@ -211,7 +211,7 @@ const Desk = memo(function Desk({
   const [tool, setTool] = useState<Tool>(null)
   // Only a session at work has a tool to show; its transcript is followed while the office is in view.
   const follow = live && s.running && group === 'working'
-  const leads = s.kind === 'orchestrator' || all.some((x) => x.parent === s.id)
+  const leads = all.some((x) => x.parent === s.id)
   const pose = useDwell(poseOf(s, group, follow ? (tool?.tool ?? null) : null))
   const kind = kindOf(s, leads)
   const name = s.key ?? s.name

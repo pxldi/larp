@@ -18,8 +18,6 @@ const form = (over: Partial<Form> = {}): Form => ({
   effort: 'medium',
   agyModel: null,
   account: 'work',
-  orchestrator: false,
-  maxHelpers: 3,
   ...over
 })
 
@@ -71,18 +69,19 @@ test('with a ticket and pictures the key still names the session', () => {
   assert.equal('autoName' in r.req, false)
 })
 
-test('an orchestrator sends its kind and helper slots', () => {
-  const { req } = startRequest(form({ orchestrator: true, maxHelpers: 5 }))
-  assert.equal(req.kind, 'orchestrator')
-  assert.equal(req.maxHelpers, 5)
+test('a start sends no kind: every session may lead helpers; a remembered orchestrator choice is dropped', () => {
+  const { req } = startRequest(form())
+  assert.equal('kind' in req, false)
+  const last = parseLast(JSON.stringify({ agent: 'claude', orchestrator: true, maxHelpers: 5, delegation: 'subagents-only', model: 'opus' }))
+  assert.deepEqual(last, { agent: 'claude', model: 'opus' })
 })
 
 test('Antigravity gets no account, kind, effort or /ticket, and its own model only when picked', () => {
-  const agy = form({ agent: 'agy', orchestrator: true, key: 'SN-12' })
+  const agy = form({ agent: 'agy', key: 'SN-12' })
   const { req } = startRequest(agy)
   assert.equal(req.agent, 'agy')
   assert.equal(req.prompt, undefined)
-  for (const k of ['account', 'kind', 'maxHelpers', 'effort', 'model'] as const) assert.equal(k in req, false, k)
+  for (const k of ['account', 'effort', 'model'] as const) assert.equal(k in req, false, k)
   assert.equal(startRequest({ ...agy, agyModel: 'gemini-3-pro' }).req.model, 'gemini-3-pro')
 })
 

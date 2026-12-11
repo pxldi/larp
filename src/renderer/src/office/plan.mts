@@ -219,7 +219,7 @@ export function seating(all: Session[], max = 16): Seating {
   for (const t of tops) {
     if (!shown(t)) continue
     const hs = (helpersOf.get(t.id) ?? []).sort(created).filter(shown)
-    if (hs.length || t.kind === 'orchestrator') {
+    if (hs.length) {
       pods.push({ lead: t.id, desks: [t.id, ...hs.map((h) => h.id)] })
     } else {
       if (!loose) pods.push((loose = { lead: null, desks: [] }))
