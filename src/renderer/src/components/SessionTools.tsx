@@ -1,7 +1,7 @@
 // What a session's own LARP tools show (shared/session-tools.mts): the results it handed over, the sessions it
 // proposes, and the toasts that say what a tool changed, with an Undo where that is cheap. A session's open_view
 // changes only its own side panel and never moves a pane or the focus.
-import { Archive, Eye, ExternalLink, FileText, Link2, MessageSquare, Paperclip, Play, Send, Sparkles, X } from 'lucide-react'
+import { Archive, Check, Eye, ExternalLink, FileText, Link2, MessageSquare, Paperclip, Play, ScrollText, Send, Sparkles, X } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { Popover } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
@@ -159,7 +159,11 @@ export function ProposalCards({ s }: { s: Session }) {
                       )}
                       {p.title}
                     </div>
-                    {(p.text || p.brief) && <div className="mt-0.5 line-clamp-2 text-[11.5px] text-fg-2">{p.text || p.brief}</div>}
+                    {action === 'soul' ? (
+                      <SoulDiff p={p} />
+                    ) : (
+                      (p.text || p.brief) && <div className="mt-0.5 line-clamp-2 text-[11.5px] text-fg-2">{p.text || p.brief}</div>
+                    )}
                     <div className="mt-1.5 flex gap-1.5">
                       <button
                         onClick={() => (action === 'start' ? startProposal(s, p) : runProposal(p))}
@@ -183,17 +187,53 @@ export function ProposalCards({ s }: { s: Session }) {
   )
 }
 
-const HEAD_ICON = { start: Sparkles, message: MessageSquare, archive: Archive, open: Eye }
-const BUTTON_ICON = { start: Play, message: Send, archive: Archive, open: Eye }
+const HEAD_ICON = { start: Sparkles, message: MessageSquare, archive: Archive, open: Eye, soul: ScrollText }
+const BUTTON_ICON = { start: Play, message: Send, archive: Archive, open: Eye, soul: Check }
+
+/**
+ * A proposed soul edit: why, then every line it takes out and puts in. All of it shows (scrolling when long), so the
+ * user never applies text they did not see.
+ */
+function SoulDiff({ p }: { p: Proposal }) {
+  const lines = (t: string | null | undefined): string[] => (t ? t.replace(/\n+$/, '').split('\n') : [])
+  const out = lines(p.old)
+  const put = lines(p.text)
+  return (
+    <>
+      {p.why && <div className="mt-0.5 text-[11.5px] text-fg-2">{p.why}</div>}
+      <div data-soul-diff className="mt-1.5 max-h-48 overflow-y-auto rounded-md border border-line bg-surface px-2 py-1 font-mono text-[11px] leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere]">
+        {!out.length && <div className="text-fg-3">added at the end</div>}
+        {out.map((l, i) => (
+          <div key={`o${i}`} data-diff="-" className="flex gap-1.5 text-[var(--bad-text)]">
+            <span className="shrink-0 select-none">−</span>
+            <span className="min-w-0">{l}</span>
+          </div>
+        ))}
+        {put.map((l, i) => (
+          <div key={`n${i}`} data-diff="+" className="flex gap-1.5 text-[var(--ok-text)]">
+            <span className="shrink-0 select-none">+</span>
+            <span className="min-w-0">{l}</span>
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}
 
 /** A manager's proposal other than start (shared/manager.mts): the daemon sends or archives; open shows the session here. */
 function runProposal(p: Proposal): void {
   if (p.action === 'open' && p.target) showTab(p.target)
   void window.larp.proposalRun(p.id).then(
-    () => p.action === 'message' && toast('Message sent', { description: p.title, duration: 4000 }),
+    () =>
+      p.action === 'message'
+        ? toast('Message sent', { description: p.title, duration: 4000 })
+        : p.action === 'soul' && toast('Soul updated', { description: 'The manager’s next turn has it.', duration: 4000 }),
     (e: Error) => toast.error('Not done', { description: e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '') })
   )
 }
+
+/** The toast's words when a proposal comes. */
+const PROPOSES: Record<ProposalAction, string> = { start: 'a session', message: 'a message', archive: 'archiving a session', open: 'a look at a session', soul: 'a soul edit' }
 
 /** What New session opens with when a proposal's Start was clicked. */
 export interface ProposalDraft {
@@ -331,7 +371,7 @@ export function SessionToolEffects({ sessions }: { sessions: Record<string, Sess
       const name = nameOf(s)
       for (const r of s.results ?? [])
         if (!was.results.has(r.id)) toast(`${name} attached a result`, { duration: CHANGE_MS, description: r.title, action: { label: 'Undo', onClick: () => drop(s.id, 'results', r.id) } })
-      for (const p of s.proposals ?? []) if (!was.proposals.has(p.id)) toast(`${name} proposes a session`, { duration: CHANGE_MS, description: p.title })
+      for (const p of s.proposals ?? []) if (!was.proposals.has(p.id)) toast(`${name} proposes ${PROPOSES[p.action ?? 'start']}`, { duration: CHANGE_MS, description: p.title })
     }
     for (const id of seen.current.keys()) if (!(id in sessions)) seen.current.delete(id)
   }, [sessions])

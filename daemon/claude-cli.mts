@@ -86,7 +86,8 @@ async function settings(s: Session, o: ClaudeOptions, role: Role | null | undefi
   const cmd = (command: string) => [{ hooks: [{ type: 'command', command }] }]
   const r = role?.hooks ?? {}
   const hooks = {
-    UserPromptSubmit: set('working'),
+    // What a role's hook prints here goes into that turn's context (the manager's changed soul).
+    UserPromptSubmit: [...set('working'), ...(r.promptSubmit ? cmd(r.promptSubmit) : [])],
     // A helper's gated commands: the hook asks the daemon and exits 2 (blocked, message to Claude) while the gate is shut.
     PreToolUse: [...callHook, ...(r.gate ? [{ matcher: 'Bash', hooks: [{ type: 'command', command: r.gate, timeout: 15 }] }] : [])],
     PostToolUse: [...callHook, taskHook],

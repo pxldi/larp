@@ -65,8 +65,8 @@ export interface Role {
   prompt: { file: string; text: string } | null
   /** Folders the session may use besides its own (the crew's notes folder): --settings for claude, --add-dir for agy. */
   addDirs: string[]
-  /** Hook commands: gate checks before Bash (helpers), compaction brief and roster (leads). */
-  hooks: { gate?: string; preCompact?: string; afterCompact?: string }
+  /** Hook commands: gate checks before Bash (helpers), compaction brief and roster (leads), text added to a turn (the manager's soul). */
+  hooks: { gate?: string; preCompact?: string; afterCompact?: string; promptSubmit?: string }
   /** Auto-compact window instead of the daemon's; null: the daemon's. */
   window: number | null
   /** The permission mode it starts and resumes in (helpers; see HelperMode). */

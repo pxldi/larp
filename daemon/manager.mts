@@ -2,9 +2,10 @@
 // It hears of them through the daemon's own events, batched into one message at most every few minutes and only
 // when something changed, typed in at its free turn. Idle costs nothing: no timer runs and nothing is typed while no
 // event waits. The stuck marks and the inbox need no model and work with the manager off.
+import { existsSync, type FSWatcher, mkdirSync, watch } from 'node:fs'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { DaemonEvent, Session, TranscriptItem } from '../shared/protocol.ts'
 import { canDeliver } from '../shared/subsessions.mts'
 import {
@@ -57,6 +58,8 @@ import type { Role } from './agent-cli.mts'
 import { expand } from './panel.mts'
 import type { Sessions } from './sessions.mts'
 import { CONFIG_DIR, STATE } from './state.mts'
+import { managerPrompt } from '../shared/manager-prompt.mts'
+import { applySoulEdit, SOUL_EDIT_MAX, SOUL_FILE, SOUL_MAX, soulText, soulUpdate } from '../shared/soul.mts'
 
 /** The manager's own folder: it touches no repository. Its notes are in it. */
 export const MANAGER_DIR = join(STATE, 'manager')
@@ -90,6 +93,8 @@ export interface ManagerOptions {
   ciGap?: typeof ciGap
   /** At most one budget check per this many ms while sessions work (tests). */
   budgetEveryMs?: number
+  /** The user's soul file (shared/soul.mts); default soul.md in the config folder, next to config.json. */
+  soulFile?: string
 }
 
 /** A rule's budget check runs at most this often, and only while transcripts grow. */
@@ -107,6 +112,9 @@ async function template(): Promise<string> {
   const own = await readFile(join(CONFIG_DIR, 'prompts', 'manager.md'), 'utf8').catch(() => '')
   return own.trim() ? own : readFile(join(import.meta.dirname, 'prompts', 'manager.md'), 'utf8')
 }
+
+/** The template a new soul file starts as: sections the user fills in, with hints in comments that are not sent. */
+export const soulTemplate = (): Promise<string> => readFile(join(import.meta.dirname, 'prompts', 'soul.md'), 'utf8')
 
 const validChange = (c: unknown): c is BoardChange => {
   const x = c as BoardChange
@@ -147,12 +155,18 @@ export class Manager {
   private dailyAsk = false
   private dailyTyped: { day: string; at: number } | null = null
   private dailyData: DailyData
+  /** The user's soul file, the soul as last read from it (what the manager gets), and the watch on its folder. */
+  readonly soulFile: string
+  private soulNow = ''
+  private soulWatch: FSWatcher | null = null
+  private soulTimer: NodeJS.Timeout | null = null
 
   constructor(sessions: Sessions, opts: ManagerOptions) {
     this.sessions = sessions
     this.opts = opts
     this.now = opts.clock ?? Date.now
     this.dir = opts.dir ?? MANAGER_DIR
+    this.soulFile = opts.soulFile ?? join(CONFIG_DIR, SOUL_FILE)
     this.batch = new Batcher(this.every(this.cfg), opts.gatherMs)
     this.dailyData = new DailyData({ list: () => sessions.list(), transcriptPath: (s) => sessions.cli(s).transcriptPath(s) }, () => opts.projects?.() ?? [], this.now)
     this.actionsFile = new Registry(join(this.dir, 'actions.json'), () => this.actions, (v) => {
@@ -189,9 +203,15 @@ export class Manager {
     else this.off()
     this.stuckTimer = setInterval(() => this.checkAll(), this.opts.stuckEveryMs ?? STUCK_EVERY)
     this.stuckTimer.unref()
+    await this.refreshSoul().catch((e: Error) => console.error(`larp: manager: soul: ${e.message}`))
+    this.watchSoul()
   }
 
   stop(): void {
+    this.soulWatch?.close()
+    this.soulWatch = null
+    if (this.soulTimer) clearTimeout(this.soulTimer)
+    this.soulTimer = null
     if (this.timer) clearTimeout(this.timer)
     if (this.stuckTimer) clearInterval(this.stuckTimer)
     if (this.ciTimer) clearTimeout(this.ciTimer)
@@ -243,6 +263,8 @@ export class Manager {
   /** The manager runs: made once, brought back from off, resumed when stopped. */
   async ensure(): Promise<Session> {
     await mkdir(this.dir, { recursive: true })
+    // The first time it is turned on, the user gets a soul file to fill in.
+    await this.ensureSoul().catch((e: Error) => console.error(`larp: manager: soul: ${e.message}`))
     // What happened while it was off is not news to it.
     for (const s of this.sessions.list()) this.snaps.set(s.id, snapOf(s))
     let m = this.session()
@@ -284,18 +306,43 @@ export class Manager {
     void this.opts.save?.({ on: false }).catch((err: Error) => console.error(`larp: manager: ${err.message}`))
   }
 
-  /** The manager's role on every start and resume: its prompt, its notes after a compaction, its model, no built-in tools. */
+  /**
+   * LARP's rules for the manager, each a block the soul comes after and cannot change: its role prompt (the user's
+   * own copy replaces the shipped one). Hard rules of another level go in this list too.
+   */
+  private async fixedRules(cfg: ManagerConfig): Promise<string[]> {
+    const role = (await template()).replace(/\{notes\}/g, this.notesFile.replace(homedir(), '~')).replace(/\{name\}/g, cfg.name)
+    return [role]
+  }
+
+  /**
+   * The manager's role on every start and resume: its prompt (LARP's rules, then the user's soul), its notes after a
+   * compaction, its model, no built-in tools.
+   */
   async role(s: Session): Promise<Role> {
     const cfg = await this.opts.config().catch(() => this.cfg)
     await mkdir(this.dir, { recursive: true })
-    const text = (await template()).replace(/\{notes\}/g, this.notesFile.replace(homedir(), '~')).replace(/\{name\}/g, cfg.name)
+    const soul = await this.refreshSoul()
+    const text = managerPrompt({ rules: await this.fixedRules(cfg), soul })
     const file = join(STATE, `${s.id}.prompt.md`)
     await writeFile(file, text)
+    // Claude Code keeps the system prompt a conversation started with, also on --resume (seen on 2.1.345), so only a
+    // new conversation has this soul in it. Later changes reach it through the hook below.
+    const path = this.sessions.cli(s).transcriptPath(s)
+    const fresh = !(path && existsSync(path))
+    if (fresh || (!soul && !existsSync(this.soulGiven))) await writeFile(this.soulGiven, await readFile(this.soulSent, 'utf8'))
+    const sent = sh(this.soulSent)
+    const given = sh(this.soulGiven)
     return {
       prompt: { file, text },
       addDirs: [],
-      // After a compaction its notes come back on their own (a SessionStart hook's output goes into the context).
-      hooks: { afterCompact: `printf '%s\\n' 'Your notes (the notes tool), as you left them:'; cat ${sh(this.notesFile)} 2>/dev/null; true` },
+      hooks: {
+        // After a compaction its notes come back on their own (a SessionStart hook's output goes into the context),
+        // and the soul as it is now, also when there is none: the summary may have dropped the update that emptied it.
+        afterCompact: `printf '%s\\n' 'Your notes (the notes tool), as you left them:'; cat ${sh(this.notesFile)} 2>/dev/null; echo; cat ${sent} 2>/dev/null; cp ${sent} ${given} 2>/dev/null; true`,
+        // A soul changed since the conversation got the last one: its next turn gets it, once, with no restart.
+        promptSubmit: `if [ -f ${sent} ] && [ "$(cat ${sent})" != "$(cat ${given} 2>/dev/null)" ]; then cat ${sent}; cp ${sent} ${given}; fi; true`
+      },
       window: WINDOW,
       mode: null,
       model: cfg.model,
@@ -451,7 +498,7 @@ export class Manager {
     if (!this.briefAsked || !m || !canDeliver(m, m.running)) return false
     this.briefAsked = false
     const events = this.batch.take((x) => stillTrue(x, this.sessions.find(x.id)), this.now())
-    this.say(m, briefText(events, (id) => this.sessions.find(id)), events, true)
+    this.say(m, briefText(events, (id) => this.sessions.find(id), !!this.soulNow), events, true)
     return true
   }
 
@@ -570,7 +617,7 @@ export class Manager {
     this.awayTyped = { since: ask.since, at: this.now() }
     this.sent.push({ at: this.now(), events: events.length, brief: true, away: true })
     if (this.sent.length > 50) this.sent.shift()
-    this.sessions.say(m, awayText(ask.since, this.now(), events, (id) => this.sessions.find(id)))
+    this.sessions.say(m, awayText(ask.since, this.now(), events, (id) => this.sessions.find(id), !!this.soulNow))
     return true
   }
 
@@ -647,7 +694,7 @@ export class Manager {
     this.dailyTyped = { day: d.day, at: this.now() }
     this.sent.push({ at: this.now(), events: 0, brief: true, daily: true })
     if (this.sent.length > 50) this.sent.shift()
-    this.sessions.say(m, planAsk(d))
+    this.sessions.say(m, planAsk(d, !!this.soulNow))
     return true
   }
 
@@ -776,6 +823,80 @@ export class Manager {
     }
   }
 
+  // ---- The soul: the user's own file; the manager reads it in its prompt and may only propose edits to it
+
+  private get soulSent(): string {
+    return join(this.dir, 'soul.sent.md')
+  }
+
+  /** What the manager's conversation got last (the prompt-submit hook copies the sent file here). */
+  private get soulGiven(): string {
+    return join(this.dir, 'soul.given.md')
+  }
+
+  /** The file as it is, or the template while there is none. */
+  async readSoul(): Promise<{ raw: string; exists: boolean }> {
+    const raw = await readFile(this.soulFile, 'utf8').catch(() => null)
+    return raw === null ? { raw: await soulTemplate(), exists: false } : { raw, exists: true }
+  }
+
+  /** A soul file from the template, unless there is one (never overwritten). */
+  async ensureSoul(): Promise<void> {
+    await mkdir(dirname(this.soulFile), { recursive: true })
+    await writeFile(this.soulFile, await soulTemplate(), { flag: 'wx' }).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== 'EEXIST') throw e
+    })
+  }
+
+  /** Read the file again; the text for the manager's next turn is written where its hook finds it. */
+  async refreshSoul(): Promise<string> {
+    const raw = await readFile(this.soulFile, 'utf8').catch(() => '')
+    const soul = soulText(raw)
+    this.soulNow = soul
+    const update = soulUpdate(soul)
+    await mkdir(this.dir, { recursive: true })
+    if ((await readFile(this.soulSent, 'utf8').catch(() => null)) !== update) await writeFile(this.soulSent, update)
+    return soul
+  }
+
+  /** The user writes the file in Settings or with Apply on a card. */
+  async writeSoul(text: string): Promise<string> {
+    if (text.length > SOUL_MAX) throw new Error(`soul: at most ${SOUL_MAX} characters`)
+    await mkdir(dirname(this.soulFile), { recursive: true })
+    await writeFile(this.soulFile, text)
+    return this.refreshSoul()
+  }
+
+  /** Edits in the user's own editor count too: the folder is watched (no timer, no poll). */
+  private watchSoul(): void {
+    if (this.soulWatch) return
+    try {
+      const name = basename(this.soulFile)
+      mkdirSync(dirname(this.soulFile), { recursive: true })
+      this.soulWatch = watch(dirname(this.soulFile), (_e, f) => {
+        if (f !== name || this.soulTimer) return
+        this.soulTimer = setTimeout(() => {
+          this.soulTimer = null
+          void this.refreshSoul().catch(() => {})
+        }, 150)
+        this.soulTimer.unref()
+      })
+      this.soulWatch.unref()
+      this.soulWatch.on('error', () => {
+        this.soulWatch?.close()
+        this.soulWatch = null
+      })
+    } catch (e) {
+      // No watch: a save in Settings and every start still read the file.
+      console.error(`larp: manager: soul: ${(e as Error).message}`)
+    }
+  }
+
+  private async soulState(): Promise<{ path: string; text: string; exists: boolean; template: string; sent: string }> {
+    const { raw, exists } = await this.readSoul()
+    return { path: this.soulFile, text: raw, exists, template: await soulTemplate(), sent: this.soulNow }
+  }
+
   // ---- Proposals
 
   /** The manager proposes something the user does with a click (propose). It does nothing itself. */
@@ -789,7 +910,17 @@ export class Manager {
     if (!title) throw new Error('title missing')
     const base = { id: shortId('p'), title, at: new Date(this.now()).toISOString(), action }
     let p: Proposal
-    if (action === 'start') {
+    if (action === 'soul') {
+      // An edit of the user's soul for them to apply; the manager never writes the file.
+      const text = str('text')
+      const old = typeof a.old === 'string' && a.old.trim() ? a.old : ''
+      const why = cut(oneLine(str('why')), 300)
+      if (!text) throw new Error('text missing: the new text for the soul file')
+      if (!why) throw new Error('why missing: what the user said or did that shows this preference')
+      if (text.length > SOUL_EDIT_MAX || old.length > SOUL_EDIT_MAX) throw new Error(`text and old: at most ${SOUL_EDIT_MAX} characters each`)
+      applySoulEdit((await this.readSoul()).raw, old, text)
+      p = { ...base, brief: '', dir: dirname(this.soulFile), project: null, target: null, text, old, why }
+    } else if (action === 'start') {
       const brief = str('brief')
       if (!brief) throw new Error('brief missing: the new session’s first prompt, complete and self-contained')
       if (brief.length > BRIEF_MAX) throw new Error(`brief: at most ${BRIEF_MAX} characters`)
@@ -824,6 +955,13 @@ export class Manager {
   async run(m: Session, id: string): Promise<Session | null> {
     const p = (m.proposals ?? []).find((x) => x.id === id)
     if (!p) throw new Error('no such proposal')
+    if (p.action === 'soul') {
+      // Against the file as it is now: the user may have changed it since the card came.
+      const { raw } = await this.readSoul()
+      await this.writeSoul(applySoulEdit(raw, p.old ?? '', p.text ?? ''))
+      this.drop(m, id)
+      return null
+    }
     const t = p.target ? this.sessions.find(p.target) : undefined
     if (p.target && !t) {
       this.drop(m, id)
@@ -896,6 +1034,23 @@ export class Manager {
       if (!from.app) return { code: 403, data: { error: 'only the user runs a proposal' } }
       if (!m) return { code: 404, data: { error: 'no manager' } }
       return { code: 200, data: await this.run(m, decodeURIComponent(id)) }
+    }
+    // The soul: only the user writes it (Settings, Apply on a card); the manager has no way to.
+    if (what === 'soul') {
+      if (!from.app) return { code: 403, data: { error: 'only the user writes the soul' } }
+      if (!id && method === 'GET') return { code: 200, data: await this.soulState() }
+      if (!id && method === 'PUT') {
+        const b = await body()
+        if (typeof b.text !== 'string') return { code: 400, data: { error: 'text: the whole file' } }
+        if (b.text.length > SOUL_MAX) return { code: 400, data: { error: `soul: at most ${SOUL_MAX} characters` } }
+        await this.writeSoul(b.text)
+        return { code: 200, data: await this.soulState() }
+      }
+      if (id === 'file' && method === 'POST') {
+        await this.ensureSoul()
+        return { code: 200, data: { path: this.soulFile } }
+      }
+      return { code: 404, data: { error: 'not found' } }
     }
     // The manager's own tools.
     if (!mine || !m || from.caller!.id !== m.id) return { code: 403, data: { error: 'only the manager has these tools' } }
