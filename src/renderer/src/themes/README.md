@@ -2,8 +2,8 @@
 
 `schemes.mts` maps each scheme's published palette onto LARP's tokens, the terminal and code highlighting.
 Only colour values are taken from these projects, no logos or other assets. The palette values come from
-the files listed here (fetched December 2026). LARP derives the rest: borders and hover shades are mixed from
-them, and values that failed the contrast check were changed (see Contrast below).
+the files listed here (fetched December 2026). LARP derives the rest: borders, hover shades and the office sky
+are mixed from them, and values that failed the contrast check were changed (see Contrast below).
 
 | Scheme | Variants | Palette and syntax | Terminal port | Licence |
 | --- | --- | --- | --- | --- |

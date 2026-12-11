@@ -68,7 +68,8 @@ export interface PaletteProps {
 /** More words a view is found by. */
 const SEARCH: Record<string, string> = {
   board: 'board kanban tickets columns',
-  ticket: 'ticket issue details'
+  ticket: 'ticket issue details',
+  office: 'office desks blobs who is doing what'
 }
 
 /** Ctrl+K: jump to a session or run an action, by typing. */

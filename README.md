@@ -75,10 +75,17 @@ own width and tabs.
 
 ![A session with its side panel open](docs/screenshots/side-panel.png)
 
-**A short sidebar.** Under New session the sidebar lists Board, Ticket, Forge and extension panels.
+**The office.** A pane where every session sits at a desk and shows what it is doing: typing, reading,
+running a command, on the web, thinking, a raised hand when it needs you, awake when it is your turn,
+asleep when idle. A lead and its helpers share a corner, and the lead walks over to a helper when it
+messages one.
+
+**A short sidebar.** Under New session the sidebar lists Board, Ticket, Office, Forge and extension panels.
 Each one can be switched off in Settings → Sidebar or in the setup's Sidebar step; New session cannot.
 A switched-off view still opens from the palette (Ctrl K). A new install starts with Board (once a
-board is set up); an install from before keeps every entry it showed.
+board is set up) and Office; an install from before keeps every entry it showed.
+
+![The office](docs/screenshots/office.png)
 
 **Antigravity CLI as a second agent.** When `agy` is installed, New Session asks which agent to run.
 An agy session gets the same chat, prompt cards, live task list, status dot, ticket worktrees, helpers
