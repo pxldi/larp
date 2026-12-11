@@ -339,7 +339,7 @@ test('ticket_checklist checks every reference on the ticket itself before it wri
   try {
     const before = quest.writes.length
     // 108 is an item of KITE-2: QUEST ids are global, so it must not be reachable through GARDEN-2.
-    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-2', tick: ['Lids shut', 108] }), /No checklist item "108" on GARDEN-2/)
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-2', tick: ['Lids shut', 108] }), /No checklist item with id 108 on GARDEN-2/)
     await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-2', checklist: '3', rename_checklist: 'Mine' }), /GARDEN-2 has no checklist "3"\. Checklists: Steps \(id 1\), Checks \(id 2\)/)
     await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-2', checklist: '3', add: ['x'] }), /has no checklist "3"/)
     await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-2', tick: ['the'] }), /"the" matches \d items on GARDEN-2 .*use the item id/)
@@ -350,6 +350,15 @@ test('ticket_checklist checks every reference on the ticket itself before it wri
     await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-2' }), /Nothing to change/)
     await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-1', tick: ['x'] }), /GARDEN-1 has no checklist; add makes one/)
     assert.equal(quest.writes.length, before)
+
+    // A position given where an id belongs never matches an item by a digit in its text.
+    await tools.call('ticket_checklist', { key: 'GARDEN-4', add: ['Buy 5 hooks', 'Fit 2 shelves'] })
+    const n = quest.writes.length
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-4', remove: [5] }), /No checklist item with id 5 on GARDEN-4; ids come from ticket \(not positions\)/)
+    await assert.rejects(tools.call('ticket_checklist', { key: 'GARDEN-4', tick: ['2'] }), /No checklist item with id 2/)
+    assert.equal(quest.writes.length, n)
+    const byText = await tools.call('ticket_checklist', { key: 'GARDEN-4', tick: ['5 hooks'] })
+    assert.equal(byText.wrote!.what, 'changed the checklist of GARDEN-4: ticked 1')
   } finally {
     stop()
   }

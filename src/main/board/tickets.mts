@@ -387,7 +387,11 @@ export class TicketTools {
       const items = scope.flatMap((l) => l.items.map((i) => ({ ...i, list: l.id })))
       const byId = items.find((i) => i.id === String(ref).trim())
       if (byId) return byId
-      const q = String(ref).trim().toLowerCase()
+      // A number is an id and never a piece of text: ticket shows positions next to ids, and a position taken for an
+      // id must not tick or delete whatever item happens to contain that digit.
+      if (typeof ref === 'number' || /^\d+$/.test(ref.trim()))
+        throw new Error(`No checklist item with id ${ref} on ${key}${wanted !== null ? ` in "${wanted}"` : ''}; ids come from ticket (not positions)`)
+      const q = ref.trim().toLowerCase()
       const exact = items.filter((i) => i.text.toLowerCase() === q)
       if (exact.length === 1) return exact[0]
       const part = exact.length ? exact : items.filter((i) => i.text.toLowerCase().includes(q))
@@ -463,8 +467,13 @@ export class TicketTools {
       throw new Error(`${(e as Error).message}${landed ? `. Done before it: ${did().join(', ')}; ticket shows the checklists now` : '. Nothing was changed'}`)
     }
 
-    const after = await t.checklists(key)
-    const result = { key, changed: did(), checklists: checklistView(after) }
+    // The writes landed; a failed read-back must not look like a failed call, or a retry would add the items twice.
+    const after = await t.checklists(key).catch(() => null)
+    const result = {
+      key,
+      changed: did(),
+      ...(after ? { checklists: checklistView(after) } : { note: 'Done, but the board did not answer the read back; ticket shows the checklists.' })
+    }
     if (!landed) return { result: { ...result, note: 'Everything was already so; nothing was written.' } }
     this.#wrote(b.id, await t.issue(key).then((x) => x.issue, () => null))
     const what = dropList ? `removed the checklist "${named!.name}" from ${key}` : `changed the checklist of ${key}: ${did().join(', ')}`

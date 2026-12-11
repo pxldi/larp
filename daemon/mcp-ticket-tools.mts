@@ -96,7 +96,7 @@ export function ticketTools(boards: readonly TicketBoard[], reads = false): Tool
       ? [
           {
             name: 'ticket_checklist',
-            description: `Change a ticket's checklists on ${boardsLine(quest)}: add items, tick, untick, rename, move or remove them, many in one call; rename or remove a whole checklist. Items are named by id (from ticket) or by their text. Every name is checked before anything is written; then the changes run in this order: add, rename, tick, untick, move, remove. Answers with the checklists as they are now.`,
+            description: `Change a ticket's checklists on ${boardsLine(quest)}: add items, tick, untick, rename, move or remove them, many in one call; rename or remove a whole checklist. Items are named by id (from ticket; a number is always an id) or by their text, and only items there before the call can be named. Every name is checked before anything is written; then the changes run in this order: add, rename, tick, untick, move, remove. Answers with the checklists as they are now.`,
             inputSchema: {
               type: 'object',
               required: ['key'],
