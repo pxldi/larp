@@ -5,6 +5,7 @@ import { isAbsolute, resolve } from 'node:path'
 import WebSocket from 'ws'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { waitsOn, waitsOnText } from '../shared/held.mts'
+import { blockedLabel, endedBlocked } from '../shared/blocked.mts'
 import { findProject, membership, moveTarget, type Project } from '../shared/projects.mts'
 import { runDaemon, SOCKET } from './daemon.mts'
 import { runMcp } from './mcp.mts'
@@ -68,7 +69,9 @@ async function ls(project?: string): Promise<void> {
       ? `\x1b[90m◌ stopped  \x1b[0m`
       : held
         ? `\x1b[33m◎\x1b[0m ${waitsOnText(held)}`
-        : `${DOT[s.status]} ${LABEL[s.status].padEnd(9)}`
+        : endedBlocked(s)
+          ? `${DOT[s.status]} ${blockedLabel(endedBlocked(s)!)}`
+          : `${DOT[s.status]} ${LABEL[s.status].padEnd(9)}`
     const dir = s.dir.replace(process.env.HOME ?? '', '~')
     // The project column only once there are projects.
     const proj = projects.length ? `${(nameOf(s) ?? '·').slice(0, width).padEnd(width)}  ` : ''

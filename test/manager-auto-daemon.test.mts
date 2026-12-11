@@ -165,6 +165,18 @@ test('a permission prompt or plan approval is never answered; a plain question i
   await until('prompts gone', () => !two.ask && !one.ask)
 })
 
+test('after an auto mode block Auto types nothing into the session: only the user decides', async () => {
+  const before = typed(one.id)
+  one.blocked = { at: new Date().toISOString(), category: 'Destructive or Unwanted Actions', tool: 'Bash', command: 'python3 tools/ship.py', count: 1 }
+  try {
+    await assert.rejects(act({ action: 'nudge', session: one.id, text: 'Try another way.', why: 'it stopped' }), /auto mode blocked a call/)
+    await assert.rejects(act({ action: 'answer', session: one.id, text: 'Yes, go ahead.', why: 'it asked' }), /auto mode blocked a call/)
+    assert.equal(typed(one.id), before)
+  } finally {
+    one.blocked = null
+  }
+})
+
 test('the hourly cap holds Auto, and refusals do not count toward it', async () => {
   const done = m['actions'].filter((x: ManagerAction) => x.auto && !x.refused).length
   cfg = { ...cfg, auto: { ...cfg.auto, perHour: done + 1 } }

@@ -2,11 +2,12 @@
 // session: sidebar, tabs, office, `larp ls`, the MCP tools and the desktop notification. The daemon counts what
 // will come back to the session (Session.waitsOn); every view reads it through these. Free of the chat code, so
 // the daemon and the main process can load it.
+import { endedBlocked } from './blocked.mts'
 import type { Session, WaitsOn } from './protocol.ts'
 
 const isAgent = (tool: string): boolean => tool === 'Agent' || tool === 'Task'
 
-type Held = Pick<Session, 'running' | 'status' | 'ask' | 'asking' | 'waitsOn'> & Partial<Pick<Session, 'wake'>>
+type Held = Pick<Session, 'running' | 'status' | 'ask' | 'asking' | 'waitsOn'> & Partial<Pick<Session, 'wake' | 'blocked' | 'statusAt'>>
 
 /**
  * What the session waits for after its turn ended, or null when that is the user. Something on its screen that
@@ -44,11 +45,20 @@ export function turnOf(s: Held): Turn {
  * helpers or agents work on earns none; "your turn" comes once the last of them has reported back and Claude is
  * done with that, or at once when they were stopped. A turn a background event started (`wake`: a Monitor event, a
  * finished command, a scheduled wake-up) earns no "your turn" unless `wakeups` is on; a prompt it ends on still
- * needs the user and rings.
+ * needs the user and rings, and so does a turn auto mode blocked a call in: nothing goes on until the user acts.
+ * A block from an earlier turn, still unanswered, does not ring again.
  */
 export function ringFor(prev: Held | undefined, s: Held, wakeups = false): 'attention' | 'waiting' | null {
   const kind = ring(prev, s)
-  return kind === 'waiting' && s.wake && !wakeups ? null : kind
+  return kind === 'waiting' && s.wake && !wakeups && !blockedThisTurn(prev, s) ? null : kind
+}
+
+/** Whether the turn that just ended had a block: one newer than the moment it started working. */
+function blockedThisTurn(prev: Held | undefined, s: Held): boolean {
+  const b = endedBlocked(s)
+  if (!b) return false
+  const from = prev?.status === 'working' && prev.statusAt ? Date.parse(prev.statusAt) : NaN
+  return Number.isNaN(from) || Date.parse(b.at) >= from - 2000
 }
 
 function ring(prev: Held | undefined, s: Held): 'attention' | 'waiting' | null {

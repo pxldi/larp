@@ -714,6 +714,15 @@ export async function runDaemon(): Promise<void> {
           return send(res, 409, { error: (e as Error).message })
         }
       }
+      // The chat's "Review" on an auto mode block: only the user (the app) opens /permissions in a session.
+      if (parts[2] === 'review-blocks' && req.method === 'POST') {
+        if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the user reviews what auto mode blocked' })
+        try {
+          return send(res, 200, await sessions.openBlockReview(s))
+        } catch (e) {
+          return send(res, 409, { error: (e as Error).message })
+        }
+      }
       if (parts[2] === 'archive-helpers' && req.method === 'POST') return send(res, 200, sessions.archiveFinished(s))
       // The escalation card's buttons: only the user (the app) switches, dismisses or takes it back.
       if (parts[2] === 'escalate' && req.method === 'POST') {

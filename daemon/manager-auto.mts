@@ -31,6 +31,7 @@ import {
 } from '../shared/manager-auto.mts'
 import type { PlanAlert } from '../shared/usage-forecast.mts'
 import { cut, oneLine } from '../shared/session-tools.mts'
+import { endedBlocked } from '../shared/blocked.mts'
 import { KEY } from '../shared/keys.mts'
 import type { CostLedger } from './costs.mts'
 import type { Sessions } from './sessions.mts'
@@ -303,6 +304,8 @@ export class AutoPilot {
     const why = cut(oneLine(str('why')), 300)
     if (!why) throw new Error('why missing: what makes this clear')
     if (verb === 'pause') return this.hold(t, why)
+    // Text typed after an auto mode block could talk the session into the action another way; the user decides.
+    if (endedBlocked(t)) this.refuse(verb, 'auto mode blocked a call in its last turn; only the user answers that', t)
     const text = str('text')
     if (verb === 'nudge') {
       if (!text) throw new Error('text missing: the short message')
