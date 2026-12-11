@@ -3,14 +3,14 @@
 // does not move while choices change or data arrives; a choice that does not apply is disabled with a reason.
 import { Hint } from '@/components/ui/tooltip'
 import { sendKey, usePref } from '@/lib/prefs'
-import { Check, ChevronDown, Folder, FolderGit2, FolderOpen, GitBranch, ImagePlus, Play, Ticket, UserRound, X } from 'lucide-react'
+import { Check, ChevronDown, Folder, FolderGit2, FolderOpen, Gauge, GitBranch, ImagePlus, Play, Ticket, UserRound, X } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import type { Session, StartRequest } from '../../../../shared/protocol'
 import { PictureStrip, pastedFiles, sendWhenReady, usePictureFiles } from './Pictures'
 import { type Account, startDefaults } from '../../../../shared/accounts.mts'
-import type { DaemonConfig } from '../../../../shared/protocol'
+import type { AccountChoice, DaemonConfig } from '../../../../shared/protocol'
 import type { Folder as FolderEntry, NoFolder } from '../../../../shared/setup'
 import { base, branchFor, home } from '@/lib/session'
 import { ModelMenu } from './ComposerMenus'
@@ -90,6 +90,8 @@ export function NewSession({
   /** The account picked by hand; null follows the suggestion for the folder and ticket. */
   const [picked, setPicked] = useState<string | null>(null)
   const [suggested, setSuggested] = useState<string | null>(null)
+  /** The account with the most headroom on its plan limits, for the "Best account" choice (picked === BEST). */
+  const [best, setBest] = useState<AccountChoice['best']>(null)
 
   useEffect(() => {
     if (!open) return
@@ -153,6 +155,7 @@ export function NewSession({
         if (!alive) return
         setAccounts(c.accounts)
         setSuggested(c.suggested)
+        setBest(c.best ?? null)
       })
       .catch(() => {})
     return () => {
@@ -161,7 +164,7 @@ export function NewSession({
   }, [open, where, key])
 
   const claude = agent === 'claude'
-  const account = picked ?? suggested
+  const account = picked === BEST ? (best?.id ?? suggested) : (picked ?? suggested)
   const defaults = cfg ? startDefaults(cfg, account) : null
   // The account's default model and effort, or the last ones picked for it, until a model is picked by hand here.
   useEffect(() => {
@@ -211,7 +214,8 @@ export function NewSession({
   }
 
   const installed = (k: AgentKind): boolean => agents.find((a) => a.kind === k)?.installed ?? k === 'claude'
-  const accountName = accounts.find((a) => a.id === account)?.name ?? accounts[0]?.name ?? 'Default'
+  const nameOf = (id: string | null | undefined): string | undefined => accounts.find((a) => a.id === id)?.name
+  const accountName = `${picked === BEST && best ? 'Best: ' : ''}${nameOf(account) ?? accounts[0]?.name ?? 'Default'}`
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -366,8 +370,15 @@ export function NewSession({
             >
               {(close) => (
                 <div className="p-1.5">
+                  <Item on={picked === BEST} disabled={!best} onClick={() => (setPicked(BEST), close())}>
+                    <Gauge size={14} className={picked === BEST ? 'text-brand' : 'text-fg-3'} />
+                    <span data-best-account={best?.id ?? ''} className="min-w-0 flex-1">
+                      <span className="block font-medium">Best account{best ? ` · ${nameOf(best.id) ?? best.id}` : ''}</span>
+                      <span className="block text-[11px] leading-[1.35] text-fg-3">{best ? best.why.charAt(0).toUpperCase() + best.why.slice(1) : 'No fresh plan usage numbers yet'}</span>
+                    </span>
+                  </Item>
                   {accounts.map((a) => (
-                    <Item key={a.id} on={a.id === account} onClick={() => (setPicked(a.id), close())}>
+                    <Item key={a.id} on={picked !== BEST && a.id === account} onClick={() => (setPicked(a.id), close())}>
                       <UserRound size={14} className={a.id === account ? 'text-brand' : 'text-fg-3'} />
                       <span className="min-w-0 flex-1">
                         <span className="block font-medium">{a.name}</span>
@@ -472,6 +483,9 @@ function Key({ children }: { children: ReactNode }) {
 }
 
 /** One choice in a chip's menu. */
+/** The "Best account" choice: the account with the most headroom, as the daemon saw it when the dialog asked. */
+const BEST = '@best'
+
 function Item({ on, disabled, onClick, children }: { on?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button

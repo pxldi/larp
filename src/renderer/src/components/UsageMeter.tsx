@@ -1,12 +1,15 @@
 // Plan usage at the bottom of the sidebar: one row per account with the limit that is closest to running out.
 // Hovering or focusing a row opens a popover with all of that account's limits (session, week, model-scoped
-// weeks) and when they reset.
+// weeks), when they reset and when they run out at the current pace. A row whose limit runs out before its reset
+// at this pace carries a small clock mark.
 import { Tooltip, TooltipTrigger } from '@/components/ui/tooltip'
 import { level, type Level, resetText, rowState, tightest, until } from '@/lib/usage.mts'
 import { Tooltip as TooltipPrimitive } from 'radix-ui'
 import { usePref } from '@/lib/prefs'
+import { ClockAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { AccountUsage, UsageWindow } from '../../../../shared/accounts.mts'
+import { forecastText, runsOut, runsOutText } from '../../../../shared/usage-forecast.mts'
 
 const BAR: Record<Level, string> = { ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)' }
 /** The same steps for the percentage as text, darker in light mode. */
@@ -28,6 +31,8 @@ function Bar({ pct, className }: { pct: number; className?: string }) {
 }
 
 function WindowLine({ w, now }: { w: UsageWindow; now: number }) {
+  const zen = usePref('zen')
+  const pace = forecastText(w.forecast, now)
   return (
     <div>
       <div className="mb-1 flex items-baseline justify-between gap-3 text-[11.5px]">
@@ -38,6 +43,14 @@ function WindowLine({ w, now }: { w: UsageWindow; now: number }) {
       </div>
       <Bar pct={w.pct} className="h-1" />
       {w.resetsAt && <p className="mt-1 text-[10.5px] text-fg-3 tabular-nums">{resetText(w.resetsAt, now)}</p>}
+      {pace && (
+        <p
+          data-usage-forecast={w.forecast?.k}
+          className={['text-[10.5px] tabular-nums', w.resetsAt ? 'mt-0.5' : 'mt-1', w.forecast?.k === 'out' && !zen ? 'text-[var(--warn-text)]' : 'text-fg-3'].join(' ')}
+        >
+          {pace}
+        </p>
+      )}
     </div>
   )
 }
@@ -88,12 +101,19 @@ function UsagePop({ u, now, children }: { u: AccountUsage; now: number; children
 /** Right of the name: "63% · 2 h 36 min", the problem, or a placeholder of the same height while loading. The
  *  text fades in where the placeholder was (`fade`, off in zen). */
 function Summary({ u, now, fade }: { u: AccountUsage; now: number; fade: string }) {
+  const zen = usePref('zen')
   const state = rowState(u)
   if (state === 'loading') return <span className="skeleton block h-[11px] w-16 self-center rounded" />
   if (state !== 'numbers') return <span className={['min-w-0 truncate text-fg-3', fade].join(' ')}>{u.problem ?? 'No limits'}</span>
   const w = tightest(u.windows)!
+  const out = runsOut(u)
   return (
     <span className={['min-w-0 truncate text-fg-3 tabular-nums', fade].join(' ')}>
+      {out && (
+        <span data-usage-mark="" className={['mr-1 inline-flex align-[-1px]', zen ? 'text-fg-3' : 'text-[var(--warn-text)]'].join(' ')}>
+          <ClockAlert size={11} aria-hidden />
+        </span>
+      )}
       <span className="font-medium" style={{ color: TEXT[level(w.pct)] }}>
         {pctText(w.pct)}
       </span>
@@ -105,7 +125,8 @@ function Summary({ u, now, fade }: { u: AccountUsage; now: number; fade: string 
 function label(u: AccountUsage, now: number): string {
   const w = tightest(u.windows)
   if (!w) return `${u.account.name} plan usage: ${u.problem ?? 'loading'}`
-  return `${u.account.name} plan usage: ${w.label} ${pctText(w.pct)}${w.resetsAt ? `, resets in ${until(w.resetsAt, now)}` : ''}`
+  const out = runsOut(u)
+  return `${u.account.name} plan usage: ${w.label} ${pctText(w.pct)}${w.resetsAt ? `, resets in ${until(w.resetsAt, now)}` : ''}${out ? `; runs out at this pace: ${runsOutText(out, now)}` : ''}`
 }
 
 /** How many meters the sidebar showed last, so the next start keeps their room free until the first answer. */
@@ -197,6 +218,7 @@ export function UsageMeter({ rail }: { rail: boolean }) {
                 ) : (
                   <span className={['h-8 w-1.5 rounded-full border border-dashed border-[var(--border-strong)]', fade].join(' ')} />
                 )}
+                {runsOut(u) && <span data-usage-mark="" aria-hidden className={['ml-0.5 size-1 self-start rounded-full', zen ? 'bg-fg-3' : 'bg-[var(--warn-text)]'].join(' ')} />}
               </div>
             </UsagePop>
           )

@@ -4,8 +4,10 @@
 // Claude Code's feet), so an account whose token ran out shows "Sign-in expired" until a session renews it.
 // The token goes to api.anthropic.com and nowhere else: not into logs, errors or the cache file.
 // Antigravity's quota comes from the daemon (it runs `agy usage`) and is shown as one more meter, last.
+// Every answer is also kept as a reading per limit, so each limit carries a forecast (shared/usage-forecast.mts).
 import { join } from 'node:path'
 import { type Account, type AccountUsage, expandHome, mapUsage } from '../../shared/accounts.mts'
+import { addSample, KEEP_MS, seriesKey, type UsageSample, withForecasts } from '../../shared/usage-forecast.mts'
 import { APP_ID } from '../../shared/brand.mts'
 
 export const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage'
@@ -38,6 +40,8 @@ export class UsagePoller {
   private running: Promise<AccountUsage[]> | null = null
   private agy: AccountUsage | null = null
   private agyAt = -Infinity
+  /** Readings per limit (seriesKey), oldest first. */
+  private series = new Map<string, UsageSample[]>()
 
   constructor(deps: UsageDeps, onChange: (u: AccountUsage[]) => void) {
     this.deps = deps
@@ -48,12 +52,42 @@ export class UsagePoller {
     return this.deps.now?.() ?? Date.now()
   }
 
-  /** The meters in account order. */
+  /** The meters in account order, each limit with its forecast. */
   list(): AccountUsage[] {
     const claude = this.known.length
       ? this.known.map((a) => this.byId.get(a.id) ?? { account: pick(a), windows: [], problem: null, updatedAt: null })
       : [...this.byId.values()]
-    return this.agy ? [...claude, this.agy] : claude
+    const now = this.now()
+    return (this.agy ? [...claude, this.agy] : claude).map((u) => withForecasts(u, (k) => this.series.get(k), now))
+  }
+
+  /** The readings, for the cache file. Limits with nothing recent are left out. */
+  samples(): Record<string, UsageSample[]> {
+    const cut = this.now() - KEEP_MS
+    return Object.fromEntries([...this.series].filter(([, v]) => (v[v.length - 1]?.at ?? 0) >= cut))
+  }
+
+  /** Readings from an earlier run (the cache file), so a restart keeps the pace. */
+  seedSamples(cached: unknown): void {
+    if (!cached || typeof cached !== 'object') return
+    for (const [k, v] of Object.entries(cached as Record<string, unknown>)) {
+      if (!Array.isArray(v)) continue
+      let out: UsageSample[] = []
+      for (const x of v as Partial<UsageSample>[]) {
+        if (typeof x?.at === 'number' && typeof x.pct === 'number') out = addSample(out, { at: x.at, pct: x.pct, resetsAt: typeof x.resetsAt === 'string' ? x.resetsAt : null })
+      }
+      if (out.length) this.series.set(k, out)
+    }
+  }
+
+  /** A reading per limit from each answer; one already kept (same fetch time) adds nothing. */
+  private record(u: AccountUsage): void {
+    if (u.problem || !u.updatedAt) return
+    const at = Date.parse(u.updatedAt)
+    for (const w of u.windows) {
+      const k = seriesKey(u.account.id, w.label)
+      this.series.set(k, addSample(this.series.get(k) ?? [], { at, pct: w.pct, resetsAt: w.resetsAt }))
+    }
   }
 
   /** Numbers from an earlier run (the cache file), shown until the first answer. */
@@ -92,6 +126,7 @@ export class UsagePoller {
       // A failed ask keeps the meter there is; null means agy is gone.
       this.agy = await this.deps.agy().catch(() => this.agy)
     }
+    for (const u of [...this.byId.values(), ...(this.agy ? [this.agy] : [])]) this.record(u)
     const after = this.list()
     if (JSON.stringify(after) !== before) this.onChange(after)
     return after
@@ -149,15 +184,16 @@ export class UsagePoller {
 
 const pick = (a: Account): AccountUsage['account'] => ({ id: a.id, name: a.name, provider: a.provider })
 
-/** Meters for LARP_DEMO screenshots: two made-up accounts, no network. */
+/** Meters for LARP_DEMO screenshots: two made-up accounts, no network. Team's 5h limit runs out before its reset. */
 export function demoUsage(now = Date.now()): AccountUsage[] {
   const at = new Date(now).toISOString()
+  const safe = { k: 'safe' } as const
   return [
     {
       account: { id: 'default', name: 'Personal', provider: 'claude' },
       windows: [
-        { label: 'Week', pct: 41, resetsAt: new Date(now + 4 * 86_400_000).toISOString() },
-        { label: 'Week · Fable', pct: 18, resetsAt: new Date(now + 4 * 86_400_000).toISOString() }
+        { label: 'Week', pct: 41, resetsAt: new Date(now + 4 * 86_400_000).toISOString(), forecast: safe },
+        { label: 'Week · Fable', pct: 18, resetsAt: new Date(now + 4 * 86_400_000).toISOString(), forecast: { k: 'sparse' } }
       ],
       problem: null,
       updatedAt: at
@@ -165,8 +201,8 @@ export function demoUsage(now = Date.now()): AccountUsage[] {
     {
       account: { id: 'team', name: 'Team', provider: 'claude' },
       windows: [
-        { label: '5h', pct: 63, resetsAt: new Date(now + 2.6 * 3_600_000).toISOString() },
-        { label: 'Week', pct: 27, resetsAt: new Date(now + 6 * 86_400_000).toISOString() }
+        { label: '5h', pct: 63, resetsAt: new Date(now + 2.6 * 3_600_000).toISOString(), forecast: { k: 'out', at: new Date(now + 1.9 * 3_600_000).toISOString() } },
+        { label: 'Week', pct: 27, resetsAt: new Date(now + 6 * 86_400_000).toISOString(), forecast: safe }
       ],
       problem: null,
       updatedAt: at

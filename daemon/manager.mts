@@ -253,6 +253,7 @@ export class Manager {
       }
       // Its turn is free again: what waited for it goes in now.
       this.deliverBrief()
+      this.deliverNotices()
       this.flush()
       return
     }
@@ -336,6 +337,20 @@ export class Manager {
     const events = this.batch.take((x) => stillTrue(x, this.sessions.find(x.id)), this.now())
     this.say(m, briefText(events, (id) => this.sessions.find(id)), events, true)
     return true
+  }
+
+  /** Messages about no one session (daemon/usage.mts: a plan limit runs out soon), each typed in at its next free turn. */
+  private notices: string[] = []
+  tell(text: string): void {
+    if (!this.cfg.on) return
+    this.notices.push(text)
+    this.deliverNotices()
+  }
+
+  private deliverNotices(): void {
+    const m = this.session()
+    if (!this.cfg.on || !this.notices.length || !m || !canDeliver(m, m.running)) return
+    this.say(m, this.notices.splice(0).join('\n\n'), [], false)
   }
 
   // ---- Proposals
