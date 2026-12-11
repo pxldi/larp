@@ -1,8 +1,9 @@
-import { Columns2, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, PanelRight, Play, Plus, Power, Rows2, Settings, Smartphone, SquareArrowOutDownLeft, SquareArrowOutUpRight, SquareTerminal, Sun, Trash2, X } from 'lucide-react'
+import { Columns2, Compass, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, PanelRight, Play, Plus, Power, Rows2, Settings, Smartphone, SquareArrowOutDownLeft, SquareArrowOutUpRight, SquareTerminal, Sun, Trash2, X } from 'lucide-react'
 import { KEYS, keyText } from '@/lib/shortcuts'
 import { useEffect, useState } from 'react'
 import { agentOf, AGENT_SHORT } from '../../../../shared/agent-kind.mts'
 import type { SearchHit, Session } from '../../../../shared/protocol'
+import type { InboxItem } from '../../../../shared/manager.mts'
 import { StatusIcon } from './StatusIcon'
 import { ZenIcon } from './ZenToggle'
 import { toggleZen, usePref } from '@/lib/prefs'
@@ -57,6 +58,10 @@ export interface PaletteProps {
   onRemoveStopped: () => void
   /** Open a session at one of its messages (a search hit). */
   onReveal: (session: string, item: string) => void
+  /** Every question and permission prompt waiting for me (shared/manager.mts inboxOf). */
+  inbox: InboxItem[]
+  /** Ask the manager for a brief; null while it is off or stopped. */
+  onBrief: (() => void) | null
 }
 
 /** More words a view is found by. */
@@ -112,6 +117,17 @@ export function Palette(p: PaletteProps) {
       <CommandInput value={q} onValueChange={setQ} placeholder="Session, command, or words from a conversation …" />
       <CommandList>
         {!hits.length && <CommandEmpty>{q.trim().length >= 3 ? 'Nothing found, not in conversations either.' : 'Nothing found.'}</CommandEmpty>}
+        {p.inbox.length > 0 && (
+          <CommandGroup heading="Inbox">
+            {p.inbox.map((it) => (
+              <CommandItem key={`inbox:${it.id}`} value={`inbox waiting question permission ${it.name} ${it.title}`} onSelect={run(() => p.onShow(it.id))}>
+                <StatusIcon group="attention" size={12} />
+                <span className="shrink-0 font-medium whitespace-nowrap">{it.manager ? 'Manager' : it.name}</span>
+                <span className="min-w-0 truncate text-fg-3">{[it.title, it.detail].filter(Boolean).join(' · ')}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
         <CommandGroup heading="Sessions">
           {p.sessions.map((s) => (
             <CommandItem key={s.id} className="group" value={`${s.key ?? s.name} ${p.title(s) ?? ''} ${base(s.dir)}`} onSelect={run(() => p.onShow(s.id))}>
@@ -176,6 +192,11 @@ export function Palette(p: PaletteProps) {
           </CommandGroup>
         )}
         <CommandGroup heading="Actions">
+          {p.onBrief && (
+            <CommandItem value="manager brief status report what waits on me" onSelect={run(p.onBrief)}>
+              <Compass /> Brief me (manager)
+            </CommandItem>
+          )}
           <CommandItem onSelect={run(p.onNew)}>
             <Plus /> New session <CommandShortcut>{keyText(KEYS.newSession)}</CommandShortcut>
           </CommandItem>

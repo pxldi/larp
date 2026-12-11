@@ -100,6 +100,7 @@ test('on: one manager on opus at medium, no built-in tools, its LARP tools allow
   assert.equal(args.filter((x) => x === '--model').length, 1)
   assert.equal(after('--tools'), '')
   assert.equal(after('--allowedTools'), 'mcp__larp')
+  assert.ok(args.includes('--strict-mcp-config'), 'none of the user\'s own MCP servers')
   assert.equal(mgr.dir, join(tmp, 'manager'))
   assert.ok(read(join(STATE, `${mgr.id}.prompt.md`)).includes('notes.md'))
   // A second "on" makes no second manager.

@@ -76,6 +76,8 @@ export interface Role {
   effort?: string | null
   tools?: string[] | null
   allowedTools?: string[] | null
+  /** Only the MCP servers of --mcp-config (LARP's), none of the user's own. */
+  strictMcp?: boolean
 }
 
 export interface AgentCli {

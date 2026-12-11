@@ -13,6 +13,7 @@ export type SectionId =
   | 'keys'
   | 'agents'
   | 'orchestrator'
+  | 'manager'
   | 'accounts'
   | 'projects'
   | 'boards'

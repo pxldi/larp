@@ -193,7 +193,8 @@ export class Manager {
       effort: cfg.effort,
       // No shell, no files, no subagents: its LARP tools only, and those never ask.
       tools: [],
-      allowedTools: [`mcp__${APP_ID}`]
+      allowedTools: [`mcp__${APP_ID}`],
+      strictMcp: true
     }
   }
 

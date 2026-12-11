@@ -126,7 +126,10 @@ export function roleArgs(role: Role | null | undefined): string[] {
     ...(role.mode ? ['--permission-mode', role.mode] : []),
     // The manager: `--tools ""` takes all built-in tools away; its own MCP tools need no click (daemon/manager.mts).
     ...(role.tools ? ['--tools', role.tools.join(',')] : []),
-    ...(role.allowedTools?.length ? ['--allowedTools', role.allowedTools.join(',')] : [])
+    ...(role.allowedTools?.length ? ['--allowedTools', role.allowedTools.join(',')] : []),
+    // Without ToolSearch (a built-in) every tool of the user's MCP servers is loaded up front: 214k tokens on the
+    // first turn with one real config, 7.8k with only LARP's server.
+    ...(role.strictMcp ? ['--strict-mcp-config'] : [])
   ]
 }
 

@@ -126,6 +126,8 @@ const send = (channel: string, ...args: unknown[]): void => {
  * background agents work on is no "your turn" yet (see ringFor).
  */
 function notify(prev: Session | undefined, s: Session): void {
+  // The manager's turns are its own business; what it finds reaches me through its proposals and notify.
+  if (s.manager) return
   const kind = ringFor(prev, s)
   if (!kind || !notifyPrefs()[kind]) return
   desktop(
@@ -314,6 +316,9 @@ ipcMain.handle('tool-drop', (_e, id: string, what: string, item: string) => {
   if (!['results', 'proposals'].includes(what)) throw new Error(`not a list: ${what}`)
   return api('DELETE', `${sid(id)}/${what}/${encodeURIComponent(item)}`)
 })
+// The manager (daemon/manager.mts): the app acts for the user.
+ipcMain.handle('manager-brief', () => api('POST', '/manager/brief'))
+ipcMain.handle('proposal-run', (_e, id: string) => api('POST', `/manager/proposals/${encodeURIComponent(id)}/run`))
 ipcMain.handle('say', (_e, id: string, text: string) => api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text }))
 ipcMain.handle('voice', (_e, id: string, action: string) => api('POST', `${sid(id)}/voice`, { action }))
 ipcMain.handle('voice-check', (_e, id: string) => api('GET', `${sid(id)}/voice`))

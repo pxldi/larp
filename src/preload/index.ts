@@ -90,6 +90,8 @@ const api: AgentApi = {
   onSessionTool: on<[SessionToolEventOf]>('session-tool'),
   toolResults: (id) => ipcRenderer.invoke('tool-results', id),
   toolDrop: (id, what, item) => ipcRenderer.invoke('tool-drop', id, what, item),
+  managerBrief: () => ipcRenderer.invoke('manager-brief'),
+  proposalRun: (id) => ipcRenderer.invoke('proposal-run', id),
   onRemoved: on<[string]>('removed'),
   onDaemon: on<[boolean]>('daemon'),
   onFocus: on<[string]>('focus'),
