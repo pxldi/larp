@@ -1,0 +1,33 @@
+
+      ▄▀▀▄        Antigravity CLI 1.5.29
+     ▀▀▀▀▀▀       demo@example.com
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     ~/projects/demo
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Use your read_file tool (no shell commands), one call per file, one after the other: read
+  /home/demo/projects/demo/.git then /home/demo/projects/demo/.git/HEAD then
+  /home/demo/projects/demo/notes.txt. Reply with the first word of each.
+
+○ Thought for 3.6s (Targeting directory paths sequentially rather than through shell execution. Requesting the firs...)
+● Explored 2 files (.git, HEAD) (ctrl+o to expand)
+⡿  Reading file...
+└ Tip: Use /diff to view uncommitted changes in your workspace.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+auto · Gemini 4 Neon (High) · high
+
+
+
+
+
+
+
+
+
+
+
+
+

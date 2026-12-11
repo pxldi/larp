@@ -1,0 +1,33 @@
+
+      ▄▀▀▄        Antigravity CLI 1.5.29
+     ▀▀▀▀▀▀       demo@example.com
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     ~/projects/demo
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> List the files here with ls, then read a.txt and b.txt one after the other, then run `sleep 4; wc -w a.txt b.txt` and
+  reply with the total word count.
+
+○ Thought for 3.3s (Initial inspection points toward executing a sequential workflow starting with a directory list...)
+● Ran (ls) 
+● Explored 2 files (a.txt, b.txt) 
+● Ran (sleep 4; wc -w a.txt b.txt) (ctrl+o to expand)
+⣷  Running command... 4s
+└ Tip: In /diff, press c to add inline comments and send them as feedback.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+auto · Gemini 4 Neon (High) · high
+
+
+
+
+
+
+
+
+
+
+
+
