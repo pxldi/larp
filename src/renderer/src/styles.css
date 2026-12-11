@@ -1630,6 +1630,11 @@ body.dragging-tab * {
   display: none;
 }
 
+/* Project marks (lib/projectcolors.mts) go grey: the name next to each one says which project it is. */
+:root[data-zen] .pc-mark {
+  background: var(--muted) !important;
+}
+
 /* Fewer marks: badges, counters, run times and recaps go; meta rows of the chat step back. */
 :root[data-zen] [data-zen-hide] {
   display: none !important;
@@ -1757,3 +1762,4 @@ body.dragging-tab * {
 .sm-grow {
   animation: sm-grow 0.2s cubic-bezier(0.215, 0.61, 0.355, 1);
 }
+

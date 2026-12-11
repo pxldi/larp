@@ -61,8 +61,10 @@ export class Projects {
     const name = typeof b.name === 'string' ? cleanName(b.name) : ''
     if (!name) throw new Error('name missing')
     if (b.color !== undefined && !isColor(b.color)) throw new Error('color: not one of the palette')
+    // An id comes with an undo of a delete: the project comes back as it was, for the overrides that name it.
+    if (b.id !== undefined && (typeof b.id !== 'string' || !/^p[0-9a-f]{10}$/.test(b.id) || this.find(b.id))) throw new Error('id: taken or not a project id')
     const p: Project = {
-      id: `p${randomUUID().replace(/-/g, '').slice(0, 10)}`,
+      id: typeof b.id === 'string' ? b.id : `p${randomUUID().replace(/-/g, '').slice(0, 10)}`,
       name,
       color: isColor(b.color) ? b.color : nextColor(this.list),
       folders: b.folders === undefined ? [] : this.folders(b.folders),

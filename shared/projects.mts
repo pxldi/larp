@@ -163,3 +163,25 @@ export function parseProjects(v: unknown): Project[] {
 
 /** A project name as kept: one line, trimmed, at most 60 characters. */
 export const cleanName = (n: string): string => n.replace(/\s+/g, ' ').trim().slice(0, 60)
+
+/**
+ * The project `ref` names: its id, or its name in any case. Throws when none matches, or when the name fits more
+ * than one (then only the id will do), so a tool or command never acts on a guess.
+ */
+export function findProject(list: readonly Project[], ref: string): Project {
+  const r = ref.trim()
+  const byId = list.find((p) => p.id === r)
+  if (byId) return byId
+  const named = list.filter((p) => p.name.toLowerCase() === r.toLowerCase())
+  if (named.length === 1) return named[0]
+  if (named.length > 1) throw new Error(`more than one project is named ${r} (${named.map((p) => p.id).join(', ')}): give the id`)
+  throw new Error(`no project named ${r}${list.length ? ` (projects: ${list.map((p) => p.name).join(', ')})` : ' (there are no projects)'}`)
+}
+
+/** Where a move puts a session: a project's id, null for none ("other", "none"), or AUTO ("auto") for its folders' one. */
+export function moveTarget(list: readonly Project[], ref: string): string | null {
+  const r = ref.trim().toLowerCase()
+  if (r === AUTO || r === 'automatic') return AUTO
+  if ((r === 'other' || r === 'none') && !list.some((p) => p.name.toLowerCase() === r)) return null
+  return findProject(list, ref).id
+}

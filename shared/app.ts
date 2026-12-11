@@ -1,12 +1,14 @@
 // Between the LARP app's main process and its window.
 import type { AccountUsage } from './accounts.mts'
 import type { Folder, NoFolder } from './setup.ts'
-import type { AccountChoice, AgentInfo, DaemonConfig, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, VoiceCheck } from './protocol.ts'
+import type { AccountChoice, AgentInfo, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
 import type { Project, ProjectColor, ProjectPatch } from './projects.mts'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 
 export type { AccountUsage } from './accounts.mts'
+
+export type ProjectChange = Extract<DaemonEvent, { type: 'project-change' }>
 
 export interface Boot {
   theme: ThemeMode
@@ -87,6 +89,9 @@ export interface AgentApi {
   setProject(id: string, project: string | null): Promise<Session | null>
   /** The whole list, whenever it changes. */
   onProjects(cb: (list: Project[]) => void): () => void
+  /** A session changed the projects or moved a session (LARP's MCP tools). */
+  onProjectChange(cb: (c: ProjectChange) => void): () => void
+  undoProjectChange(steps: UndoStep[]): Promise<void>
   /** Archive (stops it) or bring back. */
   /** `helpers`: the same for the session's helpers. Null: the daemon did not know it, and its stale entry went. */
   archive(id: string, on: boolean, helpers?: boolean): Promise<Session | null>

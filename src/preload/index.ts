@@ -13,6 +13,7 @@ import type { WebAppsApi } from '../../shared/webapps.mts'
 import type { VaultApi } from '../../shared/vault.mts'
 import type { Session, TranscriptItem } from '../../shared/protocol'
 import type { Project } from '../../shared/projects.mts'
+import type { ProjectChange } from '../../shared/app'
 
 const on =
   <A extends unknown[]>(channel: string) =>
@@ -42,6 +43,8 @@ const api: AgentApi = {
   removeProject: (id) => ipcRenderer.invoke('remove-project', id),
   setProject: (id, project) => ipcRenderer.invoke('set-project', id, project),
   onProjects: on<[Project[]]>('projects'),
+  onProjectChange: on<[ProjectChange]>('project-change'),
+  undoProjectChange: (steps) => ipcRenderer.invoke('undo-project-change', steps),
   archive: (id, on, helpers) => ipcRenderer.invoke('archive', id, on, !!helpers),
   archiveHelpers: (id) => ipcRenderer.invoke('archive-helpers', id),
   openGate: (id, gate, words) => ipcRenderer.invoke('open-gate', id, gate, words),

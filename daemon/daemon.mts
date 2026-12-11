@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { WebSocketServer, type WebSocket } from 'ws'
-import type { ClientFrame, DaemonConfig, DaemonEvent, StartRequest } from '../shared/protocol.ts'
+import type { ClientFrame, DaemonConfig, DaemonEvent, Session, StartRequest, UndoStep } from '../shared/protocol.ts'
 import { Sessions, STATE } from './sessions.mts'
 import { SOCKET } from './state.mts'
 import { DELEGATIONS, HELPER_MODES, isApproval, isDelegation, isHelperMode, isSharedGates, kindOf, parseApprovals, parseOrchestratorConfig, SHARED_GATES } from '../shared/orchestrator.mts'
@@ -185,6 +185,12 @@ export async function runDaemon(): Promise<void> {
   await sessions.load()
   const projects = new Projects(join(configDir(), 'projects.json'), (list) => emit({ type: 'projects', projects: list }))
   await projects.load()
+  /** The session a request comes from (the MCP server's x-larp-caller), for changes the apps attribute to it. */
+  const byCaller = (req: IncomingMessage): Session | undefined => {
+    const h = req.headers['x-larp-caller']
+    return typeof h === 'string' && h ? sessions.find(h) : undefined
+  }
+  const told = (by: Session, text: string, undo: UndoStep[]): void => emit({ type: 'project-change', by: by.id, byName: by.key ?? by.name, text, undo })
   const questMcp = new QuestMcp()
 
   const body = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
@@ -305,19 +311,47 @@ export async function runDaemon(): Promise<void> {
         }
       }
       if (parts[0] === 'projects') {
+        // A change a session made (MCP, x-larp-caller): the apps say which session made it, with an undo.
+        const by = byCaller(req)
         try {
           if (parts.length === 1 && req.method === 'GET') return send(res, 200, projects.all())
-          if (parts.length === 1 && req.method === 'POST') return send(res, 201, await projects.add(await body(req)))
-          if (parts[1] === 'order' && parts.length === 2 && req.method === 'POST') return send(res, 200, await projects.reorder((await body(req)).ids))
+          if (parts.length === 1 && req.method === 'POST') {
+            const p = await projects.add(await body(req))
+            if (by) told(by, `made the project ${p.name}`, [{ method: 'DELETE', path: `/projects/${p.id}` }])
+            return send(res, 201, p)
+          }
+          if (parts[1] === 'order' && parts.length === 2 && req.method === 'POST') {
+            const before = projects.all().map((p) => p.id)
+            const list = await projects.reorder((await body(req)).ids)
+            if (by && list.map((p) => p.id).join() !== before.join()) told(by, 'changed the order of the projects', [{ method: 'POST', path: '/projects/order', body: { ids: before } }])
+            return send(res, 200, list)
+          }
           const id = decodeURIComponent(parts[1] ?? '')
           if (parts.length === 2 && req.method === 'PATCH') {
-            if (!projects.find(id)) return send(res, 404, { error: 'no such project' })
-            return send(res, 200, await projects.update(id, await body(req)))
+            const was = projects.find(id)
+            if (!was) return send(res, 404, { error: 'no such project' })
+            const b = await body(req)
+            const p = await projects.update(id, b)
+            if (by) {
+              const back: Record<string, unknown> = {}
+              for (const k of ['name', 'color', 'folders', 'collapsed'] as const) if (k in b) back[k] = k === 'collapsed' ? !!was.collapsed : was[k]
+              const what = p.name !== was.name ? `renamed the project ${was.name} to ${p.name}` : `changed the project ${p.name}`
+              told(by, what, [{ method: 'PATCH', path: `/projects/${id}`, body: back }])
+            }
+            return send(res, 200, p)
           }
           if (parts.length === 2 && req.method === 'DELETE') {
-            if (!(await projects.remove(id))) return send(res, 404, { error: 'no such project' })
-            sessions.dropProject(id)
-            return send(res, 200, {})
+            const was = projects.find(id)
+            const order = projects.all().map((p) => p.id)
+            if (!was || !(await projects.remove(id))) return send(res, 404, { error: 'no such project' })
+            const moved = sessions.dropProject(id)
+            if (by)
+              told(by, `deleted the project ${was.name}`, [
+                { method: 'POST', path: '/projects', body: { id, name: was.name, color: was.color, folders: was.folders } },
+                { method: 'POST', path: '/projects/order', body: { ids: order } },
+                ...moved.map((s) => ({ method: 'PATCH' as const, path: `/sessions/${s}`, body: { project: id } }))
+              ])
+            return send(res, 200, { sessions: moved })
           }
         } catch (e) {
           return send(res, 400, { error: (e as Error).message })
@@ -353,7 +387,14 @@ export async function runDaemon(): Promise<void> {
           const p = b.project
           if (p !== AUTO && p !== null && !(typeof p === 'string' && projects.find(p)))
             return send(res, 400, { error: 'project: a project id, null for none, or "auto"' })
+          const was = s.project
           sessions.setProject(s, p === AUTO ? undefined : (p as string | null))
+          const by = byCaller(req)
+          if (by && was !== s.project) {
+            const where = p === AUTO ? 'back to its folders\' project' : p === null ? 'to Other' : `to ${projects.find(p as string)!.name}`
+            const who = by.id === s.id ? 'itself' : (s.key ?? s.name)
+            told(by, `moved ${who} ${where}`, [{ method: 'PATCH', path: `/sessions/${s.id}`, body: { project: was === undefined ? AUTO : was } }])
+          }
           if (!['name', 'key', 'archived'].some((k) => k in b)) return send(res, 200, s)
         }
         return send(

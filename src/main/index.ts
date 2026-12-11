@@ -24,6 +24,7 @@ import { ringFor } from '../../shared/held.mts'
 import { notifyPrefs, setNotifyPrefs } from './notify-prefs'
 import type { AccountChoice, AgentInfo, DaemonConfig, Session, StartRequest } from '../../shared/protocol'
 import type { Project } from '../../shared/projects.mts'
+import type { UndoStep } from '../../shared/protocol'
 import { type AccountUsage, DEFAULT_ACCOUNTS } from '../../shared/accounts.mts'
 import { api, ensureDaemon, followEvents, SOCKET, socket } from './daemon-client'
 import { listAgyCommands, listCommands } from './commands'
@@ -300,6 +301,16 @@ ipcMain.handle('add-project', (_e, p: Record<string, unknown>) => api<Project>('
 ipcMain.handle('update-project', (_e, id: string, patch: Record<string, unknown>) => api<Project>('PATCH', `/projects/${encodeURIComponent(id)}`, patch))
 ipcMain.handle('order-projects', (_e, ids: string[]) => api<Project[]>('POST', '/projects/order', { ids }))
 ipcMain.handle('remove-project', (_e, id: string) => api('DELETE', `/projects/${encodeURIComponent(id)}`))
+// The undo of a change a session made (project-change): only project calls and a session's project.
+ipcMain.handle('undo-project-change', async (_e, steps: UndoStep[]) => {
+  for (const st of steps) {
+    const ok =
+      (st.path.startsWith('/projects') && ['POST', 'PATCH', 'DELETE'].includes(st.method)) ||
+      (/^\/sessions\/[^/]+$/.test(st.path) && st.method === 'PATCH' && Object.keys(st.body ?? {}).join() === 'project')
+    if (!ok) throw new Error(`not an undo step: ${st.method} ${st.path}`)
+    await api(st.method, st.path, st.body)
+  }
+})
 ipcMain.handle('set-project', (_e, id: string, project: string | null) =>
   onSession(id, () => api<Session>('PATCH', `/sessions/${encodeURIComponent(id)}`, { project }), () => null)
 )
@@ -726,6 +737,7 @@ app.whenReady().then(async () => {
   followEvents(
     (e) => {
       if (e.type === 'projects') send('projects', e.projects)
+      else if (e.type === 'project-change') send('project-change', e)
       else if (e.type === 'session') {
         const was = known.get(e.session.id)
         // An update about a removed session (a daemon from before the fix sends one when its CLI exits late).

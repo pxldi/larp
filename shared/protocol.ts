@@ -365,6 +365,18 @@ export type DaemonEvent =
   | { type: 'removed'; id: string }
   /** The project list changed: all of it, in order. */
   | { type: 'projects'; projects: Project[] }
+  /**
+   * A session changed the projects or moved a session (MCP tools): the app says so, with `undo` to take it back
+   * (the daemon calls that put the state from before back; empty: no undo).
+   */
+  | { type: 'project-change'; by: string; byName: string; text: string; undo: UndoStep[] }
+
+/** One daemon call of an undo (project-change). */
+export interface UndoStep {
+  method: 'POST' | 'PATCH' | 'DELETE'
+  path: string
+  body?: Record<string, unknown>
+}
 
 /** What LARP sees itself in a helper's worktree and on GitHub (the crew view's "observed" column). */
 export interface HelperFacts {
