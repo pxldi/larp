@@ -777,7 +777,7 @@ const DONE_LINES: [string, string][] = [
   ['Projects', '12 repos in 1 folder'],
   ['Boards', 'Team board (QUEST)'],
   ['Sessions', 'QUEST tools on'],
-  ['Sidebar', 'Board, Forge']
+  ['Sidebar', 'Board, Office']
 ]
 
 export function DoneStep({ nav, finish }: { nav: Nav; finish: () => void }) {

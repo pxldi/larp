@@ -124,6 +124,11 @@
   --ring: color-mix(in srgb, var(--accent) 50%, transparent);
   --glow: color-mix(in srgb, var(--accent) 8%, transparent);
 }
+/* The office window's sky, from the scheme's blue. */
+html:root[data-scheme] .office {
+  --o-sky: var(--s-sky);
+  --o-sky-flat: var(--s-sky-flat);
+}
 @theme inline {
   --color-on-brand: var(--on-accent);
 }
@@ -1692,6 +1697,10 @@ body.dragging-tab * {
 }
 :root[data-zen] [class~='bg-[var(--ok)]'].text-white {
   color: var(--bg);
+}
+/* The office is a drawing of the sessions, not content: grey like the rest of the chrome. */
+:root[data-zen] .office {
+  filter: grayscale(1);
 }
 /* Tooltips sit in a portal outside the chrome's containers; their icons and marks go grey with it. */
 :root[data-zen] [data-slot='tooltip-content'] {
