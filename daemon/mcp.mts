@@ -20,7 +20,8 @@ import { checkTarget } from './panel.mts'
 import { APP_ID } from '../shared/brand.mts'
 import { appEnv } from '../shared/env.mts'
 import { socketPath } from '../shared/paths.mts'
-import { membership, type Project } from '../shared/projects.mts'
+import { AUTO, COLORS, findProject, membership, moveTarget, normFolder, type Project } from '../shared/projects.mts'
+import { statSync } from 'node:fs'
 
 const SOCKET = socketPath()
 const ME = appEnv('SESSION') ?? null
@@ -85,6 +86,90 @@ async function own(id: string): Promise<Session> {
 }
 
 type Tool = { name: string; description: string; inputSchema: { type: string; required?: string[]; properties: Record<string, unknown> } }
+
+const PROJECT_REF = { type: 'string', description: 'The project: its id or its name (any case).' }
+
+/** The project tools: how the user groups sessions in the LARP sidebar. They change projects.json and session overrides only, never files. */
+const PROJECT_TOOLS: Tool[] = [
+  {
+    name: 'projects',
+    description:
+      "List the projects that group sessions in the LARP sidebar: id, name, colour, folders, position, and how many sessions in each are working, waiting, need the user (attention) or are stopped. A session belongs to the project with the longest folder that holds its folder or repo, unless it was moved by hand; helpers go with their lead; the rest are in Other. Also says which project this session is in.",
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'project_create',
+    description: 'Make a project in the LARP sidebar. Its folders decide which sessions are in it. Only when the user asked for it.',
+    inputSchema: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string', description: 'Short name, at most 60 characters. Must not be taken.' },
+        folders: { type: 'array', items: { type: 'string' }, description: 'Absolute or ~/ paths of folders that exist.' },
+        color: { type: 'string', enum: [...COLORS], description: 'Default: the next colour not in use.' }
+      }
+    }
+  },
+  {
+    name: 'project_update',
+    description: 'Change a project: rename it, recolour it, add or remove folders, or move it to another position in the sidebar. Only when the user asked for it.',
+    inputSchema: {
+      type: 'object',
+      required: ['project'],
+      properties: {
+        project: PROJECT_REF,
+        name: { type: 'string' },
+        color: { type: 'string', enum: [...COLORS] },
+        add_folders: { type: 'array', items: { type: 'string' }, description: 'Absolute or ~/ paths of folders that exist.' },
+        remove_folders: { type: 'array', items: { type: 'string' } },
+        position: { type: 'number', description: 'Its place in the sidebar, from 1 (top).' }
+      }
+    }
+  },
+  {
+    name: 'project_delete',
+    description:
+      'Delete a project. Its sessions stay: each goes to the project its folders belong to, or to Other; ones moved into it by hand lose that. Refuses a name that more than one project has (give the id). Only when the user asked for it.',
+    inputSchema: { type: 'object', required: ['project'], properties: { project: PROJECT_REF } }
+  },
+  {
+    name: 'move_session',
+    description:
+      'Put a session in a project by hand, in the LARP sidebar: a project, "other" for none, or "auto" to go back to the project its folders give it. Default session: this one. Helpers go with their lead and cannot be moved on their own.',
+    inputSchema: {
+      type: 'object',
+      required: ['project'],
+      properties: {
+        project: { type: 'string', description: 'A project id or name, "other", or "auto".' },
+        session: { type: 'string', description: 'A session id or ticket key. Default: this session.' }
+      }
+    }
+  }
+]
+const PROJECT_TOOL_NAMES = PROJECT_TOOLS.map((t) => t.name)
+
+/** A folder for a project: absolute or ~/, and there. Nothing on disk changes. */
+function realFolder(f: unknown): string {
+  const n = typeof f === 'string' ? normFolder(f, homedir()) : null
+  if (!n) throw new Error(`${JSON.stringify(f)} is not an absolute or ~/ path`)
+  let dir = false
+  try {
+    dir = statSync(n).isDirectory()
+  } catch {
+    /* missing */
+  }
+  if (!dir) throw new Error(`${short(n)} is not a folder that exists`)
+  return n
+}
+const list = (a: Args, k: string): unknown[] => (Array.isArray(a[k]) ? (a[k] as unknown[]) : a[k] === undefined ? [] : [a[k]])
+const projectOut = (p: Project, counts?: Record<string, number>) => ({
+  id: p.id,
+  name: p.name,
+  color: p.color,
+  folders: p.folders.map(short),
+  position: p.order + 1,
+  ...(counts ? { sessions: counts } : {})
+})
 
 const TOOLS: Tool[] = [
   {
@@ -274,12 +359,13 @@ const START_ORCHESTRATED: Tool = {
   }
 }
 
-const PLAIN = ['sessions', 'start_helper', 'message_helper', 'read_session', 'read_report', 'wait_for_helpers', 'stop_helper', 'archive_self', 'rename_session', PANEL_TOOL]
+const PLAIN = ['sessions', 'start_helper', 'message_helper', 'read_session', 'read_report', 'wait_for_helpers', 'stop_helper', 'archive_self', 'rename_session', PANEL_TOOL, ...PROJECT_TOOL_NAMES]
 const TOOLS_FOR: Record<Kind, string[]> = {
   plain: PLAIN,
   orchestrator: [...PLAIN, 'crew', 'helper_status', 'mark_verified', 'archive_helper', 'answer_helper', 'open_gate'],
   // A helper may archive itself; its lead sees it as archived in the roster.
-  helper: ['sessions', 'read_session', 'ask_lead', 'archive_self', 'rename_session', PANEL_TOOL]
+  // A helper goes with its lead's project, so it only reads them.
+  helper: ['sessions', 'read_session', 'ask_lead', 'archive_self', 'rename_session', PANEL_TOOL, 'projects']
 }
 
 /** The tool names a session gets: an orchestrator with subagents only has no start_helper. */
@@ -296,7 +382,7 @@ async function mine(): Promise<{ kind: Kind; delegation?: Delegation }> {
 }
 
 export function toolsFor(kind: Kind, delegation?: Delegation): Tool[] {
-  return namesFor(kind, delegation).map((n) => (n === 'start_helper' && kind === 'orchestrator' ? START_ORCHESTRATED : [...TOOLS, ...REVIEW_TOOLS].find((t) => t.name === n)!))
+  return namesFor(kind, delegation).map((n) => (n === 'start_helper' && kind === 'orchestrator' ? START_ORCHESTRATED : [...TOOLS, ...PROJECT_TOOLS, ...REVIEW_TOOLS].find((t) => t.name === n)!))
 }
 
 /** The start of a transcript's last items, capped in total so one read cannot flood the lead. */
@@ -498,6 +584,99 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
         return findTask(id, items, all.filter((x) => x.parent === ME))
       }
       return { ...(await checkTarget(me, show, find)), shown: 'A card in your chat in LARP opens this in the side panel when the user clicks it.' }
+    }
+    case 'projects': {
+      const [all, projects] = await Promise.all([api<Session[]>('GET', '/sessions'), api<Project[]>('GET', '/projects')])
+      const of = membership(all, projects)
+      const live = all.filter((s) => !s.archived)
+      const counts = (id: string | null) => {
+        const c: Record<string, number> = { total: 0 }
+        for (const s of live)
+          if ((of.get(s.id) ?? null) === id) {
+            const st = brief(s).status
+            c.total++
+            c[st] = (c[st] ?? 0) + 1
+          }
+        return c
+      }
+      const me = ME ? all.find((s) => s.id === ME) : undefined
+      const mine = me ? (of.get(me.id) ?? null) : null
+      return {
+        projects: projects.map((p) => projectOut(p, counts(p.id))),
+        other: { sessions: counts(null) },
+        ...(me
+          ? {
+              thisSession: {
+                project: projects.find((p) => p.id === mine)?.name ?? null,
+                why: me.parent && all.some((s) => s.id === me.parent) ? 'goes with its lead' : me.project !== undefined ? 'moved by hand' : mine ? 'by its folder' : 'no project folder holds it'
+              }
+            }
+          : {})
+      }
+    }
+    case 'project_create': {
+      const projects = await api<Project[]>('GET', '/projects')
+      const name = str(a, 'name')
+      if (!name) throw new Error('name missing')
+      if (projects.some((p) => p.name.toLowerCase() === name.toLowerCase())) throw new Error(`a project named ${name} exists already`)
+      const color = str(a, 'color') || undefined
+      const p = await api<Project>('POST', '/projects', { name, folders: list(a, 'folders').map(realFolder), ...(color ? { color } : {}) })
+      return { created: projectOut(p), note: 'The user sees it in the LARP sidebar now, with an undo.' }
+    }
+    case 'project_update': {
+      const projects = await api<Project[]>('GET', '/projects')
+      const p = findProject(projects, str(a, 'project'))
+      const patch: Record<string, unknown> = {}
+      const name = str(a, 'name')
+      if (name && name !== p.name) {
+        if (projects.some((x) => x.id !== p.id && x.name.toLowerCase() === name.toLowerCase())) throw new Error(`a project named ${name} exists already`)
+        patch.name = name
+      }
+      if (str(a, 'color')) patch.color = str(a, 'color')
+      const add = list(a, 'add_folders').map(realFolder)
+      const drop = list(a, 'remove_folders').map((f) => (typeof f === 'string' ? normFolder(f, homedir()) : null))
+      const missing = drop.filter((f) => !f || !p.folders.includes(f))
+      if (missing.length) throw new Error(`not folders of ${p.name}: ${missing.map((f) => (f ? short(f) : 'not a path')).join(', ')}`)
+      if (add.length || drop.length) patch.folders = [...p.folders.filter((f) => !drop.includes(f)), ...add.filter((f) => !p.folders.includes(f))]
+      let out = p
+      if (Object.keys(patch).length) out = await api<Project>('PATCH', `/projects/${p.id}`, patch)
+      if (a.position !== undefined) {
+        const at = Math.round(Number(a.position))
+        if (!Number.isFinite(at) || at < 1 || at > projects.length) throw new Error(`position: from 1 to ${projects.length}`)
+        const ids = projects.map((x) => x.id).filter((x) => x !== p.id)
+        ids.splice(at - 1, 0, p.id)
+        const now = await api<Project[]>('POST', '/projects/order', { ids })
+        out = now.find((x) => x.id === p.id) ?? out
+      }
+      if (out === p) return { unchanged: projectOut(p), note: 'Nothing to change: give name, color, add_folders, remove_folders or position.' }
+      return { updated: projectOut(out) }
+    }
+    case 'project_delete': {
+      const p = findProject(await api<Project[]>('GET', '/projects'), str(a, 'project'))
+      const r = await api<{ sessions: string[] }>('DELETE', `/projects/${p.id}`)
+      return {
+        deleted: p.name,
+        sessions: 'Its sessions stay: each is now in the project its folders belong to, or in Other.',
+        ...(r.sessions?.length ? { movedByHand: `${r.sessions.length} session${r.sessions.length === 1 ? ' was' : 's were'} in it by hand and now go by their folders.` } : {}),
+        note: 'The user can undo this in LARP.'
+      }
+    }
+    case 'move_session': {
+      const ref = str(a, 'session') || ME
+      if (!ref) throw new Error('give session: this session is not one LARP started')
+      const [s, projects] = await Promise.all([api<Session>('GET', `/sessions/${encodeURIComponent(ref)}`), api<Project[]>('GET', '/projects')])
+      if (s.parent) {
+        const lead = await api<Session>('GET', `/sessions/${encodeURIComponent(s.parent)}`).catch(() => null)
+        if (lead) throw new Error(`${s.key ?? s.name} is a helper of ${lead.key ?? lead.name} and goes with its lead's project: move the lead instead`)
+      }
+      const to = moveTarget(projects, str(a, 'project'))
+      const moved = await api<Session>('PATCH', `/sessions/${encodeURIComponent(s.id)}`, { project: to })
+      const now = membership([moved], projects).get(moved.id) ?? null
+      return {
+        session: moved.id === ME ? 'this session' : (moved.key ?? moved.name),
+        project: projects.find((p) => p.id === now)?.name ?? 'Other',
+        how: to === AUTO ? 'by its folder' : 'by hand'
+      }
     }
     case 'stop_helper': {
       const s = await own(str(a, 'session'))
