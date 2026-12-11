@@ -19,8 +19,6 @@ export function labelOf(s: Session): string {
 
 /** The step Claude works on right now, from its task list ("2/5 · Running the tests"). */
 export function stepOf(s: Session): { text: string; progress: string } | null {
-  // The line the session set itself (set_progress) says more than the task list's count.
-  if (s.running && s.progress) return { text: s.progress.text, progress: s.progress.fraction != null ? `${Math.round(s.progress.fraction * 100)}%` : '' }
   const step = s.running ? taskStep(s.tasks) : null
   return step?.text ? { text: step.text, progress: `${step.done}/${step.total}` } : null
 }

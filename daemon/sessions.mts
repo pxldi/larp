@@ -690,7 +690,7 @@ export class Sessions {
   }
 
   /** Set what the session tools keep on a session (daemon/session-tools.mts), then save and send it. */
-  update(s: Session, patch: Partial<Pick<Session, 'progress' | 'wakes' | 'results' | 'proposals'>>): void {
+  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals'>>): void {
     Object.assign(s, patch)
     this.changed(s)
   }

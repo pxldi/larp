@@ -91,34 +91,27 @@ await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clien
 const call = async (name: string, args: Record<string, unknown>) => (await rpc('tools/call', { name, arguments: args })).result!
 const names = async () => (await rpc('tools/list')).result!.tools!.map((t) => t.name)
 
-test('mcp: the six tools are listed, short, and tell the model when to use them', async () => {
+test('mcp: the four tools are listed and short; set_progress and wake_me are gone', async () => {
   const listed = (await rpc('tools/list')).result!.tools!
   for (const n of SESSION_TOOL_NAMES) assert.ok(listed.some((t) => t.name === n), n)
-  assert.match(listed.find((t) => t.name === 'set_progress')!.description, /only when the phase of the work changes, never per step/)
-  assert.match(listed.find((t) => t.name === 'wake_me')!.description, /instead of polling/)
-  // What every session pays for them: kept small on purpose (see the PR for the measured tokens).
+  assert.ok(!listed.some((t) => t.name === 'set_progress' || t.name === 'wake_me'), 'removed on 2026-12-11')
+  // What every session pays for them: kept small on purpose (see #71 for the measured tokens).
   const size = JSON.stringify(SESSION_TOOLS).length
-  assert.ok(size < 4200, `the six definitions are ${size} characters`)
+  assert.ok(size < 2600, `the four definitions are ${size} characters`)
 })
 
 test('mcp: each tool acts on the calling session and reaches the app', async () => {
-  const p = await call('set_progress', { text: 'tests 3/5', fraction: 0.6 })
-  assert.ok(!p.isError, p.content[0].text)
-  assert.deepEqual((await get(s.id)).progress?.text, 'tests 3/5')
-
   const r = await call('attach_result', { title: 'Checkout page', path: 'shot.png' })
   assert.ok(!r.isError, r.content[0].text)
   assert.equal((await get(s.id)).results?.[0]?.media, 'image')
   assert.equal((await api<unknown[]>('GET', `/sessions/${s.id}/results`)).data.length, 1)
 
-  const w = await call('wake_me', { why: 'merge when green', when: 'ci', repo: 'acme/shop', pr: 67 })
-  assert.ok(!w.isError, w.content[0].text)
-  assert.equal((await get(s.id)).wakes?.[0]?.watch, 'CI for acme/shop#67')
-  const listed = JSON.parse((await call('wake_me', { action: 'list' })).content[0].text) as { id: string }[]
-  assert.equal(listed.length, 1)
-  // The user cancels it in the app (no caller): gone from the session.
-  await api('DELETE', `/sessions/${s.id}/wakes/${listed[0].id}`)
-  assert.deepEqual((await get(s.id)).wakes, [])
+  // The removed tools: the daemon no longer knows them.
+  for (const gone of ['set_progress', 'wake_me']) {
+    const r = await api<{ error: string }>('POST', `/sessions/${s.id}/tool/${gone}`, {}, s.id)
+    assert.equal(r.code, 404, gone)
+    assert.match(r.data.error, /no tool/)
+  }
 
   const pr = await call('propose_session', { title: 'Flaky cart test', brief: 'Make shop/cart.test.ts pass reliably.' })
   assert.ok(!pr.isError, pr.content[0].text)
@@ -155,15 +148,16 @@ test('a session uses the tools on itself only; the app dismisses', async () => {
 })
 
 test('a tool turned off in the settings is not listed and refused', async () => {
-  const c = await api<{ toolsOff: string[] }>('PATCH', '/config', { toolsOff: ['notify', 'wake_me'] })
-  assert.deepEqual(c.data.toolsOff, ['notify', 'wake_me'])
+  const c = await api<{ toolsOff: string[] }>('PATCH', '/config', { toolsOff: ['notify', 'open_view'] })
+  assert.deepEqual(c.data.toolsOff, ['notify', 'open_view'])
   const now = await names()
-  assert.ok(!now.includes('notify') && !now.includes('wake_me'))
-  assert.ok(now.includes('set_progress'))
+  assert.ok(!now.includes('notify') && !now.includes('open_view'))
+  assert.ok(now.includes('attach_result'))
   const x = await call('notify', { text: 'hi' })
   assert.ok(x.isError)
   assert.match(x.content[0].text, /turned off in LARP's settings/)
   assert.equal((await api('PATCH', '/config', { toolsOff: ['nope'] })).code, 400)
+  assert.equal((await api('PATCH', '/config', { toolsOff: ['wake_me'] })).code, 400, 'a removed tool is not a session tool')
   await api('PATCH', '/config', { toolsOff: [] })
   assert.ok((await names()).includes('notify'))
 })
