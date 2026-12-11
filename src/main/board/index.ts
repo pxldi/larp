@@ -13,7 +13,7 @@ import { isTicketKey, issueUrl, keyInHref } from '../../../shared/keys.mts'
 import type { CheckResult, HeldStart, Session, StartRequest } from '../../../shared/protocol'
 import { isHeld, ticketWords } from '../../../shared/clarify.mts'
 import { api, socket } from '../daemon-client'
-import { pickerStart, recentRepos } from '../repos.mts'
+import { otherFolders, pickerStart } from '../repos.mts'
 import { DEMO } from '../jira/demo'
 import { startExtensions, stopExtensions } from '../extensions'
 import { addJira, addQuest, jiraProbe, loadSetup, removeTracker, questLogin, sessionsOff, setSessions, type Setup } from './config'
@@ -434,7 +434,8 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
   })
   ipcMain.handle('board:claude-dirs', async (_e, _id: string, key: string, epic: string | null) => {
     const suggested = suggestDir(state.claudeDirs ?? {}, key, epic && isTicketKey(epic) ? epic : null, await repoForKey(key))
-    const recent = (await recentRepos()).filter((x) => x !== suggested)
+    // No linked worktrees: a dropped ticket starts in the first of these when none is suggested.
+    const recent = (await otherFolders([])).map((x) => x.dir).filter((x) => x !== suggested).slice(0, 14)
     return { suggested, recent, mode: 'larp' as const }
   })
   ipcMain.handle('board:claude-start', async (_e, id: string, key: string, epic: string | null, dir: string, account: string | null) => {
