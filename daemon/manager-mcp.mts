@@ -30,7 +30,7 @@ export const MANAGER_TOOLS: Tool[] = [
   {
     name: 'propose',
     description:
-      'Put a card in front of the user; nothing happens until they click it. start: a new session (title, brief = its complete first prompt, dir or project; ticket links a board ticket and its worktree). message: text typed into a session. archive: put away a finished session. open: a session worth a look. soul: an edit of the user’s soul file (old = its exact text to replace, empty to add; text; why). automode: switch a session to Claude Code’s auto permission mode. Never for answering a prompt.',
+      'Put a card in front of the user; nothing happens until they click it. start: a new session (title, brief = its complete first prompt, dir or project; ticket links a board ticket and its worktree). message: text typed into a session. archive: put away a finished session. open: a session worth a look. soul: an edit of the user’s soul file (old = its exact text to replace, empty to add; text; why). automode: switch a session to Claude Code’s auto permission mode. group: sort a project’s sessions into topic groups (project; groups = [{name, sessions: ids}], an existing group’s name fills it; why). Never for answering a prompt.',
     inputSchema: {
       type: 'object',
       required: ['action', 'title'],
@@ -44,14 +44,15 @@ export const MANAGER_TOOLS: Tool[] = [
         project: s('start: a project id or name (its first folder when no dir).'),
         ticket: s('start: a ticket key like ACME-12.'),
         old: s('soul: exact text it replaces.'),
-        why: s('soul: what showed the preference.')
+        why: s('soul: what showed the preference. group: what each group shares.'),
+        groups: { type: 'array', items: { type: 'object', properties: { name: s(), sessions: { type: 'array', items: s() } } }, description: 'group: the groups.' }
       }
     }
   },
   {
     name: 'act',
     description:
-      'Auto level only, within the switches the user turned on: answer (a waiting question: session, ask = its ask id, choice or text), nudge (short text to a quiet or stuck session), pause (a session on an account that runs out soon; resumed after the reset). Always why. Anything else is refused. Unsure: propose.',
+      'Auto level only, within the switches the user turned on: answer (a waiting question: session, ask = its ask id, choice or text), nudge (short text to a quiet or stuck session), pause (a session on an account that runs out soon; resumed after the reset), summary (text: 2-3 lines for a review-queue card; only the user accepts or rejects). Always why. Anything else is refused. Unsure: propose.',
     inputSchema: {
       type: 'object',
       required: ['action', 'session', 'why'],
@@ -60,7 +61,7 @@ export const MANAGER_TOOLS: Tool[] = [
         session: s('Id or key.'),
         ask: s('answer: the ask id from the update.'),
         choice: s('answer: the option, by label or number.'),
-        text: s('answer: typed answer; nudge: the message.'),
+        text: s('answer: typed answer; nudge: the message; summary: the card text.'),
         why: s('What makes it clear.')
       }
     }
@@ -121,7 +122,8 @@ export async function managerCall(api: Api, name: string, a: Record<string, unkn
     case 'act':
       return api('POST', '/manager/act', a)
     case 'propose': {
-      const p = await api<{ id: string; action: string }>('POST', '/manager/propose', a)
+      const p = await api<{ id: string; action: string; applied?: string }>('POST', '/manager/propose', a)
+      if (p.applied) return { applied: p.applied, note: 'Done at the Auto level; the user sees it with Undo.' }
       return { proposed: p.id, action: p.action, note: 'The user sees a card. Nothing happens until they click it.' }
     }
   }

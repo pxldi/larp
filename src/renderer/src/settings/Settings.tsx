@@ -2,7 +2,7 @@
 // sections are in look.tsx; the setup ones reuse the setup steps' bodies, without the blobs and the step
 // buttons. Everything saves as soon as it changes (accounts have a Save, as names are typed). A dialog keeps the sessions in view and closes with Escape, as the
 // palette and New session do.
-import { AppWindow, Bell, Bot, Compass, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, Workflow, X } from 'lucide-react'
+import { AppWindow, Bell, Bot, ClipboardCheck, Compass, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, Workflow, X } from 'lucide-react'
 import { type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AppInfo } from '../../../../shared/app'
 import type { DaemonConfig } from '../../../../shared/protocol'
@@ -22,9 +22,10 @@ import { AccountsList, AgentsBody, ProjectsBody, RESTART_DAEMON, SessionsBody, p
 import { openSetup } from '../setup/store'
 import { closeSettings, type SectionId, useSettingsOpen } from './store'
 import { Board, General, Notifications, Sessions, type SettingsProps, Sidebar } from './look'
-import { Group, Item, Switch } from './ui'
+import { Group, Item, PrefSeg, Switch } from './ui'
 import { SessionToolSettings } from './session-tools'
 import { ManagerSettings } from './manager'
+import { ReviewSettings } from './review'
 import { ModelChoiceSettings } from './model-choice'
 import { Shortcuts } from './keys'
 import { ForgeSettings } from './forge'
@@ -60,6 +61,13 @@ const SETUP: Section[] = [
     Icon: Compass,
     title: 'Manager',
     text: 'An optional session that watches the others and suggests what to do next. Off by default.'
+  },
+  {
+    id: 'review',
+    label: 'Review',
+    Icon: ClipboardCheck,
+    title: 'Review',
+    text: 'Finished work waits in To review on the Daily tab until you accept it, send it back or discard it. Works with the manager off.'
   },
   {
     id: 'accounts',
@@ -185,11 +193,26 @@ export function Settings(p: SettingsProps) {
             {section === 'keys' && <Shortcuts />}
             {section === 'agents' && <Agents />}
             {section === 'manager' && <ManagerSettings />}
+            {section === 'review' && <ReviewSettings />}
             {section === 'accounts' && <Accounts />}
             {section === 'projects' && (
               <>
                 <h3 className="mb-1.5 text-[11.5px] font-medium text-fg-3">In the sidebar</h3>
                 <ProjectList />
+                <Group title="Topic groups">
+                  <PrefSeg
+                    k="groups.doneKeep"
+                    label="Keep done sessions"
+                    text="An archived session in a topic group stays there, muted with a check mark, until then. After that it is in Archived."
+                    width={280}
+                    options={[
+                      { v: 'off', label: 'No' },
+                      { v: 'day', label: 'Today' },
+                      { v: 'nextday', label: 'Till tomorrow' },
+                      { v: 'week', label: 'A week' }
+                    ]}
+                  />
+                </Group>
                 <h3 className="mt-6 mb-1.5 text-[11.5px] font-medium text-fg-3">Where new sessions look for repos</h3>
                 <ProjectsBody all />
               </>
@@ -472,6 +495,7 @@ function BoardRow({ t }: { t: TrackerInfo }) {
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [switching, setSwitching] = useState(false)
   const jira = t.kind === 'jira'
   const where = jira ? 'Jira' : t.kind === 'quest' ? 'QUEST' : null
   return (
@@ -523,6 +547,32 @@ function BoardRow({ t }: { t: TrackerInfo }) {
           Its tab closes and LARP forgets its login. The board itself stays in {where}.
         </p>
       </Reveal>
+      <div data-board-sessions={t.id} className="mt-3 flex items-center gap-4 border-t border-line pt-3 pl-11">
+        <div className="min-w-0 flex-1">
+          <div className="text-[12.5px] font-medium text-fg">Sessions may use this board</div>
+          <div className="mt-0.5 text-[11.5px] leading-relaxed text-fg-3">
+            {t.sessions === false
+              ? 'Only you see it. Sessions LARP starts get no ticket tools for it.'
+              : 'Sessions LARP starts can read, create, change, comment on and attach files to its tickets through LARP, on any account. The login stays in LARP.'}
+          </div>
+        </div>
+        <Switch
+          label="Sessions may use this board"
+          on={t.sessions !== false}
+          disabled={switching}
+          onChange={async (on) => {
+            setSwitching(true)
+            setError(null)
+            try {
+              await window.board.setSessions(t.id, on)
+            } catch (e) {
+              setError(errText(e))
+            } finally {
+              setSwitching(false)
+            }
+          }}
+        />
+      </div>
       <Reveal show={!!error}>
         <div className="pt-2 pl-11">
           <ErrorText>{error}</ErrorText>

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { AccountUsage, AgentApi, ManagerActionEvent, SessionToolEventOf, WindowState } from '../../shared/app'
+import type { AccountUsage, AgentApi, ManagerActionEvent, SessionToolEventOf, TicketChange, WindowState } from '../../shared/app'
 import type { Activity, BoardApi, Snapshot, TrackerList } from '../../shared/board'
 import type { CursorMessage } from '../../shared/cursors.mts'
 import { EXT_NAME, type ExtApi } from '../../shared/extensions.mts'
@@ -13,6 +13,7 @@ import type { WebAppsApi } from '../../shared/webapps.mts'
 import type { Session, TranscriptItem } from '../../shared/protocol'
 import type { Project } from '../../shared/projects.mts'
 import type { ProjectChange } from '../../shared/app'
+import type { ReviewDecision, ReviewItem, ReviewQueueApi } from '../../shared/review-queue.mts'
 
 const on =
   <A extends unknown[]>(channel: string) =>
@@ -41,6 +42,7 @@ const api: AgentApi = {
   updateProject: (id, patch) => ipcRenderer.invoke('update-project', id, patch),
   orderProjects: (ids) => ipcRenderer.invoke('order-projects', ids),
   removeProject: (id) => ipcRenderer.invoke('remove-project', id),
+  groupCall: (method, path, body) => ipcRenderer.invoke('group-call', method, path, body),
   setProject: (id, project) => ipcRenderer.invoke('set-project', id, project),
   onProjects: on<[Project[]]>('projects'),
   onProjectChange: on<[ProjectChange]>('project-change'),
@@ -105,6 +107,7 @@ const api: AgentApi = {
   managerSoulSave: (text) => ipcRenderer.invoke('manager-soul-save', text),
   managerSoulOpen: () => ipcRenderer.invoke('manager-soul-open'),
   onManagerAction: on<[ManagerActionEvent]>('manager-action'),
+  onTicketChange: on<[TicketChange]>('ticket-change'),
   onRemoved: on<[string]>('removed'),
   onDaemon: on<[boolean]>('daemon'),
   onFocus: on<[string]>('focus'),
@@ -116,6 +119,20 @@ const api: AgentApi = {
 }
 
 contextBridge.exposeInMainWorld('larp', api)
+
+// The review queue and the end-of-day report (src/main/review-queue.mts).
+const reviewQueue: ReviewQueueApi = {
+  list: () => ipcRenderer.invoke('review-list'),
+  onChange: on<[{ items: ReviewItem[]; decisions: ReviewDecision[] }]>('review-queue'),
+  act: (session, action, text) => ipcRenderer.invoke('review-act', session, action, text ?? ''),
+  undo: (id) => ipcRenderer.invoke('review-undo', id),
+  settings: () => ipcRenderer.invoke('review-settings'),
+  saveSettings: (patch) => ipcRenderer.invoke('review-settings-save', patch),
+  evening: (refresh) => ipcRenderer.invoke('review-evening', refresh === true),
+  eveningSummary: () => ipcRenderer.invoke('review-evening-summary'),
+  eveningRead: () => ipcRenderer.invoke('review-evening-read')
+}
+contextBridge.exposeInMainWorld('reviewQueue', reviewQueue)
 
 // The board, for every tracker (channels `board:*` in main), and the Jira-only parts (`jira:*`).
 const board: BoardApi = {
@@ -158,6 +175,7 @@ const board: BoardApi = {
   jiraProbe: (site, email, token) => ipcRenderer.invoke('board:jira-probe', site, email, token),
   jiraAdd: (req) => ipcRenderer.invoke('board:jira-add', req),
   remove: (tracker) => ipcRenderer.invoke('board:remove', tracker),
+  setSessions: (tracker, on) => ipcRenderer.invoke('board:sessions', tracker, on),
   // Fire and forget: a pointer goes out about 20 times a second and needs no answer.
   cursorShow: (tracker, on) => ipcRenderer.send('board:cursor-show', tracker, on),
   cursorSend: (tracker, frame) => ipcRenderer.send('board:cursor-send', tracker, frame),

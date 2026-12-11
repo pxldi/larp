@@ -1,5 +1,6 @@
-import { Columns2, Compass, Inbox, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, PanelRight, Play, Plus, Power, Rows2, Settings, Smartphone, SquareArrowOutDownLeft, SquareArrowOutUpRight, SquareTerminal, Sun, Sunrise, Trash2, X } from 'lucide-react'
-import { DAILY } from '@/lib/layout'
+import { ClipboardCheck, Columns2, Compass, Inbox, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, PanelRight, Play, Plus, Power, Rows2, Settings, Smartphone, SquareArrowOutDownLeft, SquareArrowOutUpRight, SquareTerminal, Sun, Sunrise, Trash2, X } from 'lucide-react'
+import { DAILY, EVENING } from '@/lib/layout'
+import { useReviewCount, wantReviewFocus } from '@/lib/reviewqueue'
 import { KEYS, keyText } from '@/lib/shortcuts'
 import { useEffect, useState } from 'react'
 import { agentOf, AGENT_SHORT } from '../../../../shared/agent-kind.mts'
@@ -81,6 +82,7 @@ export function Palette(p: PaletteProps) {
   const apps = useWebApps()
   const sideTabs = useSideTabs()
   const zen = usePref('zen')
+  const review = useReviewCount()
   // The demo never writes trackers.json.
   const demo = all.trackers.some((t) => t.kind === 'demo')
   const run = (f: () => void) => () => {
@@ -200,6 +202,12 @@ export function Palette(p: PaletteProps) {
           )}
           <CommandItem value="daily overview yesterday today plan priorities morning" onSelect={run(() => p.onShow(DAILY))}>
             <Sunrise /> Daily
+          </CommandItem>
+          <CommandItem value="review queue to review accept abnahme done work" onSelect={run(() => (p.onShow(DAILY), wantReviewFocus()))}>
+            <ClipboardCheck /> Review{review ? ` (${review})` : ''}
+          </CommandItem>
+          <CommandItem value="end of day report evening feierabend summary cost done today" onSelect={run(() => p.onShow(EVENING))}>
+            <Moon /> End of day
           </CommandItem>
           <CommandItem onSelect={run(p.onNew)}>
             <Plus /> New session <CommandShortcut>{keyText(KEYS.newSession)}</CommandShortcut>

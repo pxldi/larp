@@ -24,8 +24,12 @@ import { appEnv } from '../shared/env.mts'
 import { socketPath } from '../shared/paths.mts'
 import { isSessionTool, SESSION_TOOL_NAMES, SESSION_TOOLS, sessionToolCall, sessionToolsOff } from './mcp-session-tools.mts'
 import { AUTO, COLORS, findProject, membership, moveTarget, normFolder, type Project } from '../shared/projects.mts'
+import { findGroup, groupMembership, ungroupedLeads } from '../shared/groups.mts'
 import { statSync } from 'node:fs'
 import { MANAGER_NAMES, MANAGER_TOOL_NAMES, MANAGER_TOOLS, managerCall, questReadOnly } from './manager-mcp.mts'
+import { ticketCall, ticketTools } from './mcp-ticket-tools.mts'
+import { isTicketTool, isTicketWrite } from '../shared/tickets.mts'
+import type { TicketBoard } from '../shared/trackers-config.mts'
 import { pickLine } from '../shared/model-choice.mts'
 
 const SOCKET = socketPath()
@@ -152,6 +156,23 @@ const PROJECT_TOOLS: Tool[] = [
     }
   }
 ]
+// One tool for topic groups, so they cost a single entry in every plain session's tool list.
+PROJECT_TOOLS.push({
+  name: 'group',
+  description:
+    'Topic groups inside a project in the LARP sidebar; they sort its sessions by topic. create (name; sessions optional), rename (group, name), delete (group; its sessions stay in the project), move (sessions into group; group "none" takes them out). Project: default this session\'s. Helpers go with their lead. Only when the user asked for it; the user can undo it in LARP.',
+  inputSchema: {
+    type: 'object',
+    required: ['action'],
+    properties: {
+      action: { type: 'string', enum: ['create', 'rename', 'delete', 'move'] },
+      project: PROJECT_REF,
+      group: { type: 'string', description: 'A group id or name.' },
+      name: { type: 'string', description: 'create, rename: the name.' },
+      sessions: { type: 'array', items: { type: 'string' }, description: 'Session ids or ticket keys. move: default this session.' }
+    }
+  }
+})
 const PROJECT_TOOL_NAMES = PROJECT_TOOLS.map((t) => t.name)
 
 /** A folder for a project: absolute or ~/, and there. Nothing on disk changes. */
@@ -168,14 +189,16 @@ function realFolder(f: unknown): string {
   return n
 }
 const list = (a: Args, k: string): unknown[] => (Array.isArray(a[k]) ? (a[k] as unknown[]) : a[k] === undefined ? [] : [a[k]])
-const projectOut = (p: Project, counts?: Record<string, number>) => ({
+const projectOut = (p: Project, counts?: Record<string, number>, groups?: unknown) => ({
   id: p.id,
   name: p.name,
   color: p.color,
   folders: p.folders.map(short),
   position: p.order + 1,
-  ...(counts ? { sessions: counts } : {})
+  ...(counts ? { sessions: counts } : {}),
+  ...(groups ? { groups } : {})
 })
+const named = (s: Session): string => (s.key && s.key !== s.name ? `${s.key} ${s.name}` : s.name)
 
 const TOOLS: Tool[] = [
   {
@@ -462,6 +485,11 @@ function startedNotes(s: Session): { note?: string } {
 async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unknown> {
   // The kind is checked on every call: tools/list may be older than a change.
   const { kind, manager } = await mine()
+  // The ticket tools: any session, the manager only reads. The daemon checks both again and the app runs them.
+  if (isTicketTool(name)) {
+    if (manager && isTicketWrite(name)) throw new Error(`${name} is not available to the manager: it only reads the board`)
+    return ticketCall(api, name, a)
+  }
   if (manager) {
     if (!MANAGER_NAMES.includes(name)) throw new Error(`${name} is not available to the manager`)
     if (MANAGER_TOOL_NAMES.includes(name)) return managerCall(api, name, a)
@@ -661,13 +689,25 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
       }
       const me = ME ? all.find((s) => s.id === ME) : undefined
       const mine = me ? (of.get(me.id) ?? null) : null
+      // Groups with their sessions (not archived), and the sessions in none, once a project has groups.
+      const inGroup = groupMembership(all, projects, of)
+      const groupsOut = (p: Project) => {
+        if (!p.groups?.length) return undefined
+        const leads = live.filter((s) => !(s.parent && all.some((x) => x.id === s.parent)))
+        const of1 = (gid: string) => leads.filter((s) => inGroup.get(s.id) === gid).map((s) => ({ id: s.id, name: named(s) }))
+        return {
+          list: p.groups.map((g) => ({ id: g.id, name: g.name, sessions: of1(g.id) })),
+          ungrouped: ungroupedLeads(all, p.id, of, inGroup).map((s) => ({ id: s.id, name: named(s) }))
+        }
+      }
       return {
-        projects: projects.map((p) => projectOut(p, counts(p.id))),
+        projects: projects.map((p) => projectOut(p, counts(p.id), groupsOut(p))),
         other: { sessions: counts(null) },
         ...(me
           ? {
               thisSession: {
                 project: projects.find((p) => p.id === mine)?.name ?? null,
+                ...(inGroup.has(me.id) ? { group: projects.find((p) => p.id === mine)?.groups?.find((g) => g.id === inGroup.get(me.id))?.name ?? null } : {}),
                 why: me.parent && all.some((s) => s.id === me.parent) ? 'goes with its lead' : me.project !== undefined ? 'moved by hand' : mine ? 'by its folder' : 'no project folder holds it'
               }
             }
@@ -738,6 +778,49 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
         how: to === AUTO ? 'by its folder' : 'by hand'
       }
     }
+    case 'group': {
+      const [all, projects] = await Promise.all([api<Session[]>('GET', '/sessions'), api<Project[]>('GET', '/projects')])
+      const of = membership(all, projects)
+      let p: Project
+      if (str(a, 'project')) p = findProject(projects, str(a, 'project'))
+      else {
+        const mine = ME ? (of.get(ME) ?? null) : null
+        const found = projects.find((x) => x.id === mine)
+        if (!found) throw new Error('give project: this session is in no project')
+        p = found
+      }
+      const action = str(a, 'action')
+      const refs = list(a, 'sessions').map(String)
+      const path = `/projects/${encodeURIComponent(p.id)}`
+      if (action === 'create') {
+        const name = str(a, 'name')
+        if (!name) throw new Error('name missing')
+        const g = await api<{ id: string; name: string }>('POST', `${path}/groups`, { name, ...(refs.length ? { sessions: refs } : {}) })
+        return { created: g.name, id: g.id, project: p.name, ...(refs.length ? { sessions: refs.length } : {}), note: 'The user sees it in the LARP sidebar now, with an undo.' }
+      }
+      if (action === 'move') {
+        const ref = str(a, 'group')
+        if (!ref) throw new Error('give group: a group, or "none" to take the sessions out of their group')
+        const none = ['none', 'no group', 'ungrouped'].includes(ref.toLowerCase()) && !(p.groups ?? []).some((g) => g.name.toLowerCase() === ref.toLowerCase())
+        const g = none ? null : findGroup(p.groups ?? [], ref)
+        const ids = refs.length ? refs : ME ? [ME] : []
+        if (!ids.length) throw new Error('give sessions: this session is not one LARP started')
+        await api('POST', `${path}/move`, { sessions: ids, group: g?.id ?? null })
+        return { moved: ids.length, project: p.name, group: g?.name ?? null }
+      }
+      const g = findGroup(p.groups ?? [], str(a, 'group'))
+      if (action === 'rename') {
+        const name = str(a, 'name')
+        if (!name) throw new Error('name missing')
+        const out = await api<{ name: string }>('PATCH', `${path}/groups/${g.id}`, { name })
+        return { renamed: g.name, to: out.name, project: p.name }
+      }
+      if (action === 'delete') {
+        await api('DELETE', `${path}/groups/${g.id}`)
+        return { deleted: g.name, project: p.name, sessions: 'Its sessions stay in the project, in no group. The user can undo this in LARP.' }
+      }
+      throw new Error('action: create, rename, delete or move')
+    }
     case 'stop_helper': {
       const s = await own(str(a, 'session'))
       await api('POST', `/sessions/${encodeURIComponent(s.id)}/kill`)
@@ -795,13 +878,15 @@ export function runMcp(): void {
       if (m.method === 'tools/list') {
         // QUEST's tools when the user connected it for sessions (Setup in the app).
         const extra = await api<{ tools: { name: string }[] }>('GET', '/quest-mcp/tools').then((r) => r.tools, () => [])
-        const [m, off, accounts] = await Promise.all([
+        const [m, off, accounts, boards] = await Promise.all([
           mine(),
           sessionToolsOff(api),
-          api<{ accounts?: { id: string }[] }>('GET', '/config').then((c) => (c.accounts ?? []).map((x) => x.id), () => [] as string[])
+          api<{ accounts?: { id: string }[] }>('GET', '/config').then((c) => (c.accounts ?? []).map((x) => x.id), () => [] as string[]),
+          // The boards open to sessions in trackers.json; none: no ticket tools at all.
+          api<{ boards: TicketBoard[] }>('GET', '/tickets/boards').then((r) => r.boards ?? [], () => [] as TicketBoard[])
         ])
-        if (m.manager) return reply({ tools: [...managerTools(off), ...extra.filter(questReadOnly)] })
-        return reply({ tools: [...toolsFor(m.kind, off, accounts), ...extra] })
+        if (m.manager) return reply({ tools: [...managerTools(off), ...ticketTools(boards, true), ...extra.filter(questReadOnly)] })
+        return reply({ tools: [...toolsFor(m.kind, off, accounts), ...ticketTools(boards), ...extra] })
       }
       if (m.method === 'tools/call') {
         const name = String(m.params?.name ?? '')

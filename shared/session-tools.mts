@@ -60,6 +60,8 @@ export interface Proposal {
   why?: string | null
   /** start: a board start the manager held because the ticket leaves these open; New session opens with them. */
   questions?: import('./clarify.mts').Question[]
+  /** group: the groups of `project` it makes or fills, each with the lead sessions that go in it (ids). */
+  groups?: import('./groups.mts').GroupPlan[] | null
 }
 
 /** A view opened next to the session: what the app's side panel does with it. */

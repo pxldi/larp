@@ -19,16 +19,18 @@ import { QuestMcp } from './quest-mcp.mts'
 import { APP_ID } from '../shared/brand.mts'
 import { SessionTools } from './session-tools.mts'
 import { isSessionTool } from '../shared/session-tools.mts'
-import { AUTO, findProject } from '../shared/projects.mts'
-import { Projects } from './projects.mts'
+import { AUTO, findProject, membership, type TopicGroup } from '../shared/projects.mts'
+import { groupHooks, Projects } from './projects.mts'
 import { Manager } from './manager.mts'
 import { UsageBoard } from './usage.mts'
 import { parseManagerConfig, patchManagerConfig } from '../shared/manager.mts'
+import { checkFiles, TicketRelay } from './tickets.mts'
+import { isTicketTool, isTicketWrite } from '../shared/tickets.mts'
+import { ReviewQueue, reviewSettingsOf } from './review-queue.mts'
 import { type Available, parseModelChoice, patchModelChoice } from '../shared/model-choice.mts'
 import { ModelChoice } from './model-choice.mts'
 import { sessionConfigDir, startDir } from './sessions.mts'
 import { signedInDir } from './auto-title.mts'
-import { membership } from '../shared/projects.mts'
 import { existsSync } from 'node:fs'
 import { agyPath } from './agy-cli.mts'
 
@@ -78,6 +80,8 @@ interface Config {
   toolsOff?: string[]
   /** The manager session (shared/manager.mts ManagerConfig); off by default. */
   manager?: unknown
+  /** The review queue's settings (shared/review-queue.mts ReviewSettings). */
+  review?: unknown
   /** Auto model choice (shared/model-choice.mts ModelChoiceConfig): tier table, Auto for helpers, escalation cards. */
   modelChoice?: unknown
 }
@@ -176,11 +180,14 @@ export async function runDaemon(): Promise<void> {
   const events = new Set<WebSocket>()
   // The manager hears every event the apps hear (daemon/manager.mts); it is made right after the sessions.
   let manager: Manager | null = null
+  // The review queue hears them too, with the manager on or off (daemon/review-queue.mts).
+  let review: ReviewQueue | null = null
   let models: ModelChoice | null = null
   const emit = (e: DaemonEvent): void => {
     const msg = JSON.stringify(e)
     for (const ws of events) ws.send(msg)
     manager?.observe(e)
+    review?.observe(e)
     models?.observe(e)
   }
   const sessions = new Sessions(
@@ -208,6 +215,7 @@ export async function runDaemon(): Promise<void> {
       managerRole: (s) => manager!.role(s),
       onItems: (s, items) => {
         manager?.items(s, items)
+        review?.itemsOf(s, items)
         models?.items(s, items)
       },
       models: {
@@ -234,8 +242,26 @@ export async function runDaemon(): Promise<void> {
     },
     projects: () => projects.all(),
     told: (action, byName) => emit({ type: 'manager-action', action, byName }),
+    carried: (day) => review!.priorities(day),
+    reviewNote: (s, text) => void review!.note(s, text),
+    groups: groupHooks(projects, (by, text, undo) => told(by, text, undo)),
     undoModel: (s) => models!.undo(s),
     check: async (req) => (parseModelChoice((await config()).modelChoice).ask.board && req.prompt?.trim() ? models!.check({ ...req, dir: startDir(req.dir) }) : null)
+  })
+  review = new ReviewQueue(sessions, emit, {
+    settings: async () => reviewSettingsOf(await config()),
+    saveSettings: async (r) => {
+      const c = await config()
+      c.review = r
+      await mkdir(dirname(CONFIG), { recursive: true })
+      await writeFile(CONFIG, JSON.stringify(c, null, 2))
+    },
+    manager: { on: () => manager!.config().on, hear: (e) => manager!.hear(e), ask: (t, done) => manager!.ask(t, done), soul: () => manager!.soulOn },
+    costsToday: async () => {
+      const c = await manager!.costs(1)
+      const t = c.total[c.days[0]]
+      return t ? { usd: t.usd, tokens: t.tokens } : { usd: 0, tokens: 0 }
+    }
   })
   // What the machine has for the tier table: agy's models come from `agy models` (slow the first time), so a pick
   // waits at most two seconds for them and otherwise only knows whether agy is there.
@@ -264,6 +290,7 @@ export async function runDaemon(): Promise<void> {
     undoAction: (id) => manager!.undo(id)
   })
   await sessions.load()
+  await review.load()
   await manager.load()
   await models.load()
   const usage = new UsageBoard({ sessions: () => sessions.list(), manager: { on: () => manager!.config().on, tell: (t) => manager!.tell(t), limits: (a) => manager!.limits(a) } })
@@ -273,6 +300,88 @@ export async function runDaemon(): Promise<void> {
     return typeof h === 'string' && h ? sessions.find(h) : undefined
   }
   const told = (by: Session, text: string, undo: UndoStep[]): void => emit({ type: 'project-change', by: by.id, byName: by.key ?? by.name, text, undo })
+  /** The undo of a change to groups: each project's groups as they were. */
+  const groupsBack = (ids: string[], before: Map<string, TopicGroup[]>): UndoStep[] =>
+    ids.map((pid) => ({ method: 'PUT' as const, path: `/projects/${pid}/groups`, body: { groups: before.get(pid) ?? [] } }))
+  const groupsNow = (): Map<string, TopicGroup[]> => new Map(projects.all().map((p) => [p.id, structuredClone(p.groups ?? [])]))
+  /** Leads of the list by id or key; a helper goes with its lead and is refused. */
+  const leadsOf = (refs: unknown): Session[] => {
+    if (!Array.isArray(refs) || !refs.length) throw new Error('sessions: a list of session ids or keys')
+    return refs.map((r) => {
+      const s = typeof r === 'string' ? sessions.find(r) : undefined
+      if (!s) throw new Error(`no session ${JSON.stringify(r)}`)
+      if (s.manager) throw new Error('the manager is in no project')
+      const lead = s.parent ? sessions.find(s.parent) : undefined
+      if (lead) throw new Error(`${s.key ?? s.name} is a helper of ${lead.key ?? lead.name} and goes with its lead's group`)
+      return s
+    })
+  }
+  /**
+   * /projects/:id/groups[/:gid] and /projects/:id/move: topic groups (shared/groups.mts). A session that is not in
+   * the project yet is put in it by hand first. A change a session made goes to the apps with its undo.
+   */
+  const groupRoute = async (id: string, rest: string[], method: string, b: Record<string, unknown>, by: Session | undefined): Promise<{ code: number; data: unknown }> => {
+    const p = projects.find(id)
+    if (!p) return { code: 404, data: { error: 'no such project' } }
+    const before = groupsNow()
+    const gid = rest[1] ? decodeURIComponent(rest[1]) : null
+    const named = (g: string): string => p.groups?.find((x) => x.id === g)?.name ?? g
+    if (rest[0] === 'groups' && !gid && method === 'PUT') {
+      const now = await projects.setGroups(id, b.groups)
+      if (by) told(by, `changed the groups of ${p.name}`, groupsBack([id], before))
+      return { code: 200, data: now }
+    }
+    if (rest[0] === 'groups' && !gid && method === 'POST') {
+      const ids = b.sessions === undefined ? [] : leadsOf(b.sessions)
+      const of = membership(sessions.list(), projects.all())
+      const moved = ids.filter((s) => (of.get(s.id) ?? null) !== id)
+      const was = new Map(moved.map((s) => [s.id, s.project]))
+      for (const s of moved) sessions.setProject(s, id)
+      const g = await projects.addGroup(id, { name: b.name, sessions: ids.map((s) => s.id) })
+      if (by)
+        told(by, `made the group ${g.name} in ${p.name}${ids.length ? ` with ${ids.length} session${ids.length === 1 ? '' : 's'}` : ''}`, [
+          ...groupsBack([...new Set([id, ...before.keys()])].filter((x) => JSON.stringify(before.get(x)) !== JSON.stringify(projects.find(x)?.groups ?? [])), before),
+          ...moved.map((s) => ({ method: 'PATCH' as const, path: `/sessions/${s.id}`, body: { project: was.get(s.id) === undefined ? AUTO : was.get(s.id) } }))
+        ])
+      return { code: 201, data: g }
+    }
+    if (rest[0] === 'groups' && gid && method === 'PATCH') {
+      const was = named(gid)
+      const g = await projects.updateGroup(id, gid, b)
+      if (by && 'name' in b && g.name !== was) told(by, `renamed the group ${was} in ${p.name} to ${g.name}`, groupsBack([id], before))
+      return { code: 200, data: g }
+    }
+    if (rest[0] === 'groups' && gid && method === 'DELETE') {
+      const was = named(gid)
+      if (!(await projects.removeGroup(id, gid))) return { code: 404, data: { error: 'no such group' } }
+      if (by) told(by, `deleted the group ${was} in ${p.name}`, groupsBack([id], before))
+      return { code: 200, data: {} }
+    }
+    if (rest[0] === 'move' && rest.length === 1 && method === 'POST') {
+      const g = typeof b.group === 'string' && b.group ? b.group : null
+      if (g && !p.groups?.some((x) => x.id === g)) return { code: 400, data: { error: 'no such group' } }
+      const list = leadsOf(b.sessions)
+      const of = membership(sessions.list(), projects.all())
+      const was = new Map(list.map((s) => [s.id, s.project]))
+      // Into a group of another project: the session goes into that project by hand.
+      const moved = g ? list.filter((s) => (of.get(s.id) ?? null) !== id) : []
+      for (const s of moved) sessions.setProject(s, id)
+      const changed = await projects.moveSessions(
+        list.map((s) => s.id),
+        id,
+        g
+      )
+      if (by && (changed.length || moved.length)) {
+        const who = list.length === 1 ? (list[0].id === by.id ? 'itself' : (list[0].key ?? list[0].name)) : `${list.length} sessions`
+        told(by, g ? `moved ${who} to the group ${named(g)} in ${p.name}` : `took ${who} out of ${list.length === 1 ? 'its group' : 'their groups'}`, [
+          ...groupsBack(changed, before),
+          ...moved.map((s) => ({ method: 'PATCH' as const, path: `/sessions/${s.id}`, body: { project: was.get(s.id) === undefined ? AUTO : was.get(s.id) } }))
+        ])
+      }
+      return { code: 200, data: { projects: changed, movedToProject: moved.map((s) => s.id) } }
+    }
+    return { code: 404, data: { error: 'not found' } }
+  }
   const tools = new SessionTools(sessions, emit, {
     listeners: () => events.size,
     off: async () => toolsOffOf(await config()),
@@ -280,6 +389,7 @@ export async function runDaemon(): Promise<void> {
   })
   await tools.load()
   const questMcp = new QuestMcp()
+  const tickets = new TicketRelay(join(configDir(), 'trackers.json'))
 
   const body = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
     let raw = ''
@@ -428,6 +538,28 @@ export async function runDaemon(): Promise<void> {
           return send(res, 200, { connection: null })
         }
       }
+      if (parts[0] === 'tickets') {
+        if (parts[1] === 'boards' && req.method === 'GET') return send(res, 200, { boards: await tickets.boards(), app: tickets.connected })
+        if (parts[1] === 'call' && req.method === 'POST') {
+          // Only sessions LARP started: the app runs the call with the user's board login and names the session.
+          const by = byCaller(req)
+          if (!by) return send(res, 403, { error: 'ticket tools are for sessions LARP started' })
+          const b = await body(req)
+          if (!isTicketTool(b.tool)) return send(res, 400, { error: 'tool: a ticket tool' })
+          if (by.manager && isTicketWrite(b.tool)) return send(res, 403, { error: 'the manager only reads the board' })
+          const args = b.args && typeof b.args === 'object' && !Array.isArray(b.args) ? (b.args as Record<string, unknown>) : {}
+          try {
+            if (b.tool === 'ticket_attach') args.files = await checkFiles(args.paths, by.worktree?.path ?? by.dir)
+            // Uploads of up to ten 25 MB files take longer than a read.
+            const r = await tickets.call({ id: by.id, name: by.key ?? by.name }, b.tool, args, b.tool === 'ticket_attach' ? 300_000 : undefined)
+            if (r.wrote) emit({ type: 'ticket-change', by: by.id, byName: by.key ?? by.name, ...r.wrote })
+            return send(res, 200, r.result)
+          } catch (e) {
+            return send(res, 400, { error: (e as Error).message })
+          }
+        }
+        return send(res, 404, { error: 'not found' })
+      }
       if (parts[0] === 'projects') {
         // A change a session made (MCP, x-larp-caller): the apps say which session made it, with an undo.
         const by = byCaller(req)
@@ -445,6 +577,10 @@ export async function runDaemon(): Promise<void> {
             return send(res, 200, list)
           }
           const id = decodeURIComponent(parts[1] ?? '')
+          if (parts[2] === 'groups' || parts[2] === 'move') {
+            const r = await groupRoute(id, parts.slice(2), req.method ?? '', await body(req), by)
+            return send(res, r.code, r.data)
+          }
           if (parts.length === 2 && req.method === 'PATCH') {
             const was = projects.find(id)
             if (!was) return send(res, 404, { error: 'no such project' })
@@ -465,7 +601,7 @@ export async function runDaemon(): Promise<void> {
             const moved = sessions.dropProject(id)
             if (by)
               told(by, `deleted the project ${was.name}`, [
-                { method: 'POST', path: '/projects', body: { id, name: was.name, color: was.color, folders: was.folders } },
+                { method: 'POST', path: '/projects', body: { id, name: was.name, color: was.color, folders: was.folders, ...(was.groups ? { groups: was.groups } : {}) } },
                 { method: 'POST', path: '/projects/order', body: { ids: order } },
                 ...moved.map((s) => ({ method: 'PATCH' as const, path: `/sessions/${s}`, body: { project: id } }))
               ])
@@ -475,6 +611,14 @@ export async function runDaemon(): Promise<void> {
           return send(res, 400, { error: (e as Error).message })
         }
         return send(res, 404, { error: 'not found' })
+      }
+      if (parts[0] === 'review') {
+        try {
+          const r = await review!.http(parts.slice(1), req.method ?? '', () => body(req), { app: typeof req.headers['x-larp-caller'] !== 'string' })
+          return send(res, r.code, r.data)
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message })
+        }
       }
       if (parts[0] === 'manager') {
         const h = req.headers['x-larp-caller']
@@ -565,6 +709,7 @@ export async function runDaemon(): Promise<void> {
       }
       if (parts.length === 2 && req.method === 'DELETE') {
         await sessions.remove(s, url.searchParams.get('worktree') === '1')
+        await projects.forget([s.id]).catch(() => {})
         return send(res, 200, {})
       }
       if (parts[2] === 'resume' && req.method === 'POST') {
@@ -720,6 +865,10 @@ export async function runDaemon(): Promise<void> {
         ws.on('close', () => events.delete(ws))
         return
       }
+      if (parts[0] === 'tickets' && parts[1] === 'app') {
+        tickets.attach(ws)
+        return
+      }
       if (parts[0] === 'sessions' && parts[2] === 'transcript') {
         const t = sessions.find(decodeURIComponent(parts[1]))
         if (!t) {
@@ -781,6 +930,7 @@ export async function runDaemon(): Promise<void> {
       console.error(`larp: could not save projects.json: ${(e as Error).message}`)
     }
     manager.stop()
+    review?.stop()
     models?.stop()
     sessions.stopAll()
     server.close()

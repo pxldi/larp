@@ -17,6 +17,21 @@ export interface Project {
   order: number
   /** Folded in the sidebar. */
   collapsed?: boolean
+  /** Topic groups inside the project (shared/groups.mts), in their sidebar order. Missing: none. */
+  groups?: TopicGroup[]
+}
+
+/**
+ * A named group of a project's sessions in the sidebar. It only orders the project's own sessions: a session listed
+ * here shows in it while the project's membership rules put it in this project. Helpers go with their lead.
+ */
+export interface TopicGroup {
+  id: string
+  name: string
+  /** Lead session ids, in the order they were added. */
+  sessions: string[]
+  /** The user's fold: true or false. Missing: folded only while every session in it is done. */
+  collapsed?: boolean
 }
 
 /** What a PATCH may change. */
@@ -159,9 +174,33 @@ export function parseProjects(v: unknown): Project[] {
       color: isColor(p.color) ? p.color : COLORS[i % COLORS.length],
       folders: p.folders as string[],
       order: typeof p.order === 'number' ? p.order : i,
-      ...(p.collapsed === true ? { collapsed: true } : {})
+      ...(p.collapsed === true ? { collapsed: true } : {}),
+      ...(Array.isArray(p.groups) && p.groups.length ? { groups: parseGroups(p.groups) } : {})
     }
   })
+}
+
+/** A project's groups as kept: entries without an id or a name are dropped, a session is in one group at most. */
+export function parseGroups(v: unknown): TopicGroup[] {
+  if (!Array.isArray(v)) return []
+  const seen = new Set<string>()
+  const ids = new Set<string>()
+  const out: TopicGroup[] = []
+  for (const x of v) {
+    const g = x as Record<string, unknown>
+    if (!g || typeof g !== 'object' || typeof g.id !== 'string' || !g.id || ids.has(g.id)) continue
+    const name = typeof g.name === 'string' ? cleanName(g.name) : ''
+    if (!name) continue
+    ids.add(g.id)
+    const sessions: string[] = []
+    for (const id of Array.isArray(g.sessions) ? g.sessions : [])
+      if (typeof id === 'string' && id && !seen.has(id)) {
+        seen.add(id)
+        sessions.push(id)
+      }
+    out.push({ id: g.id, name, sessions, ...(typeof g.collapsed === 'boolean' ? { collapsed: g.collapsed } : {}) })
+  }
+  return out
 }
 
 /** A project name as kept: one line, trimmed, at most 60 characters. */

@@ -53,7 +53,7 @@ import { membership, type Project } from '../shared/projects.mts'
 import { KEY } from '../shared/keys.mts'
 import { CostLedger } from './costs.mts'
 import { DailyData } from './daily.mts'
-import { type Daily, type DailyTicket, dayWindow, parsePlan, planAsk, planDue } from '../shared/daily.mts'
+import { type Daily, type DailyPlanItem, type DailyTicket, dayWindow, parsePlan, planAsk, planDue } from '../shared/daily.mts'
 import { Registry } from './registry.mts'
 import { APP_ID } from '../shared/brand.mts'
 import type { Role } from './agent-cli.mts'
@@ -62,6 +62,7 @@ import type { Sessions } from './sessions.mts'
 import { CONFIG_DIR, STATE } from './state.mts'
 import { managerPrompt } from '../shared/manager-prompt.mts'
 import { AutoPilot } from './manager-auto.mts'
+import { type GroupHooks, GroupWatch } from './manager-groups.mts'
 import { AUTO_RULES, type BoardTicket } from '../shared/manager-auto.mts'
 import type { PlanAlert } from '../shared/usage-forecast.mts'
 import { applySoulEdit, SOUL_EDIT_MAX, SOUL_FILE, SOUL_MAX, soulText, soulUpdate } from '../shared/soul.mts'
@@ -74,6 +75,8 @@ const WINDOW = 200_000
 const STUCK_EVERY = 30_000
 /** A failed result older than this when it reaches the daemon (a resumed session's history) does not count. */
 const ERROR_FRESH_MS = 10 * 60_000
+/** How long a one-off ask (the end-of-day summary) waits for its reply before the away and Daily asks may go again. */
+const ONCE_MS = 10 * 60_000
 
 export interface ManagerOptions {
   /** config.json's `manager`, read again on every start of the manager. */
@@ -100,10 +103,16 @@ export interface ManagerOptions {
   budgetEveryMs?: number
   /** The user's soul file (shared/soul.mts); default soul.md in the config folder, next to config.json. */
   soulFile?: string
+  /** The priorities the last end-of-day report before that day set (daemon/review-queue.mts), for its plan. */
+  carried?: (today: string) => Promise<DailyPlanItem[]>
+  /** The card summary the manager writes at the Auto level (act summary; daemon/review-queue.mts). */
+  reviewNote?: (s: Session, text: string) => void
   /** Takes back a model escalation Auto made (daemon/model-choice.mts). */
   undoModel?: (s: Session) => Promise<boolean>
   /** Reads a board start's brief first (shared/clarify.mts); null when asking is off for board starts. */
   check?: (req: StartRequest) => Promise<CheckResult | null>
+  /** Topic groups in projects (daemon/manager-groups.mts): the manager proposes them. */
+  groups?: GroupHooks
 }
 
 /** A rule's budget check runs at most this often, and only while transcripts grow. */
@@ -164,6 +173,9 @@ export class Manager {
   private dailyAsk = false
   private dailyTyped: { day: string; at: number } | null = null
   private dailyData: DailyData
+  /** Another part of LARP's one ask (the end-of-day report), and the one typed and waiting for its reply. */
+  private once: { text: string; done: (reply: string, at: string) => void } | null = null
+  private onceTyped: { at: number; done: (reply: string, at: string) => void } | null = null
   /** The user's soul file, the soul as last read from it (what the manager gets), and the watch on its folder. */
   readonly soulFile: string
   private soulNow = ''
@@ -172,6 +184,7 @@ export class Manager {
 
   /** The Auto level (daemon/manager-auto.mts): every action it takes goes through its gate. */
   readonly auto: AutoPilot
+  private readonly groups: GroupWatch | null
 
   constructor(sessions: Sessions, opts: ManagerOptions) {
     this.sessions = sessions
@@ -189,9 +202,11 @@ export class Manager {
       tell: (t) => this.tell(t),
       changed: () => void this.syncState().catch((e: Error) => console.error(`larp: manager: ${e.message}`)),
       manager: () => this.session(),
-      ledger: this.ledger
+      ledger: this.ledger,
+      reviewNote: (s, text) => this.opts.reviewNote?.(s, text)
     })
     this.soulFile = opts.soulFile ?? join(CONFIG_DIR, SOUL_FILE)
+    this.groups = opts.groups ? new GroupWatch({ file: join(this.dir, 'groups.json'), hooks: opts.groups, sessions: () => sessions.list(), now: () => this.now() }) : null
     this.batch = new Batcher(this.every(this.cfg), opts.gatherMs)
     this.dailyData = new DailyData({ list: () => sessions.list(), transcriptPath: (s) => sessions.cli(s).transcriptPath(s) }, () => opts.projects?.() ?? [], this.now)
     this.actionsFile = new Registry(join(this.dir, 'actions.json'), () => this.actions, (v) => {
@@ -221,6 +236,7 @@ export class Manager {
     this.batch.everyMs = this.every(this.cfg)
     this.actions = (await this.actionsFile.load()).slice(-ACTIONS_MAX)
     await this.auto.load()
+    await this.groups?.load()
     for (const s of this.sessions.list()) {
       if (s.stuck) this.sessions.update(s, { stuck: null })
       this.snaps.set(s.id, snapOf(s))
@@ -443,9 +459,11 @@ export class Manager {
       this.auto.managerSeen(s)
       this.catchAway(s)
       this.catchDaily(s)
+      this.catchOnce(s)
       // Its turn is free again: what waited for it goes in now.
       this.deliverAway()
       this.deliverDaily()
+      this.deliverOnce()
       this.deliverBrief()
       this.flush()
       return
@@ -458,11 +476,13 @@ export class Manager {
     if (!this.cfg.on) return
     this.rules(s)
     if (prev && (prev.pr !== snapOf(s).pr || prev.running !== s.running || s.archived)) this.scheduleCi()
+    // A finished turn: is its project crowded with sessions in no topic group, or does it fit one?
+    if (this.groups && this.cfg.level !== 'observe' && events.some((x) => x.k === 'finished')) events.push(...this.groups.check(s))
     this.hear(events)
   }
 
-  /** Events for the next batch; the away brief remembers that something happened. */
-  private hear(events: ManagerEvent[]): void {
+  /** Events for the next batch (also from the review queue); the away brief remembers that something happened. */
+  hear(events: ManagerEvent[]): void {
     if (!events.length) return
     this.happened.push(...events.map((e) => e.at))
     if (this.happened.length > HAPPENED_MAX) this.happened.splice(0, this.happened.length - HAPPENED_MAX)
@@ -703,6 +723,13 @@ export class Manager {
     if (!a) throw new Error('no such action')
     if (!a.undo) throw new Error('this one cannot be taken back')
     if (a.undone) throw new Error('taken back already')
+    if (a.undo === 'groups') {
+      // The groups as they were; a grouping touches no session.
+      for (const g of a.groupsBefore ?? []) await this.opts.groups?.set(g.project, g.groups)
+      a.undone = new Date(this.now()).toISOString()
+      void this.actionsFile.save()
+      return a
+    }
     const s = a.session ? this.sessions.find(a.session) : undefined
     if (!s) throw new Error('that session is gone')
     if (a.undo === 'unarchive') {
@@ -731,7 +758,7 @@ export class Manager {
 
   private deliverAway(): boolean {
     const m = this.session()
-    if (!this.awayAsk || !m || !canDeliver(m, m.running) || this.dailyTyped) return false
+    if (!this.awayAsk || !m || !canDeliver(m, m.running) || this.dailyTyped || this.onceBusy()) return false
     const ask = this.awayAsk
     this.awayAsk = null
     const events = this.batch.take((x) => stillTrue(x, this.sessions.find(x.id)), this.now())
@@ -784,6 +811,8 @@ export class Manager {
       const data = await this.dailyData.build(tickets)
       this.dailyNow = { ...data, plan: had?.plan ?? null, planState: had?.planState ?? 'none' }
     } else this.dailyNow = { ...had, today: this.dailyData.today(tickets.length ? tickets : had.today.tickets) }
+    // The priorities last evening's report set (daemon/review-queue.mts) go into the plan's ask.
+    this.dailyNow!.carried = (await this.opts.carried?.(this.dailyNow!.day).catch(() => [])) ?? []
     this.askPlan(false)
     // What Auto did on its own yesterday, from the log as it is now (an Undo since shows).
     this.dailyNow!.auto = this.auto.doneOn(this.dailyNow!.yesterday.day)
@@ -817,7 +846,7 @@ export class Manager {
   private deliverDaily(): boolean {
     const m = this.session()
     const d = this.dailyNow
-    if (!this.dailyAsk || !d || !m || !canDeliver(m, m.running) || this.awayTyped || this.dailyTyped) return false
+    if (!this.dailyAsk || !d || !m || !canDeliver(m, m.running) || this.awayTyped || this.dailyTyped || this.onceBusy()) return false
     this.dailyAsk = false
     this.dailyTyped = { day: d.day, at: this.now() }
     this.sent.push({ at: this.now(), events: 0, brief: true, daily: true })
@@ -839,6 +868,48 @@ export class Manager {
       d.planState = 'none'
       return this.saveDaily(d)
     }).catch((e: Error) => console.error(`larp: manager: daily: ${e.message}`))
+  }
+
+  /**
+   * One ask of another part of LARP (the end-of-day report): typed at its next free turn, never while the away or
+   * Daily ask waits for its reply (replies are matched by time), and its reply handed back once. False when off.
+   */
+  ask(text: string, done: (reply: string, at: string) => void): boolean {
+    if (!this.cfg.on || !this.session()) return false
+    this.once = { text, done }
+    this.deliverOnce()
+    return true
+  }
+
+  /** The user wrote a soul: asks rank by it. */
+  get soulOn(): boolean {
+    return !!this.soulNow
+  }
+
+  /** The one-off ask is typed and its reply not in yet; after ONCE_MS without one (stopped, interrupted) it is given up. */
+  private onceBusy(): boolean {
+    if (this.onceTyped && this.now() - this.onceTyped.at > ONCE_MS) this.onceTyped = null
+    return !!this.onceTyped
+  }
+
+  private deliverOnce(): boolean {
+    const m = this.session()
+    if (!this.once || !m || !canDeliver(m, m.running) || this.awayTyped || this.dailyTyped || this.onceBusy()) return false
+    const o = this.once
+    this.once = null
+    this.onceTyped = { at: this.now(), done: o.done }
+    this.sent.push({ at: this.now(), events: 0, brief: true })
+    if (this.sent.length > 50) this.sent.shift()
+    this.sessions.say(m, o.text)
+    return true
+  }
+
+  private catchOnce(m: Session): void {
+    const t = this.onceTyped
+    if (!t || m.status === 'working' || !m.last?.text || !m.last.at || Date.parse(m.last.at) < t.at - 1000) return
+    this.onceTyped = null
+    const at = m.last.at
+    void this.rawReply(m, m.last.text).then((text) => t.done(text, at)).catch((e: Error) => console.error(`larp: manager: ${e.message}`))
   }
 
   /** Its last reply as written (line breaks kept); the preview if the transcript cannot be read. */
@@ -1028,7 +1099,7 @@ export class Manager {
   // ---- Proposals
 
   /** The manager proposes something the user does with a click (propose). It does nothing itself. */
-  async propose(m: Session, a: Record<string, unknown>): Promise<Proposal> {
+  async propose(m: Session, a: Record<string, unknown>): Promise<Proposal & { applied?: string }> {
     const str = (k: string): string => (typeof a[k] === 'string' ? (a[k] as string).trim() : '')
     const action = (str('action') || 'start') as ProposalAction
     if (!PROPOSAL_ACTIONS.includes(action)) throw new Error(`action: one of ${PROPOSAL_ACTIONS.join(', ')}`)
@@ -1039,7 +1110,23 @@ export class Manager {
     if (!title) throw new Error('title missing')
     const base = { id: shortId('p'), title, at: new Date(this.now()).toISOString(), action }
     let p: Proposal
-    if (action === 'soul') {
+    if (action === 'group') {
+      if (!this.groups) throw new Error('no projects here')
+      const { project, groups } = this.groups.plan(a)
+      const why = cut(oneLine(str('why')), 300)
+      if (!why) throw new Error('why missing: what the sessions in each group share')
+      // At the Auto level a grouping is applied at once, logged with its Undo; else it is a card.
+      if (!this.auto.gate('group')) {
+        const r = await this.groups.apply(project.id, groups)
+        if (!r) throw new Error('nothing left to group')
+        this.log(
+          { rule: 'autoGroup', what: r.text, why, session: null, undo: 'groups', mark: `autoGroup:${project.id}:${this.now()}`, auto: true, groupsBefore: [...r.before].map(([p, g]) => ({ project: p, groups: g })) },
+          { quiet: true }
+        )
+        return { ...base, brief: '', dir: project.folders[0] ?? '', project: project.id, target: null, groups, why, applied: r.text }
+      }
+      p = { ...base, brief: '', dir: project.folders[0] ?? '', project: project.id, target: null, groups, why }
+    } else if (action === 'soul') {
       // An edit of the user's soul for them to apply; the manager never writes the file.
       const text = str('text')
       const old = typeof a.old === 'string' && a.old.trim() ? a.old : ''
@@ -1085,6 +1172,14 @@ export class Manager {
   async run(m: Session, id: string): Promise<Session | null> {
     const p = (m.proposals ?? []).find((x) => x.id === id)
     if (!p) throw new Error('no such proposal')
+    if (p.action === 'group') {
+      // As things stand now: sessions archived or moved since the card came are left out.
+      const r = this.groups && p.project ? await this.groups.apply(p.project, p.groups ?? []) : null
+      this.drop(m, id)
+      if (!r) throw new Error('nothing left to group: its sessions were archived or moved')
+      this.opts.groups!.told(m, r.text, GroupWatch.undoSteps(r.before))
+      return null
+    }
     if (p.action === 'soul') {
       // Against the file as it is now: the user may have changed it since the card came.
       const { raw } = await this.readSoul()

@@ -12,11 +12,13 @@ import type { Activity, Boot, Issue, JiraAddRequest, QuestAddRequest, Snapshot, 
 import { isTicketKey, issueUrl, keyInHref } from '../../../shared/keys.mts'
 import type { CheckResult, HeldStart, Session, StartRequest } from '../../../shared/protocol'
 import { isHeld } from '../../../shared/clarify.mts'
-import { api } from '../daemon-client'
+import { api, socket } from '../daemon-client'
 import { pickerStart, recentRepos } from '../repos.mts'
 import { DEMO } from '../jira/demo'
 import { startExtensions, stopExtensions } from '../extensions'
-import { addJira, addQuest, jiraProbe, loadSetup, removeTracker, questLogin, type Setup } from './config'
+import { addJira, addQuest, jiraProbe, loadSetup, removeTracker, questLogin, sessionsOff, setSessions, type Setup } from './config'
+import { TicketTools } from './tickets.mts'
+import type { TicketAnswerMsg, TicketCallMsg } from '../../../shared/tickets.mts'
 import { openBrowser } from '../browser'
 import { probe } from '../quest/tracker.mts'
 import { TrackerRegistry } from './registry.mts'
@@ -26,6 +28,7 @@ import { rememberDir, suggestDir } from '../../../shared/ticket-dir.mts'
 import { boardDiff, type BoardChange, type BoardSeen } from '../../../shared/manager.mts'
 import { APP_NAME } from '../../../shared/brand.mts'
 import { appEnv } from '../../../shared/env.mts'
+import { columnFor, type TicketMove } from '../../../shared/review-queue.mts'
 
 const POLL_MS = 90_000
 const STALE_ON_FOCUS_MS = 30_000
@@ -121,6 +124,42 @@ async function feedManager(id: string, snap: Snapshot | null): Promise<void> {
     await startTicketSession({ dir, key: x.key, prompt: `/ticket ${x.key}`, worktree: true, title: x.title, rule: { id: x.rule ?? 'ticketStart', why: x.why } }).catch((e: Error) =>
       console.log(`board: the manager could not start ${x.key}: ${e.message}`)
     )
+  }
+}
+
+/**
+ * Accept in the review queue (shared/review-queue.mts): move the session's ticket into the column the user set for
+ * its board. Only a key one of LARP's boards knows counts as a ticket; anything else is left alone. The board in the
+ * window updates from a fresh snapshot.
+ */
+export async function moveTicket(key: string, columns: Record<string, string>): Promise<{ ticket?: TicketMove; ticketNote?: string }> {
+  if (!registry || !isTicketKey(key)) return {}
+  const found = registry.find(key)
+  const want = found ? columns[found.tracker] : undefined
+  if (!found || !want) return {}
+  const c = columnFor(registry.last(found.tracker)?.columns ?? [], want)
+  if (!c) return { ticketNote: `its board has no column "${want}"` }
+  if (c.column.statusIds.includes(found.issue.statusId)) return { ticketNote: `${key} is in ${c.column.name} already` }
+  if (READONLY) return { ticketNote: `${key} stays: the board is read-only in this run` }
+  try {
+    const issue = registry.update(found.tracker, await registry.get(found.tracker).transition(key, c.column.statusIds[0]))
+    void registry.refresh(found.tracker).catch(() => {})
+    return { ticket: { tracker: found.tracker, key, from: { statusId: found.issue.statusId, name: found.issue.statusName }, to: { statusId: issue.statusId, name: c.column.name } } }
+  } catch (e) {
+    return { ticketNote: `${key} stays in ${found.issue.statusName}: ${(e as Error).message}` }
+  }
+}
+
+/** Undo of an Accept: the ticket back where it was. A note when it could not be moved. */
+export async function moveTicketBack(t: TicketMove): Promise<string | null> {
+  if (!registry || !isTicketKey(t.key)) return null
+  if (READONLY) return `${t.key} stays: the board is read-only in this run`
+  try {
+    registry.update(t.tracker, await registry.get(t.tracker).transition(t.key, t.from.statusId))
+    void registry.refresh(t.tracker).catch(() => {})
+    return null
+  } catch (e) {
+    return `${t.key} stays in ${t.to.name}: ${(e as Error).message}`
   }
 }
 
@@ -228,6 +267,47 @@ export async function checkTicketBrief(req: StartRequest): Promise<CheckResult> 
   return api<CheckResult>('POST', '/sessions/check', { ...req, prompt })
 }
 
+/**
+ * Run the sessions' ticket tools (daemon/tickets.mts relays them): the app holds the board logins, so the calls come
+ * here over a socket of the daemon's and only their answers go back. Reconnects while the app runs.
+ */
+function serveTickets(r: TrackerRegistry): void {
+  const tools = new TicketTools({
+    registry: r,
+    open: async () => {
+      const off = await sessionsOff()
+      return new Set(off.all ? [] : r.ids().filter((id) => !off.ids.has(id)))
+    },
+    readonly: READONLY,
+    changed: (id) => void feedManager(id, r.last(id))
+  })
+  let wait = 1000
+  const connect = (): void => {
+    const ws = socket('/tickets/app')
+    ws.on('open', () => (wait = 1000))
+    ws.on('message', async (raw) => {
+      let m: TicketCallMsg
+      try {
+        m = JSON.parse(String(raw)) as TicketCallMsg
+      } catch {
+        return
+      }
+      let answer: TicketAnswerMsg
+      try {
+        const a = await tools.call(m.tool, m.args ?? {})
+        answer = { id: m.id, ok: true, result: a.result, ...(a.wrote ? { wrote: a.wrote } : {}) }
+        if (a.wrote) console.log(`board: ${m.by.name} ${a.wrote.what} (${a.wrote.board})`)
+      } catch (e) {
+        answer = { id: m.id, ok: false, error: (e as Error).message }
+      }
+      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(answer))
+    })
+    ws.on('close', () => setTimeout(connect, (wait = Math.min(wait * 2, 15_000))))
+    ws.on('error', () => ws.close())
+  }
+  connect()
+}
+
 export function stopBoard(): void {
   stopExtensions()
   registry?.stop()
@@ -280,7 +360,20 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
     if (f) cursorsOf(id)?.send(f)
   })
 
-  ipcMain.handle('board:trackers', (): TrackerList => ({ trackers: r.info(), error: setup.error }))
+  /** The trackers for the window, each with its "Sessions may use this board" switch. */
+  const list = async (): Promise<TrackerList> => {
+    const off = await sessionsOff()
+    return { trackers: r.info().map((t) => ({ ...t, sessions: !off.all && !off.ids.has(t.id) })), error: setup.error }
+  }
+  ipcMain.handle('board:trackers', list)
+  ipcMain.handle('board:sessions', async (_e, id: string, on: boolean): Promise<TrackerList> => {
+    if (!r.ids().includes(String(id))) throw new Error(`Unknown tracker "${id}"`)
+    await setSessions(String(id), on === true)
+    const l = await list()
+    send('board:trackers', l)
+    return l
+  })
+  serveTickets(r)
   ipcMain.handle('board:boot', async (_e, id: string): Promise<Boot> => {
     // A tracker that cannot run (no token …) says so right away instead of with the first fetch.
     let error: string | null = null
@@ -412,11 +505,11 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
     await r.add(t)
     relayCursors(t)
     setup.error = null
-    const list: TrackerList = { trackers: r.info(), error: null }
-    send('board:trackers', list)
+    const l = await list()
+    send('board:trackers', l)
     r.refresh(t.id).catch(() => {})
     onTickets()
-    return list
+    return l
   }
   ipcMain.handle('board:quest-add', async (_e, req: QuestAddRequest) => added(await addQuest(req)))
   let login: AbortController | null = null
@@ -437,10 +530,10 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
     await removeTracker(String(id))
     if (r.ids().includes(String(id))) r.get(String(id)).cursors?.show(false)
     r.remove(String(id))
-    const list: TrackerList = { trackers: r.info(), error: setup.error }
-    send('board:trackers', list)
+    const l = await list()
+    send('board:trackers', l)
     onTickets()
-    return list
+    return l
   })
 
   ipcMain.handle('jira:confluence', async (_e, id: string, url: string) => {

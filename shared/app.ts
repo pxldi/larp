@@ -13,6 +13,7 @@ export type { AccountUsage } from './accounts.mts'
 export type SessionToolEventOf = Extract<DaemonEvent, { type: 'session-tool' }>
 export type ProjectChange = Extract<DaemonEvent, { type: 'project-change' }>
 export type ManagerActionEvent = Extract<DaemonEvent, { type: 'manager-action' }>
+export type TicketChange = Extract<DaemonEvent, { type: 'ticket-change' }>
 
 /** The soul file as Settings shows it: `sent` is what the manager gets of it (no comments; empty when only headings). */
 export interface SoulState {
@@ -108,6 +109,8 @@ export interface AgentApi {
   orderProjects(ids: string[]): Promise<Project[]>
   /** Its sessions go back to their folders' project, or none. */
   removeProject(id: string): Promise<void>
+  /** Topic groups (shared/groups.mts): a call under /projects/:id/groups or /projects/:id/move. */
+  groupCall(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: Record<string, unknown>): Promise<unknown>
   /** Put a session in a project by hand: an id, null for none, "auto" for its folders' one. Null: the daemon did not know it. */
   setProject(id: string, project: string | null): Promise<Session | null>
   /** The whole list, whenever it changes. */
@@ -216,6 +219,8 @@ export interface AgentApi {
   managerSoulOpen(): Promise<void>
   /** A rule of the manager acted: a toast names it, with Undo. */
   onManagerAction(cb: (e: ManagerActionEvent) => void): () => void
+  /** A session changed a ticket through LARP's ticket tools. */
+  onTicketChange(cb: (e: TicketChange) => void): () => void
   onRemoved(cb: (id: string) => void): () => void
   onDaemon(cb: (online: boolean) => void): () => void
   onFocus(cb: (id: string) => void): () => void
