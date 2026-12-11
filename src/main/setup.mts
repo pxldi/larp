@@ -179,7 +179,8 @@ export async function roots(e: Env): Promise<RootsInfo> {
 
 /** Write config.json `projectRoots`; an empty list goes back to the usual places. */
 export async function setRoots(e: Env, list: string[]): Promise<RootsInfo> {
-  const clean = [...new Set(list.map((r) => short(String(r).trim().replace(/\/+$/, ''), e.home)).filter(Boolean))]
+  // Through expand: a typed ~/x is stored as Windows writes it (~\x); on Linux it comes back the same.
+  const clean = [...new Set(list.map((r) => short(expand(String(r).trim().replace(/\/+$/, ''), e.home), e.home)).filter(Boolean))]
   await patchConfig(e, { projectRoots: clean.length ? clean : undefined })
   return roots(e)
 }
