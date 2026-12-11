@@ -2,7 +2,7 @@
 // with the rest of app.json; the board's notifications read them here.
 import type { NotifyPrefs } from '../../shared/app'
 
-export const NOTIFY_DEFAULTS: NotifyPrefs = { attention: true, waiting: true, board: true, sound: true }
+export const NOTIFY_DEFAULTS: NotifyPrefs = { attention: true, waiting: true, wakeups: false, board: true, sound: true }
 
 let cur: NotifyPrefs = { ...NOTIFY_DEFAULTS }
 

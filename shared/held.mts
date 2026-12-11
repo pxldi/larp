@@ -6,7 +6,7 @@ import type { Session, WaitsOn } from './protocol.ts'
 
 const isAgent = (tool: string): boolean => tool === 'Agent' || tool === 'Task'
 
-type Held = Pick<Session, 'running' | 'status' | 'ask' | 'asking' | 'waitsOn'>
+type Held = Pick<Session, 'running' | 'status' | 'ask' | 'asking' | 'waitsOn'> & Partial<Pick<Session, 'wake'>>
 
 /**
  * What the session waits for after its turn ended, or null when that is the user. Something on its screen that
@@ -42,13 +42,44 @@ export function turnOf(s: Held): Turn {
 /**
  * Which desktop notification a session update earns: "needs you", "your turn" or none. A turn that ends while
  * helpers or agents work on earns none; "your turn" comes once the last of them has reported back and Claude is
- * done with that, or at once when they were stopped.
+ * done with that, or at once when they were stopped. A turn a background event started (`wake`: a Monitor event, a
+ * finished command, a scheduled wake-up) earns no "your turn" unless `wakeups` is on; a prompt it ends on still
+ * needs the user and rings.
  */
-export function ringFor(prev: Held | undefined, s: Held): 'attention' | 'waiting' | null {
+export function ringFor(prev: Held | undefined, s: Held, wakeups = false): 'attention' | 'waiting' | null {
+  const kind = ring(prev, s)
+  return kind === 'waiting' && s.wake && !wakeups ? null : kind
+}
+
+function ring(prev: Held | undefined, s: Held): 'attention' | 'waiting' | null {
   if (!s.running) return null
   if (prev?.status === s.status) return s.status === 'waiting' && prev.running && turnOf(prev) === 'held' && turnOf(s) === 'waiting' ? 'waiting' : null
   if (s.status === 'attention') return 'attention'
   return s.status === 'waiting' && turnOf(s) !== 'held' ? 'waiting' : null
+}
+
+/**
+ * At most one "your turn" per session in `gapMs`. Monitor events can end a turn every few seconds, and a user who
+ * is away needs one note, not one per turn. "Needs you" always rings. `reset()` when the user looks at the app.
+ */
+export class RingGap {
+  private last = new Map<string, number>()
+  private gapMs: number
+  constructor(gapMs = 60_000) {
+    this.gapMs = gapMs
+  }
+
+  take(id: string, kind: 'attention' | 'waiting', now: number): boolean {
+    if (kind !== 'waiting') return true
+    const t = this.last.get(id)
+    if (t != null && now - t < this.gapMs) return false
+    this.last.set(id, now)
+    return true
+  }
+
+  reset(): void {
+    this.last.clear()
+  }
 }
 
 type Helper = Pick<Session, 'id' | 'parent' | 'archived' | 'running' | 'status' | 'ask' | 'asking' | 'waitsOn'>

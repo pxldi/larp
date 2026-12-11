@@ -119,6 +119,12 @@ export interface Session {
    * shared/waiting.mts); null otherwise.
    */
   waitsOn?: WaitsOn | null
+  /**
+   * The turn under way, or the last one, was started by a background event (a Monitor event, a finished background
+   * command or agent, a scheduled wake-up) while no prompt of the user's waited for an answer. Its end rings no
+   * "your turn" and does not move the row (see shared/turn-origin.mts). Claude Code sessions only.
+   */
+  wake?: boolean
   /** The session that started this one through the LARP MCP server (a lead and its helpers). */
   parent?: string | null
   /** Auto-compact window this claude process was started with (tokens), null = Claude Code's default. */
