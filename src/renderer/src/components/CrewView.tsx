@@ -1,5 +1,5 @@
 import { Archive, ArrowUpRight, Check, CircleAlert, Hand, KeyRound, Layers, MessageSquare, Play, ShieldAlert, ShieldCheck, X } from 'lucide-react'
-import { LayoutGroup, motion } from 'motion/react'
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { useEffect, useId, useMemo, useState } from 'react'
 import type { HelperFacts, Session } from '../../../../shared/protocol'
 import { claimsMerge, clampMax, crewState, holdsSlot, openerText } from '../../../../shared/orchestrator.mts'
@@ -13,7 +13,7 @@ import { Hint } from '@/components/ui/tooltip'
 import type { PaneActions } from './Panes'
 import { usePref } from '@/lib/prefs'
 import { layoutTransition } from '@/lib/zen.mts'
-import { MOVE } from '@/lib/viewmotion.mts'
+import { FADE, MOVE, quiet } from '@/lib/viewmotion.mts'
 
 /** The design's groups. A helper asking its lead without a gate is the lead's business, so it counts as working. */
 type Section = 'needs' | 'queued' | 'working' | 'reported' | 'verified' | 'archived'
@@ -75,6 +75,9 @@ export function CrewView({ lead, a }: { lead: Session; a: PaneActions }) {
   const group = useId()
   const zen = usePref('zen')
   const move = layoutTransition(zen, MOVE)
+  // The heading of a section that appears (its first helper) fades in, so it does not pop up over the rows sliding
+  // away. Only the heading: the helper row flies in from its old section and stays visible.
+  const still = quiet(zen)
   // Measured when a helper changes section or place, not on every update of a helper's line.
   const order = SECTIONS.map(({ id }) => `${id}:${(by.get(id) ?? []).map((h) => h.id).join(',')}`).join('|')
   return (
@@ -104,15 +107,28 @@ export function CrewView({ lead, a }: { lead: Session; a: PaneActions }) {
           No helpers yet. The orchestrator starts them with start_helper.
         </p>
       )}
+      <AnimatePresence initial={false}>
       {SECTIONS.map(({ id, label, hint }) => {
         const list = by.get(id) ?? []
         if (!list.length) return null
         return (
-          <motion.section key={id} layout="position" layoutDependency={order} transition={move} className="mb-4" data-crew-section={id}>
-            <h3 className="mb-1.5 flex items-baseline gap-2 text-[11.5px] font-medium text-fg-2">
+          <motion.section
+            key={id}
+            layout="position"
+            layoutDependency={order}
+            transition={move}
+            className="mb-4"
+            data-crew-section={id}
+          >
+            <motion.h3
+              initial={still ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={FADE}
+              className="mb-1.5 flex items-baseline gap-2 text-[11.5px] font-medium text-fg-2"
+            >
               {label} <span className="text-fg-3 tabular-nums">{list.length}</span>
               {hint && <span className="truncate font-normal text-fg-3">{hint}</span>}
-            </h3>
+            </motion.h3>
             <div className="space-y-1.5">
               {list.map((h) => (
                 <HelperRow key={h.id} h={h} section={id} a={a} order={order} move={move} />
@@ -121,6 +137,7 @@ export function CrewView({ lead, a }: { lead: Session; a: PaneActions }) {
           </motion.section>
         )
       })}
+      </AnimatePresence>
     </motion.div>
     </LayoutGroup>
   )
