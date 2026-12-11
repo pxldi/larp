@@ -72,6 +72,8 @@ await until('daemon up', () => api('GET', '/version').then(() => true, () => fal
 const s = (await api<Session>('POST', '/sessions', { dir: repo, name: 'Ship release notes' })).data
 await until('running', async () => (await api<Session[]>('GET', '/sessions')).data.some((x) => x.id === s.id && x.running))
 await sleep(500)
+// Windows: the dialog is read from the screen and driven by keys through ConPTY, which is not ported yet.
+const CONPTY = { skip: process.platform === 'win32' && 'ConPTY screen reading and keys are not ported yet' }
 const review = (caller?: string) => api<{ open: boolean; empty: boolean; error?: string }>('POST', `/sessions/${s.id}/review-blocks`, {}, caller)
 
 test('a session (the manager too) cannot open the review; nothing is typed', async () => {
@@ -80,7 +82,7 @@ test('a session (the manager too) cannot open the review; nothing is typed', asy
   assert.deepEqual(typed(), [])
 })
 
-test('an empty "Recently blocked" tab: the dialog is closed again and the app hears why', async () => {
+test('an empty "Recently blocked" tab: the dialog is closed again and the app hears why', CONPTY, async () => {
   const r = await review()
   assert.equal(r.code, 200, r.data.error)
   assert.deepEqual(r.data, { open: false, empty: true })
@@ -90,7 +92,7 @@ test('an empty "Recently blocked" tab: the dialog is closed again and the app he
   assert.equal(k.at(-1), '\x1b', 'closed with Esc')
 })
 
-test('a tab with blocks stays open for the user', async () => {
+test('a tab with blocks stays open for the user', CONPTY, async () => {
   writeFileSync(listed, '')
   writeFileSync(keys, '')
   const r = await review()
