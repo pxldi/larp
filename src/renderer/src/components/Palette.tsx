@@ -127,7 +127,7 @@ export function Palette(p: PaletteProps) {
                     e.stopPropagation()
                     run(() => p.onShowBeside(s.id, 'right'))()
                   }}
-                  className="grid size-6 place-items-center rounded hover:bg-surface"
+                  className="grid size-6 place-items-center rounded transition-colors hover:bg-surface"
                 >
                   <Columns2 className="size-3" />
                 </button>
@@ -137,7 +137,7 @@ export function Palette(p: PaletteProps) {
                     e.stopPropagation()
                     run(() => p.onShowBeside(s.id, 'bottom'))()
                   }}
-                  className="grid size-6 place-items-center rounded hover:bg-surface"
+                  className="grid size-6 place-items-center rounded transition-colors hover:bg-surface"
                 >
                   <Rows2 className="size-3" />
                 </button>
@@ -146,7 +146,9 @@ export function Palette(p: PaletteProps) {
           ))}
         </CommandGroup>
         {hits.length > 0 && (
-          <CommandGroup heading="In conversations" forceMount>
+          // The search answers a moment after the typing: the group fades in, the list's height follows (styles.css).
+          // Typing is not a press, so in zen it is just there.
+          <CommandGroup heading="In conversations" forceMount className={zen ? undefined : 'fade-in'}>
             {hits.map((h) => {
               const s = byId.get(h.session)
               if (!s) return null
