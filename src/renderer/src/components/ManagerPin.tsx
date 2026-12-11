@@ -1,7 +1,7 @@
 // The manager in the sidebar (shared/manager.mts): its row pinned above the projects with its own icon, its proposal
 // cards under it, and the inbox, every question and permission prompt across all sessions. The inbox is plain app
 // data from the sessions and shows with the manager off too.
-import { Gauge, Hourglass, Inbox, Pause, Pencil, Power, Play, Repeat, Settings, FileText, ScrollText, Zap } from 'lucide-react'
+import { Gauge, Hourglass, Inbox, Moon, Pause, Pencil, Power, Play, Repeat, Settings, FileText, ScrollText, Zap } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -20,7 +20,9 @@ import { ProposalCards } from './SessionTools'
 import { ManagerGlyph } from './ManagerIcon'
 import { AwayCard } from './ManagerTab'
 import { showTab } from '@/lib/sidepanel'
-import { DAILY } from '@/lib/layout'
+import { DAILY, EVENING } from '@/lib/layout'
+import { useReviewCount } from '@/lib/reviewqueue'
+import { ReviewBadge, ReviewPinRow } from './ReviewQueue'
 
 const clean = (e: Error): string => e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '')
 
@@ -85,7 +87,8 @@ export function ManagerPin({
   const zen = usePref('zen')
   const items = useMemo(() => inboxOf(sessions), [sessions])
   const [open, setOpen] = useState(true)
-  if (!manager && !items.length) return null
+  const review = useReviewCount()
+  if (!manager && !items.length && !review) return null
   return (
     <div data-manager-pin="" className="mb-2 border-b border-line/70 pb-2">
       {manager && (
@@ -118,9 +121,20 @@ export function ManagerPin({
                 <button
                   data-manager-daily=""
                   onClick={() => onShow(DAILY)}
-                  className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-fg-3 transition-colors hover:bg-line-strong hover:text-fg"
+                  className="relative -ml-2 shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-fg-3 transition-colors hover:bg-line-strong hover:text-fg"
                 >
                   Daily
+                  <ReviewBadge n={review} />
+                </button>
+              )}
+              {!rail && (
+                <button
+                  data-manager-evening=""
+                  aria-label="End of day"
+                  onClick={() => onShow(EVENING)}
+                  className="-ml-2 shrink-0 rounded-md p-0.5 text-fg-3 transition-colors hover:bg-line-strong hover:text-fg"
+                >
+                  <Moon size={12} />
                 </button>
               )}
               {!rail && (
@@ -128,7 +142,7 @@ export function ManagerPin({
                   data-manager-brief=""
                   onClick={askBrief}
                   disabled={!manager.running}
-                  className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-fg-3 transition-colors hover:bg-line-strong hover:text-fg disabled:opacity-40"
+                  className="-ml-2 shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-fg-3 transition-colors hover:bg-line-strong hover:text-fg disabled:opacity-40"
                 >
                   Brief
                 </button>
@@ -164,6 +178,7 @@ export function ManagerPin({
       {manager && !rail && manager.auto && <AutoStrip manager={manager} />}
       {manager && !rail && <AwayCard manager={manager} />}
       {manager && !rail && !!manager.proposals?.length && <ProposalCards s={manager} />}
+      {(!manager || rail) && <ReviewPinRow n={review} rail={rail} onShow={onShow} />}
       {items.length > 0 && (
         <>
           <button

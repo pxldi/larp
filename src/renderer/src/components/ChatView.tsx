@@ -28,6 +28,7 @@ import {
   Network,
   ShieldAlert,
   Square,
+  Moon,
   Sunrise,
   Wallet,
   X,
@@ -558,7 +559,7 @@ function Compacted({ text, at, fresh }: { text: string; at: string; fresh: boole
   )
 }
 
-const NOTE_ICON: Record<NoteKind, LucideIcon> = { batch: Inbox, brief: MessageSquareText, away: MessageSquareText, daily: Sunrise, limit: Gauge, budget: Wallet }
+const NOTE_ICON: Record<NoteKind, LucideIcon> = { batch: Inbox, brief: MessageSquareText, away: MessageSquareText, daily: Sunrise, evening: Moon, limit: Gauge, budget: Wallet }
 
 /** An event's icon. Shapes differ wherever colours do, so zen (grey) still tells CI red from green. */
 function eventIcon(e: NoteEvent): { Icon: LucideIcon; tone?: string } {

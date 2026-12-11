@@ -23,6 +23,9 @@ import { groupHooks, Projects } from './projects.mts'
 import { Manager } from './manager.mts'
 import { UsageBoard } from './usage.mts'
 import { parseManagerConfig, patchManagerConfig } from '../shared/manager.mts'
+import { checkFiles, TicketRelay } from './tickets.mts'
+import { isTicketTool, isTicketWrite } from '../shared/tickets.mts'
+import { ReviewQueue, reviewSettingsOf } from './review-queue.mts'
 import { type Available, parseModelChoice, patchModelChoice } from '../shared/model-choice.mts'
 import { ModelChoice } from './model-choice.mts'
 import { sessionConfigDir } from './sessions.mts'
@@ -76,6 +79,8 @@ interface Config {
   toolsOff?: string[]
   /** The manager session (shared/manager.mts ManagerConfig); off by default. */
   manager?: unknown
+  /** The review queue's settings (shared/review-queue.mts ReviewSettings). */
+  review?: unknown
   /** Auto model choice (shared/model-choice.mts ModelChoiceConfig): tier table, Auto for helpers, escalation cards. */
   modelChoice?: unknown
 }
@@ -174,11 +179,14 @@ export async function runDaemon(): Promise<void> {
   const events = new Set<WebSocket>()
   // The manager hears every event the apps hear (daemon/manager.mts); it is made right after the sessions.
   let manager: Manager | null = null
+  // The review queue hears them too, with the manager on or off (daemon/review-queue.mts).
+  let review: ReviewQueue | null = null
   let models: ModelChoice | null = null
   const emit = (e: DaemonEvent): void => {
     const msg = JSON.stringify(e)
     for (const ws of events) ws.send(msg)
     manager?.observe(e)
+    review?.observe(e)
     models?.observe(e)
   }
   const sessions = new Sessions(
@@ -206,6 +214,7 @@ export async function runDaemon(): Promise<void> {
       managerRole: (s) => manager!.role(s),
       onItems: (s, items) => {
         manager?.items(s, items)
+        review?.itemsOf(s, items)
         models?.items(s, items)
       },
       models: {
@@ -231,8 +240,25 @@ export async function runDaemon(): Promise<void> {
     },
     projects: () => projects.all(),
     told: (action, byName) => emit({ type: 'manager-action', action, byName }),
+    carried: (day) => review!.priorities(day),
+    reviewNote: (s, text) => void review!.note(s, text),
     groups: groupHooks(projects, (by, text, undo) => told(by, text, undo)),
     undoModel: (s) => models!.undo(s)
+  })
+  review = new ReviewQueue(sessions, emit, {
+    settings: async () => reviewSettingsOf(await config()),
+    saveSettings: async (r) => {
+      const c = await config()
+      c.review = r
+      await mkdir(dirname(CONFIG), { recursive: true })
+      await writeFile(CONFIG, JSON.stringify(c, null, 2))
+    },
+    manager: { on: () => manager!.config().on, hear: (e) => manager!.hear(e), ask: (t, done) => manager!.ask(t, done), soul: () => manager!.soulOn },
+    costsToday: async () => {
+      const c = await manager!.costs(1)
+      const t = c.total[c.days[0]]
+      return t ? { usd: t.usd, tokens: t.tokens } : { usd: 0, tokens: 0 }
+    }
   })
   // What the machine has for the tier table: agy's models come from `agy models` (slow the first time), so a pick
   // waits at most two seconds for them and otherwise only knows whether agy is there.
@@ -261,6 +287,7 @@ export async function runDaemon(): Promise<void> {
     undoAction: (id) => manager!.undo(id)
   })
   await sessions.load()
+  await review.load()
   await manager.load()
   await models.load()
   const usage = new UsageBoard({ sessions: () => sessions.list(), manager: { on: () => manager!.config().on, tell: (t) => manager!.tell(t), limits: (a) => manager!.limits(a) } })
@@ -359,6 +386,7 @@ export async function runDaemon(): Promise<void> {
   })
   await tools.load()
   const questMcp = new QuestMcp()
+  const tickets = new TicketRelay(join(configDir(), 'trackers.json'))
 
   const body = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
     let raw = ''
@@ -507,6 +535,28 @@ export async function runDaemon(): Promise<void> {
           return send(res, 200, { connection: null })
         }
       }
+      if (parts[0] === 'tickets') {
+        if (parts[1] === 'boards' && req.method === 'GET') return send(res, 200, { boards: await tickets.boards(), app: tickets.connected })
+        if (parts[1] === 'call' && req.method === 'POST') {
+          // Only sessions LARP started: the app runs the call with the user's board login and names the session.
+          const by = byCaller(req)
+          if (!by) return send(res, 403, { error: 'ticket tools are for sessions LARP started' })
+          const b = await body(req)
+          if (!isTicketTool(b.tool)) return send(res, 400, { error: 'tool: a ticket tool' })
+          if (by.manager && isTicketWrite(b.tool)) return send(res, 403, { error: 'the manager only reads the board' })
+          const args = b.args && typeof b.args === 'object' && !Array.isArray(b.args) ? (b.args as Record<string, unknown>) : {}
+          try {
+            if (b.tool === 'ticket_attach') args.files = await checkFiles(args.paths, by.worktree?.path ?? by.dir)
+            // Uploads of up to ten 25 MB files take longer than a read.
+            const r = await tickets.call({ id: by.id, name: by.key ?? by.name }, b.tool, args, b.tool === 'ticket_attach' ? 300_000 : undefined)
+            if (r.wrote) emit({ type: 'ticket-change', by: by.id, byName: by.key ?? by.name, ...r.wrote })
+            return send(res, 200, r.result)
+          } catch (e) {
+            return send(res, 400, { error: (e as Error).message })
+          }
+        }
+        return send(res, 404, { error: 'not found' })
+      }
       if (parts[0] === 'projects') {
         // A change a session made (MCP, x-larp-caller): the apps say which session made it, with an undo.
         const by = byCaller(req)
@@ -558,6 +608,14 @@ export async function runDaemon(): Promise<void> {
           return send(res, 400, { error: (e as Error).message })
         }
         return send(res, 404, { error: 'not found' })
+      }
+      if (parts[0] === 'review') {
+        try {
+          const r = await review!.http(parts.slice(1), req.method ?? '', () => body(req), { app: typeof req.headers['x-larp-caller'] !== 'string' })
+          return send(res, r.code, r.data)
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message })
+        }
       }
       if (parts[0] === 'manager') {
         const h = req.headers['x-larp-caller']
@@ -794,6 +852,10 @@ export async function runDaemon(): Promise<void> {
         ws.on('close', () => events.delete(ws))
         return
       }
+      if (parts[0] === 'tickets' && parts[1] === 'app') {
+        tickets.attach(ws)
+        return
+      }
       if (parts[0] === 'sessions' && parts[2] === 'transcript') {
         const t = sessions.find(decodeURIComponent(parts[1]))
         if (!t) {
@@ -855,6 +917,7 @@ export async function runDaemon(): Promise<void> {
       console.error(`larp: could not save projects.json: ${(e as Error).message}`)
     }
     manager.stop()
+    review?.stop()
     models?.stop()
     sessions.stopAll()
     server.close()

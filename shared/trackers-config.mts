@@ -14,6 +14,8 @@ export interface JiraTrackerConfig {
   prefixes: string[]
   /** Where the API token is when it is not in secrets.json (no keyring for safeStorage). */
   tokenFile?: string
+  /** false: the board is for the user only; sessions get no ticket tools for it. Missing means on. */
+  sessions?: false
 }
 
 export interface QuestTrackerConfig {
@@ -29,6 +31,8 @@ export interface QuestTrackerConfig {
   tokenFile?: string
   /** 'oauth': logged in through the browser; the login belongs to the URL, shared by its boards. */
   auth?: 'oauth'
+  /** false: the board is for the user only; sessions get no ticket tools for it. Missing means on. */
+  sessions?: false
 }
 
 /** A tracker kind this version does not know yet; kept in the file, skipped by the app. */
@@ -106,7 +110,8 @@ export function parseTrackersFile(raw: unknown): TrackersFile {
         board,
         prefixes,
         ...(typeof t.tokenFile === 'string' && t.tokenFile ? { tokenFile: t.tokenFile } : {}),
-        ...(t.auth === 'oauth' ? { auth: 'oauth' as const } : {})
+        ...(t.auth === 'oauth' ? { auth: 'oauth' as const } : {}),
+        ...(t.sessions === false ? { sessions: false as const } : {})
       }
     }
     if (kind !== 'jira') return { ...t, id, kind, name: typeof t.name === 'string' && t.name ? t.name : kind, prefixes }
@@ -131,7 +136,8 @@ export function parseTrackersFile(raw: unknown): TrackersFile {
               ? backlogFor(project)
               : null,
       prefixes: prefixes.length || !project ? prefixes : [project],
-      ...(typeof t.tokenFile === 'string' && t.tokenFile ? { tokenFile: t.tokenFile } : {})
+      ...(typeof t.tokenFile === 'string' && t.tokenFile ? { tokenFile: t.tokenFile } : {}),
+      ...(t.sessions === false ? { sessions: false as const } : {})
     }
   })
   const extensions = o.extensions && typeof o.extensions === 'object' ? { ...(o.extensions as Record<string, unknown>) } : {}
@@ -153,6 +159,44 @@ export function withoutTracker(raw: unknown, id: string): { next: Record<string,
   const removed = list.find((t) => t?.id === id)
   if (!removed) throw new Error(`No tracker "${id}" in trackers.json`)
   return { next: { ...o, trackers: list.filter((t) => t !== removed) }, removed }
+}
+
+/** trackers.json with the tracker's `sessions` switch set; on drops the field, since on is the default. */
+export function withSessions(raw: unknown, id: string, on: boolean): Record<string, unknown> {
+  const o = raw && typeof raw === 'object' ? { ...(raw as Record<string, unknown>) } : {}
+  const list = Array.isArray(o.trackers) ? (o.trackers as Record<string, unknown>[]) : []
+  if (!list.some((t) => t?.id === id)) throw new Error(`No tracker "${id}" in trackers.json`)
+  const out = {
+    ...o,
+    trackers: list.map((t) => {
+      if (t?.id !== id) return t
+      const { sessions: _, ...rest } = t
+      return on ? rest : { ...rest, sessions: false }
+    })
+  }
+  parseTrackersFile(out)
+  return out
+}
+
+/** A board the sessions' ticket tools may use, as the daemon lists it: no secrets, no URLs. */
+export interface TicketBoard {
+  id: string
+  name: string
+  kind: 'quest' | 'jira'
+  prefixes: string[]
+}
+
+/** The boards open to sessions: QUEST and Jira boards whose switch is on. A file that does not parse opens none. */
+export function ticketBoards(raw: unknown): TicketBoard[] {
+  let file: TrackersFile
+  try {
+    file = parseTrackersFile(raw)
+  } catch {
+    return []
+  }
+  return file.trackers
+    .filter((t): t is JiraTrackerConfig | QuestTrackerConfig => (isJira(t) || isQuest(t)) && t.sessions !== false)
+    .map((t) => ({ id: t.id, name: t.name, kind: t.kind, prefixes: [...t.prefixes] }))
 }
 
 /** `base`, or `base-2`, `base-3` … when that id is taken. */

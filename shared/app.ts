@@ -13,6 +13,7 @@ export type { AccountUsage } from './accounts.mts'
 export type SessionToolEventOf = Extract<DaemonEvent, { type: 'session-tool' }>
 export type ProjectChange = Extract<DaemonEvent, { type: 'project-change' }>
 export type ManagerActionEvent = Extract<DaemonEvent, { type: 'manager-action' }>
+export type TicketChange = Extract<DaemonEvent, { type: 'ticket-change' }>
 
 /** The soul file as Settings shows it: `sent` is what the manager gets of it (no comments; empty when only headings). */
 export interface SoulState {
@@ -218,6 +219,8 @@ export interface AgentApi {
   managerSoulOpen(): Promise<void>
   /** A rule of the manager acted: a toast names it, with Undo. */
   onManagerAction(cb: (e: ManagerActionEvent) => void): () => void
+  /** A session changed a ticket through LARP's ticket tools. */
+  onTicketChange(cb: (e: TicketChange) => void): () => void
   onRemoved(cb: (id: string) => void): () => void
   onDaemon(cb: (online: boolean) => void): () => void
   onFocus(cb: (id: string) => void): () => void

@@ -17,6 +17,7 @@
 //        GET    /models                   -> ModelStats   (the model choice's history: per label, recent per model)
 //        POST   /sessions/:id/escalate    {action: apply|dismiss|undo} -> Session   (the app: its escalation card)
 //        /manager/...                      the manager session's routes, see daemon/manager.mts
+//        /review/...                       the review queue and the end-of-day report, see daemon/review-queue.mts
 //        GET    /accounts?dir=&key=&parent=&model=  -> AccountChoice   (the accounts, the one a start there would get,
 //                                         and the one with the most headroom on its plan limits)
 //        PUT    /usage                    {list: AccountUsage[]} -> {}   (the app's meters with forecasts, daemon/usage.mts)
@@ -442,6 +443,10 @@ export type DaemonEvent =
   | { type: 'project-change'; by: string; byName: string; text: string; undo: UndoStep[] }
   /** The manager acted by a standing rule (shared/manager.mts ManagerAction): the app toasts it with Undo. */
   | { type: 'manager-action'; action: import('./manager.mts').ManagerAction; byName: string }
+  /** A session changed a ticket through LARP's ticket tools: the app names the session in a toast. */
+  | { type: 'ticket-change'; by: string; byName: string; board: string; key: string; what: string }
+  /** The review queue changed (shared/review-queue.mts): its cards in order, and the latest decisions. */
+  | { type: 'review-queue'; items: import('./review-queue.mts').ReviewItem[]; decisions: import('./review-queue.mts').ReviewDecision[] }
 
 /** One daemon call of an undo (project-change). */
 export interface UndoStep {

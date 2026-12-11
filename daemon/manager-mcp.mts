@@ -52,7 +52,7 @@ export const MANAGER_TOOLS: Tool[] = [
   {
     name: 'act',
     description:
-      'Auto level only, within the switches the user turned on: answer (a waiting question: session, ask = its ask id, choice or text), nudge (short text to a quiet or stuck session), pause (a session on an account that runs out soon; resumed after the reset). Always why. Anything else is refused. Unsure: propose.',
+      'Auto level only, within the switches the user turned on: answer (a waiting question: session, ask = its ask id, choice or text), nudge (short text to a quiet or stuck session), pause (a session on an account that runs out soon; resumed after the reset), summary (text: 2-3 lines for a review-queue card; only the user accepts or rejects). Always why. Anything else is refused. Unsure: propose.',
     inputSchema: {
       type: 'object',
       required: ['action', 'session', 'why'],
@@ -61,7 +61,7 @@ export const MANAGER_TOOLS: Tool[] = [
         session: s('Id or key.'),
         ask: s('answer: the ask id from the update.'),
         choice: s('answer: the option, by label or number.'),
-        text: s('answer: typed answer; nudge: the message.'),
+        text: s('answer: typed answer; nudge: the message; summary: the card text.'),
         why: s('What makes it clear.')
       }
     }
