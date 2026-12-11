@@ -104,6 +104,17 @@ test('setup: the manager at the Auto level and two sessions', async () => {
   const prompt = readFileSync(join(STATE, `${mgr.id}.prompt.md`), 'utf8')
   assert.match(prompt, /never merge, push or force-push/)
   assert.match(read(join(mdir, 'state.sent.md')), /You are Manager\. Level: Auto/)
+  // UserPromptSubmit keeps its payload for the turn origin first, then prints the changed state into the turn. Each
+  // hook gets the payload on its own stdin, so the state hook still runs and prints.
+  const ups = JSON.parse(readFileSync(join(STATE, `${mgr.id}.settings.json`), 'utf8')).hooks.UserPromptSubmit as { hooks: { command: string }[] }[]
+  const cmds = ups.flatMap((h) => h.hooks.map((x) => x.command))
+  assert.match(cmds[0], /prompt\.json/)
+  const stateHook = cmds.find((c) => c.includes('state.sent.md'))!
+  assert.ok(stateHook)
+  writeFileSync(join(mdir, 'state.given.md'), 'old\n')
+  const out = execFileSync('sh', ['-c', stateHook], { input: JSON.stringify({ prompt: '[larp manager] x', prompt_id: 'p1' }), encoding: 'utf8' })
+  assert.match(out, /You are Manager\. Level: Auto/)
+  assert.equal(execFileSync('sh', ['-c', stateHook], { input: '{}', encoding: 'utf8' }), '')
 })
 
 test('hard rules: merge, push, comments, the soul and settings are refused even when the manager asks, and nothing is typed', async () => {
