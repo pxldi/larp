@@ -440,7 +440,7 @@ test('daemon: gates block until opened, let one command through, and the user\'s
   assert.equal(h.gates!.find((g) => g.name === 'push-main')!.open, null, 'verify shuts a gate it never used')
 })
 
-test('daemon: a helper whose CLI exits at start keeps the code and its last lines, and its lead hears why', { skip: process.platform === 'win32' && 'a fake CLI that exits by itself leaves this file with a failing exit code on Windows (open)' }, async () => {
+test('daemon: a helper whose CLI exits at start keeps the code and its last lines, and its lead hears why', async () => {
   const a = await daemon()
   const lead = await a.start({ dir: repo })
   status(lead.id, 'waiting')
