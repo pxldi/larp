@@ -41,6 +41,7 @@ const api: AgentApi = {
   updateProject: (id, patch) => ipcRenderer.invoke('update-project', id, patch),
   orderProjects: (ids) => ipcRenderer.invoke('order-projects', ids),
   removeProject: (id) => ipcRenderer.invoke('remove-project', id),
+  groupCall: (method, path, body) => ipcRenderer.invoke('group-call', method, path, body),
   setProject: (id, project) => ipcRenderer.invoke('set-project', id, project),
   onProjects: on<[Project[]]>('projects'),
   onProjectChange: on<[ProjectChange]>('project-change'),

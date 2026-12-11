@@ -153,6 +153,7 @@ test('mcp: each kind gets its tools; read_session stops at its cap and says what
     'project_update',
     'project_delete',
     'move_session',
+    'group',
     ...SESSION_TOOL_NAMES
   ])
   assert.ok(!names('plain').includes('ask_lead'))
