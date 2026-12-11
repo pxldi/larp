@@ -6,7 +6,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Session, StartRequest } from '../shared/protocol.ts'
-import { MANAGER_PREFIX, NUDGE_TEXT, nudgeDue, type ManagerAction, type ManagerConfig } from '../shared/manager.mts'
+import { fallbackText, MANAGER_PREFIX, NUDGE_TEXT, nudgeDue, type ManagerAction, type ManagerConfig } from '../shared/manager.mts'
 import {
   answerable,
   AUTO_STATE,
@@ -417,7 +417,7 @@ export class AutoPilot {
     this.badge()
     this.h.changed()
     this.h.log({ rule: 'autoFallback', what: 'is back to Suggest for today', why: `its own turns cost about $${usd.toFixed(2)} of the $${budget.toFixed(2)} Auto budget today (estimate at API prices)`, session: null, undo: null, mark: `autoFallback:${day}`, auto: true })
-    this.h.tell(`${MANAGER_PREFIX} Your turns reached today's Auto budget ($${usd.toFixed(2)} of $${budget.toFixed(2)}). You are back at Suggest until tomorrow: propose, do not use act.`)
+    this.h.tell(fallbackText(usd, budget))
     return true
   }
 
