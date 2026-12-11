@@ -15,6 +15,7 @@ import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } f
 import { type AgentKind, agentOf, isAgentKind } from '../shared/agent-kind.mts'
 import type { DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem, WaitsOn } from '../shared/protocol.ts'
 import { AUTO_MODEL, type ModelPick } from '../shared/model-choice.mts'
+import { notesLine } from '../shared/clarify.mts'
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
 import { mayTitle, type NameFrom, nameFrom, wantsTitle } from '../shared/auto-title.mts'
 import { Background } from '../shared/background.mts'
@@ -116,8 +117,16 @@ export interface Options extends ClaudeOptions, AgyOptions {
    * Auto model choice (daemon/model-choice.mts): the pick for a start with model "auto", and whether a helper
    * started without a model gets one. Unset: "auto" means the account's default, and helpers keep it too.
    */
-  models?: { pick: (req: StartRequest & { dir: string }, parent?: Session) => Promise<ModelPick>; helpers: () => Promise<boolean> }
+  models?: {
+    pick: (req: StartRequest & { dir: string }, parent?: Session) => Promise<ModelPick>
+    helpers: () => Promise<boolean>
+    /** What a check before this start found (shared/clarify.mts): its pick and the research notes it named. */
+    checked?: (req: StartRequest & { dir: string }) => { pick: ModelPick; notes: string[] } | null
+  }
 }
+
+/** A start's folder as the session gets it: ~ expanded, absolute. */
+export const startDir = (dir: string): string => resolve(dir.replace(/^~(?=\/|$)/, homedir()))
 
 /** The crew's notes folder: a lead and its helpers hand long material over here. */
 export const crewDir = (leadId: string): string => join(STATE, 'crews', leadId)
@@ -1043,7 +1052,7 @@ export class Sessions {
   }
 
   async start(req: StartRequest): Promise<Session> {
-    let dir = resolve(req.dir.replace(/^~(?=\/|$)/, homedir()))
+    let dir = startDir(req.dir)
     if (!existsSync(dir)) throw new Error(`no such directory: ${dir}`)
     const accounts = await this.opts.accounts()
     this.reconcile(accounts)
@@ -1056,7 +1065,11 @@ export class Sessions {
     // effort. It never stops a start: without the option, or when the pick fails, the defaults apply as before.
     const auto = req.model === AUTO_MODEL || (!!parent && !req.model && !req.manager && !!this.opts.models && (await this.opts.models.helpers().catch(() => false)))
     if (req.model === AUTO_MODEL) req = { ...req, model: undefined }
-    const pick = auto && this.opts.models && !req.manager ? await this.opts.models.pick({ ...req, dir }, parent).catch(() => null) : null
+    // A start checked before (clarify): that call's pick and notes. A start that chose its model keeps no pick, so
+    // the escalation and the history leave it alone.
+    const pre = !req.manager ? (this.opts.models?.checked?.({ ...req, dir }) ?? null) : null
+    const pick = auto && this.opts.models && !req.manager ? (pre?.pick ?? (await this.opts.models.pick({ ...req, dir }, parent).catch(() => null))) : null
+    const notes = pre?.notes ?? pick?.notes ?? []
     const agent: AgentKind = isAgentKind(req.agent) ? req.agent : pick ? pick.agent : parent ? agentOf(parent) : 'claude'
     const lead = parent ?? null
     // A lead from before leads read their repository's rules (or a plain session then): read them now, once.
@@ -1079,7 +1092,7 @@ export class Sessions {
       name,
       nameFrom: nameFrom(req),
       dir,
-      prompt: req.prompt ?? null,
+      prompt: req.prompt && notes.length ? `${req.prompt.trimEnd()}\n\n${notesLine(notes)}` : (req.prompt ?? null),
       createdAt: new Date().toISOString(),
       status: 'new',
       statusAt: null,

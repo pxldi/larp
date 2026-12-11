@@ -342,7 +342,8 @@ export function startsDue(
     if (out.length >= room) break
     if (t.column.trim().toLowerCase() !== col || busy.has(t.key) || out.some((x) => x.key === t.key)) continue
     if (sessions.some((s) => s.key === t.key)) continue
-    if (marks.has(`autoStart:${t.key}`) || marks.has(`ticketStart:${t.key}`)) continue
+    // Held for its questions once (clarify): the user starts it from the manager's card.
+    if (marks.has(`autoStart:${t.key}`) || marks.has(`ticketStart:${t.key}`) || marks.has(`clarify:${t.key}`)) continue
     out.push(t)
   }
   return out

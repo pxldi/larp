@@ -508,7 +508,7 @@ export interface ManagerAction {
   undoNote?: string | null
 }
 /** What Auto did, by kind (start, nudge, answer, clean-up, holding a session for a limit and resuming it, refusals, the budget fallback). */
-export type AutoRule = 'autoStart' | 'autoNudge' | 'autoAnswer' | 'autoCleanup' | 'autoHold' | 'autoResume' | 'autoRefused' | 'autoFallback' | 'autoModel'
+export type AutoRule = 'autoStart' | 'autoNudge' | 'autoAnswer' | 'autoCleanup' | 'autoHold' | 'autoResume' | 'autoRefused' | 'autoFallback' | 'autoModel' | 'clarify'
 /** Room for several days at Auto's hourly cap, so the Daily still finds yesterday's actions. */
 export const ACTIONS_MAX = 1000
 
@@ -559,7 +559,7 @@ export function ticketStartDue(c: BoardChange, column: string, sessions: readonl
   if (c.kind !== 'moved' || !column || c.column.trim().toLowerCase() !== column.trim().toLowerCase() || !c.dir) return null
   if (sessions.some((s) => !s.archived && s.key === c.key)) return null
   const mark = `ticketStart:${c.key}`
-  return marks.has(mark) || marks.has(`autoStart:${c.key}`) ? null : mark
+  return marks.has(mark) || marks.has(`autoStart:${c.key}`) || marks.has(`clarify:${c.key}`) ? null : mark
 }
 
 /** Snapshots of a board as the feed keeps them: column and assignee per ticket key. */

@@ -26,11 +26,13 @@ import {
 } from '../shared/model-choice.mts'
 
 test('the classifier answer: JSON alone, in prose or a code fence; a bad tier or broken JSON gives null', () => {
-  assert.deepEqual(parseClassified('{"tier":"light","label":"Docs","reason":"one line in the README"}'), { tier: 'light', label: 'docs', reason: 'one line in the README' })
+  assert.deepEqual(parseClassified('{"tier":"light","label":"Docs","reason":"one line in the README"}'), { tier: 'light', label: 'docs', reason: 'one line in the README', questions: [], notes: [] })
   assert.deepEqual(parseClassified('Here:\n```json\n{"tier": "Heavy", "label": "Bug Fix", "reason": "race in the scheduler"}\n```'), {
     tier: 'heavy',
     label: 'bugfix',
-    reason: 'race in the scheduler'
+    reason: 'race in the scheduler',
+    questions: [],
+    notes: []
   })
   assert.equal(parseClassified('{"tier":"huge","label":"x","reason":"y"}'), null)
   assert.equal(parseClassified('{"tier":"light",'), null)
