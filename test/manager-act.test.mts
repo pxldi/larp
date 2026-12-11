@@ -217,6 +217,16 @@ test('nudgeStuck on: a quiet session gets one short message; Undo is not offered
   a.update(web, {})
 })
 
+test('say unlessAsking: nothing is typed while a prompt is up', async () => {
+  web.ask = { title: 'Bash command', question: 'Do you want to proceed?', detail: null }
+  a.say(web, 'held back', { unlessAsking: true })
+  await sleep(300)
+  assert.ok(!typed(web.id).includes('held back'))
+  web.ask = null
+  a.say(web, 'goes in', { unlessAsking: true })
+  await until('typed', () => typed(web.id).includes('goes in'))
+})
+
 test('ticketStart on: a move into the column starts one session for the ticket, logged; Undo stops and archives it', async () => {
   cfg = { ...cfg, rules: { ...cfg.rules, ticketStart: true }, ticketColumn: 'Ready for agent' }
   await m.apply(cfg)

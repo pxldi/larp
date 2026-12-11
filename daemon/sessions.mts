@@ -1627,16 +1627,21 @@ export class Sessions {
     return !!this.cli(s).readScreen(lines).prompt || lines.some((l) => /^\s*[❯›>]\s*1[.)]\s/.test(l))
   }
 
-  say(s: Session, text: string): void {
+  /**
+   * Type text and Enter. `unlessAsking` (the manager's messages and nudges, like /send's): nothing is typed while a
+   * prompt or menu is up, checked again when a deferred write happens, so its Enter can never pick an answer.
+   */
+  say(s: Session, text: string, o: { unlessAsking?: boolean } = {}): void {
     const live = this.live.get(s.id)
     if (!live) throw new Error('session is not running')
+    if (o.unlessAsking && (s.ask || this.menuOnScreen(s))) return
     // A process that just came up drops what is typed into it (seen with agy right after a resume). While the
     // user dictates, the Enter would send the words so far along with this.
     const wait = this.dictations.get(s.id)?.busy ? 500 : live.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()
     if (wait > 0) {
       const t = setTimeout(() => {
         this.timers.delete(t)
-        if (this.live.get(s.id) === live) this.say(s, text)
+        if (this.live.get(s.id) === live) this.say(s, text, o)
       }, wait)
       this.timers.add(t)
       return

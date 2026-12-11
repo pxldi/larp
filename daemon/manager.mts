@@ -491,7 +491,7 @@ export class Manager {
   private act(s: Session, what: 'archive' | 'message', text = ''): void {
     if (s.running && (s.ask || (what === 'message' && this.sessions.menuOnScreen(s)))) throw new Error(`${s.key ?? s.name} waits at a prompt; a rule never answers one`)
     if (what === 'archive') this.sessions.rename(s, undefined, undefined, true)
-    else this.sessions.say(s, text)
+    else this.sessions.say(s, text, { unlessAsking: true })
   }
 
   private log(a: Omit<ManagerAction, 'id' | 'at'>): ManagerAction {
@@ -830,10 +830,10 @@ export class Manager {
       throw new Error('that session is gone')
     }
     if (p.action === 'message' && t) {
-      if (t.ask && t.running) throw new Error(`${t.key ?? t.name} waits at a prompt: answer it first`)
+      if (t.running && (t.ask || this.sessions.menuOnScreen(t))) throw new Error(`${t.key ?? t.name} waits at a prompt: answer it first`)
       if (!t.running) await this.sessions.resume(t)
       this.sessions.cancelSelfArchive(t)
-      this.sessions.say(t, p.text ?? '')
+      this.sessions.say(t, p.text ?? '', { unlessAsking: true })
     } else if (p.action === 'archive' && t) this.sessions.rename(t, undefined, undefined, true)
     this.drop(m, id)
     return t ?? null
