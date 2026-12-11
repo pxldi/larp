@@ -1542,3 +1542,59 @@ body.dragging-tab * {
 :root[data-zen] [data-slot='tooltip-content'] {
   filter: grayscale(1);
 }
+
+/* ---- Chat, composer and pane transitions (fix/smooth-chat-panes). Classes start with sm-. ---- */
+@keyframes sm-fade {
+  from {
+    opacity: 0;
+  }
+}
+/* A message on its way: the bubble of the row it becomes, dimmed. The row then brightens in place. */
+.sm-sending {
+  opacity: 0.6;
+}
+@keyframes sm-settle {
+  from {
+    opacity: 0.6;
+  }
+}
+.sm-settle {
+  animation: sm-settle 0.2s ease-out;
+}
+/* "Nothing yet" before the history is in: it shows only if the history takes a while. */
+.sm-late {
+  animation: sm-fade 0.2s ease-out 0.6s both;
+}
+/* A picture whose size is not known yet fades in once it has loaded. */
+.sm-loading {
+  opacity: 0;
+}
+.sm-loaded {
+  animation: sm-fade 0.16s ease-out;
+}
+/* A badge or count in a tab that appears or changes. */
+@keyframes sm-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+.sm-pop {
+  animation: sm-pop 0.18s cubic-bezier(0.2, 0, 0, 1);
+}
+.sm-swap {
+  animation: sm-fade 0.2s ease-out;
+}
+/* Under reduced motion the rows and panes that come in only fade. */
+:root.reduce-motion :is(.chat-in, .pane-in, .sm-pop) {
+  animation-name: sm-fade;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.chat-in, .pane-in, .sm-pop) {
+    animation-name: sm-fade;
+  }
+}
+/* Zen: what comes on its own does not move or fade. */
+:root[data-zen] :is(.sm-settle, .sm-pop, .sm-swap, .sm-loaded) {
+  animation: none;
+}

@@ -71,3 +71,23 @@ test('rows that came while the view was hidden show at once when it shows again'
   f.update('s1', true, ids(more))
   assert.equal(f.fresh(ids(more).at(-1)!), true)
 })
+
+test('a row that takes the place of my sent message is seen; a row shown again after it was folded is new', () => {
+  const f = new FreshRows()
+  f.update('s', true, ['u1', 't1'])
+  f.update('s', true, ['u1', 't1', 'u2'])
+  assert.equal(f.fresh('u2'), true)
+  f.seen('u2')
+  assert.equal(f.fresh('u2'), false)
+  f.renew('t1')
+  assert.equal(f.fresh('t1'), true)
+})
+
+test('seen and renew do nothing before the history is in', () => {
+  const f = new FreshRows()
+  f.update('s', false, [])
+  f.seen('u1')
+  f.renew('u1')
+  f.update('s', true, ['u1'])
+  assert.equal(f.fresh('u1'), false)
+})
