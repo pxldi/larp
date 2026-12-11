@@ -20,6 +20,8 @@ import { SessionTools } from './session-tools.mts'
 import { isSessionTool } from '../shared/session-tools.mts'
 import { AUTO, findProject } from '../shared/projects.mts'
 import { Projects } from './projects.mts'
+import { Manager } from './manager.mts'
+import { parseManagerConfig, patchManagerConfig } from '../shared/manager.mts'
 
 export { SOCKET }
 
@@ -67,6 +69,8 @@ interface Config {
   voice?: boolean
   /** Session tools turned off for every session (shared/session-tools.mts SESSION_TOOL_NAMES). */
   toolsOff?: string[]
+  /** The manager session (shared/manager.mts ManagerConfig); off by default. */
+  manager?: unknown
 }
 
 const CONFIG = join(configDir(), 'config.json')
@@ -111,7 +115,8 @@ const configView = async (c: Config): Promise<DaemonConfig> => ({
   ...parseHelperConfig(c as Record<string, unknown>),
   autoTitles: c.autoTitles !== false,
   voice: c.voice === true,
-  toolsOff: toolsOffOf(c)
+  toolsOff: toolsOffOf(c),
+  manager: parseManagerConfig(c.manager)
 })
 
 const toolsOffOf = (c: Config): string[] => (Array.isArray(c.toolsOff) ? c.toolsOff.filter(isSessionTool) : [])
@@ -159,9 +164,12 @@ export async function runDaemon(): Promise<void> {
   renameOnStart()
   const cfg = await config()
   const events = new Set<WebSocket>()
+  // The manager hears every event the apps hear (daemon/manager.mts); it is made right after the sessions.
+  let manager: Manager | null = null
   const emit = (e: DaemonEvent): void => {
     const msg = JSON.stringify(e)
     for (const ws of events) ws.send(msg)
+    manager?.observe(e)
   }
   const sessions = new Sessions(
     {
@@ -184,13 +192,29 @@ export async function runDaemon(): Promise<void> {
       mcp: cfg.mcp === false ? null : mcpServer(),
       helpers: async () => parseHelperConfig((await config()) as Record<string, unknown>),
       autoTitles: async () => (await config()).autoTitles !== false,
-      voice: async () => (await config()).voice === true
+      voice: async () => (await config()).voice === true,
+      managerRole: (s) => manager!.role(s),
+      onItems: (s, items) => manager?.items(s, items)
     },
     emit
   )
-  await sessions.load()
   const projects = new Projects(join(configDir(), 'projects.json'), (list) => emit({ type: 'projects', projects: list }))
   await projects.load()
+  manager = new Manager(sessions, {
+    config: async () => parseManagerConfig((await config()).manager),
+    save: async (patch) => {
+      const c = await config()
+      c.manager = { ...parseManagerConfig(c.manager), ...patch }
+      await mkdir(dirname(CONFIG), { recursive: true })
+      await writeFile(CONFIG, JSON.stringify(c, null, 2))
+    },
+    project: (ref) => {
+      const p = findProject(projects.all(), ref)
+      return { id: p.id, folders: p.folders }
+    }
+  })
+  await sessions.load()
+  await manager.load()
   /** The session a request comes from (the MCP server's x-larp-caller), for changes the apps attribute to it. */
   const byCaller = (req: IncomingMessage): Session | undefined => {
     const h = req.headers['x-larp-caller']
@@ -267,6 +291,15 @@ export async function runDaemon(): Promise<void> {
             if (typeof b.voice !== 'boolean') return send(res, 400, { error: 'voice: true or false' })
             next.voice = b.voice
           }
+          let managerNext = null
+          if ('manager' in b) {
+            try {
+              managerNext = patchManagerConfig(parseManagerConfig(next.manager), b.manager)
+            } catch (e) {
+              return send(res, 400, { error: (e as Error).message })
+            }
+            next.manager = managerNext
+          }
           if ('toolsOff' in b) {
             if (!Array.isArray(b.toolsOff) || !b.toolsOff.every(isSessionTool)) return send(res, 400, { error: 'toolsOff: names of session tools' })
             next.toolsOff = b.toolsOff
@@ -287,6 +320,7 @@ export async function runDaemon(): Promise<void> {
           await writeFile(CONFIG, JSON.stringify(next, null, 2))
           sessions.setCompactWindow(compactOf(next))
           sessions.setDefaults(next.model ?? 'opus', next.effort ?? 'medium', agyModelOf(next))
+          if (managerNext) await manager.apply(managerNext).catch((e: Error) => console.error(`larp: manager: ${e.message}`))
           return send(res, 200, await configView(next))
         }
         return send(res, 200, await configView(await config()))
@@ -370,6 +404,16 @@ export async function runDaemon(): Promise<void> {
         }
         return send(res, 404, { error: 'not found' })
       }
+      if (parts[0] === 'manager') {
+        const h = req.headers['x-larp-caller']
+        const from = { app: typeof h !== 'string', caller: byCaller(req) }
+        try {
+          const r = await manager.http(parts.slice(1), req.method ?? '', () => body(req), from)
+          return send(res, r.code, r.data)
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message })
+        }
+      }
       if (parts[0] !== 'sessions') return send(res, 404, { error: 'not found' })
       // The LARP MCP server says which session asks: a lead that reads its helpers has seen their news.
       const viewer = req.headers['x-larp-session']
@@ -382,7 +426,9 @@ export async function runDaemon(): Promise<void> {
       }
       if (parts.length === 1 && req.method === 'POST') {
         try {
-          return send(res, 201, await sessions.start((await body(req)) as unknown as StartRequest))
+          // Only the daemon makes the manager (daemon/manager.mts): there is one per install.
+          const { manager: _m, ...start } = (await body(req)) as unknown as StartRequest
+          return send(res, 201, await sessions.start(start))
         } catch (e) {
           return send(res, 400, { error: (e as Error).message })
         }
@@ -624,6 +670,7 @@ export async function runDaemon(): Promise<void> {
     } catch (e) {
       console.error(`larp: could not save projects.json: ${(e as Error).message}`)
     }
+    manager.stop()
     sessions.stopAll()
     server.close()
     process.exit(0)

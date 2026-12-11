@@ -1,7 +1,7 @@
 // What a session's own LARP tools show (shared/session-tools.mts): the results it handed over, the sessions it
 // proposes, and the toasts that say what a tool changed, with an Undo where that is cheap. A session's open_view
 // changes only its own side panel and never moves a pane or the focus.
-import { ExternalLink, FileText, Link2, Paperclip, Play, Sparkles, X } from 'lucide-react'
+import { Archive, Eye, ExternalLink, FileText, Link2, MessageSquare, Paperclip, Play, Send, Sparkles, X } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { Popover } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
@@ -9,6 +9,8 @@ import { toast } from 'sonner'
 import type { Session } from '../../../../shared/protocol'
 import type { OpenView, Proposal, Result } from '../../../../shared/session-tools.mts'
 import type { SessionToolEventOf } from '../../../../shared/app'
+import { showTab } from '@/lib/agents'
+import { ACTION_TEXT, type ProposalAction } from '../../../../shared/manager.mts'
 import { getPref, usePref } from '@/lib/prefs'
 import { closePage, openLink, ownPage } from '@/lib/browser'
 import { getSide, openFile, setSide, type SideState } from '@/lib/sidepanel'
@@ -138,29 +140,51 @@ export function ProposalCards({ s }: { s: Session }) {
         {list.map((p) => (
           <motion.div key={p.id} initial={quiet ? false : shut} animate={{ opacity: 1, height: 'auto' }} exit={quiet ? undefined : shut} transition={FOLD} className="overflow-hidden">
             <div data-proposal className="my-1 mr-1 ml-[25px] rounded-lg border border-line bg-surface-2/60 px-2.5 py-2">
-              <div className="flex items-center gap-1.5 text-[10.5px] text-fg-3">
-                <Sparkles size={11} />
-                Proposed session
-              </div>
-              <div className="mt-0.5 text-[12px] font-medium text-fg">{p.title}</div>
-              <div className="mt-0.5 line-clamp-2 text-[11.5px] text-fg-2">{p.brief}</div>
-              <div className="mt-1.5 flex gap-1.5">
-                <button
-                  onClick={() => startProposal(s, p)}
-                  className="flex h-6 items-center gap-1 rounded-md bg-fg px-2 text-[11.5px] font-medium text-[var(--bg)] transition-opacity hover:opacity-90"
-                >
-                  <Play size={11} />
-                  Start
-                </button>
-                <button onClick={() => drop(s.id, 'proposals', p.id)} className="h-6 rounded-md px-2 text-[11.5px] text-fg-2 transition-colors hover:bg-surface hover:text-fg">
-                  Dismiss
-                </button>
-              </div>
+              {(() => {
+                const action: ProposalAction = p.action ?? 'start'
+                const Head = HEAD_ICON[action]
+                const Button = BUTTON_ICON[action]
+                return (
+                  <>
+                    <div className="flex min-w-0 items-center gap-1.5 text-[10.5px] whitespace-nowrap text-fg-3" data-proposal-action={action}>
+                      <Head size={11} className="shrink-0" />
+                      <span className="shrink-0">{ACTION_TEXT[action].head}</span>
+                      {s.manager && <span className="min-w-0 truncate">· from {s.name}</span>}
+                    </div>
+                    <div className="mt-0.5 text-[12px] font-medium text-fg">{p.title}</div>
+                    {(p.text || p.brief) && <div className="mt-0.5 line-clamp-2 text-[11.5px] text-fg-2">{p.text || p.brief}</div>}
+                    <div className="mt-1.5 flex gap-1.5">
+                      <button
+                        onClick={() => (action === 'start' ? startProposal(s, p) : runProposal(p))}
+                        className="flex h-6 items-center gap-1 rounded-md bg-fg px-2 text-[11.5px] font-medium text-[var(--bg)] transition-opacity hover:opacity-90"
+                      >
+                        <Button size={11} />
+                        {ACTION_TEXT[action].button}
+                      </button>
+                      <button onClick={() => drop(s.id, 'proposals', p.id)} className="h-6 rounded-md px-2 text-[11.5px] text-fg-2 transition-colors hover:bg-surface hover:text-fg">
+                        Dismiss
+                      </button>
+                    </div>
+                  </>
+                )
+              })()}
             </div>
           </motion.div>
         ))}
       </AnimatePresence>
     </motion.div>
+  )
+}
+
+const HEAD_ICON = { start: Sparkles, message: MessageSquare, archive: Archive, open: Eye }
+const BUTTON_ICON = { start: Play, message: Send, archive: Archive, open: Eye }
+
+/** A manager's proposal other than start (shared/manager.mts): the daemon sends or archives; open shows the session here. */
+function runProposal(p: Proposal): void {
+  if (p.action === 'open' && p.target) showTab(p.target)
+  void window.larp.proposalRun(p.id).then(
+    () => p.action === 'message' && toast('Message sent', { description: p.title, duration: 4000 }),
+    (e: Error) => toast.error('Not done', { description: e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '') })
   )
 }
 

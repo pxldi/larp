@@ -1,0 +1,446 @@
+// The manager session's daemon side (shared/manager.mts): one optional Claude Code session that watches the others.
+// It hears of them through the daemon's own events, batched into one message at most every few minutes and only
+// when something changed, typed in at its free turn. Idle costs nothing: no timer runs and nothing is typed while no
+// event waits. The stuck marks and the inbox need no model and work with the manager off.
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import type { DaemonEvent, Session, TranscriptItem } from '../shared/protocol.ts'
+import { canDeliver } from '../shared/subsessions.mts'
+import {
+  managerName,
+  type Activity,
+  Batcher,
+  batchText,
+  briefText,
+  inboxOf,
+  MANAGER_DEFAULTS,
+  MANAGER_PROPOSALS_MAX,
+  type ManagerConfig,
+  type ManagerEvent,
+  MESSAGE_MAX,
+  NOTES_MAX,
+  PROPOSAL_ACTIONS,
+  type ProposalAction,
+  sameStuck,
+  type Snap,
+  snapOf,
+  stepErrors,
+  stillTrue,
+  stuckOf,
+  eventsOf
+} from '../shared/manager.mts'
+import { BRIEF_MAX, cut, oneLine, type Proposal, shortId, TITLE_MAX } from '../shared/session-tools.mts'
+import { APP_ID } from '../shared/brand.mts'
+import type { Role } from './agent-cli.mts'
+import { expand } from './panel.mts'
+import type { Sessions } from './sessions.mts'
+import { CONFIG_DIR, STATE } from './state.mts'
+
+/** The manager's own folder: it touches no repository. Its notes are in it. */
+export const MANAGER_DIR = join(STATE, 'manager')
+/** Its auto-compact window: its turns are short and each one sends the whole context again. */
+const WINDOW = 200_000
+/** How often working sessions are checked for the stuck rules (no model, no files read). */
+const STUCK_EVERY = 30_000
+/** A failed result older than this when it reaches the daemon (a resumed session's history) does not count. */
+const ERROR_FRESH_MS = 10 * 60_000
+
+export interface ManagerOptions {
+  /** config.json's `manager`, read again on every start of the manager. */
+  config: () => Promise<ManagerConfig>
+  clock?: () => number
+  /** The wait after the first event of a quiet time, so a burst goes out as one message (ms). */
+  gatherMs?: number
+  /** Writes to config.json's `manager` what the user changed on its session: a new name, or off after archiving or removing it. */
+  save?: (patch: Partial<ManagerConfig>) => Promise<void>
+  /** The interval between batches in ms instead of the setting's minutes (tests). */
+  everyMs?: number
+  stuckEveryMs?: number
+  dir?: string
+  /** A project (id or name) to its id and folders; throws when there is none such. */
+  project?: (ref: string) => { id: string; folders: string[] }
+}
+
+type Http = { code: number; data: unknown }
+type From = { app: boolean; caller?: Session }
+
+const sh = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`
+
+/** The manager's role prompt: the user's own copy in ~/.config/larp/prompts/manager.md replaces the one LARP ships. */
+async function template(): Promise<string> {
+  const own = await readFile(join(CONFIG_DIR, 'prompts', 'manager.md'), 'utf8').catch(() => '')
+  return own.trim() ? own : readFile(join(import.meta.dirname, 'prompts', 'manager.md'), 'utf8')
+}
+
+export class Manager {
+  private readonly sessions: Sessions
+  private readonly opts: ManagerOptions
+  private readonly now: () => number
+  readonly dir: string
+  private cfg: ManagerConfig = MANAGER_DEFAULTS
+  private batch: Batcher
+  private snaps = new Map<string, Snap>()
+  private activity = new Map<string, Activity>()
+  private timer: NodeJS.Timeout | null = null
+  private stuckTimer: NodeJS.Timeout | null = null
+  private briefAsked = false
+  /** What was typed into the manager, for the API and tests: when, and how many events. */
+  readonly sent: { at: number; events: number; brief: boolean }[] = []
+
+  constructor(sessions: Sessions, opts: ManagerOptions) {
+    this.sessions = sessions
+    this.opts = opts
+    this.now = opts.clock ?? Date.now
+    this.dir = opts.dir ?? MANAGER_DIR
+    this.batch = new Batcher(this.every(this.cfg), opts.gatherMs)
+  }
+
+  private managerId: string | null = null
+
+  private every(c: ManagerConfig): number {
+    return this.opts.everyMs ?? c.everyMin * 60_000
+  }
+
+  get notesFile(): string {
+    return join(this.dir, 'notes.md')
+  }
+
+  /** The manager session, if there is one (one per install). */
+  session(): Session | undefined {
+    return this.sessions.list().find((s) => s.manager)
+  }
+
+  /** After the sessions loaded: stale marks go, the manager starts or stops as config.json says, checks begin. */
+  async load(): Promise<void> {
+    this.cfg = await this.opts.config().catch(() => MANAGER_DEFAULTS)
+    this.batch.everyMs = this.every(this.cfg)
+    for (const s of this.sessions.list()) {
+      if (s.stuck) this.sessions.update(s, { stuck: null })
+      this.snaps.set(s.id, snapOf(s))
+    }
+    if (this.cfg.on) await this.ensure().catch((e: Error) => console.error(`larp: manager: ${e.message}`))
+    else this.off()
+    this.stuckTimer = setInterval(() => this.checkAll(), this.opts.stuckEveryMs ?? STUCK_EVERY)
+    this.stuckTimer.unref()
+  }
+
+  stop(): void {
+    if (this.timer) clearTimeout(this.timer)
+    if (this.stuckTimer) clearInterval(this.stuckTimer)
+    this.timer = null
+    this.stuckTimer = null
+  }
+
+  config(): ManagerConfig {
+    return this.cfg
+  }
+
+  /** New settings: on and off start and stop it; a new model, effort or name restarts it once it is idle. */
+  async apply(next: ManagerConfig): Promise<void> {
+    const was = this.cfg
+    this.cfg = next
+    this.batch.everyMs = this.every(next)
+    if (next.on && !was.on) await this.ensure()
+    else if (!next.on && was.on) this.off()
+    else {
+      const m = this.session()
+      if (m) this.look(m)
+      // Its name is in its prompt, which the CLI reads at start.
+      if (m && next.on && (next.model !== was.model || next.effort !== was.effort || next.name !== was.name)) await this.restartIdle(m)
+    }
+    if (next.stuckMin !== was.stuckMin || next.errorRepeat !== was.errorRepeat) this.checkAll()
+    if (this.timer) {
+      clearTimeout(this.timer)
+      this.timer = null
+    }
+    this.schedule()
+  }
+
+  private async restartIdle(m: Session): Promise<void> {
+    if (m.running && m.status !== 'working') await this.sessions.restart(m)
+  }
+
+  /** Its session's name and icon as the settings say. */
+  private look(m: Session): void {
+    if (m.name !== this.cfg.name) this.sessions.rename(m, this.cfg.name, undefined)
+    if (m.managerIcon !== this.cfg.icon) this.sessions.update(m, { managerIcon: this.cfg.icon })
+  }
+
+  /** The manager runs: made once, brought back from off, resumed when stopped. */
+  async ensure(): Promise<Session> {
+    await mkdir(this.dir, { recursive: true })
+    // What happened while it was off is not news to it.
+    for (const s of this.sessions.list()) this.snaps.set(s.id, snapOf(s))
+    let m = this.session()
+    if (!m) {
+      m = await this.sessions.start({ dir: this.dir, name: this.cfg.name, manager: true, model: this.cfg.model, effort: this.cfg.effort })
+      this.sessions.update(m, { managerIcon: this.cfg.icon })
+      return m
+    }
+    this.look(m)
+    if (m.archived) this.sessions.rename(m, undefined, undefined, false)
+    if (!m.running) await this.sessions.resume(m)
+    return m
+  }
+
+  /** Off: no events, no timer; its process stops and it is put away (its conversation and notes stay). */
+  private off(): void {
+    this.batch.clear()
+    this.briefAsked = false
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+    const m = this.session()
+    if (m && !m.archived) this.sessions.rename(m, undefined, undefined, true)
+  }
+
+  private turnedOff(): void {
+    this.cfg = { ...this.cfg, on: false }
+    this.batch.clear()
+    this.briefAsked = false
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+    void this.opts.save?.({ on: false }).catch((err: Error) => console.error(`larp: manager: ${err.message}`))
+  }
+
+  /** The manager's role on every start and resume: its prompt, its notes after a compaction, its model, no built-in tools. */
+  async role(s: Session): Promise<Role> {
+    const cfg = await this.opts.config().catch(() => this.cfg)
+    await mkdir(this.dir, { recursive: true })
+    const text = (await template()).replace(/\{notes\}/g, this.notesFile.replace(homedir(), '~')).replace(/\{name\}/g, cfg.name)
+    const file = join(STATE, `${s.id}.prompt.md`)
+    await writeFile(file, text)
+    return {
+      prompt: { file, text },
+      addDirs: [],
+      // After a compaction its notes come back on their own (a SessionStart hook's output goes into the context).
+      hooks: { afterCompact: `printf '%s\\n' 'Your notes (the notes tool), as you left them:'; cat ${sh(this.notesFile)} 2>/dev/null; true` },
+      window: WINDOW,
+      mode: null,
+      model: cfg.model,
+      effort: cfg.effort,
+      // No shell, no files, no subagents: its LARP tools only, and those never ask.
+      tools: [],
+      allowedTools: [`mcp__${APP_ID}`],
+      strictMcp: true
+    }
+  }
+
+  // ---- Events
+
+  /** Every event the daemon sends to the apps comes here too. */
+  observe(e: DaemonEvent): void {
+    if (e.type === 'removed') {
+      this.snaps.delete(e.id)
+      this.activity.delete(e.id)
+      // Removed like any session: it is off, so the setting does not say on with no session behind it.
+      if (e.id === this.managerId && this.cfg.on) this.turnedOff()
+      return
+    }
+    if (e.type !== 'session') return
+    const s = e.session
+    if (s.manager) {
+      this.managerId = s.id
+      // Archived from its tab like any session: the same as off.
+      if (s.archived && this.cfg.on) return this.turnedOff()
+      // Renamed like any session (its row's Rename): the setting follows, so the name holds after a restart.
+      const n = managerName(s.name)
+      if (n && n !== this.cfg.name && s.nameFrom === 'user') {
+        this.cfg = { ...this.cfg, name: n }
+        void this.opts.save?.({ name: n }).catch((err: Error) => console.error(`larp: manager: ${err.message}`))
+        void this.restartIdle(s).catch((err: Error) => console.error(`larp: manager: ${err.message}`))
+        return
+      }
+      // Its turn is free again: what waited for it goes in now.
+      this.deliverBrief()
+      this.flush()
+      return
+    }
+    // The mutable session itself comes with every event: the change is told by the last snapshot.
+    const prev = this.snaps.get(s.id)
+    const events = eventsOf(prev, s, this.now())
+    this.snaps.set(s.id, snapOf(s))
+    if (prev && prev.status !== s.status) this.check(s)
+    if (!events.length || !this.cfg.on) return
+    this.batch.add(events)
+    this.schedule()
+  }
+
+  /** A running session's transcript items: something happened, and a run of the same failure grows or ends. */
+  items(s: Session, items: TranscriptItem[]): void {
+    if (s.manager || !items.length) return
+    const now = this.now()
+    const was = this.activity.get(s.id)
+    const errors = stepErrors(was?.errors ?? null, items, now, (at) => now - Date.parse(at) < ERROR_FRESH_MS)
+    this.activity.set(s.id, { at: now, errors })
+    if ((errors?.n ?? 0) !== (was?.errors?.n ?? 0)) this.check(s)
+  }
+
+  /** Mark or unmark one session by the stuck rules. */
+  private check(s: Session): void {
+    if (s.manager || !this.sessions.list().includes(s)) return
+    const now = this.now()
+    const st = stuckOf(s, this.activity.get(s.id), now, this.cfg)
+    if (sameStuck(st, s.stuck)) return
+    this.sessions.update(s, { stuck: st ? { k: st.k, text: st.text, since: new Date(st.since).toISOString() } : null })
+  }
+
+  private checkAll(): void {
+    for (const s of this.sessions.list()) if (s.stuck || (s.running && !s.archived)) this.check(s)
+  }
+
+  /** A one-shot timer for the batch's time, only while events wait. */
+  private schedule(): void {
+    if (this.timer || !this.cfg.on) return
+    const due = this.batch.dueAt()
+    if (due == null) return
+    this.timer = setTimeout(() => {
+      this.timer = null
+      this.flush()
+    }, Math.max(0, due - this.now()))
+    this.timer.unref()
+  }
+
+  /** Type the batch into the manager when it is due and the manager sits at its prompt; else its next free turn does. */
+  private flush(): void {
+    if (!this.cfg.on) return
+    const due = this.batch.dueAt()
+    if (due == null) return
+    if (due > this.now()) return this.schedule()
+    const m = this.session()
+    if (!m || !canDeliver(m, m.running)) return
+    const since = this.batch.lastSent
+    const events = this.batch.take((x) => stillTrue(x, this.sessions.find(x.id)), this.now())
+    if (!events.length) return
+    this.say(m, batchText(events, (id) => this.sessions.find(id), Number.isFinite(since) ? since : null), events, false)
+  }
+
+  private say(m: Session, text: string, events: ManagerEvent[], brief: boolean): void {
+    this.sent.push({ at: this.now(), events: events.length, brief })
+    if (this.sent.length > 50) this.sent.shift()
+    this.sessions.say(m, text)
+  }
+
+  /** The Brief button: a status report as a normal turn, at its next free turn. Waiting events go along. */
+  async brief(): Promise<{ queued: boolean }> {
+    if (!this.cfg.on) throw new Error('the manager is off; turn it on in Settings → Manager')
+    await this.ensure()
+    this.briefAsked = true
+    return { queued: !this.deliverBrief() }
+  }
+
+  private deliverBrief(): boolean {
+    const m = this.session()
+    if (!this.briefAsked || !m || !canDeliver(m, m.running)) return false
+    this.briefAsked = false
+    const events = this.batch.take((x) => stillTrue(x, this.sessions.find(x.id)), this.now())
+    this.say(m, briefText(events, (id) => this.sessions.find(id)), events, true)
+    return true
+  }
+
+  // ---- Proposals
+
+  /** The manager proposes something the user does with a click (propose). It does nothing itself. */
+  async propose(m: Session, a: Record<string, unknown>): Promise<Proposal> {
+    const str = (k: string): string => (typeof a[k] === 'string' ? (a[k] as string).trim() : '')
+    const action = (str('action') || 'start') as ProposalAction
+    if (!PROPOSAL_ACTIONS.includes(action)) throw new Error(`action: one of ${PROPOSAL_ACTIONS.join(', ')}`)
+    const open = m.proposals ?? []
+    if (open.length >= MANAGER_PROPOSALS_MAX) throw new Error(`at most ${MANAGER_PROPOSALS_MAX} open proposals; the user has not answered ${open.map((p) => `"${p.title}"`).join(', ')}`)
+    const title = cut(oneLine(str('title')), TITLE_MAX)
+    if (!title) throw new Error('title missing')
+    const base = { id: shortId('p'), title, at: new Date(this.now()).toISOString(), action }
+    let p: Proposal
+    if (action === 'start') {
+      const brief = str('brief')
+      if (!brief) throw new Error('brief missing: the new session’s first prompt, complete and self-contained')
+      if (brief.length > BRIEF_MAX) throw new Error(`brief: at most ${BRIEF_MAX} characters`)
+      const proj = str('project') ? this.opts.project?.(str('project')) : undefined
+      const raw = str('dir')
+      const dir = raw ? expand(raw, homedir()) : proj?.folders[0]
+      if (!dir) throw new Error('give dir (a folder) or a project with a folder: the manager’s own folder is no place for work')
+      if (!(await stat(dir).then((x) => x.isDirectory(), () => false))) throw new Error(`dir ${raw || dir} is not a folder`)
+      p = { ...base, brief, dir, project: proj?.id ?? null }
+    } else {
+      const t = this.sessions.find(str('session'))
+      if (!str('session') || !t) throw new Error('session: the id or key of the session it is about')
+      if (t.manager) throw new Error('not about the manager itself')
+      if (action === 'archive' && t.archived) throw new Error(`${t.key ?? t.name} is archived already`)
+      if (action === 'archive' && t.running && t.status === 'working') throw new Error(`${t.key ?? t.name} is still working; propose archiving it once it is done`)
+      const text = action === 'message' ? str('text') : ''
+      if (action === 'message' && !text) throw new Error('text missing: what to type into the session')
+      if (text.length > MESSAGE_MAX) throw new Error(`text: at most ${MESSAGE_MAX} characters`)
+      p = { ...base, brief: '', dir: t.dir, project: null, target: t.id, ...(text ? { text } : {}) }
+    }
+    this.sessions.update(m, { proposals: [...open, p] })
+    return p
+  }
+
+  /**
+   * The user clicked a proposal's button: message and archive happen here, open and start in the app (it shows the
+   * session, or New session with the brief). A message never goes into a session that waits at a prompt: it would
+   * answer it.
+   */
+  async run(m: Session, id: string): Promise<Session | null> {
+    const p = (m.proposals ?? []).find((x) => x.id === id)
+    if (!p) throw new Error('no such proposal')
+    const t = p.target ? this.sessions.find(p.target) : undefined
+    if (p.target && !t) {
+      this.drop(m, id)
+      throw new Error('that session is gone')
+    }
+    if (p.action === 'message' && t) {
+      if (t.ask && t.running) throw new Error(`${t.key ?? t.name} waits at a prompt: answer it first`)
+      if (!t.running) await this.sessions.resume(t)
+      this.sessions.cancelSelfArchive(t)
+      this.sessions.say(t, p.text ?? '')
+    } else if (p.action === 'archive' && t) this.sessions.rename(t, undefined, undefined, true)
+    this.drop(m, id)
+    return t ?? null
+  }
+
+  private drop(m: Session, id: string): void {
+    this.sessions.update(m, { proposals: (m.proposals ?? []).filter((x) => x.id !== id) })
+  }
+
+  // ---- Routes under /manager
+
+  async http(rest: string[], method: string, body: () => Promise<Record<string, unknown>>, from: From): Promise<Http> {
+    const [what, id, sub] = rest
+    const m = this.session()
+    const mine = !!from.caller?.manager
+    if (!what && method === 'GET')
+      return {
+        code: 200,
+        data: { config: this.cfg, session: m?.id ?? null, pending: this.batch.size, dueAt: this.batch.dueAt(), sent: this.sent, notes: this.notesFile }
+      }
+    if (what === 'inbox' && method === 'GET') return { code: 200, data: inboxOf(this.sessions.list()) }
+    if (what === 'brief' && method === 'POST') {
+      if (!from.app) return { code: 403, data: { error: 'only the user asks for a brief' } }
+      return { code: 200, data: await this.brief() }
+    }
+    if (what === 'proposals' && id && sub === 'run' && method === 'POST') {
+      if (!from.app) return { code: 403, data: { error: 'only the user runs a proposal' } }
+      if (!m) return { code: 404, data: { error: 'no manager' } }
+      return { code: 200, data: await this.run(m, decodeURIComponent(id)) }
+    }
+    // The manager's own tools.
+    if (!mine || !m || from.caller!.id !== m.id) return { code: 403, data: { error: 'only the manager has these tools' } }
+    if (what === 'facts' && id && method === 'GET') {
+      const s = this.sessions.find(decodeURIComponent(id))
+      if (!s) return { code: 404, data: { error: 'no such session' } }
+      return { code: 200, data: { session: s.key ?? s.name, ...(await this.sessions.facts(s)) } }
+    }
+    if (what === 'notes' && method === 'GET') return { code: 200, data: { text: await readFile(this.notesFile, 'utf8').catch(() => '') } }
+    if (what === 'notes' && method === 'PUT') {
+      const b = await body()
+      const text = typeof b.text === 'string' ? b.text : ''
+      if (text.length > NOTES_MAX) return { code: 400, data: { error: `notes: at most ${NOTES_MAX} characters; drop what is out of date` } }
+      await mkdir(this.dir, { recursive: true })
+      await writeFile(this.notesFile, text)
+      return { code: 200, data: { saved: text.length } }
+    }
+    if (what === 'propose' && method === 'POST') return { code: 200, data: await this.propose(m, await body()) }
+    return { code: 404, data: { error: 'not found' } }
+  }
+}

@@ -71,6 +71,13 @@ export interface Role {
   window: number | null
   /** The permission mode it starts and resumes in (helpers; see HelperMode). */
   mode?: HelperMode | null
+  /** The manager: model and effort on every start and resume, its built-in tools (none: []) and tools that never ask. */
+  model?: string | null
+  effort?: string | null
+  tools?: string[] | null
+  allowedTools?: string[] | null
+  /** Only the MCP servers of --mcp-config (LARP's), none of the user's own. */
+  strictMcp?: boolean
 }
 
 export interface AgentCli {

@@ -121,8 +121,20 @@ type ClaudeLine = {
  */
 export function roleArgs(role: Role | null | undefined): string[] {
   if (!role) return []
-  return [...(role.prompt ? ['--append-system-prompt-file', role.prompt.file] : []), ...(role.mode ? ['--permission-mode', role.mode] : [])]
+  return [
+    ...(role.prompt ? ['--append-system-prompt-file', role.prompt.file] : []),
+    ...(role.mode ? ['--permission-mode', role.mode] : []),
+    // The manager: `--tools ""` takes all built-in tools away; its own MCP tools need no click (daemon/manager.mts).
+    ...(role.tools ? ['--tools', role.tools.join(',')] : []),
+    ...(role.allowedTools?.length ? ['--allowedTools', role.allowedTools.join(',')] : []),
+    // Without ToolSearch (a built-in) every tool of the user's MCP servers is loaded up front: 214k tokens on the
+    // first turn with one real config, 7.8k with only LARP's server.
+    ...(role.strictMcp ? ['--strict-mcp-config'] : [])
+  ]
 }
+
+/** A role's own model and effort (the manager's): on resume too, since `claude --resume` starts on the default model. */
+const roleModel = (role: Role | null | undefined): string[] => [...(role?.model ? ['--model', role.model] : []), ...(role?.effort ? ['--effort', role.effort] : [])]
 
 export function claudeCli(o: ClaudeOptions): AgentCli {
   const remoteArgs = (s: Session): string[] => {
@@ -144,8 +156,11 @@ export function claudeCli(o: ClaudeOptions): AgentCli {
     async start(s, { model, effort, role }) {
       s.compactAt = role?.window ?? o.autoCompactWindow
       const args = ['--session-id', s.id, '--name', s.name]
-      if (model) args.push('--model', model)
-      if (effort) args.push('--effort', effort)
+      if (role?.model || role?.effort) args.push(...roleModel(role))
+      else {
+        if (model) args.push('--model', model)
+        if (effort) args.push('--effort', effort)
+      }
       const v = await voice(s)
       args.push('--settings', await settings(s, o, role, v.on), ...remoteArgs(s), ...roleArgs(role))
       // Options such as --mcp-config take several values, so without the -- a prompt after one is read as a value.
@@ -155,7 +170,7 @@ export function claudeCli(o: ClaudeOptions): AgentCli {
     async resume(s, role) {
       s.compactAt = role?.window ?? o.autoCompactWindow
       const v = await voice(s)
-      const args = ['--resume', s.id, '--name', s.name, '--settings', await settings(s, o, role, v.on), ...remoteArgs(s), ...roleArgs(role)]
+      const args = ['--resume', s.id, '--name', s.name, ...roleModel(role), '--settings', await settings(s, o, role, v.on), ...remoteArgs(s), ...roleArgs(role)]
       return { command: o.claude, args: [...o.args, ...args], env: v.env }
     },
     transcriptPath: path,

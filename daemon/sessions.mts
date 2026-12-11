@@ -104,6 +104,10 @@ export interface Options extends ClaudeOptions, AgyOptions {
   titleTimeoutMs?: number
   /** Why sessions cannot dictate on this Claude Code and login (default voice.mts voiceProbe; tests pass fakes). */
   voiceProbe?: (claude: string, env: NodeJS.ProcessEnv) => Promise<string | null>
+  /** The manager's role on every start and resume (daemon/manager.mts). */
+  managerRole?: (s: Session) => Promise<Role>
+  /** Transcript items of a running session as they come (the manager's stuck rules). */
+  onItems?: (s: Session, items: TranscriptItem[]) => void
 }
 
 /** The crew's notes folder: a lead and its helpers hand long material over here. */
@@ -695,7 +699,7 @@ export class Sessions {
   }
 
   /** Set what the session tools keep on a session (daemon/session-tools.mts), then save and send it. */
-  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals'>>): void {
+  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals' | 'stuck' | 'managerIcon'>>): void {
     Object.assign(s, patch)
     this.changed(s)
   }
@@ -865,6 +869,7 @@ export class Sessions {
     // Tool calls without a result: a permission prompt is about one of them.
     const calls = new Map<string, TranscriptItem>()
     const track = (items: TranscriptItem[]): void => {
+      this.opts.onItems?.(s, items)
       const reported = bg.reported
       bg.add(items)
       countAgents(bg.reported > reported)
@@ -1016,6 +1021,7 @@ export class Sessions {
       account: account?.id ?? null,
       configDir: account ? sessionConfigDir(account) : null,
       ...(agent === 'claude' ? {} : { agent, agentId: null }),
+      ...(req.manager ? { manager: true } : {}),
       // Every session may lead helpers. Read once: a helper that edits the file later does not change its lead's rules.
       ...(parent ? { kind: 'helper' as const } : { repoRules: await repoRules(dir) }),
       ...(lead
@@ -1070,6 +1076,7 @@ export class Sessions {
    * nothing while it has none).
    */
   async role(s: Session): Promise<Role | null> {
+    if (s.manager) return this.opts.managerRole ? this.opts.managerRole(s) : null
     const kind = kindOf(s)
     const claude = agentOf(s) === 'claude'
     if (kind !== 'helper') {
@@ -1448,7 +1455,8 @@ export class Sessions {
    */
   private autoTitle(s: Session, message: string): void {
     const on = this.opts.autoTitles
-    if (!on || !wantsTitle(s, message) || !this.all.includes(s)) return
+    // The manager's name comes from Settings → Manager.
+    if (!on || s.manager || !wantsTitle(s, message) || !this.all.includes(s)) return
     s.titleAsked = new Date().toISOString()
     this.changed(s)
     const asked = s.name

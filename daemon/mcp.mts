@@ -24,6 +24,7 @@ import { socketPath } from '../shared/paths.mts'
 import { isSessionTool, SESSION_TOOL_NAMES, SESSION_TOOLS, sessionToolCall, sessionToolsOff } from './mcp-session-tools.mts'
 import { AUTO, COLORS, findProject, membership, moveTarget, normFolder, type Project } from '../shared/projects.mts'
 import { statSync } from 'node:fs'
+import { MANAGER_NAMES, MANAGER_TOOL_NAMES, MANAGER_TOOLS, managerCall, questReadOnly } from './manager-mcp.mts'
 
 const SOCKET = socketPath()
 const ME = appEnv('SESSION') ?? null
@@ -73,6 +74,8 @@ const brief = (s: Session) => ({
   ...(s.running && !s.archived && waitsOn(s) ? { waitsOn: waitsOnText(waitsOn(s)!) } : {}),
   ...(!s.running && failedExit(s.exit) ? { exited: { code: s.exit.code, reason: errorLine(s.exit.lines), lines: s.exit.lines.slice(-8) } } : {}),
   last: s.last?.text ?? null,
+  ...(s.pr ? { pr: `#${s.pr.number} ${s.pr.state}` } : {}),
+  ...(s.stuck ? { stuck: s.stuck.text } : {}),
   agents: s.agents ?? 0,
   helperOf: s.parent ?? null
 })
@@ -382,10 +385,15 @@ const namesFor = (kind: Kind, off: readonly string[] = []): string[] => [
   ...SESSION_TOOL_NAMES.filter((n) => !off.includes(n))
 ]
 
-async function mine(): Promise<Kind> {
-  if (!ME) return 'plain'
+async function mine(): Promise<{ kind: Kind; manager?: boolean }> {
+  if (!ME) return { kind: 'plain' }
   const me = await api<Session>('GET', `/sessions/${encodeURIComponent(ME)}`).catch(() => null)
-  return me ? kindOf(me) : 'plain'
+  return me ? { kind: kindOf(me), ...(me.manager ? { manager: true } : {}) } : { kind: 'plain' }
+}
+
+/** The manager's tools (daemon/manager-mcp.mts): a few read tools, its own, and notify unless turned off. */
+export function managerTools(off: readonly string[] = []): Tool[] {
+  return MANAGER_NAMES.filter((n) => !off.includes(n)).map((n) => [...TOOLS, ...PROJECT_TOOLS, ...MANAGER_TOOLS, ...SESSION_TOOLS].find((t) => t.name === n)!)
 }
 
 /** `accounts`: the account ids in config.json; with more than one, start_helper's `account` lists them. */
@@ -424,10 +432,14 @@ function startedNotes(s: Session): { note?: string } {
 }
 
 async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unknown> {
-  if (isSessionTool(name)) return sessionToolCall(api, ME, name, a)
   // The kind is checked on every call: tools/list may be older than a change.
-  const kind = await mine()
-  if (!namesFor(kind).includes(name)) throw new Error(`${name} is not available to a ${kind} session`)
+  const { kind, manager } = await mine()
+  if (manager) {
+    if (!MANAGER_NAMES.includes(name)) throw new Error(`${name} is not available to the manager`)
+    if (MANAGER_TOOL_NAMES.includes(name)) return managerCall(api, name, a)
+  }
+  if (isSessionTool(name)) return sessionToolCall(api, ME, name, a)
+  if (!manager && !namesFor(kind).includes(name)) throw new Error(`${name} is not available to a ${kind} session`)
   if (REVIEW_TOOL_NAMES.includes(name)) return reviewCall(await reviewCtx(), name, a)
   switch (name) {
     case 'sessions': {
@@ -439,7 +451,8 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
       const of = membership(all, projects)
       const named = (s: Session): { project?: string | null } =>
         projects.length ? { project: projects.find((p) => p.id === of.get(s.id))?.name ?? null } : {}
-      return all.filter((s) => !a.helpers_only || (ME && s.parent === ME)).map((s) => ({ ...brief(s), ...named(s) }))
+      // The manager is no session to work with: it is in no list.
+      return all.filter((s) => !s.manager && (!a.helpers_only || (ME && s.parent === ME))).map((s) => ({ ...brief(s), ...named(s) }))
     }
     case 'start_helper': {
       if (!ME) throw new Error('only sessions started by LARP can start helpers')
@@ -601,7 +614,7 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
     case 'projects': {
       const [all, projects] = await Promise.all([api<Session[]>('GET', '/sessions'), api<Project[]>('GET', '/projects')])
       const of = membership(all, projects)
-      const live = all.filter((s) => !s.archived)
+      const live = all.filter((s) => !s.archived && !s.manager)
       const counts = (id: string | null) => {
         const c: Record<string, number> = { total: 0 }
         for (const s of live)
@@ -747,18 +760,25 @@ export function runMcp(): void {
       if (m.method === 'ping') return reply({})
       if (m.method === 'tools/list') {
         // QUEST's tools when the user connected it for sessions (Setup in the app).
-        const extra = await api<{ tools: unknown[] }>('GET', '/quest-mcp/tools').then((r) => r.tools, () => [])
-        const [kind, off, accounts] = await Promise.all([
+        const extra = await api<{ tools: { name: string }[] }>('GET', '/quest-mcp/tools').then((r) => r.tools, () => [])
+        const [m, off, accounts] = await Promise.all([
           mine(),
           sessionToolsOff(api),
           api<{ accounts?: { id: string }[] }>('GET', '/config').then((c) => (c.accounts ?? []).map((x) => x.id), () => [] as string[])
         ])
-        return reply({ tools: [...toolsFor(kind, off, accounts), ...extra] })
+        if (m.manager) return reply({ tools: [...managerTools(off), ...extra.filter(questReadOnly)] })
+        return reply({ tools: [...toolsFor(m.kind, off, accounts), ...extra] })
       }
       if (m.method === 'tools/call') {
         const name = String(m.params?.name ?? '')
         if (name.startsWith('quest_')) {
           try {
+            // The manager reads the board; it changes nothing there.
+            if ((await mine()).manager) {
+              const tools = await api<{ tools: { name: string }[] }>('GET', '/quest-mcp/tools').then((r) => r.tools, () => [])
+              const t = tools.find((x) => x.name === name)
+              if (!t || !questReadOnly(t)) throw new Error(`${name} is not available to the manager: it only reads the board`)
+            }
             return reply(await api('POST', '/quest-mcp/call', { name, arguments: m.params?.arguments ?? {} }))
           } catch (e) {
             return reply({ content: [{ type: 'text', text: (e as Error).message }], isError: true })

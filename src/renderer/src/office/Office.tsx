@@ -30,7 +30,7 @@ const ARRIVE = {
 }
 
 export function Office({ sessions, online, onOpen }: { sessions: Record<string, Session>; online: boolean | null; onOpen: (id: string) => void }) {
-  const list = useMemo(() => Object.values(sessions), [sessions])
+  const list = useMemo(() => Object.values(sessions).filter((s) => !s.manager), [sessions])
   const seats = useMemo(() => seating(list), [list])
   const root = useRef<HTMLDivElement>(null)
   const floor = useRef<HTMLDivElement>(null)

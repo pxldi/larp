@@ -89,6 +89,8 @@ import { base, COLOR, type Group, groupOf, labelOf } from '@/lib/session'
 import { drop as dropTerm, retheme } from '@/lib/terms'
 import { APP_NAME } from '../../../shared/brand.mts'
 import { ProposalCards, SessionToolEffects, useProposalDraft } from './components/SessionTools'
+import { askBrief, ManagerPin, managerOf, StuckMark } from './components/ManagerPin'
+import { inboxOf } from '../../../shared/manager.mts'
 import { publishSessions } from '@/lib/helpers'
 
 const resolveDark = (m: ThemeMode): boolean =>
@@ -226,6 +228,7 @@ const SessionRow = memo(
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5">
                   {showPr && s.pr && <PrIcon pr={s.pr} />}
+                  {s.stuck && <StuckMark stuck={s.stuck} />}
                   <AnimatePresence initial={false}>
                     {(s.agents ?? 0) > 0 && (
                       <motion.span
@@ -809,10 +812,13 @@ export function App() {
     return () => window.removeEventListener('keydown', h, true)
   }, [])
 
+  // The manager is pinned apart (ManagerPin) and counted nowhere else: not in the list, projects, palette or title.
+  const manager = useMemo(() => managerOf(sessions), [sessions])
   const sorted = useMemo(
-    () => Object.values(sessions).sort(compareSessions(sortBy, (s) => RANK[groupOf(s)])),
+    () => Object.values(sessions).filter((s) => !s.manager).sort(compareSessions(sortBy, (s) => RANK[groupOf(s)])),
     [sessions, sortBy]
   )
+  const inbox = useMemo(() => inboxOf(Object.values(sessions)), [sessions])
   // The order holds while the pointer is over the list, so a session finishing a turn does not move a row under it.
   const sortedIds = useRef<string[]>([])
   sortedIds.current = sorted.map((s) => s.id)
@@ -1211,6 +1217,16 @@ export function App() {
             onPointerLeave={() => setHeld(null)}
           >
             <BoardNav rail={rail} shown={shown} onShow={show} onNew={() => setCreating(true)} />
+            <ManagerPin
+              manager={manager}
+              sessions={Object.values(sessions)}
+              rail={rail}
+              active={!!manager && activeSession === manager.id}
+              onShow={show}
+              onResume={(id) => actions.resume(id)}
+              onStop={endSession}
+              onRename={setRenaming}
+            />
             {projects.length ? (
               <ProjectSidebar
                 projects={projects}
@@ -1319,6 +1335,9 @@ export function App() {
           show(session)
           reveal(session, item)
         }}
+        inbox={inbox}
+        onBrief={manager?.running ? askBrief : null}
+        managerName={manager?.name ?? null}
         stopped={list.filter((s) => !s.running).length}
         onRemoveStopped={() =>
           void act('Could not remove', async () => {

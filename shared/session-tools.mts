@@ -47,6 +47,12 @@ export interface Proposal {
   dir: string
   project: string | null
   at: string
+  /** The manager's proposals (shared/manager.mts): what a click does. Missing: start a session with the brief. */
+  action?: import('./manager.mts').ProposalAction
+  /** message, archive, open: the session it is about. */
+  target?: string | null
+  /** message: the text typed into the target once the user clicks Send. */
+  text?: string | null
 }
 
 /** A view opened next to the session: what the app's side panel does with it. */

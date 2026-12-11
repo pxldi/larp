@@ -127,7 +127,8 @@ const send = (channel: string, ...args: unknown[]): void => {
  */
 function notify(prev: Session | undefined, s: Session): void {
   const kind = ringFor(prev, s)
-  if (!kind || !notifyPrefs()[kind]) return
+  // The manager's turn ends after every update it gets: only a prompt waiting on it rings.
+  if (!kind || (s.manager && kind !== 'attention') || !notifyPrefs()[kind]) return
   desktop(
     s.id,
     `${s.key ?? s.name} · ${kind === 'attention' ? 'needs you' : 'your turn'}`,
@@ -313,6 +314,9 @@ ipcMain.handle('tool-drop', (_e, id: string, what: string, item: string) => {
   if (!['results', 'proposals'].includes(what)) throw new Error(`not a list: ${what}`)
   return api('DELETE', `${sid(id)}/${what}/${encodeURIComponent(item)}`)
 })
+// The manager (daemon/manager.mts): the app acts for the user.
+ipcMain.handle('manager-brief', () => api('POST', '/manager/brief'))
+ipcMain.handle('proposal-run', (_e, id: string) => api('POST', `/manager/proposals/${encodeURIComponent(id)}/run`))
 ipcMain.handle('say', (_e, id: string, text: string) => api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text }))
 ipcMain.handle('voice', (_e, id: string, action: string) => api('POST', `${sid(id)}/voice`, { action }))
 ipcMain.handle('voice-check', (_e, id: string) => api('GET', `${sid(id)}/voice`))

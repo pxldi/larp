@@ -163,6 +163,10 @@ export interface AgentApi {
   toolResults(id: string): Promise<(Result & { gone: boolean })[]>
   /** The user dismisses a result or proposal. */
   toolDrop(id: string, what: 'results' | 'proposals', item: string): Promise<Session>
+  /** The manager (shared/manager.mts): a status report as its next turn; queued while it works. */
+  managerBrief(): Promise<{ queued: boolean }>
+  /** The user clicked one of the manager's proposals: message and archive happen in the daemon. Returns the session it is about. */
+  proposalRun(id: string): Promise<Session | null>
   onRemoved(cb: (id: string) => void): () => void
   onDaemon(cb: (online: boolean) => void): () => void
   onFocus(cb: (id: string) => void): () => void

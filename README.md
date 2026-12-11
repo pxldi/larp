@@ -372,6 +372,28 @@ Its gates only add: one named like a default is ignored. Its `approve` and `shar
 lead's helpers; `config.json`'s approvals win over it. A Claude Code helper's gates are a hook before each
 Bash command; agy helpers have no such hook and are only told their gates in the brief.
 
+## Manager
+
+An optional Claude Code session that watches the others and suggests what to do. Off by default; Settings →
+Manager turns it on. It is pinned at the top of the sidebar under its own name and icon, and runs in
+`~/.local/state/larp/manager` with no built-in tools and only LARP's MCP server.
+
+```json
+{
+  "manager": { "on": true, "model": "opus", "effort": "medium", "everyMin": 5, "stuckMin": 15, "errorRepeat": 3, "name": "Manager", "icon": "compass" }
+}
+```
+
+- The daemon tells it when a session finishes a turn, waits at a prompt, looks stuck, stops or changes its PR.
+  Changes are collected and typed in as one message, at most one per `everyMin` minutes and only at its free
+  turn. With nothing new it gets nothing, so an idle manager costs no tokens.
+- It acts only through cards you click: start a session, send a message, archive or open a session. A message
+  is never typed into a session that waits at a prompt.
+- Stuck marks need no model: working with nothing new for `stuckMin` minutes, the same tool error
+  `errorRepeat` times in a row, or context over 90 %. They show on the row with the manager on or off.
+- The inbox above the projects lists every question and permission prompt across sessions, also with the
+  manager off.
+
 ## Protocol
 
 HTTP and WebSocket on `$XDG_RUNTIME_DIR/larp.sock` (mode 600, or `$LARP_SOCKET`); see
