@@ -19,8 +19,8 @@ export function kindOf(tool: string | null): ActivityKind {
  * `done` settles the dots into a tick at the end of a turn. `quiet` is for work left in the background:
  * dimmer and slower. Each kind brings its own colour unless `color` is given.
  */
-export function ActivityLoader({ kind, size = 16, color, quiet = false }: { kind: ActivityKind | 'done'; size?: number; color?: string; quiet?: boolean }) {
-  return <Dots kind={kind} size={size} colour={color} quiet={quiet} />
+export function ActivityLoader({ kind, size = 16, color, quiet = false, grid }: { kind: ActivityKind | 'done'; size?: number; color?: string; quiet?: boolean; grid?: 3 | 5 }) {
+  return <Dots kind={kind} size={size} colour={color} quiet={quiet} grid={grid} />
 }
 
 /** The small one, for lists and rows: a light running round a 3×3 grid. */

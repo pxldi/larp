@@ -27,7 +27,8 @@ function useMotionFor(): { still: boolean; reduced: boolean } {
 }
 
 /** The state as a mark: the working dots while it runs, then a tick, a stop or a cross. The marks cross-fade. */
-export function AgentMark({ status, quiet = false, size = 14 }: { status: AgentStatus; quiet?: boolean; size?: number }) {
+/** `small` draws the working dots on a 3×3 grid: rows under a card stay light to draw. */
+export function AgentMark({ status, quiet = false, size = 14, small = false }: { status: AgentStatus; quiet?: boolean; size?: number; small?: boolean }) {
   const { still, reduced } = useMotionFor()
   const label = status === 'running' ? 'Running' : status === 'done' ? 'Done' : status === 'stopped' ? 'Stopped' : 'Failed'
   return (
@@ -44,7 +45,7 @@ export function AgentMark({ status, quiet = false, size = 14 }: { status: AgentS
           transition={{ duration: 0.22, ease: EASE }}
         >
           {status === 'running' ? (
-            <ActivityLoader kind="agent" size={size} quiet={quiet} />
+            <ActivityLoader kind="agent" size={size} quiet={quiet} grid={small ? 3 : undefined} />
           ) : status === 'done' ? (
             <Check size={size - 1} className="text-fg-3" strokeWidth={2.2} />
           ) : status === 'stopped' ? (
@@ -112,7 +113,7 @@ export function AgentRow({ sid, info, indent = 0 }: { sid: string; info: AgentIn
       className="flex w-full min-w-0 items-center gap-2 rounded-md py-1 pr-1.5 text-left transition-colors hover:bg-surface-2"
       style={{ paddingLeft: 6 + indent * 14 }}
     >
-      <AgentMark status={status} size={12} quiet />
+      <AgentMark status={status} size={12} quiet small />
       <span className="max-w-[45%] shrink-0 truncate text-[12px] text-fg-2">{info.description || info.type}</span>
       <span className="min-w-0 flex-1 truncate text-[11.5px] text-fg-3">{agentLine(status, info)}</span>
       <AgentClock from={info.startedAt} to={info.lastAt} running={status === 'running'} className="text-[11px]" />
