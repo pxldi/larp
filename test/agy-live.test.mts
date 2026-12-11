@@ -13,6 +13,8 @@ import { inboxOf } from '../shared/manager.mts'
 import { agyReadable, agyStatus, briefPaths } from '../daemon/agy-cli.mts'
 import { agyTranscriptPath } from '../daemon/agy-transcript.mts'
 
+const LINUX_ONLY = { skip: process.platform === 'win32' && 'agy is Linux-only for now' }
+
 const FIX = join(import.meta.dirname, 'fixtures/agy')
 const screen = (name: string): string[] => readFileSync(join(FIX, `screen-${name}.txt`), 'utf8').split('\n')
 
@@ -121,7 +123,7 @@ test('agy status: idle before the status line says working is no turn end, also 
   assert.equal(agyStatus(sig, 'working'), 'waiting')
 })
 
-test('agy reads: its folder, the main checkout, role folders and existing paths of the brief; never / or home', () => {
+test('agy reads: its folder, the main checkout, role folders and existing paths of the brief; never / or home', LINUX_ONLY, () => {
   assert.deepEqual(briefPaths('Read /srv/repo/docs/plan.md, then ~/notes/ and `/opt/x`.', '/home/demo'), [
     '/srv/repo/docs/plan.md',
     '/home/demo/notes',
@@ -139,7 +141,7 @@ test('agy reads: its folder, the main checkout, role folders and existing paths 
   assert.deepEqual(agyReadable({ dir: '/home/demo/repo', main: '/home/demo/repo', addDirs: [], brief: [] }, '/home/demo'), ['/home/demo/repo'])
 })
 
-test('daemon: an answered agy prompt leaves the helper card, the Inbox and the status while the spinner turns', async () => {
+test('daemon: an answered agy prompt leaves the helper card, the Inbox and the status while the spinner turns', LINUX_ONLY, async () => {
   const lead = await d.start({ dir: repo, agent: 'agy', prompt: 'lead' })
   const h = await d.start({ dir: wt, agent: 'agy', parent: lead.id, prompt: `Fix the fog. The notes are in ${notes}/ and the plan in /missing/plan.md.` })
   // The status line says working all along, as agy's does while a sensitive-file prompt is up.
@@ -166,7 +168,7 @@ test('daemon: an answered agy prompt leaves the helper card, the Inbox and the s
   assert.ok(!allow.some((r) => r.includes('/missing')), 'a path that does not exist')
 })
 
-test('daemon: each turn end of an agy helper reports to its lead, the one after a background wake too', async () => {
+test('daemon: each turn end of an agy helper reports to its lead, the one after a background wake too', LINUX_ONLY, async () => {
   // From here the fake agy draws nothing: no prompt, so the status line alone says what the helper does.
   writeFileSync(join(process.env.FAKE_LOG!, 'quiet'), '')
   const lead = await d.start({ dir: repo, agent: 'agy', prompt: 'lead' })
