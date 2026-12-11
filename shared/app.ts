@@ -13,6 +13,15 @@ export type { AccountUsage } from './accounts.mts'
 export type SessionToolEventOf = Extract<DaemonEvent, { type: 'session-tool' }>
 export type ProjectChange = Extract<DaemonEvent, { type: 'project-change' }>
 export type ManagerActionEvent = Extract<DaemonEvent, { type: 'manager-action' }>
+
+/** The soul file as Settings shows it: `sent` is what the manager gets of it (no comments; empty when only headings). */
+export interface SoulState {
+  path: string
+  text: string
+  exists: boolean
+  template: string
+  sent: string
+}
 /** What Manager.costs answers (daemon/manager.mts): spend per project and day, newest day first. */
 export interface ManagerCosts {
   days: string[]
@@ -189,6 +198,12 @@ export interface AgentApi {
   managerDailyPlan(): Promise<Daily>
   /** The overview as the daemon has it now, without building (null before the first open). */
   managerDailyRead(): Promise<Daily | null>
+  /** The user's soul file for the manager (shared/soul.mts): its text (the template while there is none) and what the manager gets of it. */
+  managerSoul(): Promise<SoulState>
+  /** Save the whole file; the manager's next turn has it. */
+  managerSoulSave(text: string): Promise<SoulState>
+  /** Open the file in the system's editor (made from the template if there is none). */
+  managerSoulOpen(): Promise<void>
   /** A rule of the manager acted: a toast names it, with Undo. */
   onManagerAction(cb: (e: ManagerActionEvent) => void): () => void
   onRemoved(cb: (id: string) => void): () => void

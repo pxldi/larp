@@ -9,6 +9,7 @@ import { ModelMenu, Seg } from '@/components/ComposerMenus'
 import { errText, ErrorText } from '../setup/parts'
 import { remember, remembered } from '../setup/memo'
 import { Group, Item, Switch } from './ui'
+import { SoulEditor } from './soul'
 
 const EVERY: { v: number; label: string }[] = [
   { v: 2, label: '2 min' },
@@ -132,6 +133,7 @@ export function ManagerSettings() {
           </div>
         </Item>
       </Group>
+      <SoulEditor />
       <Group title="Stuck sessions" text="Marked on their row, without a model; the manager hears of them too.">
         <Item label="Working with nothing new for" text="No new message or tool result in its conversation while it works.">
           <div className="w-[260px]">

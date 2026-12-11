@@ -28,7 +28,7 @@ export const MANAGER_TOOLS: Tool[] = [
   {
     name: 'propose',
     description:
-      'Put a card in front of the user; nothing happens until they click it. start: a new session (title, brief = its complete first prompt, dir or project; ticket links a board ticket and its worktree). message: text typed into a session. archive: put away a finished session. open: a session worth a look. Never for answering a prompt.',
+      'Put a card in front of the user; nothing happens until they click it. start: a new session (title, brief = its complete first prompt, dir or project; ticket links a board ticket and its worktree). message: text typed into a session. archive: put away a finished session. open: a session worth a look. soul: an edit of the user’s soul file (old = its exact text to replace, empty to add; text; why). Never for answering a prompt.',
     inputSchema: {
       type: 'object',
       required: ['action', 'title'],
@@ -36,11 +36,13 @@ export const MANAGER_TOOLS: Tool[] = [
         action: { type: 'string', enum: PROPOSAL_ACTIONS },
         title: s('One line the card shows.'),
         session: s('message, archive, open: its id or key.'),
-        text: s('message: what to type.'),
+        text: s('message: what to type. soul: the new text.'),
         brief: s('start: the first prompt.'),
         dir: s('start: absolute or ~/ folder.'),
         project: s('start: a project id or name (its first folder when no dir).'),
-        ticket: s('start: a ticket key like ACME-12.')
+        ticket: s('start: a ticket key like ACME-12.'),
+        old: s('soul: exact text it replaces.'),
+        why: s('soul: what showed the preference.')
       }
     }
   },

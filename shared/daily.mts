@@ -3,7 +3,7 @@
 // The data part needs no model. The daemon builds it once a day and keeps it (daemon/daily.mts); these are the
 // pure parts: the day window, the transcript count, grouping, ticket order, the plan's ask and its answer.
 import type { CiState, PullRequest } from './protocol.ts'
-import { MANAGER_PREFIX, type InboxItem } from './manager.mts'
+import { MANAGER_PREFIX, SOUL_ORDER, type InboxItem } from './manager.mts'
 
 export interface DailyRef {
   id: string
@@ -157,8 +157,8 @@ export const ticketsDone = (all: DailyTicket[], from: number, to: number): Daily
 export const ticketsOpen = (all: DailyTicket[]): DailyTicket[] => sortTickets(all.filter((t) => t.mine && t.category !== 'done' && !REVIEW.test(t.status)))
 
 /** The one turn the plan costs: what the manager is asked, with the data it plans from. */
-export function planAsk(d: Daily): string {
-  const lines: string[] = [`${MANAGER_PREFIX} The user opened today's Daily overview. Write their plan for today: 3 to 5 items, most important first.`]
+export function planAsk(d: Daily, soul = false): string {
+  const lines: string[] = [`${MANAGER_PREFIX} The user opened today's Daily overview. Write their plan for today: 3 to 5 items, most important first.${soul ? SOUL_ORDER : ''}`]
   lines.push('Answer only with the list, one item per line as "1. <what to do>: <one-line reason>". Use session names and ticket keys. No heading, nothing else.')
   lines.push('', 'Today:')
   for (const i of d.today.inbox) lines.push(`- "${i.name}" waits at a prompt: ${i.title}`)
