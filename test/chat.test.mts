@@ -210,3 +210,16 @@ test('a foreground subagent runs while its parent works, and its result ends it'
   assert.equal(agentState(c, undefined, false), 'done')
   assert.equal(agentState({ result: { ok: true, text: 'x' } }, undefined, true), 'done')
 })
+
+test("a stopped agent's notification adds no line next to its card; a finished one keeps its line", () => {
+  const a = tool('Agent', { description: 'look', run_in_background: true })
+  const note = (status: string, summary: string): TranscriptItem => ({
+    k: 'user',
+    id: `u${++n}`,
+    at,
+    text: `<task-notification>\n<task-id>x1</task-id>\n<tool-use-id>${a.id}</tool-use-id>\n<status>${status}</status>\n<summary>${summary}</summary>\n<result></result>\n</task-notification>`
+  })
+  const notes = (st: string, sum: string) => chatRows([user('go'), a, ok(a.id, 'Async agent launched'), note(st, sum)]).rows.filter((r) => r.k === 'note')
+  assert.deepEqual(notes('killed', 'Agent "look" was stopped'), [])
+  assert.equal(notes('completed', 'Agent "look" completed').length, 1)
+})

@@ -272,8 +272,18 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
   const every = useBg(s.id)
   const byId = useAgents(s.id)
   const children = useAgentChildren(s.id)
-  // An agent another agent started sits under that one, not in the lists of its own.
-  const all = useMemo(() => every.filter((b) => b.kind !== 'agent' || !byId.get(b.agentId ?? '')?.parent || !byId.has(byId.get(b.agentId ?? '')!.parent!)), [every, byId])
+  // An agent another agent started sits under that one. One that still runs after its parent is done is listed in
+  // Running on its own, so everything counted there shows there.
+  const runs = useMemo(() => new Set(every.filter((b) => b.kind === 'agent' && b.status === 'running').map((b) => b.agentId)), [every])
+  const all = useMemo(
+    () =>
+      every.filter((b) => {
+        const parent = b.kind === 'agent' ? byId.get(b.agentId ?? '')?.parent : null
+        if (!parent || !byId.has(parent)) return true
+        return b.status === 'running' && !runs.has(parent)
+      }),
+    [every, byId, runs]
+  )
   const lm = useListMotion()
   const item = (b: BgItem, node: React.ReactNode): React.ReactNode => (
     <motion.div key={b.id} layoutId={`bg-${s.id}-${b.id}`} layout={lm.layout} transition={lm.transition}>
@@ -281,9 +291,21 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
     </motion.div>
   )
   const agentItem = (b: BgItem): React.ReactNode =>
-    item(b, <AgentItem sid={s.id} b={b} info={byId.get(b.agentId ?? '')} nested={b.agentId ? descendants(children, b.agentId) : []} hit={b.id === hit} />)
+    item(
+      b,
+      <AgentItem
+        sid={s.id}
+        b={b}
+        info={byId.get(b.agentId ?? '')}
+        // Under a parent that is done, only its own that are done too: one still running is listed in Running.
+        nested={b.agentId ? descendants(children, b.agentId).filter((d) => b.status === 'running' || !runs.has(d.info.agentId)) : []}
+        hit={b.id === hit}
+      />
+    )
   const hidden = useCleared(s.id)
   const { running, finished, failed } = useMemo(() => groupBg(all, hidden), [all, hidden])
+  // The count takes nested agents too, as the tab's badge does; they are listed under their parent.
+  const runningCount = useMemo(() => groupBg(every, hidden).running.length, [every, hidden])
   const helpers = Object.values(ctx.sessions).filter((x) => x.parent === s.id && !x.archived)
   // Zen hides the run times, so nothing needs the clock to tick.
   const zen = usePref('zen')
@@ -353,7 +375,7 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
           {running.length > 0 && (
             <section data-bg-running className="mb-3">
               <SectionHead>
-                Running <span data-zen-hide className="tabular-nums">{running.length}</span>
+                Running <span data-zen-hide className="tabular-nums">{runningCount}</span>
               </SectionHead>
               <div className="flex flex-col gap-1.5">
                 {running.map((b) =>

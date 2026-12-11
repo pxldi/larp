@@ -119,7 +119,8 @@ export function chatRows(
       const res = it.text.match(/<result>([\s\S]*?)<\/result>/)?.[1]?.trim()
       const call = tool ? calls.get(tool) : undefined
       if (call && res != null) call.result = { ok: !/<status>failed/.test(it.text), text: res, at: it.at, ...(/<status>killed/.test(it.text) ? { stopped: true } : {}) }
-      out.push({ k: 'note', id: it.id, text: sum ?? 'A background agent reported back' })
+      // A stopped agent's card says so; a second line in the chat would only repeat it.
+      if (!(call && /<status>killed/.test(it.text))) out.push({ k: 'note', id: it.id, text: sum ?? 'A background agent reported back' })
     } else if (it.k === 'user' && /^\/compact\s*$/.test(it.text)) {
       // agy keeps the command as a prompt row; the summary after it is not shown.
       if (!compacted) out.push({ k: 'note', id: it.id, text: 'Conversation compacted' })
