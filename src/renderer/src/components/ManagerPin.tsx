@@ -107,10 +107,11 @@ export function ManagerPin({
               {!rail && (
                 <button
                   data-manager-log=""
+                  aria-label="Actions and costs"
                   onClick={() => openLog(manager.id, onShow)}
-                  className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-fg-3 transition-colors hover:bg-line-strong hover:text-fg"
+                  className="shrink-0 rounded-md p-1 text-fg-3 transition-colors hover:bg-line-strong hover:text-fg"
                 >
-                  Log
+                  <ScrollText size={12} />
                 </button>
               )}
               {!rail && (

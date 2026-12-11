@@ -14,6 +14,8 @@ const hhmm = (iso: string): string => new Date(iso).toLocaleTimeString([], { hou
 const longDay = (day: string): string => new Date(`${day}T12:00:00`).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })
 /** The plan is written in one turn: a few seconds; past this the tab stops looking. */
 const PLAN_WAIT_MS = 5 * 60_000
+/** The first tickets in order; the rest behind "more", so Yesterday stays in reach. */
+const TICKETS_SHOWN = 6
 
 /** Seen today: Settings → Manager "open Daily on the first start of the day" opens it only before this. */
 export const DAILY_SEEN = 'daily.seen'
@@ -133,6 +135,7 @@ export function DailyPane({ onOpen }: { onOpen: (id: string) => void }) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [calm] = useState(still)
+  const [allTickets, setAllTickets] = useState(false)
   const load = useCallback((p: Promise<Daily>) => {
     setBusy(true)
     p.then(
@@ -228,9 +231,14 @@ export function DailyPane({ onOpen }: { onOpen: (id: string) => void }) {
           )}
           {t.tickets.length > 0 && (
             <Section title="Your tickets" n={t.tickets.length}>
-              {t.tickets.map((x) => (
+              {(allTickets ? t.tickets : t.tickets.slice(0, TICKETS_SHOWN)).map((x) => (
                 <TicketRow key={`${x.tracker}-${x.key}`} t={x} select={select} />
               ))}
+              {!allTickets && t.tickets.length > TICKETS_SHOWN && (
+                <button data-daily-more="" onClick={() => setAllTickets(true)} className="px-2 py-1 text-[12px] text-fg-3 transition-colors hover:text-fg">
+                  {t.tickets.length - TICKETS_SHOWN} more
+                </button>
+              )}
             </Section>
           )}
         </div>
