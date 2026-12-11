@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Copy, Download, Maximize, Minus, Plus, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { imageSize, rememberSize } from '@/lib/imagesize.mts'
 import { fitScale, pinch, stepScale, toggleScale, zoomAround, type Pan } from './zoom.mts'
 
 /**
@@ -33,7 +34,13 @@ export function openImage(images: Item[], index: number): void {
 }
 
 /** A thumbnail that opens the viewer. */
-export function Thumb({ src, all, className }: { src: string; all: string[]; className?: string }) {
+export function Thumb({ src, all, className, maxH = 224 }: { src: string; all: string[]; className?: string; maxH?: number }) {
+  // Its place is kept before it loads when its size is known (lib/imagesize); otherwise it fades in once loaded.
+  const size = imageSize(src)
+  const [loaded, setLoaded] = useState(!!size)
+  const box: React.CSSProperties | undefined = size
+    ? { width: Math.min(size.w, (maxH * size.w) / size.h), aspectRatio: `${size.w} / ${size.h}`, height: 'auto' }
+    : undefined
   return (
     <button
       onClick={() => openImage(all, Math.max(0, all.indexOf(src)))}
@@ -42,7 +49,17 @@ export function Thumb({ src, all, className }: { src: string; all: string[]; cla
         className ?? ''
       ].join(' ')}
     >
-      <img src={src} alt="" draggable={false} className="block max-h-56 max-w-full object-contain" />
+      <img
+        src={src}
+        alt=""
+        draggable={false}
+        style={{ ...box, maxHeight: maxH }}
+        onLoad={(e) => {
+          rememberSize(src, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
+          if (!loaded) setLoaded(true)
+        }}
+        className={['block max-w-full object-contain', size ? '' : loaded ? 'sm-loaded' : 'sm-loading'].join(' ')}
+      />
       <span className="absolute right-1.5 bottom-1.5 grid size-6 place-items-center rounded-md bg-black/55 text-white opacity-0 transition-opacity group-hover/thumb:opacity-100">
         <Maximize size={12} />
       </span>

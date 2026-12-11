@@ -170,6 +170,12 @@ export function WorkingLine({
   // chat leaves that row out, and the next turn morphs the tick back into the working dots.
   const ended = useMemo(() => (working ? null : endedTurn(items)), [working, items])
   const show = working || settling || ended != null
+  // The done line that comes with the history (the chat just mounted) is there at once, like the rows above it.
+  const hadItems = useRef(items.length > 0)
+  const quiet = zen || (!hadItems.current && !working)
+  useEffect(() => {
+    if (items.length) hadItems.current = true
+  }, [items.length])
 
   // The turn started with my message or with the notification that woke Claude; if the transcript has not got it
   // yet, when the work began here.
@@ -197,7 +203,7 @@ export function WorkingLine({
       {show && (
         <motion.div
           key="working"
-          initial={zen ? false : { opacity: 0, height: 0, y: 6 }}
+          initial={quiet ? false : { opacity: 0, height: 0, y: 6 }}
           animate={{ opacity: 1, height: 'auto', y: 0 }}
           exit={zen ? undefined : { opacity: 0, height: 0, y: 6 }}
           transition={{ duration: 0.26, ease: [0.2, 0, 0, 1] }}
@@ -233,7 +239,7 @@ export function WorkingLine({
             </button>
             {fg && bg.length > 0 && <span className="shrink-0 text-[12px] text-fg-3">+{bg.length} in the background</span>}
             {!working ? null : fg ? (
-              <button onClick={onStop} className="ml-auto shrink-0 text-[12px] text-fg-3 hover:text-fg">
+              <button onClick={onStop} className="ml-auto shrink-0 text-[12px] text-fg-3 transition-colors hover:text-fg">
                 Esc to stop
               </button>
             ) : waiting ? null : (

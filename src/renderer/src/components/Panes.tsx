@@ -1,7 +1,7 @@
 import { Hint } from "@/components/ui/tooltip";
-import { getPref, sendKey, sendKeys, usePref } from "@/lib/prefs";
+import { getPref, reducedMotion, sendKey, sendKeys, usePref } from "@/lib/prefs";
 import { actedWithin, layoutTransition } from "@/lib/zen.mts";
-import { dockInstant } from "@/lib/sidedock.mts";
+import { dockInstant, SLIDE } from "@/lib/sidedock.mts";
 import {
   ArrowUp,
   Check,
@@ -112,6 +112,7 @@ import { SELF_ARCHIVED_LINE } from "../../../../shared/self-archive.mts";
 import { AgentTag, AgyModelSwitch, useAgents } from "./AgentBits";
 import {
   focus as focusTerm,
+  holdFits,
   reprioritize,
   key,
   keys,
@@ -149,6 +150,7 @@ import {
 } from "./ui/dropdown-menu";
 import { toast } from "sonner";
 import { WorkingLine } from "./WorkingLine";
+import { Fade, Reveal, still } from "./Reveal";
 import { AccountTag, accountName, useAccounts } from "@/lib/accounts";
 import { useNoFolder } from "@/lib/nofolder";
 
@@ -201,15 +203,50 @@ export interface PaneActions {
  * pane, a tab or a shown tab's content renders when its own part of the layout or that data changes, not on every
  * change elsewhere in the app.
  */
-export const NodeView = memo(function NodeView({ node, a, stamp }: { node: Node; a: PaneActions; stamp: object }) {
-  if (node.t === "pane") return <PaneView pane={node} a={a} stamp={stamp} />;
+export const NodeView = memo(function NodeView({ node, a, stamp, nested = false }: { node: Node; a: PaneActions; stamp: object; nested?: boolean }) {
+  // The root is always a split, a lone pane one of one kid: a pane split in two, or the last of two, stays at the
+  // same place in the tree, so it stays mounted (its terminals, chats and scroll places with it). A pane in a
+  // split that goes the other way still moves one level and mounts again.
+  if (node.t === "pane") return nested ? <PaneView pane={node} a={a} stamp={stamp} /> : <SplitView split={alone(node)} a={a} stamp={stamp} />;
   return <SplitView split={node} a={a} stamp={stamp} />;
 });
+
+const alone = (p: Pane): Split => ({ t: "split", id: `${p.id}:alone`, dir: "row", kids: [p], sizes: [1] });
+
+/** How long a split takes to give a new pane its room or a closed pane's room to the others. */
+const RESIZE_MS = 200;
 
 function SplitView({ split, a, stamp }: { split: Split; a: PaneActions; stamp: object }) {
   const box = useRef<HTMLDivElement>(null);
   const row = split.dir === "row";
   const cells = useRef<(HTMLDivElement | null)[]>([]);
+  // A kid that came grows from nothing while the others make room; a kid that went gives its room back the same
+  // way (CSS: .sm-cell, .sm-grow). Not on the first render, under reduced motion, or in zen when I did not just
+  // do it. Terminals fit once at the end.
+  const ids = split.kids.map((k) => k.id);
+  const kidsBefore = useRef<string[] | null>(null);
+  const growing = useRef<Set<string>>(new Set());
+  const movingUntil = useRef(0);
+  const before = kidsBefore.current;
+  if (before && (ids.length !== before.length || ids.some((id, i) => id !== before[i]))) {
+    const on = !reducedMotion() && !still();
+    growing.current = new Set(on ? ids.filter((id) => !before.includes(id)) : []);
+    movingUntil.current = on ? performance.now() + RESIZE_MS + 40 : 0;
+  }
+  kidsBefore.current = ids;
+  const moving = performance.now() < movingUntil.current;
+  const [, settle] = useState(0);
+  const key = ids.join(" ");
+  useLayoutEffect(() => {
+    const left = movingUntil.current - performance.now();
+    if (left <= 0) return;
+    holdFits(left);
+    const t = setTimeout(() => {
+      growing.current = new Set();
+      settle((n) => n + 1);
+    }, left);
+    return () => clearTimeout(t);
+  }, [key]);
   // Dragging moves the two neighbours directly in the DOM (smooth); the layout is saved on release.
   const drag = (i: number) => (e: React.PointerEvent) => {
     const el = box.current;
@@ -257,10 +294,10 @@ function SplitView({ split, a, stamp }: { split: Split; a: PaneActions; stamp: o
         <div key={k.id} className="contents">
           <div
             ref={(el) => void (cells.current[i] = el)}
-            className="min-h-0 min-w-0"
+            className={["min-h-0 min-w-0", moving ? "sm-cell" : "", moving && growing.current.has(k.id) ? "sm-grow" : ""].join(" ")}
             style={{ flex: `${split.sizes[i]} 1 0` }}
           >
-            <NodeView node={k} a={a} stamp={stamp} />
+            <NodeView node={k} a={a} stamp={stamp} nested />
           </div>
           {i < split.kids.length - 1 && (
             <div
@@ -297,6 +334,14 @@ const TOOL: Record<string, { label: string; icon: React.ReactNode }> = {
 
 /** Tabs slide when one is moved, inserted or closed. */
 const TAB_MOVE = { type: "spring", stiffness: 560, damping: 40 } as const;
+/** The same, with the fade and grow of a tab that opens or closes. */
+const TAB_IN = { ...TAB_MOVE, opacity: { duration: 0.15 }, scale: { duration: 0.18, ease: [0.2, 0, 0, 1] } } as const;
+const TAB_LOOK = {
+  in: { opacity: 1, scale: 1, pointerEvents: "auto" as const },
+  dragged: { opacity: 0.35, scale: 1, pointerEvents: "auto" as const },
+  // A tab that goes takes no clicks while it fades.
+  out: (h: { none: boolean }) => (h.none ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.92, pointerEvents: "none" as const }),
+};
 
 /**
  * Whether a press in a pane's header lands where a double-click maximizes the pane: a tab or the strip's empty
@@ -309,6 +354,12 @@ function maxSpot(e: React.SyntheticEvent<HTMLElement>): boolean {
   if (t.closest("button, a, input, textarea, select, [role=button], [role=menuitem], [contenteditable]")) return false;
   return t === e.currentTarget || !!t.closest("[data-tabbar]");
 }
+
+/** Maximize and restore take as long as the side panel's slide. */
+const MAX_MS = SLIDE.duration * 1000;
+
+/** Pane ids that have shown in this window. */
+const seenPanes = new Set<string>();
 
 function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: object }) {
   const tool = isTool(pane.session) ? pane.session : null;
@@ -325,9 +376,60 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
   const kept = useRef<string[]>([]);
   kept.current = keptTabs(kept.current, pane.session, pane.tabs, KEEP, (t) => isTool(t) || !!a.sessions[t]);
   const keptOrder = [...kept.current].sort();
-  // Another pane is maximized: this one stays mounted under it, hidden, with every tab it keeps.
-  const covered = !!a.maximized && a.maximized !== pane.id;
-  const maxed = a.maximized === pane.id;
+  // Another pane is maximized: this one stays mounted under it, hidden, with every tab it keeps. While that pane
+  // grows over it, it still shows.
+  const coverNow = !!a.maximized && a.maximized !== pane.id;
+  const [coverLate, setCoverLate] = useState(coverNow);
+  useEffect(() => {
+    if (!coverNow) return setCoverLate(false);
+    if (reducedMotion() || still()) return setCoverLate(true);
+    const t = setTimeout(() => setCoverLate(true), MAX_MS + 20);
+    return () => clearTimeout(t);
+  }, [coverNow]);
+  const covered = coverNow && coverLate;
+  // Maximize and restore move the pane's box between its place in the split and the whole pane area. Restoring,
+  // it stays over the others until it is back in its place.
+  const maxedNow = a.maximized === pane.id;
+  const [restoring, setRestoring] = useState(false);
+  const maxedBefore = useRef(maxedNow);
+  if (maxedBefore.current !== maxedNow) {
+    maxedBefore.current = maxedNow;
+    if (!maxedNow && !reducedMotion() && !still()) setRestoring(true);
+  }
+  const maxed = maxedNow || restoring;
+  const maxAnim = useRef<Animation | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || (!maxedNow && !restoring)) return;
+    const full = el.getBoundingClientRect();
+    const cell = el.parentElement?.getBoundingClientRect();
+    if (!cell || (maxedNow && (reducedMotion() || still()))) return;
+    const place = { top: `${cell.top - full.top}px`, right: `${full.right - cell.right}px`, bottom: `${full.bottom - cell.bottom}px`, left: `${cell.left - full.left}px` };
+    const whole = { top: "0px", right: "0px", bottom: "0px", left: "0px" };
+    // A browser page in any pane is a native view on top of the window: a picture of it stands in while this moves.
+    const area = el.offsetParent;
+    area?.setAttribute("data-sliding", "");
+    holdFits(MAX_MS + 40);
+    maxAnim.current?.cancel();
+    const an = el.animate(maxedNow ? [place, whole] : [whole, place], { duration: MAX_MS, easing: `cubic-bezier(${SLIDE.ease.join(",")})`, fill: maxedNow ? "none" : "forwards" });
+    maxAnim.current = an;
+    an.onfinish = () => {
+      area?.removeAttribute("data-sliding");
+      if (!maxedNow) setRestoring(false);
+    };
+    an.oncancel = () => area?.removeAttribute("data-sliding");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maxedNow]);
+  // Back in its place: the box the animation held goes.
+  useLayoutEffect(() => {
+    if (!restoring && !maxedNow && maxAnim.current) {
+      maxAnim.current.cancel();
+      maxAnim.current = null;
+    }
+  }, [restoring, maxedNow]);
+  useEffect(() => {
+    if (maxedNow && restoring) setRestoring(false);
+  }, [maxedNow, restoring]);
   const side = useSide(s?.id);
   const defaults = useSideDefaults();
   const popped = !!s && a.isPopped(s.id);
@@ -377,6 +479,9 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
     [pane.session, pane.tabs],
   );
 
+  // A pane fades in once, when it is new. One that mounts again (moved a level in the tree) is not new.
+  const [isNew] = useState(() => !seenPanes.has(pane.id));
+  useEffect(() => void seenPanes.add(pane.id), [pane.id]);
   useLetGo(ref, !covered);
   return (
     <section
@@ -387,10 +492,11 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
       style={covered ? HIDDEN : undefined}
       onMouseDown={() => a.setFocused(pane.id)}
       className={[
-        "group/pane @container/pane pane-in flex min-h-0 flex-col overflow-hidden rounded-xl border bg-surface transition-[border-color,box-shadow] duration-200",
+        "group/pane @container/pane flex min-h-0 flex-col overflow-hidden rounded-xl border bg-surface transition-[border-color,box-shadow] duration-200",
         // Maximized: over the whole pane area (App's area is the positioned box), its place in the split left empty.
         maxed ? "absolute inset-0 z-20" : "relative h-full",
         focused ? "border-line-strong" : "border-line",
+        isNew ? "pane-in" : "",
       ].join(" ")}
     >
       <header
@@ -407,17 +513,21 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
           data-tabbar
           className="relative flex min-w-0 flex-1 items-center gap-0.5 self-stretch overflow-x-auto [scrollbar-width:none]"
         >
-          {pane.tabs.map((id) => (
-            <TabFor
-              key={id}
-              id={id}
-              paneId={pane.id}
-              active={id === pane.session}
-              tabs={pane.tabs}
-              a={a}
-              stamp={stamp}
-            />
-          ))}
+          {/* A tab that opens fades and grows in; one that closes leaves the row at once (popLayout) and fades
+              while the others slide into its place. */}
+          <AnimatePresence mode="popLayout" initial={false} custom={{ none: still() }}>
+            {pane.tabs.map((id) => (
+              <TabFor
+                key={id}
+                id={id}
+                paneId={pane.id}
+                active={id === pane.session}
+                tabs={pane.tabs}
+                a={a}
+                stamp={stamp}
+              />
+            ))}
+          </AnimatePresence>
         </div>
         {/* The pane's buttons have a place of their own at the end of the strip, so no tab ever sits under them;
             the strip scrolls before it reaches them. The place is as wide as the most buttons any tab of the pane
@@ -768,6 +878,37 @@ function saveDraft(id: string, text: string): void {
   }
 }
 
+
+/**
+ * How long a prompt card stays after the prompt left Claude Code's screen. A redraw takes the prompt away for one
+ * or two of the screen reads (onDraw is throttled to 120 ms); a prompt that is really gone leaves this much later.
+ */
+const PROMPT_HOLD_MS = 150;
+
+/**
+ * `v`, or for `ms` after it went null the last value it had, unless `now()` says to let it go at once. A new
+ * value shows at once.
+ */
+function useLinger<T>(v: T | null, ms: number, now: () => boolean): T | null {
+  const last = useRef(v);
+  if (v != null) last.current = v;
+  const gone = v == null;
+  const [over, setOver] = useState(true);
+  useEffect(() => {
+    if (!gone) {
+      setOver(false);
+      return;
+    }
+    if (now()) {
+      setOver(true);
+      return;
+    }
+    const t = setTimeout(() => setOver(true), ms);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gone, ms]);
+  return gone ? (over || now() ? null : last.current) : v;
+}
 
 /** A prompt of Claude Code's (permission, question, plan, folder trust) as a card with its choices. */
 /** A command's first lines before "Show all". */
@@ -1121,7 +1262,12 @@ function ChatPane({
     [running, items, midTurn, now, left],
   );
   const ask = running ? live.prompt : null;
-  const call = ask && s.ask?.call && fits(ask, s.ask.call) ? s.ask.call : null;
+  // What the card shows: the prompt, and for a moment after it went, the last one. Claude Code's screen drops a
+  // prompt for a draw or two while it redraws; the card stays through that instead of going and coming back. Keys
+  // and clicks go by `ask` only, so nothing reaches a CLI that no longer asks. My own answer lets it go at once.
+  const answered = useRef(0);
+  const card = useLinger(ask, PROMPT_HOLD_MS, () => performance.now() - answered.current < 1000);
+  const call = card && s.ask?.call && fits(card, s.ask.call) ? s.ask.call : null;
   // Which command the card shows whole. Kept here: the card goes while the screen redraws and comes back.
   const [unfolded, setUnfolded] = useState<string | null>(null);
   const other = ask?.choices.find((c) => c.other) ?? null;
@@ -1157,6 +1303,7 @@ function ChatPane({
 
   const answer = (c: Choice): void => {
     if (!ask) return;
+    answered.current = performance.now();
     if (c.other) {
       const t = text.trim();
       if (!t) {
@@ -1295,11 +1442,11 @@ function ChatPane({
           agent={agent}
           exit={!running && failedExit(s.exit) ? s.exit : null}
           endNote={s.archived && s.archivedBySelf ? SELF_ARCHIVED_LINE : null}
-          foldLastTurn={running && !ask}
-          background={running && !ask && can.runInBackground ? s.id : null}
+          foldLastTurn={running && !card}
+          background={running && !card && can.runInBackground ? s.id : null}
           tail={
             running &&
-            !ask && (
+            !card && (
               <WorkingLine
                 items={items}
                 word={live.working}
@@ -1315,26 +1462,30 @@ function ChatPane({
         <div className="pointer-events-none absolute inset-0 -z-10 opacity-0">
           <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={PARKED} />
         </div>
-        {dropping && (
-          <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-xl border border-dashed border-brand/70 bg-brand/[0.06] text-[12.5px] text-fg-2">
-            Drop to attach
-          </div>
-        )}
+        <Fade
+          show={dropping}
+          className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-xl border border-dashed border-brand/70 bg-brand/[0.06] text-[12.5px] text-fg-2"
+        >
+          Drop to attach
+        </Fade>
       </div>
 
       <div className="shrink-0 px-4 pb-2.5">
         <div data-composer-wrap className="mx-auto max-w-[760px]">
-          {ask && (
-            <PromptCard
-              p={ask}
-              call={call}
-              all={!!call && unfolded === call.command}
-              setAll={(on) => setUnfolded(on && call ? call.command : null)}
-              onPick={answer}
-              typed={!!text.trim()}
-            />
-          )}
-          {running && matches.length > 0 && (
+          {/* Comes and goes in height, so the chat above moves instead of jumping. */}
+          <Reveal show={!!card} clip="moving" className={ask ? undefined : "pointer-events-none"}>
+            {card && (
+              <PromptCard
+                p={card}
+                call={call}
+                all={!!call && unfolded === call.command}
+                setAll={(on) => setUnfolded(on && call ? call.command : null)}
+                onPick={answer}
+                typed={!!text.trim()}
+              />
+            )}
+          </Reveal>
+          <Reveal show={running && matches.length > 0}>
             <div className="mb-1.5 overflow-hidden rounded-xl border border-line-strong bg-surface shadow-[var(--shadow-lift)]">
               {matches.map((c, i) => (
                 <button
@@ -1359,20 +1510,20 @@ function ChatPane({
                 </button>
               ))}
             </div>
-          )}
-          {running ? (
-            <>
+          </Reveal>
+          {/* The composer and the Resume button give way to each other in height: one shrinks while the other grows. */}
+          <Reveal show={running} clip="moving">
             <div
               data-composer
               className="rounded-2xl border border-line bg-surface-2/50 shadow-[0_1px_2px_rgb(0_0_0/0.06)] transition-colors focus-within:border-[var(--ring)]"
             >
-              {(ctx.length > 0 || quotes.length > 0) && (
+              <Reveal show={ctx.length > 0 || quotes.length > 0} clip="moving">
                 <div className="flex flex-wrap gap-1.5 px-3 pt-3">
                   <QuoteChips session={s.id} quotes={quotes} />
                   {ctx.map((k) => (
                     <span
                       key={k}
-                      className="flex h-7 max-w-[320px] items-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[12px]"
+                      className="sm-swap flex h-7 max-w-[320px] items-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[12px]"
                     >
                       <FileText size={12} className="shrink-0 text-fg-3" />
                       <span className="shrink-0 font-mono font-medium text-fg">
@@ -1384,14 +1535,14 @@ function ChatPane({
                       <button
                         aria-label="Remove"
                         onClick={() => setCtx((c) => c.filter((x) => x !== k))}
-                        className="grid size-4 shrink-0 place-items-center rounded text-fg-3 hover:bg-surface-2 hover:text-fg"
+                        className="grid size-4 shrink-0 place-items-center rounded text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
                       >
                         <X size={10} />
                       </button>
                     </span>
                   ))}
                 </div>
-              )}
+              </Reveal>
               <PictureStrip
                 files={atts}
                 onRemove={pictures.remove}
@@ -1456,15 +1607,17 @@ function ChatPane({
                     if (sendKey(e)) {
                       e.preventDefault();
                       send();
-                    } else if (e.key === "Escape" && (busy || ask))
+                    } else if (e.key === "Escape" && (busy || ask)) {
+                      if (ask) answered.current = performance.now();
                       key(s.id, "\x1b");
+                    }
                   }}
                   rows={1}
                   placeholder={
-                    ask
-                      ? other
+                    card
+                      ? card.choices.some((c) => c.other)
                         ? "Your own answer …"
-                        : ask.choices.some((c) => c.n)
+                        : card.choices.some((c) => c.n)
                           ? "Answer above (digits work too) …"
                           : "Answer above …"
                       : busy
@@ -1539,15 +1692,15 @@ function ChatPane({
                 )}
               </div>
             </div>
-            </>
-          ) : (
+          </Reveal>
+          <Reveal show={!running}>
             <button
               onClick={() => a.resume(s.id)}
               className="flex h-12 w-full items-center justify-center gap-1.5 rounded-2xl border border-line text-[12.5px] text-fg-3 transition-colors hover:border-line-strong hover:text-fg"
             >
               <Play size={12} /> Resume
             </button>
-          )}
+          </Reveal>
         </div>
       </div>
     </div>
@@ -1904,6 +2057,7 @@ const TabFor = memo(function TabFor({
   active,
   tabs,
   a,
+  ref,
 }: {
   id: string;
   paneId: string;
@@ -1912,6 +2066,8 @@ const TabFor = memo(function TabFor({
   a: PaneActions;
   /** Changes with the data in `a` (see App). */
   stamp: object;
+  /** The tab's element, for the tab bar's AnimatePresence (popLayout measures the tab that leaves). */
+  ref?: React.Ref<HTMLDivElement>;
 }) {
   const all = useBoards();
   const x = useExtensions();
@@ -1922,6 +2078,7 @@ const TabFor = memo(function TabFor({
   if (isDraftTab(id))
     return (
       <Tab
+        ref={ref}
         id={id}
         paneId={paneId}
         active={active}
@@ -1936,6 +2093,7 @@ const TabFor = memo(function TabFor({
     const Icon = app ? APP_ICON[app.icon] : APP_ICON.globe;
     return (
       <Tab
+        ref={ref}
         id={id}
         paneId={paneId} active={active} tabs={tabs}
         a={a}
@@ -1948,6 +2106,7 @@ const TabFor = memo(function TabFor({
   if (isPage(id))
     return (
       <Tab
+        ref={ref}
         id={id}
         paneId={paneId} active={active} tabs={tabs}
         a={a}
@@ -1959,6 +2118,7 @@ const TabFor = memo(function TabFor({
     const key = id.slice(TICKET_TAB.length);
     return (
       <Tab
+        ref={ref}
         id={id}
         paneId={paneId} active={active} tabs={tabs}
         a={a}
@@ -1978,6 +2138,7 @@ const TabFor = memo(function TabFor({
         : "Board";
     return (
       <Tab
+        ref={ref}
         id={id}
         paneId={paneId} active={active} tabs={tabs}
         a={a}
@@ -1992,6 +2153,7 @@ const TabFor = memo(function TabFor({
     const extra = id === TICKET ? (all.ticketBoard?.focusKey ?? null) : null;
     return (
       <Tab
+        ref={ref}
         id={id}
         paneId={paneId} active={active} tabs={tabs}
         a={a}
@@ -2006,6 +2168,7 @@ const TabFor = memo(function TabFor({
     const owner = a.sessions[ownerOf(id)];
     return (
       <Tab
+        ref={ref}
         id={id}
         paneId={paneId} active={active} tabs={tabs}
         a={a}
@@ -2020,6 +2183,7 @@ const TabFor = memo(function TabFor({
   if (ext)
     return (
       <Tab
+        ref={ref}
         id={id}
         paneId={paneId} active={active} tabs={tabs}
         a={a}
@@ -2034,6 +2198,7 @@ const TabFor = memo(function TabFor({
   const step = stepOf(t);
   return (
     <Tab
+      ref={ref}
       id={id}
       paneId={paneId} active={active} tabs={tabs}
       a={a}
@@ -2055,6 +2220,7 @@ const TabFor = memo(function TabFor({
  * of its own (no text under it), visible on the active tab and on hover; middle click closes; dragging moves it.
  */
 function Tab({
+  ref,
   id,
   paneId,
   active,
@@ -2070,6 +2236,7 @@ function Tab({
   color = null,
   state,
 }: {
+  ref?: React.Ref<HTMLDivElement>;
   id: string;
   paneId: string;
   /** The tab its pane shows. */
@@ -2099,13 +2266,20 @@ function Tab({
       <Hint label={[label, step ? `${step.progress} ${step.text}` : sub].filter(Boolean).join(" · ")} cut side="bottom">
       <ContextMenuTrigger asChild>
         <motion.div
+          ref={ref}
           data-tab={id}
           data-zen-hover-host
           // Zen: tabs slide only when I moved, opened or closed one.
           layout="position"
           // Measured only when the tabs change: a switch moves no tab, and each measure lays the page out.
           layoutDependency={tabs}
-          transition={layoutTransition(zen, TAB_MOVE)}
+          transition={layoutTransition(zen, TAB_IN)}
+          // Opening and closing: a fade and a small grow (TabFor's AnimatePresence); the dragged tab dims.
+          custom={{ none: false }}
+          variants={TAB_LOOK}
+          initial={still() ? false : "out"}
+          animate={drag?.item.id === id ? "dragged" : "in"}
+          exit="out"
           onPointerDown={(e) =>
             pressToDrag(e, { id, from: paneId, label, color })
           }
@@ -2125,8 +2299,7 @@ function Tab({
             // the active tab is as wide as the others. Size containment keeps the content out of the sizing. The
             // minimum still fits a ticket key; below it the strip scrolls, as tabs cut to a few letters of their
             // key cannot be told apart.
-            "group/tab @container/tab relative flex h-7 max-w-[240px] min-w-[96px] shrink grow-0 basis-[240px] cursor-default items-center gap-1.5 overflow-hidden rounded-lg pr-1 pl-2.5 transition-[background-color,color,opacity] duration-150",
-            drag?.item.id === id ? "opacity-35" : "",
+            "group/tab @container/tab relative flex h-7 max-w-[240px] min-w-[96px] shrink grow-0 basis-[240px] cursor-default items-center gap-1.5 overflow-hidden rounded-lg pr-1 pl-2.5 transition-[background-color,color] duration-150",
             active
               ? "bg-surface-2 text-fg shadow-[inset_0_0_0_1px_var(--border)]"
               : "text-fg-3 hover:bg-surface-2/60 hover:text-fg-2",
@@ -2150,7 +2323,7 @@ function Tab({
               {label}
             </span>
             {step ? (
-              <span className="min-w-0 flex-1 truncate text-[11.5px] text-fg-3">
+              <span key={step.text} className="sm-swap min-w-0 flex-1 truncate text-[11.5px] text-fg-3">
                 <span className="tabular-nums">{step.progress}</span> {step.text}
               </span>
             ) : sub && (
@@ -2172,15 +2345,16 @@ function Tab({
           </span>
           {agents > 0 && (
             <span
+              key={agents}
               data-zen-hide
-              className="flex shrink-0 items-center gap-0.5 text-[10.5px] font-medium text-[var(--warn-text)]"
+              className="sm-pop flex shrink-0 items-center gap-0.5 text-[10.5px] font-medium text-[var(--warn-text)]"
             >
               <Bot size={11} />
               {agents}
             </span>
           )}
           {badge > 0 && (
-            <span data-zen-hide className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand">
+            <span key={badge} data-zen-hide className="sm-pop grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand">
               {badge}
             </span>
           )}

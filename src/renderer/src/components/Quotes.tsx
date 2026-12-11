@@ -7,6 +7,7 @@ import { Copy, FileCode, MessageSquareCode, Reply, TextQuote, X } from 'lucide-r
 import { micromark } from 'micromark'
 import { gfm, gfmHtml } from 'micromark-extension-gfm'
 import { useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import { createPortal } from 'react-dom'
 import type { Row } from '../../../../shared/chat.mts'
 import { isHelperNote } from '../../../../shared/subsessions.mts'
@@ -188,15 +189,20 @@ export function MessageActions({ box, rows, session }: { box: React.RefObject<HT
         )}
       </ContextMenu>
       {/* The open menu has its own Quote. */}
-      {pill &&
-        !menu &&
-        createPortal(
-          <div
+      {createPortal(
+        <AnimatePresence>
+          {pill && !menu && (
+          <motion.div
+            key="pill"
             ref={pillEl}
             data-quote-pill
             onMouseDown={(e) => e.preventDefault()}
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.1 } }}
+            transition={{ duration: 0.14, ease: [0.2, 0, 0, 1] }}
             className="ad-pop fixed z-50 flex p-[3px] select-none"
-            style={{ left: pill.x, top: pill.y, translate: pill.below ? '-50% 0' : '-50% -100%' }}
+            style={{ left: pill.x, top: pill.y, translate: pill.below ? '-50% 0' : '-50% -100%', transformOrigin: pill.below ? '50% 0' : '50% 100%' }}
           >
               <button
                 onClick={() => {
@@ -207,9 +213,11 @@ export function MessageActions({ box, rows, session }: { box: React.RefObject<HT
               >
                 <Reply size={13} className="text-fg-3" /> Quote
               </button>
-          </div>,
-          document.body
-        )}
+          </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
     </>
   )
 }
@@ -235,7 +243,7 @@ export function QuoteChips({ session, quotes }: { session: string; quotes: Quote
   return (
     <>
       {quotes.map((q) => (
-        <span key={q.id} data-quote-chip={q.raw ? 'raw' : ''} className="flex h-7 max-w-[360px] min-w-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[12px]">
+        <span key={q.id} data-quote-chip={q.raw ? 'raw' : ''} className="sm-swap flex h-7 max-w-[360px] min-w-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[12px]">
           {q.raw ? <MessageSquareCode size={12} className="shrink-0 text-brand" /> : <Reply size={12} className="shrink-0 text-fg-3" />}
           {/* A review's message is not on the chip, only its label; a plain quote shows whole when the chip cuts it. */}
           <Hint label={q.text.length > 400 ? `${q.text.slice(0, 400)} …` : q.text} cut={!q.raw} className={q.raw ? 'line-clamp-[14] max-w-[460px] font-mono text-[11px] whitespace-pre-wrap' : 'line-clamp-6'}>
@@ -244,7 +252,7 @@ export function QuoteChips({ session, quotes }: { session: string; quotes: Quote
           <button
             aria-label="Remove quote"
             onClick={() => removeQuote(session, q.id)}
-            className="grid size-4 shrink-0 place-items-center rounded text-fg-3 hover:bg-surface-2 hover:text-fg"
+            className="grid size-4 shrink-0 place-items-center rounded text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
           >
             <X size={10} />
           </button>

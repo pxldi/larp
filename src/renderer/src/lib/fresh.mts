@@ -26,6 +26,16 @@ export class FreshRows {
     if (this.base) for (const id of ids) this.base.add(id)
   }
 
+  /** A row that shows at once though it is new: it takes the place of something already on screen. */
+  seen(id: string): void {
+    this.base?.add(id)
+  }
+
+  /** A row that was there but hidden, and shows now: it comes in like a new one. */
+  renew(id: string): void {
+    this.base?.delete(id)
+  }
+
   fresh(id: string): boolean {
     return this.base != null && !this.base.has(id)
   }

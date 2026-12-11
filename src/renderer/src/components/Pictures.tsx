@@ -7,6 +7,7 @@ import type { Session } from '../../../../shared/protocol'
 import { isReady, pasteTooSoon } from '@/lib/firstprompt.mts'
 import { submit } from '@/lib/terms'
 import { Thumb } from './ImageViewer'
+import { Reveal } from './Reveal'
 
 export const IMG = /\.(png|jpe?g|gif|webp|bmp|avif)$/i
 export const fileUrl = (p: string): string => `adfile://${encodeURI(p)}`
@@ -53,12 +54,12 @@ export function useEarlyPasteGuard(): (e: React.ClipboardEvent) => boolean {
 
 /** The pictures as small thumbnails, each with a remove button. */
 export function PictureStrip({ files, onRemove, className }: { files: string[]; onRemove: (p: string) => void; className?: string }) {
-  if (!files.length) return null
   return (
+    <Reveal show={files.length > 0} clip="moving">
     <div className={['flex flex-wrap gap-1.5', className ?? ''].join(' ')}>
       {files.map((p) => (
-        <div key={p} className="group/att relative">
-          <Thumb src={fileUrl(p)} all={files.map(fileUrl)} className="[&_img]:max-h-16" />
+        <div key={p} className="sm-swap group/att relative">
+          <Thumb src={fileUrl(p)} all={files.map(fileUrl)} maxH={64} />
           <button
             aria-label="Remove image"
             onClick={() => onRemove(p)}
@@ -69,6 +70,7 @@ export function PictureStrip({ files, onRemove, className }: { files: string[]; 
         </div>
       ))}
     </div>
+    </Reveal>
   )
 }
 
