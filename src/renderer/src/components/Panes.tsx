@@ -39,10 +39,11 @@ import { ChatView } from "./ChatView";
 import { SessionBar } from "./SessionTools";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
 import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
-import { Armchair, Sunrise, Workflow } from "lucide-react";
+import { Armchair, Moon, Sunrise, Workflow } from "lucide-react";
 import { Office } from "../office/Office";
 import { ForgePage } from "./ForgePage";
 import { DailyPane } from "./DailyPane";
+import { EveningPane } from "./ReviewEvening";
 import { VoiceButton } from "./VoiceButton";
 import { ForgeDot } from "./ForgeDot";
 import { ManagerGlyph } from './ManagerIcon';
@@ -93,6 +94,7 @@ import {
   OFFICE,
   FORGE,
   DAILY,
+  EVENING,
   type View,
   TICKET_TAB,
 } from "@/lib/layout";
@@ -336,6 +338,7 @@ const TOOL: Record<string, { label: string; icon: React.ReactNode }> = {
   [OFFICE]: { label: "Office", icon: <Armchair size={12} /> },
   [FORGE]: { label: "Forge", icon: <Workflow size={12} /> },
   [DAILY]: { label: "Daily", icon: <Sunrise size={12} /> },
+  [EVENING]: { label: "End of day", icon: <Moon size={12} /> },
 };
 
 /** Tabs slide when one is moved, inserted or closed. */
@@ -810,7 +813,9 @@ const ToolBody = memo(
           ) : tool === FORGE ? (
             <ForgePage sessions={a.sessions} onOpen={a.show} />
           ) : tool === DAILY ? (
-            <DailyPane onOpen={a.show} />
+            <DailyPane onOpen={a.show} sessions={a.sessions} />
+          ) : tool === EVENING ? (
+            <EveningPane onOpen={a.show} />
           ) : ext ? (
             <ExtensionPane ext={ext} />
           ) : isTicketTab(tool) ? (

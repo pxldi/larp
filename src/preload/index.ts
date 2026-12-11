@@ -13,6 +13,7 @@ import type { WebAppsApi } from '../../shared/webapps.mts'
 import type { Session, TranscriptItem } from '../../shared/protocol'
 import type { Project } from '../../shared/projects.mts'
 import type { ProjectChange } from '../../shared/app'
+import type { ReviewDecision, ReviewItem, ReviewQueueApi } from '../../shared/review-queue.mts'
 
 const on =
   <A extends unknown[]>(channel: string) =>
@@ -116,6 +117,20 @@ const api: AgentApi = {
 }
 
 contextBridge.exposeInMainWorld('larp', api)
+
+// The review queue and the end-of-day report (src/main/review-queue.mts).
+const reviewQueue: ReviewQueueApi = {
+  list: () => ipcRenderer.invoke('review-list'),
+  onChange: on<[{ items: ReviewItem[]; decisions: ReviewDecision[] }]>('review-queue'),
+  act: (session, action, text) => ipcRenderer.invoke('review-act', session, action, text ?? ''),
+  undo: (id) => ipcRenderer.invoke('review-undo', id),
+  settings: () => ipcRenderer.invoke('review-settings'),
+  saveSettings: (patch) => ipcRenderer.invoke('review-settings-save', patch),
+  evening: (refresh) => ipcRenderer.invoke('review-evening', refresh === true),
+  eveningSummary: () => ipcRenderer.invoke('review-evening-summary'),
+  eveningRead: () => ipcRenderer.invoke('review-evening-read')
+}
+contextBridge.exposeInMainWorld('reviewQueue', reviewQueue)
 
 // The board, for every tracker (channels `board:*` in main), and the Jira-only parts (`jira:*`).
 const board: BoardApi = {

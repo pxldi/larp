@@ -2,7 +2,7 @@
 // sections are in look.tsx; the setup ones reuse the setup steps' bodies, without the blobs and the step
 // buttons. Everything saves as soon as it changes (accounts have a Save, as names are typed). A dialog keeps the sessions in view and closes with Escape, as the
 // palette and New session do.
-import { AppWindow, Bell, Bot, Compass, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, Workflow, X } from 'lucide-react'
+import { AppWindow, Bell, Bot, ClipboardCheck, Compass, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, Workflow, X } from 'lucide-react'
 import { type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AppInfo } from '../../../../shared/app'
 import type { DaemonConfig } from '../../../../shared/protocol'
@@ -25,6 +25,7 @@ import { Board, General, Notifications, Sessions, type SettingsProps, Sidebar } 
 import { Group, Item, PrefSeg, Switch } from './ui'
 import { SessionToolSettings } from './session-tools'
 import { ManagerSettings } from './manager'
+import { ReviewSettings } from './review'
 import { ModelChoiceSettings } from './model-choice'
 import { Shortcuts } from './keys'
 import { ForgeSettings } from './forge'
@@ -60,6 +61,13 @@ const SETUP: Section[] = [
     Icon: Compass,
     title: 'Manager',
     text: 'An optional session that watches the others and suggests what to do next. Off by default.'
+  },
+  {
+    id: 'review',
+    label: 'Review',
+    Icon: ClipboardCheck,
+    title: 'Review',
+    text: 'Finished work waits in To review on the Daily tab until you accept it, send it back or discard it. Works with the manager off.'
   },
   {
     id: 'accounts',
@@ -185,6 +193,7 @@ export function Settings(p: SettingsProps) {
             {section === 'keys' && <Shortcuts />}
             {section === 'agents' && <Agents />}
             {section === 'manager' && <ManagerSettings />}
+            {section === 'review' && <ReviewSettings />}
             {section === 'accounts' && <Accounts />}
             {section === 'projects' && (
               <>
