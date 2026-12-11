@@ -4,7 +4,6 @@
 import type { StartRequest } from '../../../../shared/protocol'
 import type { Folder } from '../../../../shared/setup'
 import type { AgentKind } from '../../../../shared/agent-kind.mts'
-import type { Delegation } from '../../../../shared/orchestrator.mts'
 import { firstPrompt, shortTitle } from './firstprompt.mts'
 
 export interface Form {
@@ -29,10 +28,6 @@ export interface Form {
   /** agy: a slug from `agy models`, null for agy's own default. */
   agyModel: string | null
   account: string | null
-  orchestrator: boolean
-  maxHelpers: number
-  /** An orchestrator's hand-off; null: config.json's. */
-  delegation?: Delegation | null
 }
 
 /** The prompt a Claude session for a ticket gets when nothing is typed: the /ticket skill. agy has no skills. */
@@ -75,9 +70,7 @@ export function startRequest(f: Form): { req: StartRequest; send: { text: string
       ? { model: f.model, effort: f.effort, ...(f.account ? { account: f.account } : {}) }
       : f.agyModel
         ? { model: f.agyModel }
-        : {}),
-    // Only Claude Code runs an orchestrator: agy has no appended prompt and no hooks that can block.
-    ...(claude && f.orchestrator ? { kind: 'orchestrator' as const, maxHelpers: f.maxHelpers, ...(f.delegation ? { delegation: f.delegation } : {}) } : {})
+        : {})
   }
   for (const k of Object.keys(req) as (keyof StartRequest)[]) if (req[k] === undefined) delete req[k]
   return { req, send: first.send }
@@ -88,9 +81,6 @@ export interface Last {
   /** The folder of the last start; offered in the list, never picked by itself. */
   dir?: string
   agent?: AgentKind
-  orchestrator?: boolean
-  maxHelpers?: number
-  delegation?: Delegation | null
   model?: string
   effort?: string
   /** The default model and effort (the account's, else the daemon config's) when `model` and `effort` were picked. */
@@ -107,7 +97,10 @@ export const LAST_KEY = 'larp.new-session'
 export function parseLast(raw: string | null): Last {
   try {
     const v: unknown = raw ? JSON.parse(raw) : null
-    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Last) : {}
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
+    // Kept from before 2026-12-11, when a start could make an orchestrator: no longer a choice.
+    const { orchestrator: _o, maxHelpers: _m, delegation: _d, ...last } = v as Last & Record<string, unknown>
+    return last
   } catch {
     return {}
   }
@@ -118,9 +111,6 @@ export function lastOf(f: Form, base: { model: string; effort: string }, agyBase
   return {
     dir: f.dir ?? undefined,
     agent: f.agent,
-    orchestrator: f.orchestrator,
-    maxHelpers: f.maxHelpers,
-    delegation: f.delegation ?? null,
     model: f.model,
     effort: f.effort,
     base,

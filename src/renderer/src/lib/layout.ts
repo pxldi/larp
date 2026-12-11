@@ -4,8 +4,8 @@ import { isAgentTab, parseAgentTab } from '../../../../shared/agent-view.mts'
 
 export type Dir = 'row' | 'col'
 export type Side = 'left' | 'right' | 'top' | 'bottom'
-/** crew: an orchestrator's helpers, next to its chat. */
-export type View = 'chat' | 'terminal' | 'crew'
+/** A pane saved before 2026-12-11 may say 'crew' (an orchestrator's helpers); it shows the chat. */
+export type View = 'chat' | 'terminal'
 /** A pane holds sessions as tabs; `session` is the one shown. */
 export type Pane = { t: 'pane'; id: string; session: string | null; tabs: string[]; view?: View; strip?: number }
 export type Split = { t: 'split'; id: string; dir: Dir; kids: Node[]; sizes: number[] }

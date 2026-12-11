@@ -297,7 +297,7 @@ ipcMain.handle('archive', (_e, id: string, on: boolean, helpers: boolean) =>
   onSession(id, () => api<Session>('PATCH', `/sessions/${encodeURIComponent(id)}`, { archived: !!on, helpers: !!helpers }), () => null)
 )
 ipcMain.handle('archive-helpers', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/archive-helpers`))
-// Orchestrator crews: the app acts for the user (no x-larp-caller), so the daemon notes a gate opened here as the user's.
+// Helpers: the app acts for the user (no x-larp-caller), so the daemon notes a gate opened here as the user's.
 const sid = (id: string): string => `/sessions/${encodeURIComponent(id)}`
 ipcMain.handle('open-gate', (_e, id: string, gate: string, words: string) => api('POST', `${sid(id)}/open-gate`, { gate, words }))
 ipcMain.handle('hold-gate', (_e, id: string, gate: string, words: string) => api('POST', `${sid(id)}/hold-gate`, { gate, words }))

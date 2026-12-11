@@ -69,7 +69,7 @@ export async function prepare(dir: string, key: string, title?: string | null, f
     return { path, branch: existing, repo, created: true }
   }
   await git(repo, ['fetch', '--quiet', 'origin'], 12_000).catch(() => {})
-  // `from`: the branch an orchestrator named (its remote copy when there is one), else origin's default branch.
+  // `from`: the branch a lead named (its remote copy when there is one), else origin's default branch.
   const named = from ? await git(repo, ['rev-parse', '--verify', '--quiet', `origin/${from}`]).then(() => `origin/${from}`, () => from) : null
   const base = named ?? (await git(repo, ['rev-parse', '--abbrev-ref', 'origin/HEAD']).catch(() => 'HEAD'))
   const branch = branchName(key, title)

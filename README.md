@@ -294,11 +294,16 @@ larp kill PROJ-123 | rm PROJ-123
 larp watch                          follow status changes
 ```
 
-## Orchestration
+## Helper sessions
 
-With `"mcp": true` every session gets the `larp` MCP server, so a lead session can hand work to helper
-sessions that run like any other (visible in the app, with their own worktree if needed): `sessions`,
-`start_helper`, `message_helper`, `read_session`, `wait_for_helpers`, `stop_helper`. Every session, helpers
+With `"mcp": true` every session gets the `larp` MCP server, so any session can hand work to helper
+sessions that run like any other (visible in the app, with their own worktree if it asks for one):
+`sessions`, `start_helper`, `message_helper`, `read_session`, `read_report`, `wait_for_helpers`,
+`stop_helper`, `crew`, `helper_status`, `mark_verified`, `archive_helper`, `answer_helper` and `open_gate`.
+The session decides when a helper fits better than one of Claude Code's own subagents (work that should be
+visible, runs long, needs its own worktree, runs on agy or another account, or that the user may want to
+steer), and picks the agent, model, account and worktree for it. At most six helpers of one session run at
+once; LARP queues the rest and starts each when one is verified, archived or stopped. Every session, helpers
 included, also gets `archive_self`: asked by the user, it archives that session alone once its turn ends
 (a new message calls it off, a daemon restart too), and the app offers Undo.
 Every session also gets `rename_session`: it renames that session, or one of its own helpers, in LARP.
@@ -307,7 +312,10 @@ lines, a commit range in Changes, a web page or a background task in the side pa
 
 Helpers sit under their lead in the sidebar, in a group that folds, each with its state, branch and pull
 request (looked up with `gh` when a turn ends; nothing shows without it). A folded group shows the state of
-its most urgent helper. A helper's chat starts with the brief its lead gave it.
+its most urgent helper. In the lead's chat each `start_helper` call is a card for that helper, like a
+subagent's: name, agent, state and what it does now. A click opens the helper; a gate it asks to run shows on
+the card with Go and Hold, and its details hold the gate log and what LARP observed. A helper's chat starts
+with the brief its lead gave it.
 
 When a helper ends a turn, LARP types a note into its lead: the helper's name and the start of its last
 answer, quoted and marked as a report. The note waits until the lead sits idle at its prompt with no
@@ -323,38 +331,35 @@ discuss further. `review_show` puts a review of a range into the chat as a card 
 the agent's own comments on its lines if it passes any. Archiving a session with open comments asks first,
 and `archive_self` tells the agent about them.
 
-### Orchestrator sessions
+### Helpers and gates
 
-An orchestrator is a lead started with the Orchestrator kind in New session. It plans, starts helpers,
-checks their reports against the branch and the PR, and opens gates. Settings → Orchestrator writes these
-keys to `config.json`:
+A lead checks its helpers' reports against the branch and the PR (`helper_status`), marks them verified, and
+opens their gates. Settings → Agents writes these keys to `config.json`:
 
 ```json
 {
-  "maxHelpers": 3,
   "helperMode": "auto",
-  "delegation": "helpers+subagents",
   "sharedGates": "when-shared",
   "approve": { "merge": "ci-green" }
 }
 ```
 
+Sessions saved as orchestrators (a lead kind before 2026-12-11) load as plain sessions with their helpers;
+`maxHelpers` and `delegation` in `config.json` are ignored.
+
 - `helperMode` is the `--permission-mode` helpers start and resume in: `auto` (default), `acceptEdits`,
   `manual`, `bypassPermissions`, `dontAsk` or `plan`. agy helpers get `--mode auto`, `--mode accept-edits`,
   `--mode plan` or `--dangerously-skip-permissions`; agy has nothing for `manual` and `dontAsk`. The lead
   itself keeps the account's own mode.
-- `delegation`: `helpers+subagents` lets the lead use Claude Code's subagents for short pieces and helpers
-  for work that ends in a branch or PR. `subagents-only` turns `start_helper` off. `helpers-only` tells the
-  lead not to use subagents. New session can pick it per lead.
 - `sharedGates` is how the merge gate applies: `when-shared` (only while another helper of the same lead
   works in the same repository), `always`, or `off`. A brief can set it per helper.
 - `approve` holds standing approvals by gate name: `ci-green` lets the lead open that gate once the
   helper's PR has checks and all of them passed (LARP checks them itself), `always` without a condition.
-  The crew view shows which rule opened which gate and the command that ran.
+  A helper card's details show which rule opened which gate and the command that ran.
 
 Helpers ask before merges, pushes to main or master (also `git -C dir push origin HEAD:main`), `kubectl
 apply|delete`, `helm upgrade|install|uninstall|rollback`, `flux reconcile`, `docker push` and `gh release
-create`. A repository adds its own in `.larp/gates.json`, read once when a lead starts in it:
+create`. A repository adds its own in `.larp/gates.json`, read once when a session starts in it:
 
 ```json
 {

@@ -4,7 +4,6 @@ import {
   ArrowUpRight,
   Bot,
   ChevronRight,
-  Network,
   Columns2,
   Copy,
   Eye,
@@ -29,7 +28,7 @@ import { useAppBadges, useWarmApps, useWebApps } from '@/lib/webapps'
 import { useVaultRoot } from '@/lib/vault'
 import { appNav } from '@/lib/webapp-nav.mts'
 import { animate, AnimatePresence, motion, useMotionValue } from 'motion/react'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { toast, Toaster } from 'sonner'
 import { ImageViewer } from './components/ImageViewer'
@@ -90,6 +89,7 @@ import { base, COLOR, type Group, groupOf, labelOf } from '@/lib/session'
 import { drop as dropTerm, retheme } from '@/lib/terms'
 import { APP_NAME } from '../../../shared/brand.mts'
 import { ProposalCards, SessionToolEffects, useProposalDraft } from './components/SessionTools'
+import { publishSessions } from '@/lib/helpers'
 
 const resolveDark = (m: ThemeMode): boolean =>
   m === 'dark' || (m === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
@@ -181,7 +181,6 @@ const SessionRow = memo(
   }) {
   const g = groupOf(s)
   const zen = usePref('zen')
-  const orchestrator = s.kind === 'orchestrator'
   const state = s.queued ? 'Queued' : cap(labelOf(s))
   const full = [s.key ?? s.name, name].filter(Boolean).join(' ')
   // Folded: the most urgent helper's state stands in for the group, so one that needs me does not disappear.
@@ -221,7 +220,6 @@ const SessionRow = memo(
             </Hint>
             {/* Kept in the rail, faded out (styles.css, [data-rail-part]), so folding the sidebar does not cut it off at once. */}
             <span data-rail-part="wide" aria-hidden={rail || undefined} inert={rail} className="flex min-w-0 flex-1 items-center gap-2.5">
-                {orchestrator && <Network size={12} className="-mx-0.5 shrink-0 text-fg-3" aria-label="Orchestrator" />}
                 <span className="min-w-0 flex-1 truncate text-[12.5px]">
                   <span className="font-medium">{s.key ?? s.name}</span>
                   {s.key && name && <span className="text-fg-2"> {name}</span>}
@@ -286,6 +284,8 @@ const SessionRow = memo(
 export function App() {
   const [sessions, setSessions] = useState<Record<string, Session>>({})
   useForgeDotsPoller(sessions)
+  // Helper cards in a lead's chat read their helper from here (lib/helpers.ts).
+  useLayoutEffect(() => publishSessions(sessions), [sessions])
   const [layout, setLayout] = useState<L.Node>(L.load)
   const [focused, setFocused] = useState<string | null>(null)
   const [maximized, setMaximized] = useState<string | null>(null)

@@ -7,7 +7,7 @@ import { appendFileSync, chmodSync, mkdirSync, rmSync, writeFileSync } from 'nod
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
-import { crewState } from '../shared/orchestrator.mts'
+import { crewState } from '../shared/helpers.mts'
 import { archiveDue, type PendingArchive, sends, stepArchive } from '../shared/self-archive.mts'
 
 // The daemon is set up before the first test: under --test-force-exit a file that awaits after one can be cut off.
@@ -218,7 +218,7 @@ test('daemon: a restart while an archive is pending drops it; the session comes 
 
 test('daemon: a helper archives itself and its lead sees it archived; a lead with helpers at work is refused', async () => {
   const a = await daemon()
-  const lead = await a.start({ dir: repo, kind: 'orchestrator', prompt: 'lead' })
+  const lead = await a.start({ dir: repo, prompt: 'lead' })
   const h = await a.start({ dir: repo, parent: lead.id, prompt: 'help' })
   await turn(a, lead.id, false)
   assert.throws(() => a.archiveSelf(lead), /still runs or waits under this session/)
@@ -228,7 +228,7 @@ test('daemon: a helper archives itself and its lead sees it archived; a lead wit
   status(h.id, 'waiting')
   await until('helper archived', () => !!h.archived)
   assert.equal(crewState(h), 'archived')
-  assert.equal(h.archiveReason, 'it archived itself', 'its crew card says why it went unverified')
+  assert.equal(h.archiveReason, 'it archived itself', 'its card says why it went unverified')
   assert.match(a.crew(lead), /archived/)
   assert.ok(!lead.archived, 'the lead stays')
 
