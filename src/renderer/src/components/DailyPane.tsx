@@ -8,6 +8,8 @@ import { localDay } from '../../../../shared/daily.mts'
 import { useBoards } from '@/board/store'
 import { openSettings } from '@/settings/store'
 import { still } from './Reveal'
+import { ReviewSection } from './ReviewQueue'
+import type { Session } from '../../../../shared/protocol'
 
 const clean = (e: Error): string => e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '')
 const hhmm = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -130,7 +132,7 @@ function Plan({ d, busy, regenerate }: { d: Daily; busy: boolean; regenerate: ()
   )
 }
 
-export function DailyPane({ onOpen }: { onOpen: (id: string) => void }) {
+export function DailyPane({ onOpen, sessions = {} }: { onOpen: (id: string) => void; sessions?: Record<string, Session> }) {
   const boards = useBoards()
   const [d, setD] = useState<Daily | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -191,6 +193,7 @@ export function DailyPane({ onOpen }: { onOpen: (id: string) => void }) {
 
         <h2 className="mt-9 mb-1 text-[15px] font-semibold text-fg">Today</h2>
         <div data-daily-today="" className="mt-3">
+          <ReviewSection sessions={sessions} onOpen={onOpen} />
           {nothingToday && <p className="px-2 text-[12.5px] text-fg-3">Nothing waits on you.</p>}
           {t.inbox.length > 0 && (
             <Section title="Waiting at a prompt" n={t.inbox.length}>

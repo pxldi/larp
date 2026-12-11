@@ -5,7 +5,7 @@
 import type { CiState, Session, TranscriptItem } from './protocol.ts'
 import { cleanReport } from './subsessions.mts'
 import { errorLine, failedExit } from './exit.mts'
-import { AWAY_ASK, AWAY_MORE, BATCH_END, BATCH_GUARD, BRIEF_ASK, BRIEF_MORE, FALLBACK_HEAD, MANAGER_PREFIX } from './manager-text.mts'
+import { AWAY_ASK, AWAY_MORE, BATCH_END, BATCH_GUARD, BRIEF_ASK, BRIEF_MORE, FALLBACK_HEAD, MANAGER_PREFIX, REVIEW_END, REVIEW_QUEUED } from './manager-text.mts'
 import { askId, AUTO_DEFAULTS, type AutoConfig, isLevel, type Level, parseAuto, patchAuto } from './manager-auto.mts'
 
 // ---- Settings (config.json `manager`)
@@ -266,7 +266,7 @@ export const sameStuck = (a: Pick<Stuck, 'k' | 'text'> | null | undefined, b: Pi
 
 // ---- Events about other sessions, and their batches
 
-export type EventKind = 'finished' | 'asks' | 'stuck' | 'pr' | 'exited' | 'ci' | 'ticket' | 'budget' | 'acted' | 'groups'
+export type EventKind = 'finished' | 'asks' | 'stuck' | 'pr' | 'exited' | 'ci' | 'ticket' | 'budget' | 'acted' | 'review' | 'groups'
 export interface ManagerEvent {
   /** What it is about: a session id; a ticket (`ticket:<tracker>:<key>`) or a project (`project:<id>`) with `subject`. */
   id: string
@@ -343,6 +343,9 @@ export function stillTrue(e: ManagerEvent, s: Session | undefined): boolean {
       return !!s.stuck
     case 'exited':
       return !s.running
+    case 'review':
+      // Back at work (the user wrote to it): the card left the queue.
+      return !(s.running && s.status === 'working' && !s.wake)
     default:
       return true
   }
@@ -428,6 +431,8 @@ function line(e: ManagerEvent, s: Session | undefined): string | null {
       return `- ${label(s)}: ${e.text}`
     case 'acted':
       return `- LARP acted on ${label(s)} by a rule the user set: ${e.text}`
+    case 'review':
+      return `- ${label(s)} ${REVIEW_QUEUED} ${e.text}. ${REVIEW_END}`
     default:
       return `- ${label(s)}: ${e.text}`
   }

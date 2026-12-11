@@ -78,6 +78,8 @@ export interface Daily {
   planState: 'none' | 'asked' | 'off'
   /** What the manager did on its own at the Auto level yesterday (shared/manager-auto.mts), from its log. */
   auto?: ManagerAction[]
+  /** The priorities yesterday's end-of-day report set for today (shared/review-queue.mts); the plan starts from them. */
+  carried?: DailyPlanItem[] | null
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0')
@@ -180,6 +182,7 @@ export function planAsk(d: Daily, soul = false): string {
   }
   if (d.yesterday.tickets.length) lines.push(`- Tickets done or in review: ${d.yesterday.tickets.map((t) => t.key).join(', ')}`)
   if (lines.at(-1) === 'Yesterday:') lines.push('- nothing recorded')
+  if (d.carried?.length) lines.push('', 'Priorities the user set for today last evening:', ...d.carried.map((p, i) => `${i + 1}. ${p.text}${p.why ? `: ${p.why}` : ''}`))
   return lines.join('\n')
 }
 

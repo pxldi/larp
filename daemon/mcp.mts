@@ -26,6 +26,9 @@ import { AUTO, COLORS, findProject, membership, moveTarget, normFolder, type Pro
 import { findGroup, groupMembership, ungroupedLeads } from '../shared/groups.mts'
 import { statSync } from 'node:fs'
 import { MANAGER_NAMES, MANAGER_TOOL_NAMES, MANAGER_TOOLS, managerCall, questReadOnly } from './manager-mcp.mts'
+import { ticketCall, ticketTools } from './mcp-ticket-tools.mts'
+import { isTicketTool, isTicketWrite } from '../shared/tickets.mts'
+import type { TicketBoard } from '../shared/trackers-config.mts'
 import { pickLine } from '../shared/model-choice.mts'
 
 const SOCKET = socketPath()
@@ -473,6 +476,11 @@ function startedNotes(s: Session): { note?: string } {
 async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unknown> {
   // The kind is checked on every call: tools/list may be older than a change.
   const { kind, manager } = await mine()
+  // The ticket tools: any session, the manager only reads. The daemon checks both again and the app runs them.
+  if (isTicketTool(name)) {
+    if (manager && isTicketWrite(name)) throw new Error(`${name} is not available to the manager: it only reads the board`)
+    return ticketCall(api, name, a)
+  }
   if (manager) {
     if (!MANAGER_NAMES.includes(name)) throw new Error(`${name} is not available to the manager`)
     if (MANAGER_TOOL_NAMES.includes(name)) return managerCall(api, name, a)
@@ -856,13 +864,15 @@ export function runMcp(): void {
       if (m.method === 'tools/list') {
         // QUEST's tools when the user connected it for sessions (Setup in the app).
         const extra = await api<{ tools: { name: string }[] }>('GET', '/quest-mcp/tools').then((r) => r.tools, () => [])
-        const [m, off, accounts] = await Promise.all([
+        const [m, off, accounts, boards] = await Promise.all([
           mine(),
           sessionToolsOff(api),
-          api<{ accounts?: { id: string }[] }>('GET', '/config').then((c) => (c.accounts ?? []).map((x) => x.id), () => [] as string[])
+          api<{ accounts?: { id: string }[] }>('GET', '/config').then((c) => (c.accounts ?? []).map((x) => x.id), () => [] as string[]),
+          // The boards open to sessions in trackers.json; none: no ticket tools at all.
+          api<{ boards: TicketBoard[] }>('GET', '/tickets/boards').then((r) => r.boards ?? [], () => [] as TicketBoard[])
         ])
-        if (m.manager) return reply({ tools: [...managerTools(off), ...extra.filter(questReadOnly)] })
-        return reply({ tools: [...toolsFor(m.kind, off, accounts), ...extra] })
+        if (m.manager) return reply({ tools: [...managerTools(off), ...ticketTools(boards, true), ...extra.filter(questReadOnly)] })
+        return reply({ tools: [...toolsFor(m.kind, off, accounts), ...ticketTools(boards), ...extra] })
       }
       if (m.method === 'tools/call') {
         const name = String(m.params?.name ?? '')
