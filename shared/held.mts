@@ -65,14 +65,15 @@ function blockedThisTurn(prev: Held | undefined, s: Held): boolean {
   return Number.isNaN(from) || Date.parse(b.at) >= from - 2000
 }
 
-/** A helper stopped at a gate whose go is still to come. */
-const atGate = (s: Held | undefined): boolean => !!s?.asking?.gate && s.asking.answer == null
+/** A helper stopped at a gate that its lead left shut when its turn ended: the go is the user's now. */
+const gateForUser = (s: Held | undefined): boolean => !!s?.asking?.gate && s.asking.answer == null && !!s.asking.leadDone
 
 function ring(prev: Held | undefined, s: Held): 'attention' | 'waiting' | null {
   if (!s.running) return null
   // A gate needs the user's go while the helper's status stays "working" (its ask_lead call polls), and its lead
-  // no longer rings "your turn" for it (helpersOwed): the helper rings once per question.
-  if (atGate(s) && !(atGate(prev) && prev!.asking!.id === s.asking!.id)) return 'attention'
+  // no longer rings "your turn" for it (helpersOwed). The helper rings once per question, but only after the lead's
+  // turn, since a standing approval or the user's earlier words can let the lead open it itself.
+  if (gateForUser(s) && !(gateForUser(prev) && prev!.asking!.id === s.asking!.id)) return 'attention'
   if (prev?.status === s.status) return s.status === 'waiting' && prev.running && turnOf(prev) === 'held' && turnOf(s) === 'waiting' ? 'waiting' : null
   if (s.status === 'attention') return 'attention'
   return s.status === 'waiting' && turnOf(s) !== 'held' ? 'waiting' : null

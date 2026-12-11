@@ -446,6 +446,7 @@ export class Sessions {
     if (st === 'waiting') {
       if (s.parent) void this.noteLead(s, was === 'working')
       void this.refreshGit(s)
+      this.gatesToUser(s)
     }
     // A lead back at its prompt takes the notes that waited for it.
     this.flushNotes(s.id)
@@ -513,6 +514,22 @@ export class Sessions {
     this.rehold(lead.id)
   }
 
+  /**
+   * The lead ended its turn with a helper's gate still shut after it got the question: from now on the go is the
+   * user's, and the helper rings "needs you" for it (shared/held.mts). A question whose note has not reached the
+   * lead yet waits for the lead's next turn.
+   */
+  private gatesToUser(lead: Session): void {
+    const queued = this.notes.get(lead.id)
+    const typed = this.typed.get(lead.id)
+    for (const c of this.all) {
+      if (c.parent !== lead.id || !c.asking?.gate || c.asking.answer != null || c.asking.leadDone) continue
+      if (this.owing.has(c.id) || queued?.has(`${c.id}:ask`) || typed?.has(c.id)) continue
+      c.asking.leadDone = true
+      this.changed(c)
+    }
+  }
+
   /** Notes about a helper that are old news (it works again): its report, its wait for the user. */
   private dropNotes(leadId: string, helperId: string): void {
     const q = this.notes.get(leadId)
@@ -555,6 +572,9 @@ export class Sessions {
       if (this.typed.get(leadId) !== typed) return
       this.typed.delete(leadId)
       this.rehold(leadId)
+      // The lead never started on what was typed in: a gate in it is the user's to open.
+      const l = this.find(leadId)
+      if (l?.status === 'waiting') this.gatesToUser(l)
     }, this.opts.owedMs ?? OWED_MS)
     this.timers.add(t)
     this.say(lead, text)
@@ -1223,8 +1243,15 @@ export class Sessions {
     void (g ? this.standing(s, g).catch(() => null) : Promise.resolve(null)).then((standing) => {
       this.owing.delete(s.id)
       // Answered or withdrawn while the config was read: no note.
-      if (s.asking === asking) this.queueNote(s, askNote(s, q, g, standing), 'ask')
-      else this.rehold(s.parent!)
+      if (s.asking === asking) {
+        this.queueNote(s, askNote(s, q, g, standing), 'ask')
+        // A lead that is stopped or archived cannot take the question: a gate's go is the user's at once.
+        const lead = this.find(s.parent!)
+        if (g && (!lead?.running || lead.archived) && !asking.leadDone) {
+          asking.leadDone = true
+          this.changed(s)
+        }
+      } else this.rehold(s.parent!)
     })
     return id
   }

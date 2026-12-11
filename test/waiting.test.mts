@@ -308,12 +308,13 @@ test('a helper that waits for the user holds its lead and names itself there', (
   assert.equal(turnOf(held({ ...lead, status: 'attention' })), 'attention', 'a prompt of its own still needs the user in the lead')
 })
 
-test('a gate rings "needs you" once per question', () => {
+test('a gate rings "needs you" once per question, once its lead left it shut', () => {
   const h = (p: Partial<Session>): Session => held({ id: 'g', parent: 'lead', status: 'working', waitsOn: null, ...p })
-  const q = (id: string, answer: string | null = null) => ({ id, question: 'Push?', gate: 'push', at: at(1), answer })
-  assert.equal(ringFor(h({}), h({ asking: q('1') })), 'attention')
+  const q = (id: string, leadDone = true, answer: string | null = null) => ({ id, question: 'Push?', gate: 'push', at: at(1), answer, leadDone })
+  assert.equal(ringFor(h({}), h({ asking: q('1', false) })), null, 'the lead has it: it may open the gate itself')
+  assert.equal(ringFor(h({ asking: q('1', false) }), h({ asking: q('1') })), 'attention', 'the lead ended its turn with the gate shut')
   assert.equal(ringFor(h({ asking: q('1') }), h({ asking: q('1') })), null, 'the same gate rings no second time')
   assert.equal(ringFor(h({ asking: q('1') }), h({ asking: q('2') })), 'attention', 'a new gate rings')
-  assert.equal(ringFor(h({ asking: q('1') }), h({ asking: q('1', 'go') })), null, 'answered')
+  assert.equal(ringFor(h({ asking: q('1', false) }), h({ asking: q('1', true, 'go') })), null, 'answered')
   assert.equal(ringFor(h({}), h({ asking: { ...q('1'), gate: null } })), null, 'a question to the lead is not mine')
 })
