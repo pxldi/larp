@@ -26,6 +26,7 @@ const on =
 const api: AgentApi = {
   boot: () => ipcRenderer.invoke('boot'),
   start: (req) => ipcRenderer.invoke('start', req),
+  check: (req) => ipcRenderer.invoke('check', req),
   resume: (id, cols, rows) => ipcRenderer.invoke('resume', id, cols, rows),
   kill: (id) => ipcRenderer.invoke('kill', id),
   restart: (id) => ipcRenderer.invoke('restart', id),

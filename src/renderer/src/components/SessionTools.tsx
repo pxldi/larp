@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Session } from '../../../../shared/protocol'
 import type { OpenView, Proposal, Result } from '../../../../shared/session-tools.mts'
+import type { Question } from '../../../../shared/clarify.mts'
 import type { SessionToolEventOf } from '../../../../shared/app'
 import { showTab } from '@/lib/agents'
 import { sessionNow } from '@/lib/helpers'
@@ -163,6 +164,8 @@ export function ProposalCards({ s }: { s: Session }) {
                     </div>
                     {action === 'soul' ? (
                       <SoulDiff p={p} />
+                    ) : p.questions?.length ? (
+                      <HeldQuestions p={p} />
                     ) : action === 'group' ? (
                       <GroupPlanList p={p} />
                     ) : (
@@ -190,6 +193,21 @@ export function ProposalCards({ s }: { s: Session }) {
     </motion.div>
   )
 }
+
+/** A board start the manager held: why, and the questions New session will ask. */
+function HeldQuestions({ p }: { p: Proposal }) {
+  return (
+    <div data-proposal-questions={p.questions!.length}>
+      {p.why && <div className="mt-0.5 text-[11.5px] text-fg-2">{p.why.charAt(0).toUpperCase() + p.why.slice(1)}.</div>}
+      <ol className="mt-1 list-decimal space-y-0.5 pl-4 text-[11.5px] text-fg-2 marker:text-fg-3">
+        {p.questions!.map((q, i) => (
+          <li key={i}>{q.q}</li>
+        ))}
+      </ol>
+    </div>
+  )
+}
+
 
 const HEAD_ICON = { start: Sparkles, message: MessageSquare, archive: Archive, open: Eye, soul: ScrollText, automode: Zap, group: Layers }
 const BUTTON_ICON = { start: Play, message: Send, archive: Archive, open: Eye, soul: Check, automode: Zap, group: Check }
@@ -284,10 +302,23 @@ export interface ProposalDraft {
   project: string | null
   /** A board ticket: New session opens with it linked, in its own worktree. */
   key: string | null
+  /** A board start the manager held: New session opens on these questions. */
+  questions?: Question[]
 }
 
 function startProposal(s: Session, p: Proposal): void {
-  const d: ProposalDraft = { from: s.id, id: p.id, prompt: p.brief, dir: p.dir, name: p.title, project: p.project, key: p.key ?? null }
+  const held = !!p.questions?.length
+  const d: ProposalDraft = {
+    from: s.id,
+    id: p.id,
+    prompt: p.brief,
+    dir: p.dir,
+    // A held ticket's card title says why it waits; the session is named after the ticket.
+    name: held && p.key ? p.key : p.title,
+    project: p.project,
+    key: p.key ?? null,
+    ...(held ? { questions: p.questions } : {})
+  }
   dispatchEvent(new CustomEvent('larp:propose-start', { detail: d }))
 }
 

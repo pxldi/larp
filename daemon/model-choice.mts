@@ -3,6 +3,7 @@
 // entry in its log and Undo), and the local history of how picked sessions ended. Nothing here blocks a start: any
 // failure picks the standard tier. Idle costs nothing: it reacts to session events and transcript items only.
 import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Account } from '../shared/accounts.mts'
@@ -34,8 +35,9 @@ import {
   type RepoSignals,
   type Tier
 } from '../shared/model-choice.mts'
-import type { DaemonEvent, Session, StartRequest, TranscriptItem } from '../shared/protocol.ts'
-import { classify as runClassify, type ClassifyCall, type ClassifyResult, repoSignals } from './classify.mts'
+import type { Question } from '../shared/clarify.mts'
+import type { CheckResult, DaemonEvent, Session, StartRequest, TranscriptItem } from '../shared/protocol.ts'
+import { classify as runClassify, type ClassifyCall, type ClassifyResult, repoSignals, researchIndex } from './classify.mts'
 import type { CostLedger } from './costs.mts'
 import type { Sessions } from './sessions.mts'
 import { follow } from './transcript.mts'
@@ -64,6 +66,8 @@ export interface ModelChoiceHost {
   undoAction: (id: string) => Promise<unknown>
   classify?: (c: ClassifyCall) => Promise<ClassifyResult>
   signals?: (dir: string) => Promise<RepoSignals | null>
+  /** The folder's research notes (paths); default researchIndex. */
+  notes?: (dir: string) => Promise<string[]>
   timeoutMs?: number
   now?: () => number
   /** Gap between two slash commands typed in a row (the first one's Enter comes 80 ms after its text). */
@@ -72,6 +76,10 @@ export interface ModelChoiceHost {
 
 /** Transcript items older than this are history read again (a resume), not news. */
 const FRESH_MS = 2 * 60_000
+/** How long a check's pick waits for its start: time to answer the questions, or for a lead to ask its user. */
+export const CHECK_MS = 30 * 60_000
+
+type Checked = { pick: ModelPick; questions: Question[]; notes: string[]; at: number; parent: string | null; dir: string; prompt: string }
 
 export class ModelChoice {
   private readonly h: ModelChoiceHost
@@ -86,6 +94,8 @@ export class ModelChoice {
   private busy = new Set<string>()
   /** A Claude Code switch waiting for the session's turn to end (observe): the restart on the new model. */
   private held = new Map<string, () => void>()
+  /** Checks made before a start, by id (check). */
+  private checks = new Map<string, Checked>()
 
   constructor(h: ModelChoiceHost) {
     this.h = h
@@ -134,9 +144,17 @@ export class ModelChoice {
 
   /**
    * The tier, agent, model and effort for a start that asked for Auto. `agent`: the start names its agent (kept).
-   * Never throws: no brief, a failed or slow call, a broken answer all give the standard tier.
+   * Never throws: no brief, a failed or slow call, a broken answer all give the standard tier. A start that was
+   * checked before (check) takes that call's pick, so one start never pays for two calls.
    */
   async pick(req: StartRequest & { dir: string }, parent?: Session): Promise<ModelPick> {
+    const done = this.checkedFor(req)
+    if (done) return done.pick
+    return (await this.run(req, parent)).pick
+  }
+
+  /** The one classifier call: the pick, what the brief leaves open, and the research notes it named. */
+  private async run(req: StartRequest & { dir: string }, parent?: Session): Promise<{ pick: ModelPick; questions: Question[]; notes: string[] }> {
     const cfg = await this.h.config()
     const forced: AgentKind | null = isAgentKind(req.agent) ? req.agent : null
     const brief = briefOf(req)
@@ -146,27 +164,76 @@ export class ModelChoice {
     let reason = 'no brief to judge, so the standard tier'
     let by: ModelPick['by'] = 'fallback'
     let usd: number | null = null
+    let questions: Question[] = []
+    let notes: string[] = []
     if (brief) {
       const named = req.account ? accounts.find((a) => a.id === req.account) : undefined
       const configDir = named ? this.h.configDirOf(named) : parent && agentOf(parent) === 'claude' ? (parent.configDir ?? null) : (this.h.signedIn(accounts) ?? null)
-      const [signals] = await Promise.all([(this.h.signals ?? repoSignals)(req.dir).catch(() => null)])
+      const [signals, index] = await Promise.all([
+        (this.h.signals ?? repoSignals)(req.dir).catch(() => null),
+        (this.h.notes ?? researchIndex)(req.dir).catch(() => [] as string[])
+      ])
       const r = await (this.h.classify ?? runClassify)({
         claude: this.h.claude,
         configDir,
         brief,
         signals,
         history: historyLines(this.records),
+        ...(index.length ? { notes: index } : {}),
         cwd: join(this.h.dir, 'classify'),
         timeoutMs: this.h.timeoutMs
       }).catch((): ClassifyResult => ({ result: null, usd: null, model: null }))
       usd = r.usd
       if (r.result) {
         ;({ tier, label, reason } = r.result)
+        questions = r.result.questions ?? []
+        notes = (r.result.notes ?? []).filter((n) => index.includes(n))
         by = 'classifier'
       } else reason = 'the classifier gave no answer, so the standard tier'
     }
     const c = resolveTier(tier, cfg, avail, forced)
-    return { tier, label, reason, agent: c.agent, model: c.model, effort: c.effort, by, at: new Date(this.now()).toISOString(), usd, note: c.note }
+    const pick: ModelPick = {
+      tier,
+      label,
+      reason,
+      agent: c.agent,
+      model: c.model,
+      effort: c.effort,
+      by,
+      at: new Date(this.now()).toISOString(),
+      usd,
+      note: c.note,
+      ...(notes.length ? { notes } : {})
+    }
+    return { pick, questions, notes }
+  }
+
+  // ---- The check before a start (shared/clarify.mts)
+
+  /**
+   * Read a brief before its session starts: what it leaves open and the notes to read first. The call's pick is
+   * kept for CHECK_MS, so the start that follows (with `checked`, or a lead's second start_helper with the same
+   * brief and the answers under it) takes it instead of calling again.
+   */
+  async check(req: StartRequest & { dir: string }, parent?: Session): Promise<CheckResult> {
+    const r = await this.run(req, parent)
+    const id = `c${randomUUID().replace(/-/g, '').slice(0, 12)}`
+    const now = this.now()
+    for (const [k, v] of this.checks) if (now - v.at > CHECK_MS) this.checks.delete(k)
+    this.checks.set(id, { ...r, at: now, parent: parent?.id ?? null, dir: req.dir, prompt: (req.prompt ?? '').trim() })
+    return { id, questions: r.questions, notes: r.notes, pick: r.pick }
+  }
+
+  /** What a check found for this start: by its id, or for a helper by its lead, folder and the brief it begins with. */
+  checkedFor(req: StartRequest & { dir: string }): { pick: ModelPick; notes: string[] } | null {
+    const now = this.now()
+    const fresh = (c: Checked | undefined): c is Checked => !!c && now - c.at <= CHECK_MS
+    const byId = req.checked ? this.checks.get(req.checked) : undefined
+    if (fresh(byId)) return byId
+    if (!req.parent) return null
+    const prompt = (req.prompt ?? '').trim()
+    const found = [...this.checks.values()].reverse().find((c) => fresh(c) && c.parent === req.parent && c.dir === req.dir && !!c.prompt && prompt.startsWith(c.prompt))
+    return found ?? null
   }
 
   // ---- Escalation

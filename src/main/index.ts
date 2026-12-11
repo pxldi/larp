@@ -33,7 +33,7 @@ import { listAgyCommands, listCommands } from './commands'
 import { noFolder, pickerStart, recentFolders, recentRepos } from './repos.mts'
 import { demoUsage, UsagePoller } from './usage.mts'
 import { DEMO } from './jira/demo'
-import { boardTickets, dailyTickets, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
+import { boardTickets, checkTicketBrief, dailyTickets, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
 import { keyringName, listening, migrateFromAgentdash, migrateFromWusel, oldAppRunning, oldSocket, renamePairs } from '../../shared/migrate.mts'
 import { baseDirs, cacheDir, configDir, stateDir } from '../../shared/paths.mts'
 import { APP_NAME } from '../../shared/brand.mts'
@@ -319,6 +319,7 @@ ipcMain.handle('boot', async (): Promise<Boot> => {
   return { theme: state.theme, sessions, projects, error: sessions.length ? null : daemonError, focus, up }
 })
 ipcMain.handle('start', (_e, req: StartRequest) => startTicketSession(req))
+ipcMain.handle('check', (_e, req: StartRequest) => checkTicketBrief(req))
 ipcMain.handle('resume', (_e, id: string, cols: number, rows: number) =>
   onSession(id, () => api<Session>('POST', `/sessions/${encodeURIComponent(id)}/resume`, { cols, rows }), goneError)
 )

@@ -255,6 +255,11 @@ export class AutoPilot {
     return due
   }
 
+  /** A ticket handed to the app that did not start (held for its questions): no longer counted against the room. */
+  forget(key: string): void {
+    this.handed.delete(key)
+  }
+
   /** The app starts a ticket's session Auto picked: checked again here, logged with stop, archive and worktree removal as Undo. */
   async start(req: StartRequest, why: string): Promise<Session> {
     const key = req.key ?? ''

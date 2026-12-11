@@ -2,12 +2,14 @@
 // agent, state, one line of what it does now). A click opens the helper's own session. A gate it asks to run shows
 // on the card with Go and Hold; the gate log, the lead's verified mark and what LARP observes sit in its details,
 // so the user can read them after the fact.
-import { Archive, Check, ChevronRight, CircleAlert, Hand, KeyRound, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { Archive, Check, ChevronRight, CircleAlert, CircleHelp, Hand, KeyRound, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { HelperFacts, Session } from '../../../../shared/protocol'
 import type { CallData } from '../../../../shared/chat.mts'
 import { claimsMerge, openerText } from '../../../../shared/helpers.mts'
-import { helperCard, startedHelper } from '../../../../shared/helper-card.mts'
+import { heldHelper, helperCard, START_HELPER, startedHelper } from '../../../../shared/helper-card.mts'
+import { mcpCallArgs } from '../../../../shared/panel.mts'
+import type { Question } from '../../../../shared/clarify.mts'
 import { agentOf, AGENT_NAMES } from '../../../../shared/agent-kind.mts'
 import { ago } from '@/lib/session'
 import { showTab } from '@/lib/agents'
@@ -23,8 +25,41 @@ const errText = (e: Error): string => e.message.replace(/^Error invoking remote 
 export function HelperCallCard({ call, fallback }: { call: CallData; fallback: React.ReactNode }) {
   const id = startedHelper(call.result)
   const h = useSession(id)
+  const held = id ? null : heldHelper(call.result)
+  const name = held ? mcpCallArgs(call, START_HELPER)?.name : null
+  if (held) return <HeldHelperCard name={typeof name === 'string' && name.trim() ? name.trim() : null} questions={held} />
   if (!h) return <>{fallback}</>
   return <HelperCard h={h} />
+}
+
+/** A helper LARP did not start because its brief left questions open: the lead answers them or asks the user. */
+function HeldHelperCard({ name, questions }: { name: string | null; questions: Question[] }) {
+  return (
+    <div data-helper-held="" data-zen-card className="rounded-xl border border-line bg-surface px-3 py-2.5">
+      <div className="flex items-start gap-2.5">
+        <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-surface-2">
+          <CircleHelp size={14} className="text-fg-3" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex h-6 items-center gap-2">
+            <span className="min-w-0 truncate text-[12.5px] font-medium text-fg">{name ?? 'Helper'}</span>
+            <span className="shrink-0 text-[11.5px] text-fg-3">not started</span>
+          </span>
+          <span data-zen-hide className="block text-[11px] leading-4 text-fg-3">
+            The brief leaves {questions.length === 1 ? 'one question' : `${questions.length} questions`} open. The lead answers them or asks you.
+          </span>
+          <ol className="mt-1.5 space-y-1">
+            {questions.map((q, i) => (
+              <li key={i} className="text-[12px] leading-[1.45] text-fg-2">
+                {q.q}
+                {q.options.length > 0 && <span className="text-fg-3"> · {q.options.join(' · ')}</span>}
+              </li>
+            ))}
+          </ol>
+        </span>
+      </div>
+    </div>
+  )
 }
 
 export function HelperCard({ h }: { h: Session }) {

@@ -10,7 +10,8 @@ import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import type { Activity, Boot, Issue, JiraAddRequest, QuestAddRequest, Snapshot, Tracker, TrackerList } from '../../../shared/board'
 import { isTicketKey, issueUrl, keyInHref } from '../../../shared/keys.mts'
-import type { Session, StartRequest } from '../../../shared/protocol'
+import type { CheckResult, HeldStart, Session, StartRequest } from '../../../shared/protocol'
+import { isHeld, ticketWords } from '../../../shared/clarify.mts'
 import { api, socket } from '../daemon-client'
 import { pickerStart, recentRepos } from '../repos.mts'
 import { DEMO } from '../jira/demo'
@@ -226,13 +227,18 @@ export function openInApp(url: string): boolean {
  * prompt replaces `/ticket KEY`, and a tracker that shows who works on a ticket gets the session and its branch.
  * Every start from the app goes through here (Claude button, a card dropped on a pane, the new-session box).
  */
+function trackerFor(key: string | undefined) {
+  const id = key && registry ? (registry.find(key)?.tracker ?? registry.route(key)) : null
+  return id ? registry!.get(id) : null
+}
+
 export async function startTicketSession(req: StartRequest): Promise<Session> {
-  const id = req.key && registry ? (registry.find(req.key)?.tracker ?? registry.route(req.key)) : null
-  const t = id ? registry!.get(id) : null
-  let prompt = req.prompt
-  if (t?.sessionPrompt && req.key && prompt?.trim() === `/ticket ${req.key}`)
-    prompt = await t.sessionPrompt(req.key).catch(() => prompt)
-  const s = await api<Session>('POST', '/sessions', { ...req, prompt })
+  const t = trackerFor(req.key)
+  const prompt = await ticketBrief(req, t)
+  const r = await api<Session | HeldStart>('POST', '/sessions', { ...req, prompt })
+  // A board start the manager held for its questions: nothing to link; its card has them.
+  if (isHeld(r)) throw new Error(`not started: ${r.questions.length} open question${r.questions.length === 1 ? '' : 's'}`)
+  const s = r
   if (t?.linkSession && req.key && !READONLY) {
     const where = basename(s.worktree?.repo ?? s.dir)
     void t
@@ -240,6 +246,23 @@ export async function startTicketSession(req: StartRequest): Promise<Session> {
       .catch((e: Error) => console.log(`board: linking ${req.key} to session ${s.id} failed: ${e.message}`))
   }
   return s
+}
+
+/**
+ * `/ticket KEY` becomes the ticket's text when its tracker writes one (QUEST has no /ticket skill). Words after the
+ * key, such as a Clarified block, stay under that text so the session still gets them.
+ */
+async function ticketBrief(req: StartRequest, t = trackerFor(req.key)): Promise<string | undefined> {
+  const words = ticketWords(req.prompt, req.key)
+  if (!t?.sessionPrompt || words == null) return req.prompt
+  const text = await t.sessionPrompt(req.key!).catch(() => null)
+  if (!text) return req.prompt
+  return words ? `${text}\n\n${words}` : text
+}
+
+/** The check before a start reads the same brief the start will send (ticketBrief). */
+export async function checkTicketBrief(req: StartRequest): Promise<CheckResult> {
+  return api<CheckResult>('POST', '/sessions/check', { ...req, prompt: await ticketBrief(req) })
 }
 
 /**
