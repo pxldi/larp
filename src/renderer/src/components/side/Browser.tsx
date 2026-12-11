@@ -130,8 +130,11 @@ function Toolbar({ session, page, ps }: { session: string; page: SidePage | null
     setDraft(null)
     setBad(false)
     input.current?.blur()
-    if (page) loadPage(session, page.id, u)
-    else openPage(session, u)
+    if (page) {
+      loadPage(session, page.id, u)
+      // Pages do not take the focus when they load (main/pages.ts); an address typed here wants it.
+      window.pages.focus(page.id)
+    } else openPage(session, u)
   }
 
   return (

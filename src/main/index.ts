@@ -127,46 +127,36 @@ const send = (channel: string, ...args: unknown[]): void => {
  */
 function notify(prev: Session | undefined, s: Session): void {
   const kind = ringFor(prev, s)
-  if (!kind || win?.isFocused() || !Notification.isSupported()) return
-  if (!notifyPrefs()[kind]) return
-  const n = new Notification({
-    silent: !notifyPrefs().sound,
-    title: `${s.key ?? s.name} · ${kind === 'attention' ? 'needs you' : 'your turn'}`,
-    body:
-      (kind === 'attention' && s.ask
-        ? [s.ask.title, s.ask.question, s.ask.detail].filter(Boolean).join('\n')
-        : s.last?.text) || s.dir.replace(homedir(), '~'),
-    icon: join(__dirname, '../../build/larp.png')
-  })
+  if (!kind || !notifyPrefs()[kind]) return
+  desktop(
+    s.id,
+    `${s.key ?? s.name} · ${kind === 'attention' ? 'needs you' : 'your turn'}`,
+    (kind === 'attention' && s.ask ? [s.ask.title, s.ask.question, s.ask.detail].filter(Boolean).join('\n') : s.last?.text) || s.dir.replace(homedir(), '~')
+  )
+}
+
+/** A desktop notification about a session, only while I am not looking at the app; a click shows that session. */
+function desktop(id: string, title: string, body: string): void {
+  if (win?.isFocused() || !Notification.isSupported()) return
+  const n = new Notification({ silent: !notifyPrefs().sound, title, body, icon: join(__dirname, '../../build/larp.png') })
   n.on('click', () => {
     win?.show()
     win?.focus()
-    send('focus', s.id)
+    send('focus', id)
   })
   n.show()
 }
 
 /**
- * What a session's tool did (open_view, notify), for the window. An important notification also goes to the desktop
- * when I am not looking at the app; info stays in the app (shared/session-tools.mts).
+ * What a session's tool did (open_view, notify), for the window. An important notification also goes to the desktop,
+ * under the "needs you" choice in Settings → Notifications; info stays in the app (shared/session-tools.mts).
  */
 function toolEvent(e: Extract<DaemonEvent, { type: 'session-tool' }>): void {
   send('session-tool', e)
   const ev = e.event
-  if (ev.tool !== 'notify' || ev.level !== 'important' || win?.isFocused() || !Notification.isSupported()) return
+  if (ev.tool !== 'notify' || ev.level !== 'important' || !notifyPrefs().attention) return
   const s = known.get(e.session)
-  const n = new Notification({
-    silent: !notifyPrefs().sound,
-    title: s ? s.key ?? s.name : APP_NAME,
-    body: ev.text,
-    icon: join(__dirname, '../../build/larp.png')
-  })
-  n.on('click', () => {
-    win?.show()
-    win?.focus()
-    send('focus', e.session)
-  })
-  n.show()
+  desktop(e.session, s ? `${s.key ?? s.name} · needs you` : APP_NAME, ev.text)
 }
 
 /** Ctrl+Q and the app's zoom keys. The side panel's pages pass their keys here too. True when it took one. */

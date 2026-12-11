@@ -2,7 +2,7 @@
 // it handed over, the sessions it proposes, and the toasts that say what a tool changed, with an Undo where that is
 // cheap. A session's open_view changes only its own side panel and never moves a pane or the focus.
 import { AlarmClock, ExternalLink, FileText, Link2, Paperclip, Play, Sparkles, X } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { Popover } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -14,6 +14,7 @@ import { closePage, openLink, ownPage } from '@/lib/browser'
 import { getSide, openFile, setSide, type SideState } from '@/lib/sidepanel'
 import { layoutTransition } from '@/lib/zen.mts'
 import { Grow } from './Grow'
+import { FOLD, Reveal, still } from './Reveal'
 import { openImage } from './ImageViewer'
 
 const nameOf = (s: Pick<Session, 'key' | 'name'>): string => s.key ?? s.name
@@ -55,40 +56,24 @@ export function SessionBar({ s }: { s: Session }) {
   const wakes = s.wakes ?? []
   const results = s.results ?? []
   const show = !!progress || wakes.length > 0 || results.length > 0
-  const zen = usePref('zen')
   return (
-    <AnimatePresence initial={false}>
-      {show && (
-        // In the flow above the chat, so it never covers a message; it opens to its height and closes again.
-        <motion.div
-          key="bar"
-          data-session-bar
-          initial={zen ? false : { opacity: 0, height: 0 }}
-          animate={{ opacity: 1, height: 'auto' }}
-          exit={zen ? undefined : { opacity: 0, height: 0 }}
-          transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
-          className="shrink-0 overflow-hidden"
-        >
-          <div className="flex items-center justify-end gap-1.5 px-3 pt-2">
-            {progress && (
-              <span
-                data-progress
-                className="flex min-w-0 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1 text-[11.5px] text-fg-2"
-              >
-                <span className="truncate">{progress.text}</span>
-                {progress.fraction != null && (
-                  <span className="relative h-1 w-12 shrink-0 overflow-hidden rounded-full bg-line">
-                    <span data-usage-bar className="absolute inset-y-0 left-0 rounded-full bg-fg-3 transition-[width]" style={{ width: `${Math.round(progress.fraction * 100)}%` }} />
-                  </span>
-                )}
+    // In the flow above the chat, so it never covers a message.
+    <Reveal show={show} data-session-bar="" className="shrink-0">
+      <div className="flex items-center justify-end gap-1.5 px-3 pt-2">
+        {progress && (
+          <span data-progress className="flex min-w-0 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1 text-[11.5px] text-fg-2">
+            <span className="truncate">{progress.text}</span>
+            {progress.fraction != null && (
+              <span className="relative h-1 w-12 shrink-0 overflow-hidden rounded-full bg-line">
+                <span data-progress-fill className="absolute inset-y-0 left-0 rounded-full bg-fg-3" style={{ width: `${Math.round(progress.fraction * 100)}%` }} />
               </span>
             )}
-            {wakes.length > 0 && <WakesChip s={s} wakes={wakes} />}
-            {results.length > 0 && <ResultsChip s={s} results={results} />}
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+          </span>
+        )}
+        {wakes.length > 0 && <WakesChip s={s} wakes={wakes} />}
+        {results.length > 0 && <ResultsChip s={s} results={results} />}
+      </div>
+    </Reveal>
   )
 }
 
@@ -200,27 +185,24 @@ function ResultRow({ s, r, all, close }: { s: Session; r: Shown; all: Shown[]; c
 /** The proposals of a session, under its sidebar row. Start opens New session with the brief; nothing starts by itself. */
 export function ProposalCards({ s }: { s: Session }) {
   const zen = usePref('zen')
+  // As Reveal: grow and fade; under reduced motion only the fade; in zen nothing moves unless I just acted.
+  const flat = !!useReducedMotionConfig()
+  const shut = flat ? { opacity: 0 } : { opacity: 0, height: 0 }
+  const quiet = still()
   const list = s.proposals ?? []
   return (
     <motion.div
       layout="position"
-      transition={layoutTransition(zen)}
-      initial={zen ? false : { opacity: 0, height: 0 }}
+      transition={layoutTransition(zen, { ...FOLD })}
+      initial={quiet ? false : shut}
       animate={{ opacity: 1, height: 'auto' }}
-      exit={zen ? undefined : { opacity: 0, height: 0 }}
+      exit={quiet ? undefined : shut}
       data-proposals={s.id}
       className="overflow-hidden"
     >
       <AnimatePresence initial={false}>
         {list.map((p) => (
-          <motion.div
-            key={p.id}
-            initial={zen ? false : { opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={zen ? undefined : { opacity: 0, height: 0 }}
-            transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
-            className="overflow-hidden"
-          >
+          <motion.div key={p.id} initial={quiet ? false : shut} animate={{ opacity: 1, height: 'auto' }} exit={quiet ? undefined : shut} transition={FOLD} className="overflow-hidden">
             <div data-proposal className="my-1 mr-1 ml-[25px] rounded-lg border border-line bg-surface-2/60 px-2.5 py-2">
               <div className="flex items-center gap-1.5 text-[10.5px] text-fg-3">
                 <Sparkles size={11} />
@@ -291,6 +273,9 @@ export function useProposalDraft(open: () => void): { draft: ProposalDraft | nul
 }
 
 // ---- Toasts and the views a session opens
+
+/** How long a toast about a tool's change stays: as long as a project change's (lib/projects.ts), time for Undo. */
+const CHANGE_MS = 8000
 
 /** The pages each session's open_view opened, newest last: reload acts on the last one still open. */
 const opened = new Map<string, string[]>()
@@ -380,12 +365,13 @@ export function SessionToolEffects({ sessions }: { sessions: Record<string, Sess
       for (const w of s.wakes ?? [])
         if (!was.wakes.has(w.id) && w.state === 'pending')
           toast(`${name} set a wake`, {
+            duration: CHANGE_MS,
             description: w.watch ? `When ${w.watch}` : `At ${at(w.due)}`,
             action: { label: 'Undo', onClick: () => drop(s.id, 'wakes', w.id) }
           })
       for (const r of s.results ?? [])
-        if (!was.results.has(r.id)) toast(`${name} attached a result`, { description: r.title, action: { label: 'Undo', onClick: () => drop(s.id, 'results', r.id) } })
-      for (const p of s.proposals ?? []) if (!was.proposals.has(p.id)) toast(`${name} proposes a session`, { description: p.title })
+        if (!was.results.has(r.id)) toast(`${name} attached a result`, { duration: CHANGE_MS, description: r.title, action: { label: 'Undo', onClick: () => drop(s.id, 'results', r.id) } })
+      for (const p of s.proposals ?? []) if (!was.proposals.has(p.id)) toast(`${name} proposes a session`, { duration: CHANGE_MS, description: p.title })
     }
     for (const id of seen.current.keys()) if (!(id in sessions)) seen.current.delete(id)
   }, [sessions])
@@ -405,7 +391,7 @@ export function SessionToolEffects({ sessions }: { sessions: Record<string, Sess
         }
         void applyView(e.session, ev.view).then((undo) => {
           if (ev.view.kind === 'reload') return
-          toast(`${name} ${viewText(ev.view)}`, undo ? { action: { label: 'Undo', onClick: undo } } : undefined)
+          toast(`${name} ${viewText(ev.view)}`, { duration: CHANGE_MS, action: undo ? { label: 'Undo', onClick: undo } : undefined })
         })
       }),
     []

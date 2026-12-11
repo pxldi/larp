@@ -122,7 +122,10 @@ function create(id: string, sessionId: string, bg: string, app: WebApp | null = 
       webviewTag: false,
       spellcheck: false,
       safeDialogs: true,
-      navigateOnDragDrop: false
+      navigateOnDragDrop: false,
+      // A side panel page loads also when nobody is in it (a session's open_view, a link in a chat): the load
+      // must not take the keyboard from the composer. The address bar gives the page the focus itself.
+      focusOnNavigation: !!app
     }
   })
   view.setBackgroundColor(bg)

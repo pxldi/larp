@@ -240,7 +240,7 @@ test('a wake when another session ends its turn; refused when it is not working'
   await until('typed in', () => typed(s.id).includes('[larp] wake_me: ACME-12 ended its turn'))
 })
 
-test('wakes survive a daemon restart; a wake overdue at the start fires then', async () => {
+test('wakes, results and proposals survive a daemon restart; a wake overdue at the start fires then', async () => {
   const file = join(tmp, 'restart-wakes.json')
   const one = await daemon(async () => null, file)
   const s = await one.a.start({ dir: repo, prompt: 'go' })
@@ -254,6 +254,8 @@ test('wakes survive a daemon restart; a wake overdue at the start fires then', a
     },
     /at most 5 pending wakes/
   )
+  await one.tools.call(s, 'attach_result', { title: 'Cause', text: 'rounded twice' })
+  await one.tools.call(s, 'propose_session', { title: 'Invoice PDF', brief: 'Round once there too.' })
   one.stop()
   const kept = JSON.parse(readFileSync(file, 'utf8')) as Wake[]
   assert.ok(kept.some((w) => w.why === 'look again'), 'written whole at shutdown')
@@ -263,6 +265,8 @@ test('wakes survive a daemon restart; a wake overdue at the start fires then', a
   const two = await daemon(async () => null, file)
   const s2 = two.a.find(s.id)!
   assert.ok(s2.wakes?.some((w) => w.why === 'much later'), 'pending wakes shown on the session again')
+  assert.deepEqual(s2.results?.map((r) => r.text), ['rounded twice'], 'results kept with the session')
+  assert.deepEqual(s2.proposals?.map((p) => p.title), ['Invoice PDF'], 'proposals kept with the session')
   // The resume leaves it waiting at its prompt: the overdue wake goes in at once.
   await until('typed into the resumed session', () => typed(s.id).includes('look again'))
   assert.ok(two.tools.list(s.id).some((w) => w.why === 'much later'))
