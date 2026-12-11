@@ -90,6 +90,7 @@ import { drop as dropTerm, retheme } from '@/lib/terms'
 import { APP_NAME } from '../../../shared/brand.mts'
 import { ProposalCards, SessionToolEffects, useProposalDraft } from './components/SessionTools'
 import { askBrief, ManagerPin, managerOf, StuckMark } from './components/ManagerPin'
+import { ManagerActionToasts } from './components/ManagerTab'
 import { inboxOf } from '../../../shared/manager.mts'
 import { publishSessions } from '@/lib/helpers'
 
@@ -1372,7 +1373,7 @@ export function App() {
             proposal.clear()
           }
         }}
-        ticket={startFor}
+        ticket={startFor ?? (proposal.draft?.key ? { key: proposal.draft.key, epic: null } : null)}
         folder={proposal.draft?.dir ?? startIn?.folders[0] ?? null}
         draft={proposal.draft}
         ticketTitle={(k) => tickets.tickets[k]?.summary ?? null}
@@ -1403,6 +1404,7 @@ export function App() {
 
       <ImageViewer />
       <SessionToolEffects sessions={sessions} />
+      <ManagerActionToasts />
       <DragLayer />
       <TicketGhost />
       <BoardOverlays />

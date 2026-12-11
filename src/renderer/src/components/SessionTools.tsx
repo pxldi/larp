@@ -151,7 +151,14 @@ export function ProposalCards({ s }: { s: Session }) {
                       <span className="shrink-0">{ACTION_TEXT[action].head}</span>
                       {s.manager && <span className="min-w-0 truncate">· from {s.name}</span>}
                     </div>
-                    <div className="mt-0.5 text-[12px] font-medium text-fg">{p.title}</div>
+                    <div className="mt-0.5 text-[12px] font-medium text-fg">
+                      {p.key && (
+                        <span data-proposal-ticket={p.key} className="mr-1.5 rounded bg-line px-1 py-px font-mono text-[10.5px] font-medium text-fg-2">
+                          {p.key}
+                        </span>
+                      )}
+                      {p.title}
+                    </div>
                     {(p.text || p.brief) && <div className="mt-0.5 line-clamp-2 text-[11.5px] text-fg-2">{p.text || p.brief}</div>}
                     <div className="mt-1.5 flex gap-1.5">
                       <button
@@ -197,10 +204,12 @@ export interface ProposalDraft {
   name: string
   /** The project's id, as the daemon checked it. */
   project: string | null
+  /** A board ticket: New session opens with it linked, in its own worktree. */
+  key: string | null
 }
 
 function startProposal(s: Session, p: Proposal): void {
-  const d: ProposalDraft = { from: s.id, id: p.id, prompt: p.brief, dir: p.dir, name: p.title, project: p.project }
+  const d: ProposalDraft = { from: s.id, id: p.id, prompt: p.brief, dir: p.dir, name: p.title, project: p.project, key: p.key ?? null }
   dispatchEvent(new CustomEvent('larp:propose-start', { detail: d }))
 }
 

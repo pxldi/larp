@@ -11,6 +11,13 @@ export type { AccountUsage } from './accounts.mts'
 
 export type SessionToolEventOf = Extract<DaemonEvent, { type: 'session-tool' }>
 export type ProjectChange = Extract<DaemonEvent, { type: 'project-change' }>
+export type ManagerActionEvent = Extract<DaemonEvent, { type: 'manager-action' }>
+/** What Manager.costs answers (daemon/manager.mts): spend per project and day, newest day first. */
+export interface ManagerCosts {
+  days: string[]
+  projects: import('./costs.mts').ProjectCost[]
+  total: Record<string, import('./costs.mts').Tally>
+}
 
 export interface Boot {
   theme: ThemeMode
@@ -167,6 +174,16 @@ export interface AgentApi {
   managerBrief(): Promise<{ queued: boolean }>
   /** The user clicked one of the manager's proposals: message and archive happen in the daemon. Returns the session it is about. */
   proposalRun(id: string): Promise<Session | null>
+  /** What the manager's rules did, newest first. */
+  managerActions(): Promise<import('./manager.mts').ManagerAction[]>
+  /** Take a rule's action back (unarchive, or stop and archive a session it started). */
+  managerUndo(id: string): Promise<import('./manager.mts').ManagerAction>
+  /** Estimated spend per project for the last `days` days. */
+  managerCosts(days: number): Promise<ManagerCosts>
+  /** Put the away brief's card away. */
+  managerAwayDismiss(): Promise<void>
+  /** A rule of the manager acted: a toast names it, with Undo. */
+  onManagerAction(cb: (e: ManagerActionEvent) => void): () => void
   onRemoved(cb: (id: string) => void): () => void
   onDaemon(cb: (online: boolean) => void): () => void
   onFocus(cb: (id: string) => void): () => void

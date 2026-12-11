@@ -2,7 +2,8 @@
 // costs nothing; the inbox and the stuck marks need no model and work either way.
 import { useEffect, useState } from 'react'
 import type { DaemonConfig } from '../../../../shared/protocol'
-import { MANAGER_ICONS, managerName, NAME_MAX, type ManagerConfig } from '../../../../shared/manager.mts'
+import { BUDGET_MAX, COLUMN_MAX, MANAGER_ICONS, managerName, NAME_MAX, RULES, type ManagerConfig } from '../../../../shared/manager.mts'
+import { useProjects } from '@/lib/projects'
 import { MANAGER_ICON } from '@/components/ManagerIcon'
 import { ModelMenu, Seg } from '@/components/ComposerMenus'
 import { errText, ErrorText } from '../setup/parts'
@@ -20,6 +21,12 @@ const STUCK: { v: number; label: string }[] = [
   { v: 10, label: '10 min' },
   { v: 15, label: '15 min' },
   { v: 30, label: '30 min' }
+]
+const AWAY: { v: number; label: string }[] = [
+  { v: 0, label: 'Off' },
+  { v: 10, label: '10 min' },
+  { v: 20, label: '20 min' },
+  { v: 60, label: '1 h' }
 ]
 const REPEAT: { v: number; label: string }[] = [
   { v: 0, label: 'Off' },
@@ -41,7 +48,22 @@ export function ManagerSettings() {
     void window.larp.config().then(setCfg, (e) => setError(errText(e)))
   }, [])
   const m = cfg?.manager
+  const projects = useProjects()
   const [name, setName] = useState<string | null>(null)
+  const [column, setColumn] = useState<string | null>(null)
+  const [budget, setBudget] = useState<Record<string, string>>({})
+  const saveColumn = (): void => {
+    if (column === null || !m) return
+    if (column.trim() !== m.ticketColumn) change({ ticketColumn: column.trim() })
+    setColumn(null)
+  }
+  const saveBudget = (id: string): void => {
+    const raw = budget[id]
+    if (raw === undefined || !m) return
+    const n = raw.trim() === '' ? 0 : Number(raw.replace(',', '.'))
+    if (Number.isFinite(n) && n >= 0 && n <= BUDGET_MAX && n !== (m.budgets[id] ?? 0)) change({ budgets: { [id]: n } } as unknown as Partial<ManagerConfig>)
+    setBudget(({ [id]: _, ...rest }) => rest)
+  }
   const saveName = (): void => {
     if (name === null || !m) return
     const n = managerName(name)
@@ -57,7 +79,7 @@ export function ManagerSettings() {
       <Group>
         <Item
           label="Manager session"
-          text="One Claude Code session pinned at the top of the sidebar. It hears when sessions finish, wait for you, look stuck or change their PR, and suggests what to do as cards you click. It does nothing on its own."
+          text="One Claude Code session pinned at the top of the sidebar. It hears when sessions finish, wait for you, look stuck, change their PR or CI, and when board tickets move, and suggests what to do as cards you click. On its own it does only what the rules below allow."
         >
           <Switch label="Manager session" on={!!m?.on} disabled={!m} onChange={(on) => change({ on })} />
         </Item>
@@ -123,6 +145,56 @@ export function ManagerSettings() {
         </Item>
       </Group>
       <p className="mt-3 text-[11.5px] leading-relaxed text-fg-3">A session whose context is over 90 % full is marked as well.</p>
+      <Group title="Rules" text="What it may do without a card, each logged in its tab with Undo where possible. All off until you turn them on. No rule answers a prompt or a question, merges, pushes or deletes.">
+        {RULES.map((r) => (
+          <Item key={r.id} label={r.label} text={r.text}>
+            <Switch label={r.label} on={!!m?.rules[r.id]} disabled={!m} onChange={(on) => change({ rules: { [r.id]: on } } as unknown as Partial<ManagerConfig>)} />
+          </Item>
+        ))}
+        <Item label="Board column" text="A ticket moved into this column starts a session, when LARP knows a folder for it.">
+          <input
+            value={column ?? m?.ticketColumn ?? ''}
+            maxLength={COLUMN_MAX}
+            placeholder="e.g. Ready for agent"
+            aria-label="Board column for new sessions"
+            disabled={!m}
+            onChange={(e) => setColumn(e.target.value)}
+            onBlur={saveColumn}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            className="h-8 w-[200px] rounded-md border border-line bg-surface-2 px-2.5 text-[13px] text-fg outline-none placeholder:text-fg-3 hover:border-line-strong focus:border-[var(--ring)]"
+          />
+        </Item>
+      </Group>
+      <Group title="While you were away">
+        <Item label="Brief me when I come back after" text="Window in the background or screen locked this long, and something happened: a short brief at the top of its row. Nothing happened: no turn.">
+          <div className="w-[260px]">
+            <Seg options={withValue(AWAY, m?.awayMin, ' min')} value={m?.awayMin} onChange={(awayMin) => change({ awayMin })} />
+          </div>
+        </Item>
+      </Group>
+      {projects.length > 0 && (
+        <Group title="Daily budget" text="An estimate from the transcripts' token counts at API list prices. Passing it is news for the manager, once a day.">
+          {projects.map((p) => (
+            <Item key={p.id} label={p.name}>
+              <label className="flex items-center gap-1 text-[13px] text-fg-3">
+                $
+                <input
+                  value={budget[p.id] ?? (m?.budgets[p.id] ? String(m.budgets[p.id]) : '')}
+                  inputMode="decimal"
+                  placeholder="none"
+                  aria-label={`Daily budget for ${p.name}`}
+                  data-budget={p.id}
+                  disabled={!m}
+                  onChange={(e) => setBudget((b) => ({ ...b, [p.id]: e.target.value }))}
+                  onBlur={() => saveBudget(p.id)}
+                  onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                  className="h-8 w-[80px] rounded-md border border-line bg-surface-2 px-2.5 text-[13px] text-fg tabular-nums outline-none placeholder:text-fg-3 hover:border-line-strong focus:border-[var(--ring)]"
+                />
+              </label>
+            </Item>
+          ))}
+        </Group>
+      )}
       {error && (
         <div className="mt-2">
           <ErrorText>{error}</ErrorText>

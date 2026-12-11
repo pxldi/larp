@@ -10,8 +10,8 @@ import { storedWidth } from './sidedock.mts'
 import { useShownStore } from './shown'
 
 /** What the panel can show, one tab each. */
-export type SideTab = 'changes' | 'browser' | 'files' | 'terminal' | 'tasks' | 'forge' | 'vault' | 'agent'
-const TABS: SideTab[] = ['changes', 'browser', 'files', 'terminal', 'tasks', 'forge', 'vault', 'agent']
+export type SideTab = 'changes' | 'browser' | 'files' | 'terminal' | 'tasks' | 'forge' | 'vault' | 'agent' | 'manager'
+const TABS: SideTab[] = ['changes', 'browser', 'files', 'terminal', 'tasks', 'forge', 'vault', 'agent', 'manager']
 
 export interface OpenFile {
   path: string

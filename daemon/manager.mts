@@ -8,7 +8,20 @@ import { join } from 'node:path'
 import type { DaemonEvent, Session, TranscriptItem } from '../shared/protocol.ts'
 import { canDeliver } from '../shared/subsessions.mts'
 import {
+  ACTIONS_MAX,
+  archiveDue,
+  awayDue,
+  awayText,
+  boardEvent,
+  type BoardChange,
+  ciGap,
+  CI_FIRST_MS,
+  type ManagerAction,
   managerName,
+  nudgeDue,
+  NUDGE_TEXT,
+  type RuleId,
+  ticketStartDue,
   type Activity,
   Batcher,
   batchText,
@@ -25,12 +38,18 @@ import {
   sameStuck,
   type Snap,
   snapOf,
+  watched,
   stepErrors,
   stillTrue,
   stuckOf,
   eventsOf
 } from '../shared/manager.mts'
 import { BRIEF_MAX, cut, oneLine, type Proposal, shortId, TITLE_MAX } from '../shared/session-tools.mts'
+import { addTally, budgetsPassed, dayOf, type ProjectCost, type Tally, zero } from '../shared/costs.mts'
+import { membership, type Project } from '../shared/projects.mts'
+import { KEY } from '../shared/keys.mts'
+import { CostLedger } from './costs.mts'
+import { Registry } from './registry.mts'
 import { APP_ID } from '../shared/brand.mts'
 import type { Role } from './agent-cli.mts'
 import { expand } from './panel.mts'
@@ -60,7 +79,21 @@ export interface ManagerOptions {
   dir?: string
   /** A project (id or name) to its id and folders; throws when there is none such. */
   project?: (ref: string) => { id: string; folders: string[] }
+  /** The project list, for costs per project. */
+  projects?: () => Project[]
+  /** Tells the apps what a rule did (a toast with Undo). */
+  told?: (a: ManagerAction, byName: string) => void
+  /** The CI poll's first wait for a new PR, and its waits after that (tests). */
+  ciFirstMs?: number
+  ciGap?: typeof ciGap
+  /** At most one budget check per this many ms while sessions work (tests). */
+  budgetEveryMs?: number
 }
+
+/** A rule's budget check runs at most this often, and only while transcripts grow. */
+const BUDGET_EVERY = 2 * 60_000
+/** Events the away brief looks back on: when the manager heard of something, sent to it or not. */
+const HAPPENED_MAX = 500
 
 type Http = { code: number; data: unknown }
 type From = { app: boolean; caller?: Session }
@@ -71,6 +104,11 @@ const sh = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`
 async function template(): Promise<string> {
   const own = await readFile(join(CONFIG_DIR, 'prompts', 'manager.md'), 'utf8').catch(() => '')
   return own.trim() ? own : readFile(join(import.meta.dirname, 'prompts', 'manager.md'), 'utf8')
+}
+
+const validChange = (c: unknown): c is BoardChange => {
+  const x = c as BoardChange
+  return !!x && typeof x.key === 'string' && KEY.test(x.key) && typeof x.tracker === 'string' && typeof x.summary === 'string' && ['created', 'moved', 'assigned'].includes(x.kind) && typeof x.column === 'string'
 }
 
 export class Manager {
@@ -86,7 +124,22 @@ export class Manager {
   private stuckTimer: NodeJS.Timeout | null = null
   private briefAsked = false
   /** What was typed into the manager, for the API and tests: when, and how many events. */
-  readonly sent: { at: number; events: number; brief: boolean }[] = []
+  readonly sent: { at: number; events: number; brief: boolean; away?: boolean }[] = []
+  /** When it heard of something (any event), for the away brief. */
+  private happened: number[] = []
+  /** The user came back and a brief is due: since when they were away, and when it was asked. */
+  private awayAsk: { since: number; at: number } | null = null
+  private awayTyped: { since: number; at: number } | null = null
+  /** What its rules did, newest last; each entry's mark keeps a rule from acting on the same thing twice. */
+  private actions: ManagerAction[] = []
+  private actionsFile: Registry<ManagerAction>
+  /** CI polls per session: when next, and the wait that grows while nothing changes. */
+  private ci = new Map<string, { next: number; gap: number | null; key: string }>()
+  private ciTimer: NodeJS.Timeout | null = null
+  private ciBusy = false
+  readonly ledger = new CostLedger()
+  private budgetTimer: NodeJS.Timeout | null = null
+  private budgetAt = -Infinity
 
   constructor(sessions: Sessions, opts: ManagerOptions) {
     this.sessions = sessions
@@ -94,6 +147,10 @@ export class Manager {
     this.now = opts.clock ?? Date.now
     this.dir = opts.dir ?? MANAGER_DIR
     this.batch = new Batcher(this.every(this.cfg), opts.gatherMs)
+    this.actionsFile = new Registry(join(this.dir, 'actions.json'), () => this.actions, (v) => {
+      if (!Array.isArray(v)) throw new Error('not a list')
+      return v as ManagerAction[]
+    })
   }
 
   private managerId: string | null = null
@@ -115,6 +172,7 @@ export class Manager {
   async load(): Promise<void> {
     this.cfg = await this.opts.config().catch(() => MANAGER_DEFAULTS)
     this.batch.everyMs = this.every(this.cfg)
+    this.actions = (await this.actionsFile.load()).slice(-ACTIONS_MAX)
     for (const s of this.sessions.list()) {
       if (s.stuck) this.sessions.update(s, { stuck: null })
       this.snaps.set(s.id, snapOf(s))
@@ -128,8 +186,12 @@ export class Manager {
   stop(): void {
     if (this.timer) clearTimeout(this.timer)
     if (this.stuckTimer) clearInterval(this.stuckTimer)
+    if (this.ciTimer) clearTimeout(this.ciTimer)
+    if (this.budgetTimer) clearTimeout(this.budgetTimer)
     this.timer = null
     this.stuckTimer = null
+    this.ciTimer = null
+    this.budgetTimer = null
   }
 
   config(): ManagerConfig {
@@ -155,6 +217,9 @@ export class Manager {
       this.timer = null
     }
     this.schedule()
+    this.scheduleCi()
+    // A rule turned on acts on what is true now (a session merged an hour ago and idle since).
+    if (next.on) for (const s of this.sessions.list()) this.rules(s)
   }
 
   private async restartIdle(m: Session): Promise<void> {
@@ -188,6 +253,10 @@ export class Manager {
   private off(): void {
     this.batch.clear()
     this.briefAsked = false
+    this.awayAsk = null
+    this.ci.clear()
+    if (this.ciTimer) clearTimeout(this.ciTimer)
+    this.ciTimer = null
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     const m = this.session()
@@ -198,6 +267,10 @@ export class Manager {
     this.cfg = { ...this.cfg, on: false }
     this.batch.clear()
     this.briefAsked = false
+    this.awayAsk = null
+    this.ci.clear()
+    if (this.ciTimer) clearTimeout(this.ciTimer)
+    this.ciTimer = null
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     void this.opts.save?.({ on: false }).catch((err: Error) => console.error(`larp: manager: ${err.message}`))
@@ -251,7 +324,9 @@ export class Manager {
         void this.restartIdle(s).catch((err: Error) => console.error(`larp: manager: ${err.message}`))
         return
       }
+      this.catchAway(s)
       // Its turn is free again: what waited for it goes in now.
+      this.deliverAway()
       this.deliverBrief()
       this.flush()
       return
@@ -261,13 +336,24 @@ export class Manager {
     const events = eventsOf(prev, s, this.now())
     this.snaps.set(s.id, snapOf(s))
     if (prev && prev.status !== s.status) this.check(s)
-    if (!events.length || !this.cfg.on) return
+    if (!this.cfg.on) return
+    this.rules(s)
+    if (prev && (prev.pr !== snapOf(s).pr || prev.running !== s.running || s.archived)) this.scheduleCi()
+    this.hear(events)
+  }
+
+  /** Events for the next batch; the away brief remembers that something happened. */
+  private hear(events: ManagerEvent[]): void {
+    if (!events.length) return
+    this.happened.push(...events.map((e) => e.at))
+    if (this.happened.length > HAPPENED_MAX) this.happened.splice(0, this.happened.length - HAPPENED_MAX)
     this.batch.add(events)
     this.schedule()
   }
 
   /** A running session's transcript items: something happened, and a run of the same failure grows or ends. */
   items(s: Session, items: TranscriptItem[]): void {
+    if (items.length) this.budgetSoon()
     if (s.manager || !items.length) return
     const now = this.now()
     const was = this.activity.get(s.id)
@@ -338,6 +424,236 @@ export class Manager {
     return true
   }
 
+  // ---- Standing rules: no model, each off until the user turns it on, every action logged with its undo
+
+  private marks(): Set<string> {
+    return new Set(this.actions.map((a) => a.mark))
+  }
+
+  private ruleOn(id: RuleId): boolean {
+    return this.cfg.on && this.cfg.rules[id]
+  }
+
+  /** The rules that look at one session: archive it once its PR is merged and it is idle, nudge it once when quiet. */
+  private rules(s: Session): void {
+    if (!this.cfg.on || !this.sessions.list().includes(s)) return
+    const marks = this.marks()
+    const merged = this.ruleOn('archiveMerged') ? archiveDue(s, marks) : null
+    if (merged) {
+      const was = s.running
+      this.act(s, 'archive')
+      this.log({ rule: 'archiveMerged', what: `archived ${s.key ?? s.name}`, why: `PR #${s.pr!.number} was merged and the session was idle`, session: s.id, undo: 'unarchive', wasRunning: was, mark: merged })
+      return
+    }
+    const quiet = this.ruleOn('nudgeStuck') ? nudgeDue(s, marks) : null
+    if (quiet) {
+      this.act(s, 'message', NUDGE_TEXT)
+      this.log({ rule: 'nudgeStuck', what: `nudged ${s.key ?? s.name}`, why: s.stuck!.text, session: s.id, undo: null, mark: quiet })
+    }
+  }
+
+  /**
+   * The only way a rule touches a session. It archives or types a message, nothing else: no merge, no push, no
+   * delete. It never types into a session that waits at a prompt, because the text would answer it.
+   */
+  private act(s: Session, what: 'archive' | 'message', text = ''): void {
+    if (s.ask && s.running) throw new Error(`${s.key ?? s.name} waits at a prompt; a rule never answers one`)
+    if (what === 'archive') this.sessions.rename(s, undefined, undefined, true)
+    else this.sessions.say(s, text)
+  }
+
+  private log(a: Omit<ManagerAction, 'id' | 'at'>): ManagerAction {
+    const entry: ManagerAction = { id: shortId('a'), at: new Date(this.now()).toISOString(), ...a }
+    this.actions.push(entry)
+    if (this.actions.length > ACTIONS_MAX) this.actions.splice(0, this.actions.length - ACTIONS_MAX)
+    void this.actionsFile.save()
+    this.opts.told?.(entry, this.cfg.name)
+    // It hears of it too, in its next batch: the user may ask it why.
+    if (a.session) this.hear([{ id: a.session, k: 'acted', at: this.now(), text: `${a.what} (${a.why})` }])
+    return entry
+  }
+
+  /** The board changed (the app's board feed): events for the batch, and the tickets the column rule starts. */
+  board(changes: BoardChange[]): { start: { key: string; dir: string; title: string; why: string }[] } {
+    if (!this.cfg.on || !changes.length) return { start: [] }
+    this.hear(changes.map((c) => boardEvent(c, this.now())))
+    if (!this.ruleOn('ticketStart')) return { start: [] }
+    const marks = this.marks()
+    const start: { key: string; dir: string; title: string; why: string }[] = []
+    for (const c of changes) {
+      if (!ticketStartDue(c, this.cfg.ticketColumn, this.sessions.list(), marks) || start.some((x) => x.key === c.key)) continue
+      start.push({ key: c.key, dir: c.dir!, title: c.summary, why: `${c.key} was moved to ${c.column}` })
+    }
+    return { start }
+  }
+
+  /** The app starts a ticket's session for the column rule: only while the rule is on, logged with stop-and-archive as undo. */
+  async startByRule(req: Parameters<Sessions['start']>[0], why: string): Promise<Session> {
+    if (!this.ruleOn('ticketStart')) throw new Error('the manager\'s board rule is off')
+    const key = req.key ?? ''
+    if (!KEY.test(key)) throw new Error('a ticket key')
+    const mark = `ticketStart:${key}`
+    if (this.marks().has(mark)) throw new Error(`the rule started ${key} before`)
+    const s = await this.sessions.start(req)
+    this.log({ rule: 'ticketStart', what: `started a session for ${key}`, why, session: s.id, undo: 'stop-archive', mark })
+    return s
+  }
+
+  /** Take an action back. The mark stays, so the rule does not do it again. */
+  async undo(id: string): Promise<ManagerAction> {
+    const a = this.actions.find((x) => x.id === id)
+    if (!a) throw new Error('no such action')
+    if (!a.undo) throw new Error('this one cannot be taken back')
+    if (a.undone) throw new Error('taken back already')
+    const s = a.session ? this.sessions.find(a.session) : undefined
+    if (!s) throw new Error('that session is gone')
+    if (a.undo === 'unarchive') {
+      this.sessions.rename(s, undefined, undefined, false)
+      // Its process may still be on its way out (running is still true then): resume waits for that.
+      if (a.wasRunning) await this.sessions.resume(s)
+    } else this.sessions.rename(s, undefined, undefined, true)
+    a.undone = new Date(this.now()).toISOString()
+    void this.actionsFile.save()
+    return a
+  }
+
+  // ---- Away brief: the user is back; a short brief, only when something happened
+
+  /** The app says the user is back after being away since `since`. */
+  away(since: number): { asked: boolean; why?: string } {
+    const now = this.now()
+    if (!awayDue({ since, now, awayMin: this.cfg.awayMin, on: this.cfg.on, happened: this.happened }))
+      return { asked: false, why: !this.cfg.on || !this.cfg.awayMin ? 'off' : now - since < this.cfg.awayMin * 60_000 ? 'not away long enough' : 'nothing happened' }
+    this.awayAsk = { since, at: now }
+    this.deliverAway()
+    return { asked: true }
+  }
+
+  private deliverAway(): boolean {
+    const m = this.session()
+    if (!this.awayAsk || !m || !canDeliver(m, m.running)) return false
+    const ask = this.awayAsk
+    this.awayAsk = null
+    const events = this.batch.take((x) => stillTrue(x, this.sessions.find(x.id)), this.now())
+    this.awayTyped = { since: ask.since, at: this.now() }
+    this.sent.push({ at: this.now(), events: events.length, brief: true, away: true })
+    if (this.sent.length > 50) this.sent.shift()
+    this.sessions.say(m, awayText(ask.since, this.now(), events, (id) => this.sessions.find(id)))
+    return true
+  }
+
+  /** Its answer to the away ask, once its turn ended with a reply newer than the ask: the card on its row. */
+  private catchAway(m: Session): void {
+    const t = this.awayTyped
+    if (!t || m.status === 'working' || !m.last?.text || !m.last.at || Date.parse(m.last.at) < t.at - 1000) return
+    this.awayTyped = null
+    this.sessions.update(m, { awayBrief: { text: m.last.text.trim().slice(0, 1200), at: m.last.at, since: new Date(t.since).toISOString() } })
+  }
+
+  // ---- CI: open PRs of live sessions, one gh call each (the PR lookup), slower while nothing changes
+
+  private ciTargets(): Session[] {
+    return this.sessions.list().filter((s) => watched(s) && s.running && (s.pr?.state === 'open' || s.pr?.state === 'draft'))
+  }
+
+  /** One timer for the next PR due, only while the manager is on and a live session has an open PR. */
+  private scheduleCi(): void {
+    if (this.ciTimer) clearTimeout(this.ciTimer)
+    this.ciTimer = null
+    if (!this.cfg.on) return
+    const targets = this.ciTargets()
+    const ids = new Set(targets.map((s) => s.id))
+    for (const id of this.ci.keys()) if (!ids.has(id)) this.ci.delete(id)
+    const now = this.now()
+    for (const s of targets) if (!this.ci.has(s.id)) this.ci.set(s.id, { next: now + (this.opts.ciFirstMs ?? CI_FIRST_MS), gap: null, key: JSON.stringify(s.pr) })
+    if (!this.ci.size) return
+    const next = Math.min(...[...this.ci.values()].map((x) => x.next))
+    this.ciTimer = setTimeout(() => void this.ciTick(), Math.max(0, next - now))
+    this.ciTimer.unref()
+  }
+
+  private async ciTick(): Promise<void> {
+    this.ciTimer = null
+    if (this.ciBusy) return
+    this.ciBusy = true
+    try {
+      for (const s of this.ciTargets()) {
+        const st = this.ci.get(s.id)
+        if (!st || st.next > this.now()) continue
+        await this.sessions.refreshGit(s)
+        const key = JSON.stringify(s.pr ?? null)
+        const changed = key !== st.key
+        st.gap = (this.opts.ciGap ?? ciGap)(st.gap, changed, s.pr?.ci?.state === 'pending')
+        st.key = key
+        st.next = this.now() + st.gap
+      }
+    } finally {
+      this.ciBusy = false
+      this.scheduleCi()
+    }
+  }
+
+  /** When the CI poll asks next about each session (API and tests). */
+  ciPlan(): { session: string; next: number; gap: number | null }[] {
+    return [...this.ci].map(([session, x]) => ({ session, next: x.next, gap: x.gap }))
+  }
+
+  // ---- Costs: per project and day from the transcripts (an estimate at API prices)
+
+  async costs(days = 7): Promise<{ days: string[]; projects: ProjectCost[]; total: Record<string, Tally> }> {
+    const n = Math.max(1, Math.min(31, Math.round(days)))
+    const now = this.now()
+    const list = Array.from({ length: n }, (_, i) => dayOf(now - i * 86_400_000))
+    const from = new Date(`${list[n - 1]}T00:00:00`).getTime()
+    const projects = this.opts.projects?.() ?? []
+    const all = this.sessions.list()
+    const member = membership(all, projects)
+    const byProject = new Map<string | null, ProjectCost>()
+    const total: Record<string, Tally> = {}
+    for (const s of all) {
+      if ((s.agent ?? 'claude') !== 'claude') continue
+      const path = this.sessions.cli(s).transcriptPath(s)
+      if (!path) continue
+      const per = await this.ledger.session(path, from)
+      if (!per.size) continue
+      const pid = s.manager ? null : (member.get(s.id) ?? null)
+      const p = byProject.get(pid) ?? { id: pid, name: pid ? (projects.find((x) => x.id === pid)?.name ?? pid) : 'Other', days: {}, budget: pid ? (this.cfg.budgets[pid] ?? null) : null }
+      byProject.set(pid, p)
+      for (const day of list) {
+        const t = per.get(day)
+        if (!t) continue
+        addTally((p.days[day] ??= zero()), t)
+        addTally((total[day] ??= zero()), t)
+      }
+    }
+    const out = [...byProject.values()].filter((p) => Object.keys(p.days).length).sort((a, b) => (b.days[list[0]]?.usd ?? 0) - (a.days[list[0]]?.usd ?? 0))
+    return { days: list, projects: out, total }
+  }
+
+  /** Transcripts grew: check the budgets soon, at most every two minutes, and only when one is set. */
+  private budgetSoon(): void {
+    if (!this.cfg.on || !Object.keys(this.cfg.budgets).length || this.budgetTimer) return
+    const wait = Math.max(0, this.budgetAt + (this.opts.budgetEveryMs ?? BUDGET_EVERY) - this.now())
+    this.budgetTimer = setTimeout(() => {
+      this.budgetTimer = null
+      this.budgetAt = this.now()
+      void this.checkBudgets().catch((e: Error) => console.error(`larp: manager: budgets: ${e.message}`))
+    }, wait)
+    this.budgetTimer.unref()
+  }
+
+  private budgetTold = new Set<string>()
+
+  async checkBudgets(): Promise<void> {
+    if (!this.cfg.on || !Object.keys(this.cfg.budgets).length) return
+    const c = await this.costs(1)
+    const today = c.days[0]
+    for (const p of budgetsPassed(c.projects, today, this.budgetTold)) {
+      this.budgetTold.add(`${p.id}:${today}`)
+      this.hear([{ id: `project:${p.id}`, k: 'budget', at: this.now(), text: `passed its daily budget: about $${p.usd.toFixed(2)} of $${p.budget.toFixed(2)} today (estimate at API prices)`, subject: 'project', name: p.name }])
+    }
+  }
+
   // ---- Proposals
 
   /** The manager proposes something the user does with a click (propose). It does nothing itself. */
@@ -355,12 +671,14 @@ export class Manager {
       const brief = str('brief')
       if (!brief) throw new Error('brief missing: the new session’s first prompt, complete and self-contained')
       if (brief.length > BRIEF_MAX) throw new Error(`brief: at most ${BRIEF_MAX} characters`)
+      const ticket = str('ticket').toUpperCase()
+      if (ticket && !KEY.test(ticket)) throw new Error('ticket: a key like ACME-123')
       const proj = str('project') ? this.opts.project?.(str('project')) : undefined
       const raw = str('dir')
       const dir = raw ? expand(raw, homedir()) : proj?.folders[0]
       if (!dir) throw new Error('give dir (a folder) or a project with a folder: the manager’s own folder is no place for work')
       if (!(await stat(dir).then((x) => x.isDirectory(), () => false))) throw new Error(`dir ${raw || dir} is not a folder`)
-      p = { ...base, brief, dir, project: proj?.id ?? null }
+      p = { ...base, brief, dir, project: proj?.id ?? null, ...(ticket ? { key: ticket } : {}) }
     } else {
       const t = this.sessions.find(str('session'))
       if (!str('session') || !t) throw new Error('session: the id or key of the session it is about')
@@ -419,6 +737,28 @@ export class Manager {
       if (!from.app) return { code: 403, data: { error: 'only the user asks for a brief' } }
       return { code: 200, data: await this.brief() }
     }
+    if (what === 'board' && method === 'POST') {
+      if (!from.app) return { code: 403, data: { error: 'only the app reports the board' } }
+      const b = await body()
+      return { code: 200, data: this.board(Array.isArray(b.changes) ? (b.changes as BoardChange[]).filter(validChange) : []) }
+    }
+    if (what === 'away' && method === 'POST') {
+      if (!from.app) return { code: 403, data: { error: 'only the app says the user is back' } }
+      const b = await body()
+      return { code: 200, data: this.away(typeof b.since === 'number' ? b.since : this.now()) }
+    }
+    if (what === 'away' && method === 'DELETE') {
+      if (!from.app) return { code: 403, data: { error: 'only the user dismisses it' } }
+      if (m?.awayBrief) this.sessions.update(m, { awayBrief: null })
+      return { code: 200, data: {} }
+    }
+    if (what === 'actions' && !id && method === 'GET' && (from.app || mine)) return { code: 200, data: [...this.actions].reverse() }
+    if (what === 'actions' && id && sub === 'undo' && method === 'POST') {
+      if (!from.app) return { code: 403, data: { error: 'only the user takes an action back' } }
+      return { code: 200, data: await this.undo(decodeURIComponent(id)) }
+    }
+    if (what === 'costs' && method === 'GET' && (from.app || mine)) return { code: 200, data: await this.costs(Number(id) || 7) }
+    if (what === 'ci' && method === 'GET') return { code: 200, data: this.ciPlan() }
     if (what === 'proposals' && id && sub === 'run' && method === 'POST') {
       if (!from.app) return { code: 403, data: { error: 'only the user runs a proposal' } }
       if (!m) return { code: 404, data: { error: 'no manager' } }

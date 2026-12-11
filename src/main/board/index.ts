@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import type { Activity, Boot, Issue, JiraAddRequest, QuestAddRequest, Tracker, TrackerList } from '../../../shared/board'
+import type { Activity, Boot, Issue, JiraAddRequest, QuestAddRequest, Snapshot, Tracker, TrackerList } from '../../../shared/board'
 import { isTicketKey, issueUrl, keyInHref } from '../../../shared/keys.mts'
 import type { Session, StartRequest } from '../../../shared/protocol'
 import { api } from '../daemon-client'
@@ -21,6 +21,7 @@ import { TrackerRegistry } from './registry.mts'
 import { setupAttachments } from './attachments'
 import { readFrame } from '../../../shared/cursors.mts'
 import { rememberDir, suggestDir } from '../../../shared/ticket-dir.mts'
+import { boardDiff, type BoardChange, type BoardSeen } from '../../../shared/manager.mts'
 import { APP_NAME } from '../../../shared/brand.mts'
 import { appEnv } from '../../../shared/env.mts'
 
@@ -83,6 +84,34 @@ function reportActivity(tracker: string, events: Activity[]): void {
     const what = e.kind === 'comment' ? `Comment: ${e.text}` : e.kind === 'status' ? `Status ${e.text}` : e.text
     notify(`${key} · ${e.who}${more}`, `${what}\n${e.summary}`, key)
   }
+}
+
+/** Each board as the manager's feed last saw it (shared/manager.mts boardDiff). */
+const fed = new Map<string, BoardSeen>()
+
+/**
+ * The manager hears of tickets created, moved and assigned (daemon/manager.mts board). The first snapshot of a
+ * board brings nothing. A move the app made itself (the board's own status menu) counts as well. While the manager is
+ * off the daemon drops them. Its column rule answers with the tickets to start, which start here like any ticket.
+ */
+async function feedManager(id: string, snap: Snapshot | null): Promise<void> {
+  if (!snap) return
+  const { seen, changes } = boardDiff(fed.get(id), { tracker: id, columns: snap.columns, issues: snap.issues })
+  fed.set(id, seen)
+  if (!changes.length) return
+  const withDir: BoardChange[] = []
+  for (const c of changes) {
+    if (c.kind !== 'moved') withDir.push(c)
+    else {
+      const epic = registry?.find(c.key)?.issue.parent?.key ?? null
+      withDir.push({ ...c, dir: suggestDir(state.claudeDirs ?? {}, c.key, epic && isTicketKey(epic) ? epic : null, await repoForKey(c.key)) })
+    }
+  }
+  const r = await api<{ start: { key: string; dir: string; title: string; why: string }[] }>('POST', '/manager/board', { changes: withDir }).catch(() => ({ start: [] }))
+  for (const x of r.start)
+    await startTicketSession({ dir: x.dir, key: x.key, prompt: `/ticket ${x.key}`, worktree: true, title: x.title, rule: { id: 'ticketStart', why: x.why } }).catch((e: Error) =>
+      console.log(`board: the manager's rule could not start ${x.key}: ${e.message}`)
+    )
 }
 
 /** Ticket titles and statuses of all boards, and where each prefix's tickets open (chat links, session titles). */
@@ -185,6 +214,7 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
       snapshot: (id, s) => {
         send('board:snapshot', id, s)
         onTickets()
+        void feedManager(id, s)
       },
       refreshing: (id, busy) => send('board:refreshing', id, busy),
       activity: reportActivity
@@ -241,12 +271,16 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
   ipcMain.handle('board:assign', async (_e, id: string, key: string, accountId: string | null): Promise<Issue> => {
     guard('Assignment')
     checkKey(key)
-    return r.update(id, await r.get(id).assign(key, accountId))
+    const issue = r.update(id, await r.get(id).assign(key, accountId))
+    void feedManager(id, r.last(id))
+    return issue
   })
   ipcMain.handle('board:transition', async (_e, id: string, key: string, statusId: string): Promise<Issue> => {
     guard('Status change')
     checkKey(key)
-    return r.update(id, await r.get(id).transition(key, String(statusId)))
+    const issue = r.update(id, await r.get(id).transition(key, String(statusId)))
+    void feedManager(id, r.last(id))
+    return issue
   })
   // Only the explicit "Open in …" goes to the browser; everything else stays in the app.
   ipcMain.handle('board:browser', async (_e, id: string, key: string) => {

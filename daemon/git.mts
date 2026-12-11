@@ -2,7 +2,8 @@
 // a folder outside git, a repo that is not on GitHub or a missing `gh` just show nothing.
 import { execFile } from 'node:child_process'
 import { basename, dirname } from 'node:path'
-import type { HelperFacts, PullRequest } from '../shared/protocol.ts'
+import type { CiState, HelperFacts, PullRequest } from '../shared/protocol.ts'
+import { checkStatus } from '../shared/forge.mts'
 
 export type { HelperFacts }
 
@@ -22,17 +23,34 @@ export async function currentBranch(dir: string): Promise<string | null> {
 /** Branches that are the trunk, not work: no pull request lookup for them. */
 export const TRUNK = new Set(['main', 'master', 'develop', 'trunk'])
 
+type Rollup = { __typename?: string; name?: string; context?: string; status?: string; conclusion?: string; state?: string }[]
+
+/**
+ * A PR's checks from statusCheckRollup, coarse: anything still running is pending, else any failure is failed,
+ * else passed. Null without checks. Skipped checks count as passed, as on the Forge tab; one waiting for a person
+ * (manual) does not hold the rest at pending.
+ */
+export function ciOf(rollup: Rollup | undefined): CiState | null {
+  if (!rollup?.length) return null
+  const all = rollup.map((c) => ({ name: c.name ?? c.context ?? '', st: checkStatus(c) }))
+  if (all.some((c) => c.st === 'running' || c.st === 'pending')) return { state: 'pending', failing: [] }
+  const bad = all.filter((c) => c.st === 'failed' || c.st === 'canceled')
+  return bad.length ? { state: 'failed', failing: [...new Set(bad.map((c) => c.name).filter(Boolean))].sort() } : { state: 'passed', failing: [] }
+}
+
 /** gh's answer as LARP keeps it. */
-export function toPullRequest(j: { number?: number; url?: string; state?: string; isDraft?: boolean }): PullRequest | null {
+export function toPullRequest(j: { number?: number; url?: string; state?: string; isDraft?: boolean; statusCheckRollup?: Rollup }): PullRequest | null {
   if (typeof j.number !== 'number' || typeof j.url !== 'string') return null
   const st = (j.state ?? '').toUpperCase()
   const state = st === 'MERGED' ? 'merged' : st === 'CLOSED' ? 'closed' : j.isDraft ? 'draft' : 'open'
-  return { number: j.number, url: j.url, state }
+  const ci = 'statusCheckRollup' in j ? ciOf(j.statusCheckRollup) : undefined
+  return { number: j.number, url: j.url, state, ...(ci ? { ci } : {}) }
 }
 
+/** The branch's PR and its checks in one gh call (the sidebar's PR and the manager's CI events share it). */
 export async function pullRequest(dir: string, branch: string): Promise<PullRequest | null> {
   if (TRUNK.has(branch)) return null
-  const out = await run('gh', ['pr', 'view', branch, '--json', 'number,url,state,isDraft'], dir, 10_000)
+  const out = await run('gh', ['pr', 'view', branch, '--json', 'number,url,state,isDraft,statusCheckRollup'], dir, 10_000)
   if (!out) return null
   try {
     return toPullRequest(JSON.parse(out))

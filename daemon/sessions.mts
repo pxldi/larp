@@ -699,7 +699,7 @@ export class Sessions {
   }
 
   /** Set what the session tools keep on a session (daemon/session-tools.mts), then save and send it. */
-  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals' | 'stuck' | 'managerIcon'>>): void {
+  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals' | 'stuck' | 'managerIcon' | 'awayBrief'>>): void {
     Object.assign(s, patch)
     this.changed(s)
   }
@@ -1513,6 +1513,10 @@ export class Sessions {
 
   /** A stopped session continues where it was (claude --resume <id>). */
   async resume(s: Session, cols?: number, rows?: number): Promise<Session> {
+    // Archived and taken back at once: the old process is still on its way out, and its exit would mark the new one
+    // stopped. Its exit handler drops it from `live`, so while it is there the exit has not come yet.
+    const old = this.live.get(s.id)
+    if (old?.stopping) await new Promise<void>((ok) => (old.pty.onExit(() => ok()), setTimeout(ok, 4000)))
     if (this.live.has(s.id)) return s
     // A resumed claude sits at its prompt: my turn, whatever the last status was.
     await writeFile(join(STATE, `${s.id}.status`), 'waiting')
