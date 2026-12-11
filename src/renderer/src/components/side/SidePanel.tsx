@@ -11,14 +11,16 @@ import {
   X
 } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
-import { lazy, Suspense, useCallback, useEffect, useRef } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Hint } from '@/components/ui/tooltip'
 import type { Session } from '../../../../../shared/protocol'
 import { setDragging } from '@/lib/terms'
 import { KEYS } from '@/lib/shortcuts'
 import { closeTab, setSide, showLauncher, type SideState, type SideTab, useSide } from '@/lib/sidepanel'
-import { dockWidth, HANDLE, SIDE_MIN, SLIDE } from '@/lib/sidedock.mts'
-import { usePref } from '@/lib/prefs'
+import { dockWidth, HANDLE, keptSide, SIDE_MIN, SLIDE } from '@/lib/sidedock.mts'
+import { getPref, usePref } from '@/lib/prefs'
+import { HIDDEN, Shown, ShownSignal, shownStore, useLetGo, useShown } from '@/lib/shown'
+import { wakeIn } from '../dots/engine'
 import { isMiddle } from '@/lib/firstprompt.mts'
 import { layoutTransition } from '@/lib/zen.mts'
 import { FADE, MOVE, quiet } from '@/lib/viewmotion.mts'
@@ -116,7 +118,11 @@ const TAB_IN = {
 export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx: SideCtx }) {
   const vault = useVaultRoot()
   const tabs = state.tabs.filter((id) => available(id, vault))
-  const Body = state.tab && available(state.tab, vault) ? sideEntry(state.tab).Body : null
+  const shown = state.tab && available(state.tab, vault) ? state.tab : null
+  const kept = useRef<SideTab[]>([])
+  kept.current = keptSide(kept.current, shown, tabs)
+  // A pane that keeps this panel's tab hidden (the session's tab, or the popped-out panel's) hides every view.
+  const tabShown = useShown()
   const zen = usePref('zen')
   const still = quiet(zen)
   // The panel's first view is just there: it comes with the panel, which slides in on its own.
@@ -195,15 +201,104 @@ export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx
         </div>
       </div>
       <div className="relative min-h-0 flex-1">
-        {/* A switch fades the new view in. Only in: a browser page is a native view, and one on its way out
-            would stay drawn over the next view. */}
-        <motion.div key={state.tab ?? ''} className="absolute inset-0" initial={first.current || still ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={FADE}>
-          {Body ? <Body s={s} state={state} ctx={ctx} /> : <Launcher s={s} />}
-        </motion.div>
+        {/* Every view that has shown stays mounted until its tab closes, in the launcher's order, so none moves in
+            the document (a move would lose its scroll and take a terminal out of the page). */}
+        {SIDE_TABS.filter((t) => kept.current.includes(t.id)).map((t) => (
+          <SideView key={t.id} entry={t} s={s} state={state} ctx={ctx} active={t.id === shown} shown={tabShown && t.id === shown} first={first} />
+        ))}
+        {!shown && (
+          <motion.div className="absolute inset-0" initial={first.current || still ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={FADE}>
+            <Launcher s={s} />
+          </motion.div>
+        )}
       </div>
     </div>
   )
 }
+
+/**
+ * One view of the panel, kept mounted while its tab is open and hidden while another shows, as the pane keeps its
+ * tabs (Panes.tsx SessionBody): it keeps its box and layout, so its scroll and everything in it, and paints
+ * nothing. While hidden it does not render, and what runs in it holds still through `Shown` (polls, clocks, the
+ * browser page's native view, the terminal). A switch fades the shown view in. Only in: a browser page is a native
+ * view, and one on its way out would stay drawn over the next view.
+ */
+const SideView = memo(
+  function SideView({
+    entry,
+    s,
+    state,
+    ctx,
+    active,
+    shown,
+    first
+  }: {
+    entry: SideEntry
+    s: Session
+    state: SideState
+    ctx: SideCtx
+    /** The tab the panel shows. */
+    active: boolean
+    /** Shown, and the panel too (a pane can keep the panel's session tab, or the popped panel's tab, hidden). */
+    shown: boolean
+    /** The panel has just mounted: its first view comes with it and does not fade. */
+    first: React.RefObject<boolean>
+  }) {
+    const box = useRef<HTMLDivElement>(null)
+    // Polls and clocks hear a hide or a show through this, without rendering the view (lib/shown.ts).
+    const [signal] = useState(() => shownStore(shown))
+    useLayoutEffect(() => signal.set(shown), [signal, shown])
+    useLetGo(box, active)
+    useLayoutEffect(() => {
+      const el = box.current
+      if (!active || !el) return
+      // Loaders in it left the frame loop while it was hidden.
+      wakeIn(el)
+      // Zen keeps it still unless I just picked the tab. Reduced motion keeps the fade, as motion does.
+      if (first.current || quiet(getPref('zen'))) return
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE.duration * 1000, easing: 'ease-out' })
+    }, [active, first])
+    return (
+      <div
+        ref={box}
+        data-side-view={entry.id}
+        data-tab-hidden={active ? undefined : ''}
+        className="absolute inset-0"
+        style={active ? undefined : HIDDEN}
+      >
+        <Shown.Provider value={shown}>
+          <ShownSignal.Provider value={signal}>
+            <ViewBody entry={entry} s={s} state={state} ctx={ctx} active={active} />
+          </ShownSignal.Provider>
+        </Shown.Provider>
+      </div>
+    )
+  },
+  // A view that stays hidden does not render; it does once it shows, with the state as it is then.
+  (prev, next) => {
+    if (!prev.active && !next.active) return true
+    for (const k of Object.keys(next) as (keyof typeof next)[]) if (prev[k] !== next[k]) return false
+    return true
+  }
+)
+
+/**
+ * The view itself. A switch changes only its wrapper: the view that hides does not render, and the one that
+ * shows renders only when its session, the panel's state or the context changed while it was hidden. The
+ * stored state is read afresh on every change (getSide), so it is compared by value, without the shown tab.
+ */
+const ViewBody = memo(
+  function ViewBody({ entry, s, state, ctx }: { entry: SideEntry; s: Session; state: SideState; ctx: SideCtx; active: boolean }) {
+    return <entry.Body s={s} state={state} ctx={ctx} />
+  },
+  (prev, next) => {
+    if (!next.active) return true
+    return prev.entry === next.entry && prev.s === next.s && prev.ctx === next.ctx && sameState(prev.state, next.state)
+  }
+)
+
+/** The views do not read which tab shows: a switch alone leaves the state the same for them. */
+const sameState = (a: SideState, b: SideState): boolean => a === b || JSON.stringify({ ...a, tab: null }) === JSON.stringify({ ...b, tab: null })
 
 /** The panel with nothing chosen: every view it can show, with its shortcut. */
 function Launcher({ s }: { s: Session }) {

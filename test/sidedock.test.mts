@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-const { dockInstant, dockWidth, HANDLE, SIDE_DEFAULT, SIDE_MIN, storedWidth } = await import('../src/renderer/src/lib/sidedock.mts')
+const { dockInstant, dockWidth, HANDLE, keptSide, SIDE_DEFAULT, SIDE_MIN, storedWidth } = await import('../src/renderer/src/lib/sidedock.mts')
 
 test('a dragged width is kept, the old default and junk give the default', () => {
   assert.equal(storedWidth(372), 372)
@@ -34,4 +34,26 @@ test('the panel slides only when it opens or closes on the session the pane alre
   // Zen: only right after I pressed something.
   assert.equal(dockInstant({ ...base, zen: true, acted: true }), false)
   assert.equal(dockInstant({ ...base, zen: true, acted: false }), true)
+})
+
+test('a side view stays mounted once it has shown, until its tab closes', () => {
+  // Opening the panel on Changes mounts only Changes; a tab in the strip that never showed is not mounted.
+  let kept = keptSide([], 'changes', ['changes', 'files', 'terminal'])
+  assert.deepEqual(kept, ['changes'])
+  kept = keptSide(kept, 'terminal', ['changes', 'files', 'terminal'])
+  assert.deepEqual(kept, ['changes', 'terminal'])
+  // Back to Changes: nothing new, and the same array, so nothing renders for it.
+  const same = keptSide(kept, 'changes', ['changes', 'files', 'terminal'])
+  assert.equal(same, kept)
+  // The launcher (no tab shown) keeps every view.
+  assert.equal(keptSide(kept, null, ['changes', 'files', 'terminal']), kept)
+  // Closing a tab drops its view, shown or not.
+  kept = keptSide(kept, 'changes', ['changes', 'files'])
+  assert.deepEqual(kept, ['changes'])
+  kept = keptSide(kept, 'files', ['files'])
+  assert.deepEqual(kept, ['files'])
+  // A view no longer offered (the vault without its folder) is not in the open list and drops out too.
+  assert.deepEqual(keptSide(['files', 'vault'], 'vault', ['files']), ['files'])
+  // A tab opened again later mounts again.
+  assert.deepEqual(keptSide(['files'], 'changes', ['files', 'changes']), ['files', 'changes'])
 })
