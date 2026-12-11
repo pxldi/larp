@@ -129,5 +129,5 @@ test('a config.json from before keeps its vault and maxHelpers keys through a sa
   const cfg = JSON.parse(readFileSync(join(e.config, 'larp/config.json'), 'utf8'))
   assert.equal(cfg.vault, '~/notes')
   assert.equal(cfg.maxHelpers, 3)
-  assert.deepEqual(cfg.projectRoots, ['~/projects'])
+  assert.deepEqual(cfg.projectRoots, [local('~/projects')])
 })
