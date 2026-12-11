@@ -1,22 +1,21 @@
 // The manager end to end through the daemon's socket and the LARP MCP server: only the manager is offered its tools,
 // and it gets no others; its calls work, other sessions' do not; the app cannot make a second manager.
 import { tmp } from './isolate.mts'
+import { fakeCli } from './fake-cli.mts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { DaemonConfig, Session } from '../shared/protocol.ts'
 import { MANAGER_NAMES } from '../daemon/manager-mcp.mts'
 
-const fake = join(tmp, 'claude')
-writeFileSync(fake, '#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat > /dev/null\n')
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, {})
 mkdirSync(join(tmp, 'config', 'larp'), { recursive: true })
 writeFileSync(
   join(tmp, 'config', 'larp', 'config.json'),
-  JSON.stringify({ claude: fake, remoteControl: false, taskList: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir: join(tmp, 'claude-config') }] })
+  JSON.stringify({ claude: fake.command, args: fake.args, remoteControl: false, taskList: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir: join(tmp, 'claude-config') }] })
 )
 const repo = join(tmp, 'repo')
 mkdirSync(join(repo, '.git'), { recursive: true })

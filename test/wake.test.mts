@@ -4,7 +4,7 @@
 // Messages API, throwaway config, paths and ids replaced). The daemon tests run LARP's own hook commands on them.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -13,6 +13,7 @@ import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { RingGap, ringFor } from '../shared/held.mts'
 import { turnOrigin } from '../shared/turn-origin.mts'
 import { eventsOf, snapOf } from '../shared/manager.mts'
+import { fakeCli } from './fake-cli.mts'
 
 type Rec = { run: string; event: 'UserPromptSubmit' | 'Stop' | 'Notification'; payload: Record<string, unknown> & { prompt?: string; prompt_id?: string } }
 const recs = readFileSync(new URL('./fixtures/cc345-wake-hooks.jsonl', import.meta.url), 'utf8')
@@ -126,9 +127,7 @@ mkdirSync(process.env.FAKE_DIR, { recursive: true })
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
 const rings = (list: Session[]): string[] => list.slice(1).flatMap((s, i) => ringFor(list[i], s) ?? [])
-const fake = join(tmp, 'claude')
-writeFileSync(fake, `#!/bin/sh\nstty raw -echo 2>/dev/null\nexec 3<&0\ncat <&3 >> "$FAKE_DIR/$LARP_SESSION.in" &\nwhile :; do sleep 1; done\n`)
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, { input: '$FAKE_DIR/$LARP_SESSION.in', stay: true })
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
@@ -147,9 +146,9 @@ async function daemon(): Promise<{ a: InstanceType<typeof Sessions>; sent: (id: 
   const events: Session[] = []
   const a = new Sessions(
     {
-      claude: fake,
+      claude: fake.command,
       remoteControl: false,
-      args: [],
+      args: fake.args,
       autoCompactWindow: null,
       model: 'opus',
       effort: 'medium',

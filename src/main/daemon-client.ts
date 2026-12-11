@@ -4,9 +4,10 @@ import { existsSync } from 'node:fs'
 import { request } from 'node:http'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import WebSocket from 'ws'
+import type WebSocket from 'ws'
 import type { DaemonEvent } from '../../shared/protocol'
 import { APP_ID } from '../../shared/brand.mts'
+import { daemonWs } from '../../shared/ipc.mts'
 import { socketPath } from '../../shared/paths.mts'
 
 export const SOCKET = socketPath()
@@ -30,7 +31,7 @@ export function api<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export function socket(path: string): WebSocket {
-  return new WebSocket(`ws+unix://${SOCKET}:${path}`)
+  return daemonWs(SOCKET, path)
 }
 
 function which(name: string): string | null {

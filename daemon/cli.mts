@@ -2,7 +2,7 @@
 import { request } from 'node:http'
 import { homedir } from 'node:os'
 import { isAbsolute, resolve } from 'node:path'
-import WebSocket from 'ws'
+import { daemonWs } from '../shared/ipc.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { waitsOn, waitsOnText } from '../shared/held.mts'
 import { findProject, membership, moveTarget, type Project } from '../shared/projects.mts'
@@ -80,7 +80,7 @@ async function ls(project?: string): Promise<void> {
 function attach(target: string): Promise<void> {
   return new Promise((done) => {
     const { columns: cols = 120, rows = 34 } = process.stdout
-    const ws = new WebSocket(`ws+unix://${SOCKET}:/sessions/${encodeURIComponent(target)}/attach?cols=${cols}&rows=${rows}`)
+    const ws = daemonWs(SOCKET, `/sessions/${encodeURIComponent(target)}/attach?cols=${cols}&rows=${rows}`)
     const stdin = process.stdin
     const restore = (): void => {
       if (stdin.isTTY) stdin.setRawMode(false)
@@ -195,7 +195,7 @@ async function main(): Promise<void> {
       return console.log(`${s.key ?? s.name}: ${list.find((x) => x.id === p)?.name ?? 'Other'}${s.project === undefined ? ' (by folder)' : ''}`)
     }
     case 'watch': {
-      const ws = new WebSocket(`ws+unix://${SOCKET}:/events`)
+      const ws = daemonWs(SOCKET, '/events')
       ws.on('message', (d) => {
         const e = JSON.parse(d.toString()) as DaemonEvent
         if (e.type === 'session')

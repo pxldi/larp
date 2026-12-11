@@ -3,7 +3,7 @@
 // back, the away brief comes only when something happened, and costs add up per project and day.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
@@ -11,17 +11,13 @@ import type { DaemonEvent, PullRequest, Session } from '../shared/protocol.ts'
 import { ciGap, MANAGER_DEFAULTS, MANAGER_PREFIX, NUDGE_TEXT, type ManagerAction, type ManagerConfig } from '../shared/manager.mts'
 import { dayOf } from '../shared/costs.mts'
 import { transcriptPath } from '../daemon/transcript.mts'
+import { fakeCli } from './fake-cli.mts'
 
 process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 const { Manager } = await import('../daemon/manager.mts')
-const fake = join(tmp, 'claude')
-writeFileSync(
-  fake,
-  `#!/bin/sh\nprintf '%s\\n' "$@" > "$FAKE_DIR/$LARP_SESSION.argv"\nstty raw -echo 2>/dev/null\nexec 3<&0\ncat <&3 >> "$FAKE_DIR/$LARP_SESSION.in" &\nwhile :; do if [ -f "$FAKE_DIR/$LARP_SESSION.show" ]; then cat "$FAKE_DIR/$LARP_SESSION.show"; rm -f "$FAKE_DIR/$LARP_SESSION.show"; fi; sleep 0.1; done\n`
-)
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, { argv: '$FAKE_DIR/$LARP_SESSION.argv', input: '$FAKE_DIR/$LARP_SESSION.in', show: '$FAKE_DIR/$LARP_SESSION.show', stay: true })
 const dirs = { api: join(tmp, 'acme-api'), web: join(tmp, 'acme-web'), docs: join(tmp, 'docs') }
 for (const d of Object.values(dirs)) mkdirSync(d, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
@@ -44,9 +40,9 @@ let cfg: ManagerConfig = { ...MANAGER_DEFAULTS, on: true }
 let skew = 0
 const a = new Sessions(
   {
-    claude: fake,
+    claude: fake.command,
     remoteControl: false,
-    args: [],
+    args: fake.args,
     autoCompactWindow: null,
     model: 'opus',
     effort: 'medium',

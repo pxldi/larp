@@ -2,22 +2,22 @@
 // socket: every kind of session is offered them, they read the calling session's reviews from LARP's state
 // folder, and archive_self names the open comments in its result.
 import { tmp } from './isolate.mts'
+import { fakeCli } from './fake-cli.mts'
+import { isPipe } from '../shared/paths.mts'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Session } from '../shared/protocol.ts'
 import { ReviewStore } from '../shared/review-store.mts'
 
-const fake = join(tmp, 'claude')
-writeFileSync(fake, '#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat > /dev/null\n')
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, {})
 mkdirSync(join(tmp, 'config', 'larp'), { recursive: true })
 writeFileSync(
   join(tmp, 'config', 'larp', 'config.json'),
-  JSON.stringify({ claude: fake, remoteControl: false, taskList: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir: join(tmp, 'claude-config') }] })
+  JSON.stringify({ claude: fake.command, args: fake.args, remoteControl: false, taskList: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir: join(tmp, 'claude-config') }] })
 )
 const ENV = { ...process.env, GIT_AUTHOR_NAME: 'Dev', GIT_AUTHOR_EMAIL: 'dev@example.com', GIT_COMMITTER_NAME: 'Dev', GIT_COMMITTER_EMAIL: 'dev@example.com', GIT_CONFIG_GLOBAL: '/dev/null' }
 const repo = join(tmp, 'repo')
@@ -33,7 +33,7 @@ git('commit', '-qam', 'b')
 const SOCKET = process.env.LARP_SOCKET!
 const { runDaemon } = await import('../daemon/daemon.mts')
 const { STATE } = await import('../daemon/state.mts')
-assert.ok(STATE.startsWith(tmp) && SOCKET.startsWith(tmp), 'state and socket inside the test folder')
+assert.ok(STATE.startsWith(tmp) && (SOCKET.startsWith(tmp) || isPipe(SOCKET)), 'state and socket inside the test folder')
 const store = new ReviewStore(join(STATE, 'reviews'))
 
 const children: ReturnType<typeof spawn>[] = []

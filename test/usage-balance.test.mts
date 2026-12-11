@@ -2,30 +2,30 @@
 // LARP MCP server as the lead's CLI starts it, and a fake claude. The helper goes to the account with the most
 // headroom, and the lead reads which one and why.
 import { tmp } from './isolate.mts'
+import { fakeCli } from './fake-cli.mts'
+import { isPipe } from '../shared/paths.mts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { AccountChoice, Session } from '../shared/protocol.ts'
 import type { AccountUsage } from '../shared/accounts.mts'
 
-const fake = join(tmp, 'claude')
-writeFileSync(fake, '#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat > /dev/null\n')
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, {})
 mkdirSync(join(tmp, 'config', 'larp'), { recursive: true })
 const accounts = [
   { id: 'personal', name: 'Personal', provider: 'claude', configDir: join(tmp, 'claude-personal') },
   { id: 'team', name: 'Team', provider: 'claude', configDir: join(tmp, 'claude-team') }
 ]
-writeFileSync(join(tmp, 'config', 'larp', 'config.json'), JSON.stringify({ claude: fake, remoteControl: false, taskList: false, accounts }))
+writeFileSync(join(tmp, 'config', 'larp', 'config.json'), JSON.stringify({ claude: fake.command, args: fake.args, remoteControl: false, taskList: false, accounts }))
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const SOCKET = process.env.LARP_SOCKET!
 const { runDaemon } = await import('../daemon/daemon.mts')
 const { STATE } = await import('../daemon/sessions.mts')
-assert.ok(STATE.startsWith(tmp) && SOCKET.startsWith(tmp), 'state and socket inside the test folder')
+assert.ok(STATE.startsWith(tmp) && (SOCKET.startsWith(tmp) || isPipe(SOCKET)), 'state and socket inside the test folder')
 
 const children: ReturnType<typeof spawn>[] = []
 after(() => {

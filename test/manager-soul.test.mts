@@ -5,24 +5,20 @@
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { MANAGER_DEFAULTS, type ManagerConfig } from '../shared/manager.mts'
+import { fakeCli } from './fake-cli.mts'
 
 process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 const { Manager, soulTemplate } = await import('../daemon/manager.mts')
 const { CONFIG_DIR } = await import('../daemon/state.mts')
-const fake = join(tmp, 'claude')
-writeFileSync(
-  fake,
-  `#!/bin/sh\nprintf '%s\\n' "$@" > "$FAKE_DIR/$LARP_SESSION.argv"\nstty raw -echo 2>/dev/null\nexec 3<&0\ncat <&3 >> "$FAKE_DIR/$LARP_SESSION.in" &\nwhile :; do sleep 0.1; done\n`
-)
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, { argv: '$FAKE_DIR/$LARP_SESSION.argv', input: '$FAKE_DIR/$LARP_SESSION.in', stay: true })
 const work = join(tmp, 'work')
 mkdirSync(work, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
@@ -40,9 +36,9 @@ const status = (id: string, st: string) => writeFileSync(join(STATE, `${id}.stat
 let cfg: ManagerConfig = { ...MANAGER_DEFAULTS }
 const a = new Sessions(
   {
-    claude: fake,
+    claude: fake.command,
     remoteControl: false,
-    args: [],
+    args: fake.args,
     autoCompactWindow: null,
     model: 'opus',
     effort: 'medium',

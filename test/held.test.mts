@@ -4,7 +4,7 @@
 // notification from the session updates the daemon sends.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
@@ -12,6 +12,7 @@ import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { ringFor } from '../shared/held.mts'
 import { groupOf } from '../src/renderer/src/lib/session.ts'
 import { transcriptPath } from '../daemon/transcript.mts'
+import { fakeCli } from './fake-cli.mts'
 
 process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
@@ -19,16 +20,13 @@ const { Sessions, STATE } = await import('../daemon/sessions.mts')
 /** The desktop notifications a run of updates rings, in order. */
 const rings = (list: Session[]): string[] => list.slice(1).flatMap((s, i) => ringFor(list[i], s) ?? [])
 assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
-const fake = join(tmp, 'claude')
 // Takes what is typed into it and nothing else; the test writes its status and transcript. It dies on its own,
-// as a CLI that crashes, once <id>.die exists. sh gives a background job /dev/null as stdin, so cat gets the
-// terminal through fd 3.
-writeFileSync(
-  fake,
-  `#!/bin/sh\nstty raw -echo 2>/dev/null\nexec 3<&0\ncat <&3 >> "$FAKE_DIR/$LARP_SESSION.in" &\n` +
-    `while [ ! -e "$FAKE_DIR/$LARP_SESSION.die" ]; do sleep 0.05; done\nprintf 'Error: lost the connection\\n'\nexit 3\n`
-)
-chmodSync(fake, 0o755)
+// as a CLI that crashes, once <id>.die exists.
+const fake = fakeCli(tmp, {
+  input: '$FAKE_DIR/$LARP_SESSION.in',
+  dieWhen: { file: '$FAKE_DIR/$LARP_SESSION.die', out: 'Error: lost the connection\n', code: 3 },
+  stay: true
+})
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const config = join(tmp, 'claude-config')
@@ -52,9 +50,9 @@ async function daemon(agentGraceMs = 300): Promise<{ a: InstanceType<typeof Sess
   const events: Session[] = []
   const a = new Sessions(
     {
-      claude: fake,
+      claude: fake.command,
       remoteControl: false,
-      args: [],
+      args: fake.args,
       autoCompactWindow: null,
       model: 'opus',
       effort: 'medium',

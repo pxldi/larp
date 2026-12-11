@@ -4,7 +4,7 @@
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
@@ -12,18 +12,14 @@ import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { MANAGER_DEFAULTS, MANAGER_PREFIX, type ManagerConfig } from '../shared/manager.mts'
 import { wantsTitle } from '../shared/auto-title.mts'
 import { transcriptPath } from '../daemon/transcript.mts'
+import { fakeCli } from './fake-cli.mts'
 
 process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 const { Manager } = await import('../daemon/manager.mts')
-const fake = join(tmp, 'claude')
-// Logs its arguments and everything typed into it (see held.test.mts for the fd 3 trick).
-writeFileSync(
-  fake,
-  `#!/bin/sh\nprintf '%s\\n' "$@" > "$FAKE_DIR/$LARP_SESSION.argv"\nstty raw -echo 2>/dev/null\nexec 3<&0\ncat <&3 >> "$FAKE_DIR/$LARP_SESSION.in" &\nwhile :; do sleep 1; done\n`
-)
-chmodSync(fake, 0o755)
+// Logs its arguments and everything typed into it.
+const fake = fakeCli(tmp, { argv: '$FAKE_DIR/$LARP_SESSION.argv', input: '$FAKE_DIR/$LARP_SESSION.in', stay: true })
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
@@ -43,9 +39,9 @@ let cfg: ManagerConfig = { ...MANAGER_DEFAULTS }
 let skew = 0
 const a = new Sessions(
   {
-    claude: fake,
+    claude: fake.command,
     remoteControl: false,
-    args: [],
+    args: fake.args,
     autoCompactWindow: null,
     model: 'opus',
     effort: 'medium',

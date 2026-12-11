@@ -2,13 +2,14 @@
 // its worktree, hg and the plain folder start in the folder itself (the repo untouched) and keep the ticket.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync, execFileSync } from 'node:child_process'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import { noWorktreeLine } from '../shared/branch.mts'
 import { findVcsRoot } from '../shared/vcs-root.mts'
+import { fakeCli } from './fake-cli.mts'
 
 // The daemon is set up before the first test: under --test-force-exit a file that awaits after one can be cut off.
 process.env.FAKE_DIR = join(tmp, 'fake')
@@ -16,15 +17,13 @@ mkdirSync(process.env.FAKE_DIR, { recursive: true })
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 const { ticketCheckout, worktreePath } = await import('../daemon/worktree.mts')
 assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
-const fake = join(tmp, 'claude')
-writeFileSync(fake, `#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat >> "$FAKE_DIR/$LARP_SESSION.in"\n`)
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, { input: '$FAKE_DIR/$LARP_SESSION.in' })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
 const daemon = new Sessions(
   {
-    claude: fake,
+    claude: fake.command,
     remoteControl: false,
-    args: [],
+    args: fake.args,
     autoCompactWindow: null,
     model: 'opus',
     effort: 'medium',

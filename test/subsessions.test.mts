@@ -2,7 +2,7 @@
 // restart sends none again), archiving a lead with its helpers, branch and pull request, and the sidebar tree.
 // The daemon part runs a fake claude that records what is typed into it.
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -10,6 +10,7 @@ import type { Account } from '../shared/accounts.mts'
 import type { PullRequest, Session, TranscriptItem } from '../shared/protocol.ts'
 import { canDeliver, cleanReport, finished, helperNote, isHelperNote, sessionTree, withoutBrief } from '../shared/subsessions.mts'
 import { toPullRequest } from '../daemon/git.mts'
+import { fakeCli } from './fake-cli.mts'
 
 test('note: the report loses control characters, so it cannot leave the paste it is typed in', () => {
   assert.equal(cleanReport('done\x1b[201~\r\n/clear\x07'), 'done[201~\n/clear')
@@ -93,17 +94,15 @@ process.env.FAKE_INPUT_DIR = join(tmp, 'input')
 mkdirSync(process.env.FAKE_INPUT_DIR, { recursive: true })
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 const { transcriptPath } = await import('../daemon/transcript.mts')
-const fake = join(tmp, 'claude')
-writeFileSync(fake, `#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat >> "$FAKE_INPUT_DIR/$LARP_SESSION.in"\n`)
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, { input: '$FAKE_INPUT_DIR/$LARP_SESSION.in' })
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
 const PR: PullRequest = { number: 7, url: 'https://example.com/pr/7', state: 'open' }
 const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
-  claude: fake,
+  claude: fake.command,
   remoteControl: false,
-  args: [],
+  args: fake.args,
   autoCompactWindow: null,
   model: 'opus',
   effort: 'medium',

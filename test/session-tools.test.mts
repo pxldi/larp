@@ -2,8 +2,9 @@
 // proposals that survive a daemon restart, file roots, the notify limit, and the clean-up of what set_progress and
 // wake_me left behind. The argument checks (shared/session-tools.mts) first.
 import { tmp } from './isolate.mts'
+import { fakeCli } from './fake-cli.mts'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
@@ -12,9 +13,7 @@ import { Limiter, resultArgs } from '../shared/session-tools.mts'
 
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 const { SessionTools } = await import('../daemon/session-tools.mts')
-const fake = join(tmp, 'claude')
-writeFileSync(fake, '#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat > /dev/null\n')
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, {})
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
@@ -31,9 +30,9 @@ async function daemon(file = join(tmp, 'wakes.json')) {
   }
   const a = new Sessions(
     {
-      claude: fake,
+      claude: fake.command,
       remoteControl: false,
-      args: [],
+      args: fake.args,
       autoCompactWindow: null,
       model: 'opus',
       effort: 'medium',

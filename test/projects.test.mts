@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import type { Session } from '../shared/protocol.ts'
 import { byFolder, inside, membership, nextColor, normFolder, parseProjects, type Project, repoRoot, suggestProjects } from '../shared/projects.mts'
@@ -180,7 +180,8 @@ test('close writes only when something changed', async () => {
 })
 
 test('larp ls --project: the sessions of that project, the column, "other", and an unknown name', async () => {
-  const sock = join(dir, 'ls.sock')
+  // Windows has no unix sockets in Node: a named pipe there.
+  const sock = process.platform === 'win32' ? `\\\\.\\pipe\\${basename(dir)}-ls` : join(dir, 'ls.sock')
   const projects = [proj('pw', ['/p/acme-web'], 0, { name: 'acme-web' }), proj('pa', ['/p/acme-api'], 1, { name: 'acme-api' })]
   const sessions = [
     sess('web-one-000', '/p/acme-web', { name: 'Fix the login' }),

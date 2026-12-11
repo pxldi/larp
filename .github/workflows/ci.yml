@@ -50,6 +50,10 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+        env:
+          # The default temp folder is an 8.3 short name (C:\Users\RUNNER~1); git prints the long one.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
       - run: npm run build
 
   # Release notes come from commit subjects; a subject that is not a Conventional Commit drops out of them

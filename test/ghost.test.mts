@@ -3,19 +3,18 @@
 // Then what the app keeps of the daemon's list: a late update, a missed removal, a 404.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { SessionMirror, unknownSession } from '../shared/session-mirror.mts'
+import { fakeCli } from './fake-cli.mts'
 
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
 // Like the real CLI, the fake takes a while to exit after the hangup: long enough for the removal to finish first.
-const fake = join(tmp, 'claude')
-writeFileSync(fake, `#!/bin/sh\ntrap 'sleep 0.3; exit 0' HUP TERM\nwhile :; do sleep 0.05; done\n`)
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, { hangup: 300, stay: true })
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
@@ -30,9 +29,9 @@ test('daemon: no event about a session after its removal, also when its CLI exit
   const events: DaemonEvent[] = []
   const a = new Sessions(
     {
-      claude: fake,
+      claude: fake.command,
       remoteControl: false,
-      args: [],
+      args: fake.args,
       autoCompactWindow: 250_000,
       model: 'opus',
       effort: 'medium',

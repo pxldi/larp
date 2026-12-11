@@ -2,21 +2,21 @@
 // tools are listed unless turned off, act on the calling session only, and reach the apps as session updates or
 // session-tool events.
 import { tmp } from './isolate.mts'
+import { fakeCli } from './fake-cli.mts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import WebSocket from 'ws'
+import type WebSocket from 'ws'
+import { daemonWs } from '../shared/ipc.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { SESSION_TOOL_NAMES } from '../shared/session-tools.mts'
 
-const fake = join(tmp, 'claude')
-writeFileSync(fake, '#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat > /dev/null\n')
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, {})
 mkdirSync(join(tmp, 'config', 'larp'), { recursive: true })
-writeFileSync(join(tmp, 'config', 'larp', 'config.json'), JSON.stringify({ claude: fake, remoteControl: false, taskList: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir: join(tmp, 'claude-config') }] }))
+writeFileSync(join(tmp, 'config', 'larp', 'config.json'), JSON.stringify({ claude: fake.command, args: fake.args, remoteControl: false, taskList: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir: join(tmp, 'claude-config') }] }))
 const repo = join(tmp, 'repo')
 mkdirSync(join(repo, '.git'), { recursive: true })
 writeFileSync(join(repo, 'shot.png'), 'png')
@@ -80,7 +80,7 @@ function mcp(session: string): (method: string, params?: unknown) => Promise<Rep
 await runDaemon()
 await until('daemon up', () => api('GET', '/version').then(() => true, () => false))
 const events: DaemonEvent[] = []
-const ws = new WebSocket(`ws+unix://${SOCKET}:/events`)
+const ws = daemonWs(SOCKET, '/events')
 sockets.push(ws)
 ws.on('message', (d) => events.push(JSON.parse(String(d)) as DaemonEvent))
 await new Promise((ok) => ws.on('open', ok))

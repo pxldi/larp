@@ -2,12 +2,13 @@
 // usage poller (fake files and fetch, no network) and sessions that start and resume on their account (a fake
 // claude that only records how it was started).
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { type Account, type AccountUse, DEFAULT_ACCOUNTS, mapUsage, parseAccounts, pickAccount, startDefaults } from '../shared/accounts.mts'
 import { POLL_MS, USAGE_URL, UsagePoller } from '../src/main/usage.mts'
+import { fakeCli } from './fake-cli.mts'
 
 const HOME = '/home/someone'
 const PERSONAL: Account = { id: 'personal', name: 'Personal', provider: 'claude', configDir: '~/.claude' }
@@ -227,17 +228,15 @@ const tmp = mkdtempSync(join(tmpdir(), 'larp-accounts-'))
 process.env.XDG_STATE_HOME = join(tmp, 'state')
 const { Sessions, sessionConfigDir, sessionEnv } = await import('../daemon/sessions.mts')
 const log = join(tmp, 'claude.log')
-const fake = join(tmp, 'claude')
-writeFileSync(fake, `#!/bin/sh\nprintf '%s|%s\\n' "\${CLAUDE_CONFIG_DIR-unset}" "$*" >> '${log}'\nexec sleep 30\n`)
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, { log: { file: log, line: '${CLAUDE_CONFIG_DIR-unset}|$*' }, stay: true })
 const repo = join(tmp, 'repo')
 const other = join(tmp, 'other')
 for (const d of [repo, other]) mkdirSync(d, { recursive: true })
 const team: Account = { id: 'team', name: 'Team', provider: 'claude', configDir: join(tmp, 'claude-team') }
 const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
-  claude: fake,
+  claude: fake.command,
   remoteControl: false,
-  args: [],
+  args: fake.args,
   autoCompactWindow: null,
   model: 'opus',
   effort: 'medium',

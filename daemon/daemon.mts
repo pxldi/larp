@@ -10,7 +10,7 @@ import { SOCKET } from './state.mts'
 import { HELPER_MODES, isApproval, isHelperMode, isSharedGates, parseApprovals, parseHelperConfig, SHARED_GATES } from '../shared/helpers.mts'
 import { parseAccounts, pickAccount } from '../shared/accounts.mts'
 import { listening, migrateFromAgentdash, migrateFromWusel, oldAppRunning, oldSocket, renamePairs } from '../shared/migrate.mts'
-import { baseDirs, configDir } from '../shared/paths.mts'
+import { baseDirs, configDir, isPipe } from '../shared/paths.mts'
 import { agentInfo, agyUsage } from './agent-info.mts'
 import { search } from './search.mts'
 import { follow } from './transcript.mts'
@@ -681,9 +681,13 @@ export async function runDaemon(): Promise<void> {
     })
   })
 
-  await mkdir(dirname(SOCKET), { recursive: true })
-  await rm(SOCKET, { force: true })
-  server.listen(SOCKET, () => void chmod(SOCKET, 0o600))
+  // A named pipe is no file: nothing to make, clear or chmod. Its default ACL gives other users read access only,
+  // which is too little to send a request.
+  if (!isPipe(SOCKET)) {
+    await mkdir(dirname(SOCKET), { recursive: true })
+    await rm(SOCKET, { force: true })
+  }
+  server.listen(SOCKET, () => void (isPipe(SOCKET) ? null : chmod(SOCKET, 0o600)))
   console.log(`larp: listening on ${SOCKET}`)
   const stop = (): void => {
     try {

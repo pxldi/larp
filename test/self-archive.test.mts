@@ -3,12 +3,13 @@
 // a helper that archives itself while its lead may not archive it this way.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { appendFileSync, chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import { crewState } from '../shared/helpers.mts'
 import { archiveDue, type PendingArchive, sends, stepArchive } from '../shared/self-archive.mts'
+import { fakeCli } from './fake-cli.mts'
 
 // The daemon is set up before the first test: under --test-force-exit a file that awaits after one can be cut off.
 process.env.FAKE_DIR = join(tmp, 'fake')
@@ -17,17 +18,15 @@ const { Sessions, STATE } = await import('../daemon/sessions.mts')
 const { transcriptPath } = await import('../daemon/transcript.mts')
 const { agentsDir } = await import('../daemon/agents.mts')
 assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
-const fake = join(tmp, 'claude')
-writeFileSync(fake, `#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat >> "$FAKE_DIR/$LARP_SESSION.in"\n`)
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, { input: '$FAKE_DIR/$LARP_SESSION.in' })
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
 const GRACE = 150
 const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
-  claude: fake,
+  claude: fake.command,
   remoteControl: false,
-  args: [],
+  args: fake.args,
   autoCompactWindow: 250_000,
   model: 'opus',
   effort: 'medium',
