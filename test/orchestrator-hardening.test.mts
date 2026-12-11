@@ -23,6 +23,7 @@ import {
   parseRepoRules
 } from '../shared/helpers.mts'
 import { helperNote, NOTE_MAX } from '../shared/subsessions.mts'
+import { projectDirName } from '../daemon/transcript.mts'
 import { roleArgs } from '../daemon/claude-cli.mts'
 import { toolsFor } from '../daemon/mcp.mts'
 import { fakeCli } from './fake-cli.mts'
@@ -312,7 +313,7 @@ test('daemon: the lead gets a long report whole through report(); the note says 
   status(lead.id, 'waiting')
   await until('lead waiting', () => lead.status === 'waiting')
   const report = `Done: PR #7.\n${'Finding. '.repeat(500)}\nOpen: nothing.`
-  const file = join(configDir, 'projects', h.dir.replace(/[/.]/g, '-'), `${h.id}.jsonl`)
+  const file = join(configDir, 'projects', projectDirName(h.dir), `${h.id}.jsonl`)
   mkdirSync(join(file, '..'), { recursive: true })
   writeFileSync(
     file,
