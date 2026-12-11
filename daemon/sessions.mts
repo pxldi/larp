@@ -2152,11 +2152,24 @@ export class Sessions {
     }
   }
 
-  stopAll(): void {
+  /**
+   * Stops every process; the promise ends once they exited (at most 4 s). On Windows it also waits for node-pty's
+   * output workers (releaseConpty, then node-pty's own 1 s drain): a process that exits before they are gone dies
+   * with an access violation (0xC0000005).
+   */
+  stopAll(): Promise<void> {
     this.stopping = true
     this.watcher?.close()
     for (const t of this.timers) clearTimeout(t)
     this.registry.close()
+    const gone = [...this.live.values()].map(
+      (l) =>
+        new Promise<void>((ok) => {
+          l.pty.onExit(() => ok())
+          setTimeout(ok, 4000).unref()
+        })
+    )
     for (const l of this.live.values()) l.pty.kill()
+    return Promise.all(gone).then(() => (process.platform === 'win32' && gone.length ? new Promise((ok) => setTimeout(ok, 2500)) : undefined))
   }
 }

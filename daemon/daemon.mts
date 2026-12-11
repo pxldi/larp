@@ -965,9 +965,11 @@ export async function runDaemon(): Promise<void> {
     manager.stop()
     review?.stop()
     models?.stop()
-    sessions.stopAll()
+    const stopped = sessions.stopAll()
     server.close()
-    process.exit(0)
+    // Windows: exiting while ConPTY sessions wind down crashes node-pty (see stopAll).
+    if (process.platform === 'win32') void stopped.then(() => process.exit(0))
+    else process.exit(0)
   }
   process.on('SIGTERM', stop)
   process.on('SIGINT', stop)
