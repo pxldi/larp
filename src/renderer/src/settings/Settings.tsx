@@ -528,7 +528,7 @@ function BoardRow({ t }: { t: TrackerInfo }) {
           <div className="mt-0.5 text-[11.5px] leading-relaxed text-fg-3">
             {t.sessions === false
               ? 'Only you see it. Sessions LARP starts get no ticket tools for it.'
-              : 'Sessions LARP starts can read, create, change and comment on its tickets through LARP, on any account. The login stays in LARP.'}
+              : 'Sessions LARP starts can read, create, change, comment on and attach files to its tickets through LARP, on any account. The login stays in LARP.'}
           </div>
         </div>
         <Switch
