@@ -38,7 +38,7 @@ import { ChatView } from "./ChatView";
 import { SessionBar } from "./SessionTools";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
 import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
-import { Timer, Workflow } from "lucide-react";
+import { Workflow } from "lucide-react";
 import { ForgePage } from "./ForgePage";
 import { VoiceButton } from "./VoiceButton";
 import { ForgeDot } from "./ForgeDot";
@@ -95,14 +95,13 @@ import { AnimatePresence, motion } from "motion/react";
 import { base, COLOR, groupOf, home, labelOf, stepOf } from "@/lib/session";
 import {
   type Choice,
-  deadline,
   keysFor,
-  type Prompt,
   readScreen,
   type ScreenState,
 } from "../../../../shared/screen.mts";
-import { Countdown } from "./Countdown";
-import { fits, type PendingCall } from "../../../../shared/pending.mts";
+import { PromptCard } from "./PromptCard";
+import { composerKey, promptKey } from "@/lib/promptcard.mts";
+import { fits } from "../../../../shared/pending.mts";
 import { agyKeysFor, readAgyScreen } from "../../../../shared/agy-screen.mts";
 import { agentOf, AGENT_SHORT, FEATURES } from "../../../../shared/agent-kind.mts";
 import { failedExit } from "../../../../shared/exit.mts";
@@ -883,181 +882,6 @@ function useLinger<T>(v: T | null, ms: number, now: () => boolean): T | null {
   return gone ? (over || now() ? null : last.current) : v;
 }
 
-/** A prompt of Claude Code's (permission, question, plan, folder trust) as a card with its choices. */
-/** A command's first lines before "Show all". */
-const COMMAND_LINES = 8;
-
-function PromptCard({
-  p,
-  call,
-  all,
-  setAll,
-  onPick,
-  typed,
-}: {
-  p: Prompt;
-  /** The command the prompt is about, whole, from the transcript; null: show what the screen holds. */
-  call: PendingCall | null;
-  /** The whole command is unfolded. */
-  all: boolean;
-  setAll: (all: boolean) => void;
-  onPick: (c: Choice) => void;
-  typed: boolean;
-}) {
-  const lines = call ? call.command.replace(/\n+$/, "").split("\n") : [];
-  const more = !all && lines.length > COMMAND_LINES;
-  const title = call?.description ?? p.title;
-  // A prompt cut at the top has lost the row that names its agent; the call's transcript still does.
-  const from = p.from ?? (call?.agent ? `the ${call.agent} agent` : null);
-  const other = p.choices.find((c) => c.other);
-  const list = p.choices.filter((c) => !c.other || !typed);
-  // The screen redraws the countdown every second; the card keeps one deadline and ticks on its own.
-  const blocks = useRef<{ at: number; about: boolean } | null>(null);
-  blocks.current = deadline(p, blocks.current);
-  return (
-    <div data-prompt-card className="mb-2 overflow-hidden rounded-xl border border-[var(--bad)]/35 bg-surface shadow-[var(--shadow-lift)]">
-      <div className="border-b border-line/70 bg-[var(--bad)]/[0.05] px-3.5 py-2.5">
-        {title && (
-          <div className="text-[12px] font-medium text-fg-2">
-            {title}
-            {from && (
-              <span className="font-normal text-fg-3"> · from {from}</span>
-            )}
-          </div>
-        )}
-        {call && (
-          <div className="mt-1.5 overflow-hidden rounded-md bg-surface-2/70">
-            <pre
-              className={[
-                "overflow-y-auto px-2.5 py-1.5 font-mono text-[11.5px] leading-[1.5] whitespace-pre-wrap break-all text-fg-2",
-                all ? "max-h-96" : "max-h-48",
-              ].join(" ")}
-            >
-              {(more ? lines.slice(0, COMMAND_LINES) : lines).join("\n")}
-            </pre>
-            {lines.length > COMMAND_LINES && (
-              <button
-                onClick={() => setAll(!all)}
-                className="w-full border-t border-line/60 px-2.5 py-1 text-left text-[11px] text-fg-3 hover:bg-surface-2 hover:text-fg-2"
-              >
-                {all ? "Show fewer lines" : `Show all ${lines.length} lines`}
-              </button>
-            )}
-          </div>
-        )}
-        {!call && p.cut && !!p.hidden && (
-          <div className="mt-1 text-[11.5px] text-fg-3">
-            This prompt is taller than Claude Code's screen: {p.hidden} lines
-            above are cut off. Read it whole in the terminal.
-          </div>
-        )}
-        {!call && p.body.length > 0 && (
-          <pre className="mt-1.5 max-h-48 overflow-y-auto rounded-md bg-surface-2/70 px-2.5 py-1.5 font-mono text-[11.5px] leading-[1.5] whitespace-pre-wrap text-fg-2">
-            {p.body.join("\n")}
-          </pre>
-        )}
-        {p.reason && (
-          <div className="mt-2 border-l-2 border-[var(--warn)]/60 pl-2.5 text-[12px] leading-[1.45] text-fg-2">
-            {p.reason}
-          </div>
-        )}
-        {blocks.current && (
-          <div className="mt-2 flex items-start gap-1.5 text-[12px] leading-[1.45] text-[var(--warn-text)]">
-            <Timer className="mt-[2px] size-3.5 shrink-0" />
-            <span>
-              <span className="font-medium">
-                <Countdown
-                  at={blocks.current.at}
-                  about={blocks.current.about}
-                  prefix="Blocks in"
-                />
-              </span>
-              . If nobody answers, Claude Code refuses the request and tells
-              Claude.
-            </span>
-          </div>
-        )}
-        {p.question && (
-          <div
-            className={[
-              "text-[13px] font-medium text-fg",
-              title || call || p.body.length ? "mt-2" : "",
-            ].join(" ")}
-          >
-            {p.question}
-          </div>
-        )}
-      </div>
-      <div className="flex flex-col p-1.5">
-        {list.map((c) => (
-          <button
-            key={c.i}
-            onClick={() => onPick(c)}
-            className={[
-              "group flex items-baseline gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-surface-2",
-              c.submit ? "mt-1 border-t border-line/70 pt-2" : "",
-            ].join(" ")}
-          >
-            {p.multi && !c.submit ? (
-              <span
-                className={[
-                  "grid size-3.5 shrink-0 translate-y-[2px] place-items-center rounded-[4px] border text-[10px]",
-                  c.checked
-                    ? "border-brand bg-brand text-on-brand"
-                    : "border-line-strong",
-                ].join(" ")}
-              >
-                {c.checked ? "✓" : ""}
-              </span>
-            ) : (
-              <span className="w-3 shrink-0 font-mono text-[11.5px] text-fg-3">
-                {c.submit ? "↵" : (c.n ?? "·")}
-              </span>
-            )}
-            <span className="min-w-0">
-              <span
-                className={[
-                  "text-[12.5px]",
-                  c.submit ? "font-medium text-fg" : "text-fg",
-                ].join(" ")}
-              >
-                {c.other ? "Type an answer below …" : c.label}
-              </span>
-              {c.desc && (
-                <span className="block text-[11.5px] leading-[1.4] text-fg-3">
-                  {c.desc}
-                </span>
-              )}
-            </span>
-          </button>
-        ))}
-        {other && typed && (
-          <button
-            onClick={() => onPick(other)}
-            className="flex items-baseline gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-fg hover:bg-surface-2"
-          >
-            <span className="w-3 shrink-0 font-mono text-[11.5px] text-fg-3">
-              ↵
-            </span>
-            Answer with what you typed
-          </button>
-        )}
-      </div>
-      <div className="flex items-center gap-3 border-t border-line/70 px-3.5 py-1.5 text-[11px] text-fg-3">
-        <span>
-          {p.multi
-            ? "Tick, then send"
-            : other
-              ? "Pick one, or type your own answer"
-              : p.choices.some((c) => c.n)
-                ? "Digits pick, Esc cancels"
-                : "Click to pick, Esc cancels"}
-        </span>
-      </div>
-    </div>
-  );
-}
-
 /** The conversation, Claude's spinner line, its prompts as cards, and an input box; the terminal stays hidden. */
 function ChatPane({
   s,
@@ -1244,6 +1068,18 @@ function ChatPane({
   // Which command the card shows whole. Kept here: the card goes while the screen redraws and comes back.
   const [unfolded, setUnfolded] = useState<string | null>(null);
   const other = ask?.choices.find((c) => c.other) ?? null;
+  // The card's highlighted row, moved by the arrows in the empty composer or by the focus on the card. Only the
+  // card shows it: Claude Code's own cursor stays where it is until a pick. A new prompt starts without one.
+  const [hi, setHi] = useState<number | null>(null);
+  const askKey = promptKey(ask);
+  useEffect(() => setHi(null), [askKey]);
+  // "Type your own answer" without text: the composer lights up for a moment, where the answer goes.
+  const [cue, setCue] = useState(0);
+  useEffect(() => {
+    if (!cue) return;
+    const t = setTimeout(() => setCue(0), 900);
+    return () => clearTimeout(t);
+  }, [cue]);
   // Picking a permission mode: Claude Code only cycles them (Shift+Tab), so press it until the footer shows
   // the one picked. A mode this session does not offer comes round again without being reached.
   const cycling = useRef(false);
@@ -1277,10 +1113,14 @@ function ChatPane({
   const answer = (c: Choice): void => {
     if (!ask) return;
     answered.current = performance.now();
+    // A tick in a multi-select keeps the highlight where it is, for the next tick; any other pick lets it go, so a
+    // second Enter cannot answer the prompt that comes next.
+    if (!ask.multi || c.submit || c.other) setHi(null);
     if (c.other) {
       const t = text.trim();
       if (!t) {
         input.current?.focus();
+        setCue(Date.now());
         return;
       }
       void keys(s.id, keysForPrompt(ask, c, t));
@@ -1393,6 +1233,12 @@ function ChatPane({
         void addFiles([...e.dataTransfer.files]);
       }}
     >
+      {/* The real Claude Code runs here, invisible; it keeps Remote Control and the rest. The pane's Terminal view
+          shows it. It takes the whole pane, as the Terminal view does: sized to the chat above the composer, it
+          lost rows to a tall prompt card, Claude Code then drew the prompt cut, the card shrank, and round again. */}
+      <div className="pointer-events-none absolute inset-0 -z-10 opacity-0">
+        <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={PARKED} />
+      </div>
       <SessionBar s={s} />
       <div className="relative min-h-0 flex-1">
         <ChatView
@@ -1433,11 +1279,6 @@ function ChatPane({
             )
           }
         />
-        {/* The real Claude Code runs here, invisible; it keeps Remote Control and the rest. The pane's
-            Terminal view shows it. */}
-        <div className="pointer-events-none absolute inset-0 -z-10 opacity-0">
-          <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={PARKED} />
-        </div>
         <Fade
           show={dropping}
           className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-xl border border-dashed border-brand/70 bg-brand/[0.06] text-[12.5px] text-fg-2"
@@ -1453,12 +1294,20 @@ function ChatPane({
           <Reveal show={!!card} clip="moving" className={ask ? undefined : "pointer-events-none"}>
             {card && (
               <PromptCard
+                sid={s.id}
                 p={card}
                 call={call}
                 all={!!call && unfolded === call.command}
                 setAll={(on) => setUnfolded(on && call ? call.command : null)}
                 onPick={answer}
-                typed={!!text.trim()}
+                onCancel={() => {
+                  if (!ask) return;
+                  answered.current = performance.now();
+                  key(s.id, "\x1b");
+                }}
+                typed={text}
+                hi={ask ? hi : null}
+                setHi={setHi}
               />
             )}
           </Reveal>
@@ -1492,7 +1341,10 @@ function ChatPane({
           <Reveal show={running} clip="moving">
             <div
               data-composer
-              className="rounded-2xl border border-line bg-surface-2/50 shadow-[0_1px_2px_rgb(0_0_0/0.06)] transition-colors focus-within:border-[var(--ring)]"
+              className={[
+                "rounded-2xl border bg-surface-2/50 shadow-[0_1px_2px_rgb(0_0_0/0.06)] transition-[border-color,box-shadow] focus-within:border-[var(--ring)]",
+                cue && ask ? "border-[var(--ring)] ring-3 ring-[var(--ring)]/35" : "border-line",
+              ].join(" ")}
             >
               <Reveal show={ctx.length > 0 || quotes.length > 0} clip="moving">
                 <div className="flex flex-wrap gap-1.5 px-3 pt-3">
@@ -1568,6 +1420,18 @@ function ChatPane({
                         return;
                       }
                     }
+                    if (ask && !text && !matches.length) {
+                      const act = composerKey(e, hi, ask.choices.map((c) => c.i));
+                      if (act) {
+                        e.preventDefault();
+                        if ("move" in act) setHi(act.move);
+                        else {
+                          const c = ask.choices.find((x) => x.i === act.pick);
+                          if (c) answer(c);
+                        }
+                        return;
+                      }
+                    }
                     if (ask && !text && !other && /^[1-9]$/.test(e.key)) {
                       const c = ask.choices.find((x) => x.n === e.key);
                       if (c) {
@@ -1590,13 +1454,14 @@ function ChatPane({
                     }
                   }}
                   rows={1}
+                  aria-activedescendant={ask && hi != null ? `pc-${s.id}-${hi}` : undefined}
                   placeholder={
                     card
                       ? card.choices.some((c) => c.other)
                         ? "Your own answer …"
                         : card.choices.some((c) => c.n)
-                          ? "Answer above (digits work too) …"
-                          : "Answer above …"
+                          ? "Answer above, or press a digit or ↑/↓ …"
+                          : "Answer above, or press ↑/↓ …"
                       : agentHeadWithoutText(quotes, text)
                         ? "Your message for the agent …"
                         : busy
