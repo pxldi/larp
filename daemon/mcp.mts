@@ -210,7 +210,7 @@ const TOOLS: Tool[] = [
   {
     name: 'start_helper',
     description:
-      `Start a helper: a session of its own that the user sees under this one, as a card in your chat, and can talk to directly. Use it instead of a subagent (Agent tool) for work that should be visible, runs long, needs its own worktree and branch, should run on another agent (agy) or account, or that the user may want to steer. A subagent fits a short piece whose result you need in this turn. You choose agent, model, account and worktree. It starts at once. With ask_first (or the user's setting) LARP reads the brief first: one that leaves questions open starts nothing, and the result has the questions. Its merges and pushes to main are gated: it asks you first. Give it a complete, self-contained brief. Returns its id.`,
+      `Start a helper: a session of its own that the user sees under this one, as a card in your chat, and can talk to directly. Use it instead of a subagent (Agent tool) for work that should be visible, runs long, needs its own worktree and branch, should run on another agent (agy) or account, or that the user may want to steer. A subagent fits a short piece whose result you need in this turn. You choose agent, model, account and worktree. It starts at once. With ask_first (or the user's setting) LARP reads the brief first: one that leaves questions open starts nothing, and the result has the questions. Its merges and pushes to main are gated: it asks you first. Give it a complete, self-contained brief. A helper (Claude Code or agy) wakes by itself when a background command it started finishes, so do not tell it to poll or to keep its turn open for a build or a check. Returns its id.`,
     inputSchema: {
       type: 'object',
       required: ['dir', 'prompt'],
@@ -251,7 +251,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'message_helper',
-    description: 'Send a message to one of this session\'s helpers, as if typed at its prompt (follow-up, correction, answer to its question in words).',
+    description: 'Send a message to one of this session\'s helpers, as if typed at its prompt (follow-up, correction, answer to its question in words). A helper that ended its turn while its own background command runs wakes when that command ends; it needs no nudge.',
     inputSchema: { type: 'object', required: ['session', 'text'], properties: { session: { type: 'string' }, text: { type: 'string' } } }
   },
   {
@@ -351,6 +351,12 @@ const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: {} }
   },
   {
+    name: 'usage',
+    description:
+      "Plan usage of every account LARP knows (Claude Code accounts, Antigravity): each limit's percent used, reset, forecast at this pace, the reading's age, the account a new helper would get, and today's estimated spend. Read-only.",
+    inputSchema: { type: 'object', properties: { account: { type: 'string', description: 'One account by name. Default: all.' } } }
+  },
+  {
     name: 'rename_session',
     description: "Rename this session in LARP, or one of this session's helpers. The name shows in the sidebar, tabs and office.",
     inputSchema: {
@@ -400,10 +406,10 @@ const LEAD = [
   'open_gate'
 ]
 const TOOLS_FOR: Record<'plain' | 'helper', string[]> = {
-  plain: ['sessions', ...LEAD, 'read_session', 'archive_self', 'rename_session', PANEL_TOOL, ...PROJECT_TOOL_NAMES],
+  plain: ['sessions', ...LEAD, 'read_session', 'archive_self', 'rename_session', PANEL_TOOL, 'usage', ...PROJECT_TOOL_NAMES],
   // A helper may archive itself; its lead sees it as archived in the roster.
   // A helper goes with its lead's project, so it only reads them.
-  helper: ['sessions', 'read_session', 'ask_lead', 'archive_self', 'rename_session', PANEL_TOOL, 'projects']
+  helper: ['sessions', 'read_session', 'ask_lead', 'archive_self', 'rename_session', PANEL_TOOL, 'usage', 'projects']
 }
 
 /**
@@ -649,6 +655,10 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
         note: 'Finish your reply now and call no more tools. LARP archives this session once the turn ends; a new message from the user calls it off.',
         ...(reviews ? { reviews } : {})
       }
+    }
+    case 'usage': {
+      const q = str(a, 'account') ? `?${new URLSearchParams({ account: str(a, 'account') })}` : ''
+      return { [PLAIN_TEXT]: (await api<{ text: string }>('GET', `/usage/report${q}`)).text }
     }
     case 'rename_session': {
       // The daemon allows the caller itself and its helpers only (x-larp-caller).

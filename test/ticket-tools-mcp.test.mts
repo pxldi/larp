@@ -139,7 +139,8 @@ test('the ticket tools are listed for the boards open to sessions, named in the 
   assert.equal(s.account, 'work')
   const tools = await listed()
   const names = tools.map((t) => t.name)
-  for (const n of ['tickets', 'ticket', 'ticket_create', 'ticket_update', 'ticket_comment', 'ticket_attach']) assert.ok(names.includes(n), n)
+  for (const n of ['tickets', 'ticket', 'ticket_create', 'ticket_update', 'ticket_comment', 'ticket_attach', 'ticket_checklist']) assert.ok(names.includes(n), n)
+  assert.match(tools.find((t) => t.name === 'ticket_checklist')!.description, /Garden Shed \(QUEST, GARDEN-…\)/)
   const desc = tools.find((t) => t.name === 'tickets')!.description
   assert.match(desc, /Garden Shed \(QUEST, GARDEN-…\)/)
   assert.doesNotMatch(desc, /Kite/)
@@ -170,8 +171,13 @@ test('through the app: read, create, update, comment and attach; each write name
   const bad = await call('ticket_attach', { key, paths: ['missing.png'] })
   assert.ok(bad.isError)
   assert.match(bad.content[0].text, /missing\.png: no such file/)
+  const cl = await call('ticket_checklist', { key: 'GARDEN-2', tick: ['Sort by sowing month', 104] })
+  assert.ok(!cl.isError, cl.content[0].text)
+  assert.equal((JSON.parse(cl.content[0].text) as { checklists: { done: number } }).checklists.done, 4)
+  const listed2 = await call('ticket', { key: 'GARDEN-2' })
+  assert.match(listed2.content[0].text, /"name": "Steps"/)
 
-  await until('ticket events', () => events.filter((e) => e.type === 'ticket-change').length === 4)
+  await until('ticket events', () => events.filter((e) => e.type === 'ticket-change').length === 5)
   const ev = events.filter((e): e is Extract<DaemonEvent, { type: 'ticket-change' }> => e.type === 'ticket-change')
   assert.deepEqual(
     ev.map((e) => [e.by, e.board, e.what]),
@@ -179,7 +185,8 @@ test('through the app: read, create, update, comment and attach; each write name
       [s.id, 'Garden Shed', `created ${key}`],
       [s.id, 'Garden Shed', `changed description, column of ${key}`],
       [s.id, 'Garden Shed', `commented on ${key}`],
-      [s.id, 'Garden Shed', `attached compare.png to ${key} with a comment`]
+      [s.id, 'Garden Shed', `attached compare.png to ${key} with a comment`],
+      [s.id, 'Garden Shed', 'changed the checklist of GARDEN-2: ticked 2']
     ]
   )
   const up = quest.writes.find((w) => w.path.endsWith('/attachments'))!
@@ -211,10 +218,16 @@ test('the manager reads tickets but gets no write tool, and the daemon refuses i
   await rpcM('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } })
   const names = (await rpcM('tools/list')).result!.tools!.map((t) => t.name)
   assert.ok(names.includes('tickets') && names.includes('ticket'), names.join(','))
-  for (const w of ['ticket_create', 'ticket_update', 'ticket_comment', 'ticket_attach']) assert.ok(!names.includes(w), w)
+  for (const w of ['ticket_create', 'ticket_update', 'ticket_comment', 'ticket_attach', 'ticket_checklist']) assert.ok(!names.includes(w), w)
+  // The manager reads checklists through ticket like any session.
+  const ws = await app()
+  const readM = (await rpcM('tools/call', { name: 'ticket', arguments: { key: 'GARDEN-2' } })).result!
+  ws.close()
+  assert.ok(!readM.isError, readM.content[0].text)
+  assert.match(readM.content[0].text, /"lists"/)
   const viaMcp = (await rpcM('tools/call', { name: 'ticket_comment', arguments: { key: 'GARDEN-1', text: 'x' } })).result!
   assert.ok(viaMcp.isError)
   assert.match(viaMcp.content[0].text, /not available to the manager/)
-  for (const tool of ['ticket_create', 'ticket_update', 'ticket_comment', 'ticket_attach'])
+  for (const tool of ['ticket_create', 'ticket_update', 'ticket_comment', 'ticket_attach', 'ticket_checklist'])
     assert.equal((await api('POST', '/tickets/call', { tool, args: { key: 'GARDEN-1' } }, mgr.id)).code, 403, tool)
 })

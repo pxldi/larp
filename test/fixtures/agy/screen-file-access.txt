@@ -1,0 +1,33 @@
+
+      ▄▀▀▄        Antigravity CLI 1.5.29
+     ▀▀▀▀▀▀       demo@example.com
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+   ▄▀▀    ▀▀▄     ~/projects/demo
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Use your read_file tool (no shell commands), one call per file, one after the other: read
+  /home/demo/projects/demo/.git then /home/demo/projects/demo/.git/HEAD then
+  /home/demo/projects/demo/notes.txt. Reply with the first word of each.
+
+○ Thought for 3.6s (Targeting directory paths sequentially rather than through shell execution. Requesting the firs...)
+● Explored 1 file (.git) (ctrl+o to expand)
+
+File access
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Read: /home/demo/projects/demo/.git
+
+Allow access to this file?
+> 1. Yes, allow access
+  2. No, deny access
+
+  ↑/↓ Navigate
+auto · Gemini 4 Neon (High) · high
+
+
+
+
+
+
+

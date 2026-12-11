@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { commonParent, DEFAULT_ROOTS, defaultNoFolder, noFolder, projectRoots, recentFolders, recentRepos, worktreeRepo } from '../src/main/repos.mts'
+import { commonParent, DEFAULT_ROOTS, defaultNoFolder, inWorktree, missingDirs, noFolder, otherFolders, projectRoots, recentRepos, worktreeRepo } from '../src/main/repos.mts'
 
 function home(): string {
   const h = mkdtempSync(join(tmpdir(), 'larp-repos-'))
@@ -103,17 +103,58 @@ test('a linked worktree names its main checkout, found from its .git file', asyn
     // A worktree of a repo outside the scanned folder.
     git(join(h, 'other'), 'worktree', 'add', '-q', '-b', 'b3', join(p, 'other-wt'))
     mkdirSync(join(p, 'plain'))
-    const list = await recentFolders([p])
-    const repoOf = Object.fromEntries(list.map((f) => [f.dir.slice(p.length + 1), f.repo]))
-    assert.deepEqual(repoOf, {
-      'acme-api': null,
-      'acme-web': null,
-      'review-copy': join(p, 'acme-api'),
-      'acme-api-proj7-wt': join(p, 'acme-api'),
-      'other-wt': join(h, 'other')
-    })
+    assert.equal(await worktreeRepo(join(p, 'review-copy')), join(p, 'acme-api'))
+    assert.equal(await worktreeRepo(join(p, 'acme-api-proj7-wt')), join(p, 'acme-api'))
+    assert.equal(await worktreeRepo(join(p, 'other-wt')), join(h, 'other'))
     assert.equal(await worktreeRepo(join(p, 'plain')), null)
     assert.equal(await worktreeRepo(join(p, 'acme-web')), null)
+  } finally {
+    rmSync(h, { recursive: true, force: true })
+  }
+})
+
+test('"Other folder …" offers checkouts and session folders, never worktrees, gone folders or temp and state folders', async () => {
+  const h = mkdtempSync(join(tmpdir(), 'larp-other-'))
+  const git = (cwd: string, ...a: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8' })
+  try {
+    const p = join(h, 'projects')
+    mkdirSync(p)
+    for (const n of ['acme-api', 'acme-web', 'probe']) {
+      execFileSync('git', ['init', '-q', '-b', 'main', join(p, n)])
+      git(join(p, n), 'commit', '-q', '--allow-empty', '-m', 'init')
+      // A probe an agent made has no remote: the scan alone does not offer it.
+      if (n !== 'probe') git(join(p, n), 'remote', 'add', 'origin', `https://example.com/acme/${n}.git`)
+    }
+    utimesSync(join(p, 'acme-api/.git/index'), 1000, 1000)
+    utimesSync(join(p, 'acme-web/.git/index'), 2000, 2000)
+    // An agent's worktree and a ticket worktree: linked worktrees of acme-api, named like anything.
+    git(join(p, 'acme-api'), 'worktree', 'add', '-q', '-b', 'b1', join(p, 'acme-groups-main'))
+    git(join(p, 'acme-api'), 'worktree', 'add', '-q', '-b', 'b2', join(p, 'acme-api-acme7-wt'))
+    mkdirSync(join(p, 'acme-api-acme7-wt/src'))
+    mkdirSync(join(p, 'notes'))
+    mkdirSync(join(h, '.local/state/larp/manager'), { recursive: true })
+    mkdirSync(join(h, 'rig'))
+    const seen = [
+      { dir: join(p, 'notes'), at: 5_000_000 },
+      // A session that ran in a folder inside a worktree.
+      { dir: join(p, 'acme-api-acme7-wt/src'), at: 6_000_000 },
+      // LARP's manager runs in its state folder.
+      { dir: join(h, '.local/state/larp/manager'), at: 7_000_000 },
+      { dir: join(p, 'gone'), at: 8_000_000 },
+      { dir: join(h, 'rig'), at: 9_000_000 },
+      // Seen again, later than its index: the later time counts.
+      { dir: join(p, 'acme-api'), at: 4_000_000 },
+      { dir: 'relative/path', at: 10_000_000 }
+    ]
+    const found = await otherFolders(seen, { roots: [p], home: h, skip: [join(h, 'rig')], temp: [] })
+    assert.deepEqual(
+      found.map((f) => f.dir),
+      [join(p, 'notes'), join(p, 'acme-api'), join(p, 'acme-web')]
+    )
+    assert.equal(await inWorktree(join(p, 'acme-api-acme7-wt/src')), true)
+    assert.equal(await inWorktree(join(p, 'acme-api')), false)
+    assert.equal(await inWorktree(join(p, 'notes')), false)
+    assert.deepEqual(await missingDirs([join(p, 'acme-web'), join(p, 'gone')]), [join(p, 'gone')])
   } finally {
     rmSync(h, { recursive: true, force: true })
   }

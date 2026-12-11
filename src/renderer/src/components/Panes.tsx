@@ -22,7 +22,6 @@ import {
   X,
   XCircle,
   Bot,
-  FolderOpen,
   PanelRight,
   PanelLeft,
   Plus,
@@ -99,14 +98,19 @@ import {
   TICKET_TAB,
 } from "@/lib/layout";
 import { AnimatePresence, motion } from "motion/react";
-import { base, COLOR, groupOf, home, labelOf, stepOf } from "@/lib/session";
+import { base, COLOR, groupOf, labelOf, stepOf } from "@/lib/session";
 import {
   type Choice,
+  formKeys,
+  modalUp,
+  type FormRow,
   keysFor,
   readScreen,
   type ScreenState,
 } from "../../../../shared/screen.mts";
 import { PromptCard } from "./PromptCard";
+import { DialogCard, FormCard } from "./DialogCards";
+import { selectOptions, stepToward } from "@/lib/dialogcard.mts";
 import { composerKey, promptKey } from "@/lib/promptcard.mts";
 import { fits } from "../../../../shared/pending.mts";
 import { agyKeysFor, readAgyScreen } from "../../../../shared/agy-screen.mts";
@@ -161,7 +165,8 @@ import { toast } from "sonner";
 import { WorkingLine } from "./WorkingLine";
 import { Fade, Reveal, still } from "./Reveal";
 import { AccountTag, accountName, useAccounts } from "@/lib/accounts";
-import { useNoFolder } from "@/lib/nofolder";
+import { landIn, lastPlace, PlaceChips, rememberPlace, splitOrigin, usePlaces } from "./Place";
+import { firstPlace, NOWHERE, type Place, placeOfSession, placeOfTicket, settle } from "@/lib/place.mts";
 
 export interface PaneActions {
   sessions: Record<string, Session>;
@@ -182,7 +187,6 @@ export interface PaneActions {
    * it was started from, which it replaces.
    */
   startIn: (paneId: string, req: StartRequest, draft?: string | null) => Promise<Session | null>;
-  repos: string[];
   /** Only one, empty pane: the quick start becomes the welcome screen. */
   only: boolean;
   closeTab: (paneId: string, session: string) => void;
@@ -1042,7 +1046,7 @@ function ChatPane({
   useEffect(() => setSent([]), [s.id]);
   // A turn held at a permission prompt or question still holds the queue.
   const midTurn =
-    busy || (running && (s.status === "attention" || !!live.prompt));
+    busy || (running && (s.status === "attention" || !!live.prompt || !!live.form || !!live.dialog));
   const idleSince = useRef<number | null>(midTurn ? null : Date.now());
   useEffect(() => {
     idleSince.current = midTurn ? null : Date.now();
@@ -1085,6 +1089,47 @@ function ChatPane({
   const answered = useRef(0);
   const card = useLinger(ask, PROMPT_HOLD_MS, () => performance.now() - answered.current < 1000);
   const call = card && s.ask?.call && fits(card, s.ask.call) ? s.ask.call : null;
+  // Claude Code's own dialogs: a settings form the chat can drive, or one it can only show (shared/screen.mts).
+  const form = running ? (live.form ?? null) : null;
+  const dialog = running ? (live.dialog ?? null) : null;
+  const formCard = useLinger(form, PROMPT_HOLD_MS, () => performance.now() - answered.current < 1000);
+  const dialogCard = useLinger(dialog, PROMPT_HOLD_MS, () => false);
+  const modal = !!(ask || form || dialog);
+  const anyCard = !!(card || formCard || dialogCard);
+  const [formBusy, setFormBusy] = useState(false);
+  // A form row changes by keys: the arrows to it, then Space, Enter or a step. A select's values are not on the
+  // screen, so it steps one at a time and reads the screen again until the value picked shows, as modeTo does.
+  const formDo = async (r: FormRow, how: { value?: string; step?: 1 | -1; cancel?: boolean }): Promise<void> => {
+    if (formBusy || !readScreen(screen(s.id)).form) return;
+    setFormBusy(true);
+    answered.current = performance.now();
+    try {
+      if (how.cancel) {
+        key(s.id, "\x1b");
+        return;
+      }
+      if (how.value == null) {
+        const f = readScreen(screen(s.id)).form!;
+        const now = f.rows[r.i];
+        if (!now || now.label !== r.label) return;
+        const before = JSON.stringify(f);
+        await keys(s.id, formKeys(f, now, how.step ?? 1));
+        await drawn(s.id, () => JSON.stringify(readScreen(screen(s.id)).form ?? null) !== before, 900);
+        return;
+      }
+      for (let i = 0; i < 8; i++) {
+        const f = readScreen(screen(s.id)).form;
+        const now = f?.rows[r.i];
+        if (!f || !now || now.label !== r.label || now.value === how.value) return;
+        const dir = stepToward(selectOptions(now), now.value, how.value);
+        if (!dir) return;
+        await keys(s.id, formKeys(f, now, dir));
+        await drawn(s.id, () => readScreen(screen(s.id)).form?.rows[r.i]?.value !== now.value, 900);
+      }
+    } finally {
+      setFormBusy(false);
+    }
+  };
   // Which command the card shows whole. Kept here: the card goes while the screen redraws and comes back.
   const [unfolded, setUnfolded] = useState<string | null>(null);
   const other = ask?.choices.find((c) => c.other) ?? null;
@@ -1122,7 +1167,7 @@ function ChatPane({
     const now = (): string => (last = readScreen(screen(s.id)).mode ?? last);
     // Shift+Tab in a permission prompt answers it: stop as soon as one is up.
     const step = async (): Promise<boolean> => {
-      if (readScreen(screen(s.id)).prompt) return false;
+      if (modalUp(readScreen(screen(s.id)))) return false;
       const before = now();
       key(s.id, "\x1b[Z");
       await drawn(s.id, () => now() !== before, 900);
@@ -1217,6 +1262,11 @@ function ChatPane({
       if (other && t) answer(other);
       return;
     }
+    // A dialog of Claude Code's own takes keys too: the text stays in the composer until it closes.
+    if (form || dialog) {
+      toast("Claude Code shows a dialog: answer it first");
+      return;
+    }
     void submit(s.id, t, atts);
     if (!t.startsWith("/")) {
       const at = Date.now();
@@ -1297,10 +1347,10 @@ function ChatPane({
           agent={agent}
           exit={!running && failedExit(s.exit) ? s.exit : null}
           endNote={s.archived && s.archivedBySelf ? SELF_ARCHIVED_LINE : null}
-          foldLastTurn={running && !card}
-          background={running && !card && can.runInBackground ? s.id : null}
+          foldLastTurn={running && !anyCard}
+          background={running && !anyCard && can.runInBackground ? s.id : null}
           blockActions={
-            running && !busy && !ask && s.status === "waiting" && agent === "claude"
+            running && !busy && !modal && s.status === "waiting" && agent === "claude"
               ? {
                   review: async () => {
                     const r = await window.larp.reviewBlocks(s.id);
@@ -1320,7 +1370,7 @@ function ChatPane({
           }
           tail={
             running &&
-            !card && (
+            !anyCard && (
               <WorkingLine
                 items={items}
                 word={live.working}
@@ -1364,6 +1414,23 @@ function ChatPane({
                 picked={picked}
               />
             )}
+          </Reveal>
+          <Reveal show={!card && !!formCard} clip="moving" className={form ? undefined : "pointer-events-none"}>
+            {!card && formCard && (
+              <FormCard
+                f={formCard}
+                busy={formBusy || !form}
+                onToggle={(r) => void formDo(r, {})}
+                onSelect={(r, value) => void formDo(r, { value })}
+                onStep={(r, step) => void formDo(r, { step })}
+                onAction={(r) => void formDo(r, {})}
+                onCancel={() => void formDo(formCard.rows[0], { cancel: true })}
+                onTerminal={() => a.setView(paneId, "terminal")}
+              />
+            )}
+          </Reveal>
+          <Reveal show={!card && !formCard && !!dialogCard} clip="moving" className={dialog ? undefined : "pointer-events-none"}>
+            {!card && !formCard && dialogCard && <DialogCard d={dialogCard} onTerminal={() => a.setView(paneId, "terminal")} />}
           </Reveal>
           <Reveal show={running && matches.length > 0}>
             <div className="mb-1.5 overflow-hidden rounded-xl border border-line-strong bg-surface shadow-[var(--shadow-lift)]">
@@ -1494,7 +1561,7 @@ function ChatPane({
                         return;
                       }
                     }
-                    if (e.key === "Tab" && e.shiftKey && !ask) {
+                    if (e.key === "Tab" && e.shiftKey && !modal) {
                       e.preventDefault();
                       key(s.id, "\x1b[Z");
                       return;
@@ -1728,17 +1795,49 @@ function QuickStart({
   a: PaneActions;
 }) {
   const [text, setText] = useState("");
-  // As in the New session dialog: "No folder" (null) until a folder is picked.
-  const [dir, setDir] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pictures = usePictureFiles();
   const earlyPaste = useEarlyPasteGuard();
   const boards = useBoards();
-  const noFolder = useNoFolder();
-  const repo = dir ?? noFolder?.path ?? null;
-  const shown = a.repos.slice(0, big ? 6 : 4);
-  // A folder picked with "Choose folder …" shows as a chip of its own.
-  const chips = dir && !shown.includes(dir) ? [dir, ...shown] : shown;
+  const all = useMemo(() => Object.values(a.sessions), [a.sessions]);
+  const places = usePlaces(true, all);
+  const [place, setPlace] = useState<Place>(NOWHERE);
+  /** Picked by hand here: a ticket key typed later does not change it. */
+  const [byHand, setByHand] = useState(false);
+  // The session this pane was split from, else the last start's place. Again once the folder checks are back, so a
+  // remembered folder that is gone is not kept.
+  useEffect(() => {
+    if (byHand) return;
+    const from = splitOrigin(paneId);
+    const s = from ? a.sessions[from] : undefined;
+    // Only a session in a project lends its place: a loose one may run in the "No folder" folder, a worktree or
+    // LARP's own state folder, which the folder lists leave out.
+    setPlace(
+      firstPlace(
+        [s && places.of.get(s.id) ? placeOfSession(s, places.of, places.groups) : null, lastPlace()],
+        places.projects,
+        places.missing,
+      ),
+    );
+  }, [places.checked, places.projects.map((p) => p.id).join()]);
+  const repo = place.dir ?? places.noFolder;
+  const typedKey = TICKET_KEY.test(text.trim().toUpperCase()) ? text.trim().toUpperCase() : "";
+  // A ticket key typed in: the project (and group) its ticket or its board works in, unless one was picked by hand.
+  useEffect(() => {
+    if (!typedKey || byHand) return;
+    let alive = true;
+    void window.board
+      .claudeDirs(boards.boardFor(typedKey)?.tracker.id ?? "", typedKey, null)
+      .then((d) => d.suggested, () => null)
+      .then((suggested) => {
+        const t = placeOfTicket(typedKey, { sessions: all, of: places.of, groups: places.groups, projects: places.projects, suggested });
+        const next = t && settle(t, places.projects, places.missing);
+        if (alive && next) setPlace(next);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [typedKey]);
   const addFiles = async (files: File[]): Promise<void> => {
     const plain = await pictures.add(files);
     if (plain.length)
@@ -1755,12 +1854,12 @@ function QuickStart({
     const key = TICKET_KEY.test(t.toUpperCase()) ? t.toUpperCase() : undefined;
     // With "No folder" a ticket goes to the folder it was last started in, if there is one.
     const suggested =
-      key && !dir
+      key && !place.dir
         ? await window.board
             .claudeDirs(boards.boardFor(key)?.tracker.id ?? "", key, null)
             .then((d) => d.suggested, () => null)
         : null;
-    const where = dir ?? suggested ?? null;
+    const where = place.dir ?? suggested ?? null;
     const first = firstPrompt(key ? `/ticket ${key}` : t, pictures.files);
     const s = await a.startIn(paneId, {
       dir: where ?? repo,
@@ -1773,6 +1872,10 @@ function QuickStart({
       worktree: !!key && !!where,
       title: key ? (a.ticketTitle(key) ?? undefined) : undefined,
     }, draft);
+    if (s) {
+      landIn(s, place);
+      rememberPlace(place);
+    }
     if (s && first.send) void sendWhenReady(s, first.send.text, first.send.images);
     setBusy(false);
   };
@@ -1840,51 +1943,16 @@ function QuickStart({
           />
           {/* Too narrow for the chips beside Start: Start moves under them, to the right. */}
           <div className="flex flex-wrap items-center gap-1.5 pt-1 pb-0.5">
-            <div className="flex min-w-0 flex-1 basis-[180px] flex-wrap gap-1">
-              <Hint
-                label={
-                  noFolder
-                    ? `Runs in ${home(noFolder.path)}`
-                    : "Runs in your projects folder"
-                }
-              >
-                <button
-                  data-no-folder
-                  onClick={() => setDir(null)}
-                  className={[
-                    "max-w-full truncate rounded-full border px-2 py-0.5 text-[11.5px] transition-colors",
-                    dir === null
-                      ? "border-brand/60 bg-brand-soft text-fg"
-                      : "border-line text-fg-3 hover:text-fg-2",
-                  ].join(" ")}
-                >
-                  No folder
-                </button>
-              </Hint>
-              {chips.map((r) => (
-                <Hint key={r} label={r} cut>
-                <button
-                  key={r}
-                  onClick={() => setDir(r)}
-                  className={[
-                    "max-w-full truncate rounded-full border px-2 py-0.5 text-[11.5px] transition-colors",
-                    r === dir
-                      ? "border-brand/60 bg-brand-soft text-fg"
-                      : "border-line text-fg-3 hover:text-fg-2",
-                  ].join(" ")}
-                >
-                  {base(r)}
-                </button>
-                </Hint>
-              ))}
-              <button
-                onClick={() =>
-                  void window.larp.pickDir().then((d) => d && setDir(d))
-                }
-                className="flex max-w-full min-w-0 items-center gap-1 rounded-full border border-dashed border-line px-2 py-0.5 text-[11.5px] text-fg-3 transition-colors hover:border-line-strong hover:text-fg-2"
-              >
-                <FolderOpen size={11} className="shrink-0" /> <span className="truncate">Choose folder …</span>
-              </button>
+            <div className="min-w-0 flex-1 basis-[180px]">
+              <PlaceChips
+                place={place}
+                pick={(p) => {
+                  setPlace(p);
+                  setByHand(true);
+                }}
+                data={places}
+                max={big ? 6 : 4}
+              />
             </div>
             <button
               onClick={() => void go()}

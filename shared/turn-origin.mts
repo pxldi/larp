@@ -50,3 +50,9 @@ export function turnOrigin(payload: string | null | undefined, stop?: string | n
     crons.some((c) => typeof c?.prompt === 'string' && (c.prompt.trim() === text || (SENTINEL.test(c.prompt.trim()) && LOOP_TEXT.test(text))))
   return { id, origin: scheduled ? 'event' : 'user' }
 }
+
+/** The prompt text of a UserPromptSubmit payload (raw JSON); null when it is not one. */
+export function promptText(payload: string | null | undefined): string | null {
+  const p = parse<Payload>(payload)
+  return p && typeof p.prompt === 'string' ? p.prompt : null
+}

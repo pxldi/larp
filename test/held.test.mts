@@ -10,7 +10,7 @@ import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { ringFor } from '../shared/held.mts'
-import { groupOf } from '../src/renderer/src/lib/session.ts'
+import { groupOf, labelOf } from '../src/renderer/src/lib/session.ts'
 import { transcriptPath } from '../daemon/transcript.mts'
 import { fakeCli } from './fake-cli.mts'
 import { rmTmp } from './rm-tmp.mts'
@@ -331,4 +331,92 @@ test('an agent from before a restart is no wait: it died with that process', asy
   transcript(s, call('toolu_new', 'Agent', { run_in_background: true }), launched('toolu_new', 'new1'), turnEnd(1))
   await until('the new agent counts', () => s.waitsOn?.agents === 1)
   assert.deepEqual(s.waitsOn, { helpers: 0, agents: 1 })
+})
+
+// ---- A helper that waits for the user ---------------------------------------------------------------------------
+
+test('a helper that needs the user keeps its lead held and named there; only the helper rings', async () => {
+  for (const how of ['prompt', 'gate'] as const) {
+    const { a, sent } = await daemon()
+    const lead = await a.start({ dir: repo })
+    const h = await a.start({ dir: repo, parent: lead.id, prompt: 'work' })
+    status(h.id, 'working')
+    status(lead.id, 'working')
+    await until('both at work', () => lead.status === 'working' && h.status === 'working')
+    const from = sent(lead.id).length
+    const fromH = sent(h.id).length
+    status(lead.id, 'waiting')
+    await until('held', () => groupOf(lead) === 'held')
+
+    // The helper stops on a prompt in its own pane, or at a gate. Its lead hears of it and tells the user.
+    if (how === 'prompt') status(h.id, 'attention')
+    else a.ask(h, 'May I push?', 'push')
+    await until(`${how}: helper needs me`, () => groupOf(h) === 'attention')
+    await until(`${how}: note typed into the lead`, () => typed(lead.id).includes(how === 'prompt' ? 'waits for the user' : 'May I push?'))
+    status(lead.id, 'working')
+    await until(`${how}: lead works on the note`, () => groupOf(lead) === 'working')
+    await sleep(200)
+    if (how === 'gate') assert.deepEqual(rings(sent(h.id).slice(fromH - 1)), [], 'gate: no ring while the lead may still open it')
+    status(lead.id, 'waiting')
+    await until(`${how}: lead done`, () => lead.status === 'waiting')
+    await sleep(300)
+    assert.equal(groupOf(lead), 'held', `${how}: the helper is where the user acts`)
+    assert.deepEqual(lead.waitsOn, { helpers: 1, agents: 0, needs: [h.key ?? h.name] })
+    assert.equal(labelOf(lead), `helper needs you: ${h.key ?? h.name}`)
+    assert.deepEqual(rings(sent(lead.id).slice(from - 1)), [], `${how}: no ring for the lead: ${sent(lead.id).slice(from - 1).map(groupOf).join(', ')}`)
+    assert.deepEqual(rings(sent(h.id).slice(fromH - 1)), ['attention'], `${how}: one "needs you" for the helper`)
+
+    // The user answers the helper; it works on, and the lead's wait names no one.
+    if (how === 'prompt') status(h.id, 'working')
+    else a.answer(h, 'go')
+    await until(`${how}: no one needs me`, () => groupOf(h) !== 'attention' && !lead.waitsOn?.needs)
+    assert.equal(groupOf(lead), 'held')
+  }
+})
+
+test('a lead whose own turn ends on a prompt needs the user, whatever its helper waits for', async () => {
+  const { a } = await daemon()
+  const lead = await a.start({ dir: repo })
+  const h = await a.start({ dir: repo, parent: lead.id, prompt: 'work' })
+  status(h.id, 'attention')
+  status(lead.id, 'waiting')
+  await until('held on the helper', () => lead.waitsOn?.needs?.length === 1)
+  status(lead.id, 'attention')
+  await until('the lead needs me too', () => groupOf(lead) === 'attention')
+  assert.equal(groupOf(h), 'attention')
+})
+
+test('a gate the lead opens in its turn rings nothing', async () => {
+  const { a, sent } = await daemon()
+  const lead = await a.start({ dir: repo })
+  const h = await a.start({ dir: repo, parent: lead.id, prompt: 'work' })
+  status(h.id, 'working')
+  status(lead.id, 'waiting')
+  await until('held', () => groupOf(lead) === 'held')
+  const fromH = sent(h.id).length
+  a.ask(h, 'May I push?', 'push')
+  await until('note typed into the lead', () => typed(lead.id).includes('May I push?'))
+  status(lead.id, 'working')
+  await until('lead works on the note', () => groupOf(lead) === 'working')
+  // A standing approval covers it: the lead answers the helper itself.
+  a.answer(h, 'The gate "push" is open for one run.')
+  status(lead.id, 'waiting')
+  await until('lead done', () => lead.status === 'waiting')
+  await sleep(300)
+  assert.deepEqual(rings(sent(h.id).slice(fromH - 1)), [])
+  assert.equal(h.asking?.leadDone ?? false, false)
+})
+
+test('a gate whose lead is stopped goes to the user at once', async () => {
+  const { a, sent } = await daemon()
+  const lead = await a.start({ dir: repo })
+  const h = await a.start({ dir: repo, parent: lead.id, prompt: 'work' })
+  status(h.id, 'working')
+  await until('helper at work', () => h.status === 'working')
+  a.kill(lead)
+  await until('lead stopped', () => !lead.running)
+  const fromH = sent(h.id).length
+  a.ask(h, 'May I push?', 'push')
+  await until('the go is mine', () => !!h.asking?.leadDone)
+  assert.deepEqual(rings(sent(h.id).slice(fromH - 1)), ['attention'])
 })

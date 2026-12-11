@@ -968,7 +968,8 @@ export class Manager {
 
   // ---- Costs: per project and day from the transcripts (an estimate at API prices)
 
-  async costs(days = 7): Promise<{ days: string[]; projects: ProjectCost[]; total: Record<string, Tally> }> {
+  /** `accounts`: the same spend per account id and day, for the `usage` tool. */
+  async costs(days = 7): Promise<{ days: string[]; projects: ProjectCost[]; total: Record<string, Tally>; accounts: Record<string, Record<string, Tally>> }> {
     const n = Math.max(1, Math.min(31, Math.round(days)))
     const now = this.now()
     const list = Array.from({ length: n }, (_, i) => dayOf(now - i * 86_400_000))
@@ -978,6 +979,7 @@ export class Manager {
     const member = membership(all, projects)
     const byProject = new Map<string | null, ProjectCost>()
     const total: Record<string, Tally> = {}
+    const accounts: Record<string, Record<string, Tally>> = {}
     for (const s of all) {
       if ((s.agent ?? 'claude') !== 'claude') continue
       const path = this.sessions.cli(s).transcriptPath(s)
@@ -992,10 +994,11 @@ export class Manager {
         if (!t) continue
         addTally((p.days[day] ??= zero()), t)
         addTally((total[day] ??= zero()), t)
+        if (s.account) addTally(((accounts[s.account] ??= {})[day] ??= zero()), t)
       }
     }
     const out = [...byProject.values()].filter((p) => Object.keys(p.days).length).sort((a, b) => (b.days[list[0]]?.usd ?? 0) - (a.days[list[0]]?.usd ?? 0))
-    return { days: list, projects: out, total }
+    return { days: list, projects: out, total, accounts }
   }
 
   /** Transcripts grew: check the budgets soon, at most every two minutes, and only when one is set. */

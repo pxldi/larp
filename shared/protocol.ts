@@ -23,6 +23,7 @@
 //                                         and the one with the most headroom on its plan limits)
 //        PUT    /usage                    {list: AccountUsage[]} -> {}   (the app's meters with forecasts, daemon/usage.mts)
 //        GET    /usage                    -> AccountUsage[]   (what the app sent last)
+//        GET    /usage/report?account=    -> {report, text}   (the `usage` MCP tool: names, limits, forecasts, best, spend today; shared/usage-report.mts)
 //        POST   /sessions/:id/send        {text} -> {}   (typed in and sent, as at the prompt)
 //        GET    /sessions/:id/voice       -> VoiceCheck   (whether the chat view shows the mic, and why it is off)
 //        POST   /sessions/:id/voice       {action: start|keep|stop|cancel} -> {text}   (dictation, see daemon/voice.mts)
@@ -168,6 +169,11 @@ export interface Session {
   project?: string | null
   /** A helper: when the last answer its lead got a note about was written (so a restart sends no note again). */
   reported?: string | null
+  /**
+   * A helper: the time of the report its lead has a note about that has not reached the lead yet (it waits for a
+   * dialog in the lead to close, or the lead did not take it). Cleared once the lead's prompt hook shows the note.
+   */
+  noteDue?: string | null
   /** The CLI it runs; missing on sessions from before agy (all Claude Code). */
   agent?: AgentKind
   /** The CLI's own conversation id when it picks it itself (agy, known after the first prompt); else `id` is it. */
@@ -187,7 +193,15 @@ export interface Session {
   /** A lead: .larp/gates.json of the repository it works in, as read when it started (or started its first helper). */
   repoRules?: RepoRules | null
   /** A helper's question to its lead (ask_lead), until it is answered. */
-  asking?: { id: string; question: string; gate: string | null; at: string; answer?: string | null } | null
+  asking?: {
+    id: string
+    question: string
+    gate: string | null
+    at: string
+    answer?: string | null
+    /** A gate's question only: the lead had it and ended its turn with the gate still shut, so the go is the user's. */
+    leadDone?: boolean
+  } | null
   /** How its CLI process last ended when it ended on its own (LARP did not stop it); cleared on the next start. */
   exit?: ExitInfo | null
   /** What it handed me (attach_result), oldest first. */
@@ -228,6 +242,8 @@ export interface AwayBrief {
 export interface WaitsOn {
   helpers: number
   agents: number
+  /** The names of the helpers among `helpers` that wait for the user in their own pane; missing when none does. */
+  needs?: string[]
 }
 
 /** A CLI process that ended on its own (see shared/exit.mts). */

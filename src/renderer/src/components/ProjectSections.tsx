@@ -54,8 +54,8 @@ type GroupView = { g: TopicGroup; count: number; done: number; urgent: Group | n
 export type SectionFns = {
   /** The row's SessionRow; `order` is its section's order, so only that section's rows render when it changes. */
   render: (r: Row, order: string) => ReactNode
-  /** The project's "+": the New session dialog with its first folder. */
-  newIn: (p: Project) => void
+  /** A project's or a group's "+": the New session dialog with that project (its main folder) and group. */
+  newIn: (pid: string, group?: string) => void
   editFolders: (p: Project) => void
 }
 
@@ -338,6 +338,15 @@ const GroupBlock = memo(
             {dot && <StatusIcon group={dot} size={10} />}
           </button>
         )}
+        {!renaming && (
+          <button
+            onClick={() => fns.newIn(pid, v.g.id)}
+            aria-label={`New session in ${v.g.name}`}
+            className="grid size-5 shrink-0 place-items-center rounded-md opacity-0 transition-[opacity,background-color,color] outline-none group-hover/gh:opacity-100 hover:bg-line-strong hover:text-fg-2 focus-visible:opacity-100"
+          >
+            <Plus size={12} />
+          </button>
+        )}
       </div>
     )
     // The grow-in wrapper sits inside the memo, so a section's render does not render every group's motion box.
@@ -350,6 +359,10 @@ const GroupBlock = memo(
               <Later
                 render={() => (
                   <>
+                    <ContextMenuItem onSelect={() => fns.newIn(pid, v.g.id)}>
+                      <Plus /> New session here
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
                     <ContextMenuItem onSelect={() => setTimeout(() => setRenaming(true), 0)}>
                       <Pencil /> Rename group
                     </ContextMenuItem>
@@ -436,7 +449,7 @@ function Header({
       )}
       {p && !renaming && (
         <button
-          onClick={() => fns.newIn(p)}
+          onClick={() => fns.newIn(p.id)}
           aria-label={`New session in ${p.name}`}
           className="grid size-5 shrink-0 place-items-center rounded-md opacity-0 transition-[opacity,background-color,color] outline-none group-hover/ph:opacity-100 hover:bg-line-strong hover:text-fg-2 focus-visible:opacity-100"
         >
@@ -457,7 +470,7 @@ function Header({
           <Later
             render={() => (
               <>
-                <ContextMenuItem onSelect={() => fns.newIn(p)}>
+                <ContextMenuItem onSelect={() => fns.newIn(p.id)}>
                   <Plus /> New session here
                 </ContextMenuItem>
                 {/* After the menu has closed, or it takes the input's focus with it. */}

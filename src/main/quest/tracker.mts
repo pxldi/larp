@@ -6,6 +6,7 @@ import type {
   Attachment,
   BoardData,
   Checklist,
+  ChecklistItemPatch,
   Comment,
   Issue,
   NewTicket,
@@ -26,7 +27,7 @@ import { needsLogin, OAuthError } from '../../../shared/quest-oauth.mts'
 import type * as S from './api.mts'
 import { PRIORITIES } from './api.mts'
 import { catchUp, EventLog, LiveFeed, type SocketLike } from './events.mts'
-import { byOthers, columnsOf, toActivity, toAttachment, toChecklists, toComment, toIssue, type MapContext } from './map.mts'
+import { byOthers, columnsOf, toActivity, toAttachment, toChecklist, toChecklists, toComment, toIssue, type MapContext } from './map.mts'
 
 export interface QuestOptions {
   id: string
@@ -57,6 +58,13 @@ const IMAGE = /^image\/(png|jpeg|gif|webp)$/
 const MAX_IMAGE = 400_000
 /** QUEST takes files up to 25 MB. */
 const MAX_FILE = 26_000_000
+
+/** A checklist or item id as QUEST's paths take it; anything else never reaches a URL. */
+const num = (id: string): number => {
+  const n = Number(id)
+  if (!Number.isInteger(n) || n <= 0) throw new Error(`No checklist id ${id}`)
+  return n
+}
 
 /** GET /projects with a token: who it is and every board it can see (the settings form uses this). */
 export async function probe(url: string, token: string | TokenProvider, f: typeof fetch = fetch): Promise<QuestProbe> {
@@ -402,6 +410,31 @@ export class QuestTracker implements Tracker {
     return this.checklists(key)
   }
 
+  async addChecklist(key: string, name: string): Promise<Checklist> {
+    return toChecklist(await this.#api.req<S.Checklist>('POST', `/cards/${key}/checklists`, { name } satisfies S.CreateChecklistRequest))
+  }
+
+  async renameChecklist(id: string, name: string): Promise<Checklist> {
+    return toChecklist(await this.#api.req<S.Checklist>('PATCH', `/checklists/${num(id)}`, { name } satisfies S.UpdateChecklistRequest))
+  }
+
+  async removeChecklist(id: string): Promise<void> {
+    await this.#api.req('DELETE', `/checklists/${num(id)}`)
+  }
+
+  async addItem(listId: string, text: string, position?: number): Promise<Checklist> {
+    const body: S.CreateChecklistItemRequest = { text, ...(position !== undefined ? { position } : {}) }
+    return toChecklist(await this.#api.req<S.Checklist>('POST', `/checklists/${num(listId)}/items`, body))
+  }
+
+  async editItem(itemId: string, p: ChecklistItemPatch): Promise<Checklist> {
+    return toChecklist(await this.#api.req<S.Checklist>('PATCH', `/checklist-items/${num(itemId)}`, p satisfies S.UpdateChecklistItemRequest))
+  }
+
+  async removeItem(itemId: string): Promise<Checklist> {
+    return toChecklist(await this.#api.req<S.Checklist>('DELETE', `/checklist-items/${num(itemId)}`))
+  }
+
   async archive(key: string): Promise<void> {
     await this.#api.req<S.CardDetail>('DELETE', `/cards/${key}`)
   }
@@ -429,7 +462,8 @@ export class QuestTracker implements Tracker {
       description: d.description,
       links: d.links.map((l) => ({ kind: l.kind, title: l.title ?? l.ref, url: l.url ?? (l.kind === 'url' ? l.ref : null) })),
       attachments: d.attachments.map((a) => ({ name: a.name, type: a.contentType, size: a.size, url: new URL(a.url, `${this.site}/`).href })),
-      subtasks: d.children.map((c) => ({ key: c.key, summary: c.title, status: status(c) }))
+      subtasks: d.children.map((c) => ({ key: c.key, summary: c.title, status: status(c) })),
+      checklists: toChecklists(d.checklists)
     }
   }
 

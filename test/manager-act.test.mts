@@ -214,14 +214,17 @@ test('nudgeStuck on: a quiet session gets one short message; Undo is not offered
   a.update(web, {})
 })
 
-test('say unlessAsking: nothing is typed while a prompt is up', async () => {
+test('say unlessAsking: nothing is typed while a prompt is up; it waits and goes in after it', async () => {
   web.ask = { title: 'Bash command', question: 'Do you want to proceed?', detail: null }
   a.say(web, 'held back', { unlessAsking: true })
-  await sleep(300)
+  assert.deepEqual(a.outboxOf(web.id), ['held back'])
   assert.ok(!typed(web.id).includes('held back'))
   web.ask = null
   a.say(web, 'goes in', { unlessAsking: true })
   await until('typed', () => typed(web.id).includes('goes in'))
+  assert.equal(typed(web.id).split('held back').length - 1, 1, 'the held one first, once')
+  assert.ok(typed(web.id).indexOf('held back') < typed(web.id).indexOf('goes in'))
+  assert.deepEqual(a.outboxOf(web.id), [])
 })
 
 test('ticketStart on: a move into the column starts one session for the ticket, logged; Undo stops and archives it', async () => {
@@ -303,6 +306,9 @@ test('costs: per project and day, each reply counted once, subagents included; a
   assert.equal(p.days[today].tokens, 200_000)
   // 200k output at $20 per million.
   assert.equal(Math.round(p.days[today].usd * 100), 400)
+  // The same spend under the session's account, for the usage tool.
+  assert.equal(api.account, 'only')
+  assert.equal(c.accounts.only[today].tokens, 200_000)
   // Read again: the same, from the file's end only.
   assert.equal((await m.costs(1)).projects.find((x) => x.id === 'p-api')!.days[today].tokens, 200_000)
   await mgrFree(mgr)

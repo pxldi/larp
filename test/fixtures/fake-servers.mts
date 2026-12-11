@@ -84,6 +84,47 @@ function newCard(projectKey: string, boardId: number, n: number, title: string, 
   }
 }
 
+type Item = { id: number; checklistId: number; text: string; done: boolean; position: number }
+type List = { id: number; cardKey: string; name: string; position: number; items: Item[] }
+
+/**
+ * Each server's own checklists, ids counted over the whole server as QUEST does: GARDEN-2 has "Steps" (list 1,
+ * items 101-105) and "Checks" (list 2, items 106-107), KITE-2 has "Steps" (list 3, items 108-109).
+ */
+function listStore(cards: Map<string, Card>) {
+  const lists = new Map<number, List>()
+  let nextList = 1
+  let nextItem = 101
+  const ofCard = (key: string) => [...lists.values()].filter((l) => l.cardKey === key).sort((a, b) => a.position - b.position)
+  /** The card's count over all its lists, as QUEST keeps it on the card. */
+  const count = (key: string) => {
+    const c = cards.get(key)
+    const items = ofCard(key).flatMap((l) => l.items)
+    if (c) c.checklist = { total: items.length, done: items.filter((i) => i.done).length }
+  }
+  const order = (l: List) => l.items.forEach((i, n) => (i.position = n))
+  const make = (key: string, name: string): List => {
+    const l = { id: nextList++, cardKey: key, name, position: ofCard(key).length, items: [] }
+    lists.set(l.id, l)
+    return l
+  }
+  const addItem = (l: List, text: string, done = false, at?: number): List => {
+    const i = { id: nextItem++, checklistId: l.id, text, done, position: 0 }
+    l.items.splice(at === undefined ? l.items.length : Math.max(0, Math.min(at, l.items.length)), 0, i)
+    order(l)
+    count(l.cardKey)
+    return l
+  }
+  const steps = make('GARDEN-2', 'Steps')
+  for (const [t, d] of [['Empty the tins', true], ['Wipe the shelf', true], ['Sort by sowing month', false], ['Write new labels', false], ['Put the tins back', false]] as const) addItem(steps, t, d)
+  const checks = make('GARDEN-2', 'Checks')
+  for (const t of ['No damp seeds', 'Lids shut']) addItem(checks, t)
+  const kite = make('KITE-2', 'Steps')
+  for (const t of ['Count the spools', 'Order new line']) addItem(kite, t)
+  const itemOf = (id: number) => [...lists.values()].flatMap((l) => l.items.map((i) => ({ l, i }))).find((x) => x.i.id === id)
+  return { lists, ofCard, count, order, make, addItem, itemOf }
+}
+
 function snapshot(boardId: number, cards: Map<string, Card>): unknown {
   const p = PROJECTS.find((x) => x.boards.some((b) => b.id === boardId)) ?? PROJECTS[0]
   const board = p.boards[0]
@@ -111,6 +152,7 @@ export async function fakeQuest(o: { accessSeconds?: number; port?: number } = {
   const replaced = new Set<string>()
   const stats = { refreshes: 0, reused: 0, registered: 0 }
   const cards = cardStore()
+  const lists = listStore(cards)
   const comments = new Map<string, Record<string, unknown>[]>()
   const writes: FakeQuest['writes'] = []
   let commentId = 1
@@ -119,7 +161,7 @@ export async function fakeQuest(o: { accessSeconds?: number; port?: number } = {
     parent: c.parentKey ? { key: c.parentKey, title: cards.get(c.parentKey)?.title ?? '', category: 'todo' } : null,
     children: [...cards.values()].filter((x) => x.parentKey === c.key),
     attachments: [],
-    checklists: [],
+    checklists: lists.ofCard(c.key),
     followers: [ME],
     following: true
   })
@@ -242,12 +284,57 @@ export async function fakeQuest(o: { accessSeconds?: number; port?: number } = {
           c.category = col.category
           return json(res, 200, detail(c))
         }
+        if (sub === '/checklists' && req.method === 'POST') {
+          if (typeof b.name !== 'string' || !b.name.trim()) return json(res, 400, { error: { code: 'bad_request', message: 'name' } })
+          return json(res, 201, lists.make(c.key, b.name.trim()))
+        }
         if (sub === '/comments' && req.method === 'GET') return json(res, 200, comments.get(c.key) ?? [])
         if (sub === '/comments' && req.method === 'POST') {
           const now = new Date().toISOString()
           const x = { id: commentId++, cardKey: c.key, body: String(b.body ?? ''), author: ME, via: 'larp', createdAt: now, updatedAt: now }
           comments.set(c.key, [...(comments.get(c.key) ?? []), x])
           return json(res, 201, x)
+        }
+      }
+      const lm = p.match(/^\/api\/v1\/checklists\/(\d+)(\/items)?$/)
+      if (lm) {
+        const l = lists.lists.get(Number(lm[1]))
+        if (!l) return json(res, 404, { error: { code: 'not_found', message: `No checklist ${lm[1]}` } })
+        if (lm[2] && req.method === 'POST') {
+          if (typeof b.text !== 'string' || !b.text.trim()) return json(res, 400, { error: { code: 'bad_request', message: 'text' } })
+          return json(res, 201, lists.addItem(l, b.text.trim(), b.done === true, typeof b.position === 'number' ? b.position : undefined))
+        }
+        if (!lm[2] && req.method === 'PATCH') {
+          if (typeof b.name === 'string') l.name = b.name
+          return json(res, 200, l)
+        }
+        if (!lm[2] && req.method === 'DELETE') {
+          lists.lists.delete(l.id)
+          lists.count(l.cardKey)
+          return void res.writeHead(204).end()
+        }
+      }
+      const im = p.match(/^\/api\/v1\/checklist-items\/(\d+)$/)
+      if (im) {
+        const hit = lists.itemOf(Number(im[1]))
+        if (!hit) return json(res, 404, { error: { code: 'not_found', message: `No checklist item ${im[1]}` } })
+        const { l, i } = hit
+        if (req.method === 'PATCH') {
+          if (typeof b.text === 'string') i.text = b.text
+          if (typeof b.done === 'boolean') i.done = b.done
+          if (typeof b.position === 'number') {
+            l.items.splice(l.items.indexOf(i), 1)
+            l.items.splice(Math.max(0, Math.min(b.position, l.items.length)), 0, i)
+            lists.order(l)
+          }
+          lists.count(l.cardKey)
+          return json(res, 200, l)
+        }
+        if (req.method === 'DELETE') {
+          l.items.splice(l.items.indexOf(i), 1)
+          lists.order(l)
+          lists.count(l.cardKey)
+          return json(res, 200, l)
         }
       }
       if (p.startsWith('/api/v1/events')) return json(res, 200, { events: [], next: null })
