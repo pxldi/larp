@@ -52,7 +52,7 @@ after(async () => {
   for (const w of sockets) w.close()
   registry.stop()
   await quest.close()
-  rmTmp(tmp)
+  return rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

@@ -115,7 +115,7 @@ const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of running) s.stopAll()
-  rmTmp(tmp)
+  return rmTmp(tmp)
 })
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))

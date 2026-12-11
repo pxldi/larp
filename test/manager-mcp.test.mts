@@ -26,7 +26,7 @@ const { runDaemon } = await import('../daemon/daemon.mts')
 const children: ReturnType<typeof spawn>[] = []
 after(() => {
   for (const c of children) c.kill()
-  rmTmp(tmp)
+  return rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 function api<T>(method: string, path: string, body?: unknown, caller?: string): Promise<{ code: number; data: T }> {

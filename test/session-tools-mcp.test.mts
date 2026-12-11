@@ -30,7 +30,7 @@ const sockets: WebSocket[] = []
 after(() => {
   for (const c of children) c.kill()
   for (const w of sockets) w.close()
-  rmTmp(tmp)
+  return rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

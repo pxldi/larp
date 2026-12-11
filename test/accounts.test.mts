@@ -247,7 +247,7 @@ const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
 const started: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of started) s.stopAll()
-  rmTmp(tmp)
+  return rmTmp(tmp)
 })
 
 async function lines(n: number): Promise<string[]> {

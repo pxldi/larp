@@ -40,7 +40,7 @@ const store = new ReviewStore(join(STATE, 'reviews'))
 const children: ReturnType<typeof spawn>[] = []
 after(() => {
   for (const c of children) c.kill()
-  rmTmp(tmp)
+  return rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

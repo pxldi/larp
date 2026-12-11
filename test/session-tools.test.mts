@@ -21,7 +21,7 @@ const account: Account = { id: 'only', name: 'Only', provider: 'claude', configD
 const stops: (() => void)[] = []
 after(() => {
   for (const f of stops) f()
-  rmTmp(tmp)
+  return rmTmp(tmp)
 })
 /** A daemon's sessions with the session tools on top, as runDaemon wires them, with a short notify limit. */
 async function daemon(file = join(tmp, 'wakes.json')) {

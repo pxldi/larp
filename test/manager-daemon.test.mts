@@ -59,7 +59,7 @@ const m = new Manager(a, { config: async () => cfg, save: async (patch) => void 
 after(() => {
   m.stop()
   a.stopAll()
-  rmTmp(tmp)
+  return rmTmp(tmp)
 })
 await a.load()
 await m.load()

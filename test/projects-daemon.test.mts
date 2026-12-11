@@ -18,7 +18,7 @@ const account: Account = { id: 'only', name: 'Only', provider: 'claude', configD
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of running) s.stopAll()
-  rmTmp(tmp)
+  return rmTmp(tmp)
 })
 
 const git = (cwd: string, ...args: string[]): string =>

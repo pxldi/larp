@@ -38,7 +38,7 @@ const daemon = new Sessions(
 await daemon.load()
 after(() => {
   daemon.stopAll()
-  rmTmp(tmp)
+  return rmTmp(tmp)
 })
 
 const root = realpathSync(tmp)

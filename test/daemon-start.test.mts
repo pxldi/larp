@@ -11,7 +11,7 @@ import { rmTmp } from './rm-tmp.mts'
 let pid: number | null = null
 after(() => {
   if (pid) process.kill(pid)
-  rmTmp(tmp)
+  return rmTmp(tmp)
 })
 
 test('Windows: the app starts a detached daemon on the named pipe', { skip: process.platform !== 'win32' && 'Linux starts the daemon through systemd' }, async () => {
