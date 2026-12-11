@@ -1,4 +1,4 @@
-// Reviews: the message "Send review" puts in the composer, R numbers in the chat, viewed ticks, the store.
+// Reviews: the message "Send review" types into the session, R numbers in the chat, viewed ticks, the store.
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

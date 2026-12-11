@@ -494,6 +494,9 @@ export async function runDaemon(): Promise<void> {
       if (parts[2] === 'send' && req.method === 'POST') {
         const b = await body(req)
         if (typeof b.text !== 'string' || !b.text.trim()) return send(res, 400, { error: 'text missing' })
+        // A caller that holds its text for later (Send review) asks to be refused while a prompt waits: the
+        // text would land in the prompt and its Enter would pick an answer.
+        if (b.unlessAsking === true && s.ask) return send(res, 409, { error: 'waits at a prompt' })
         sessions.cancelSelfArchive(s)
         sessions.say(s, b.text)
         return send(res, 200, {})

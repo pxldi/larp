@@ -49,7 +49,8 @@ import { ReviewStore } from '../../shared/review-store.mts'
 import { SessionMirror, unknownSession } from '../../shared/session-mirror.mts'
 import { checkRoot, repoChoices } from './repo-choices.mts'
 import { setupForge } from './forge'
-import type { RangePick, Review } from '../../shared/review.mts'
+import type { HeldReview, RangePick, Review } from '../../shared/review.mts'
+import { ReviewOutbox } from '../../shared/review-outbox.mts'
 
 const DATA = stateDir()
 const STATE = join(DATA, 'app.json')
@@ -518,6 +519,31 @@ ipcMain.handle('reviews:remove', async (_e, session: string, id: string) => {
   await reviews.remove(String(session), String(id))
   send('reviews', String(session))
 })
+// Send review: typed into the session at once, or held until no prompt waits there (shared/review-outbox.mts).
+const outbox = new ReviewOutbox(join(DATA, 'review-outbox.json'), {
+  session: (id) => known.get(id),
+  review: async (session, id) => (await reviews.list(session)).find((r) => r.id === id),
+  say: (id, text) => api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text, unlessAsking: true }).then(() => {}),
+  sent: async (session, id, ns, at) => {
+    await reviews.update(session, id, (r) =>
+      r ? { ...r, updated: at, comments: r.comments.map((c) => (ns.includes(c.n) ? { ...c, sent: at, status: 'open' as const, updated: at } : c)) } : undefined
+    )
+  },
+  changed: (session) => send('reviews', session)
+})
+ipcMain.handle('reviews:send', (_e, h: Omit<HeldReview, 'at'>) => {
+  if (!known.has(h?.session) || typeof h.review !== 'string' || !Array.isArray(h.ns)) throw new Error('Unknown session')
+  return outbox.send({
+    session: h.session,
+    review: h.review,
+    ns: h.ns.filter((n) => Number.isInteger(n)),
+    followUp: h.followUp === true,
+    ...(h.now && typeof h.now === 'object' ? { now: h.now } : {}),
+    ...(typeof h.note === 'string' && h.note.trim() ? { note: h.note } : {})
+  })
+})
+ipcMain.handle('reviews:held', (_e, session: string) => outbox.held(String(session)))
+ipcMain.handle('reviews:cancel', (_e, session: string, id: string) => outbox.cancel(String(session), String(id)))
 // The explorer lists the same folder Changes diffs; main keeps the file list, the renderer asks for folders.
 const trees = new Trees()
 function treeRoot(id: string): string {
@@ -762,13 +788,16 @@ app.whenReady().then(async () => {
         if (!mirror.apply(e)) return
         notify(was, e.session)
         send('session', e.session)
+        // A Send review held for this session goes out once its prompt is answered or it runs again.
+        if (!e.session.ask && e.session.running) void outbox.deliver(e.session.id)
       } else drop(e.id)
     },
     (up) => {
       send('daemon', up)
       // Back in touch: what the daemon removed meanwhile goes now, and the projects come (again).
       if (up) {
-        void resync().catch(() => {})
+        // Reviews held from before (an app restart) go once the sessions are known again.
+        void resync().then(() => outbox.ready()).then(() => outbox.sessions().forEach((id) => void outbox.deliver(id)), () => {})
         void api<Project[]>('GET', '/projects').then((l) => send('projects', l), () => {})
       }
     }
