@@ -19,7 +19,7 @@ import { notesLine } from '../shared/clarify.mts'
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
 import { mayTitle, type NameFrom, nameFrom, wantsTitle } from '../shared/auto-title.mts'
 import { Background } from '../shared/background.mts'
-import { agentsIn, helpersOwed } from '../shared/held.mts'
+import { agentsIn, helpersNeedingYou, helpersOwed } from '../shared/held.mts'
 import { turnOrigin } from '../shared/turn-origin.mts'
 import { NO_RECENT, PERMISSION_TABS, RECENT_TAB, TurnBlocks } from '../shared/blocked.mts'
 import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
@@ -757,7 +757,8 @@ export class Sessions {
     for (const id of this.owing) if (this.find(id)?.parent === s.id) owed.add(id)
     const helpers = helpersOwed(s.id, this.all, owed)
     const agents = this.live.get(s.id)?.agents() ?? 0
-    return helpers || agents ? { helpers, agents } : null
+    const needs = helpersNeedingYou(s.id, this.all).map((c) => c.key ?? c.name)
+    return helpers || agents ? { helpers, agents, ...(needs.length ? { needs } : {}) } : null
   }
 
   /** Send the session again when what it waits for changed. */

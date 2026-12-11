@@ -228,6 +228,8 @@ export interface AwayBrief {
 export interface WaitsOn {
   helpers: number
   agents: number
+  /** The names of the helpers among `helpers` that wait for the user in their own pane; missing when none does. */
+  needs?: string[]
 }
 
 /** A CLI process that ended on its own (see shared/exit.mts). */

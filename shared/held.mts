@@ -20,8 +20,12 @@ export function waitsOn(s: Held): WaitsOn | null {
   return w.helpers + w.agents > 0 ? w : null
 }
 
-/** "waiting on 2 helpers", "waiting on 1 agent", "waiting on 1 helper and 2 agents". */
+/**
+ * "waiting on 2 helpers", "waiting on 1 agent", "waiting on 1 helper and 2 agents". A helper that waits for the user
+ * names itself instead ("helper needs you: API"): that is where the user has to act, not in the lead.
+ */
 export function waitsOnText(w: WaitsOn): string {
+  if (w.needs?.length) return `${w.needs.length === 1 ? 'helper needs' : 'helpers need'} you: ${w.needs.join(', ')}`
   const n = (k: number, one: string): string => `${k} ${one}${k === 1 ? '' : 's'}`
   const parts = [w.helpers ? n(w.helpers, 'helper') : '', w.agents ? n(w.agents, 'agent') : ''].filter(Boolean)
   return `waiting on ${parts.join(' and ')}`
@@ -61,8 +65,14 @@ function blockedThisTurn(prev: Held | undefined, s: Held): boolean {
   return Number.isNaN(from) || Date.parse(b.at) >= from - 2000
 }
 
+/** A helper stopped at a gate whose go is still to come. */
+const atGate = (s: Held | undefined): boolean => !!s?.asking?.gate && s.asking.answer == null
+
 function ring(prev: Held | undefined, s: Held): 'attention' | 'waiting' | null {
   if (!s.running) return null
+  // A gate needs the user's go while the helper's status stays "working" (its ask_lead call polls), and its lead
+  // no longer rings "your turn" for it (helpersOwed): the helper rings once per question.
+  if (atGate(s) && !(atGate(prev) && prev!.asking!.id === s.asking!.id)) return 'attention'
   if (prev?.status === s.status) return s.status === 'waiting' && prev.running && turnOf(prev) === 'held' && turnOf(s) === 'waiting' ? 'waiting' : null
   if (s.status === 'attention') return 'attention'
   return s.status === 'waiting' && turnOf(s) !== 'held' ? 'waiting' : null
@@ -92,20 +102,30 @@ export class RingGap {
   }
 }
 
-type Helper = Pick<Session, 'id' | 'parent' | 'archived' | 'running' | 'status' | 'ask' | 'asking' | 'waitsOn'>
+type Helper = Pick<Session, 'id' | 'key' | 'name' | 'parent' | 'archived' | 'running' | 'status' | 'ask' | 'asking' | 'waitsOn'>
+
+/**
+ * A lead's helpers that wait for the user in their own pane: a permission, a question, a gate. The helper's dot
+ * says so; its lead stays held (helpersOwed), so one thing that needs the user is not shown as two.
+ */
+export const helpersNeedingYou = <T extends Helper>(leadId: string, all: T[]): T[] =>
+  all.filter((c) => c.parent === leadId && !c.archived && turnOf(c) === 'attention')
 
 /**
  * How many of a lead's helpers will come back to it on their own. One at work or waiting for the user does, and
  * so does one whose report is on its way (`owed`: the daemon has it queued, is reading it or typed it in and the
  * lead has not started on it yet), or one that itself waits for its agents. One that asked the lead waits for the
- * lead.
+ * lead, unless the user has to act first (a gate, or a prompt on its screen while the question is open).
  */
 export function helpersOwed(leadId: string, all: Helper[], owed: ReadonlySet<string> = new Set()): number {
+  const needs = new Set(helpersNeedingYou(leadId, all).map((c) => c.id))
   return all.filter(
     (c) =>
       c.parent === leadId &&
       !c.archived &&
-      (owed.has(c.id) || (c.running && (c.status !== 'waiting' || !!c.ask || !!waitsOn(c)) && !(c.asking && c.asking.answer == null)))
+      (owed.has(c.id) ||
+        needs.has(c.id) ||
+        (c.running && (c.status !== 'waiting' || !!waitsOn(c)) && !(c.asking && c.asking.answer == null)))
   ).length
 }
 

@@ -143,7 +143,9 @@ function notify(prev: Session | undefined, s: Session): void {
     `${s.key ?? s.name} · ${kind === 'attention' ? 'needs you' : 'your turn'}`,
     (kind === 'attention' && s.ask
       ? [s.ask.title, s.ask.question, s.ask.detail].filter(Boolean).join('\n')
-      : blocked
+      : kind === 'attention' && s.asking?.gate
+        ? `Gate "${s.asking.gate}": ${s.asking.question}`
+        : blocked
         ? blockedBody(blocked)
         : s.last?.text) || s.dir.replace(homedir(), '~')
   )
