@@ -27,7 +27,11 @@ function useMotionFor(): { still: boolean; reduced: boolean } {
 }
 
 /** The state as a mark: the working dots while it runs, then a tick, a stop or a cross. The marks cross-fade. */
-/** `small` draws the working dots on a 3×3 grid: rows under a card stay light to draw. */
+/**
+ * `small`, for the rows under a card, breathes one dot while it runs: a CSS animation of opacity and scale that the
+ * compositor runs, where the dot grid writes 25 styles a frame. Four agents at work cost ~7 points of renderer CPU
+ * with grids in the rows.
+ */
 export function AgentMark({ status, quiet = false, size = 14, small = false }: { status: AgentStatus; quiet?: boolean; size?: number; small?: boolean }) {
   const { still, reduced } = useMotionFor()
   const label = status === 'running' ? 'Running' : status === 'done' ? 'Done' : status === 'stopped' ? 'Stopped' : 'Failed'
@@ -45,7 +49,11 @@ export function AgentMark({ status, quiet = false, size = 14, small = false }: {
           transition={{ duration: 0.22, ease: EASE }}
         >
           {status === 'running' ? (
-            <ActivityLoader kind="agent" size={size} quiet={quiet} grid={small ? 3 : undefined} />
+            small ? (
+              <span className="status-breathe rounded-full" style={{ width: 6, height: 6, background: 'var(--amber)', opacity: quiet ? 0.75 : 1 }} />
+            ) : (
+              <ActivityLoader kind="agent" size={size} quiet={quiet} />
+            )
           ) : status === 'done' ? (
             <Check size={size - 1} className="text-fg-3" strokeWidth={2.2} />
           ) : status === 'stopped' ? (
