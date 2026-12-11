@@ -260,7 +260,7 @@ export function Explorer({ s, current }: { s: Session; current: string | null })
           </ReaderButton>
         )}
         <ReaderButton label="Refresh" onClick={again}>
-          <RotateCw size={12} className={busy ? 'animate-spin' : ''} />
+          <RotateCw size={12} className={busy ? 'motion-app motion-safe:animate-spin' : ''} />
         </ReaderButton>
       </div>
       <div
