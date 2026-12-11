@@ -20,7 +20,7 @@ export type CallData = {
   summary: string
   args: Record<string, unknown>
   /** `at`: when it came; `stopped`: the notification of a background agent says it was stopped. */
-  result?: { ok: boolean; text: string; images?: string[]; at?: string; stopped?: boolean }
+  result?: { ok: boolean; text: string; images?: string[]; at?: string; stopped?: boolean; blocked?: string }
   /** A background agent's launch receipt came back: it runs until it reports back. */
   launched?: boolean
 }
@@ -47,6 +47,13 @@ export type Row =
   /** Helpers started next to each other (start_helper): cards, side by side, like subagents. */
   | { k: 'helpers'; id: string; calls: CallData[] }
   | { k: 'turn'; id: string; at: string; ms: number }
+  /** A call auto mode blocked: a line of its own, never folded into a run of calls. */
+  | { k: 'blocked'; id: string; call: CallData }
+  /**
+   * The end of a turn in which auto mode blocked calls, as Claude Code's own line after the turn. `ended`: the
+   * transcript has the turn's end; without it the turn may still be under way.
+   */
+  | { k: 'blocks'; id: string; calls: CallData[]; ended: boolean }
   | { k: 'note'; id: string; text: string }
   | { k: 'recap'; id: string; at: string; text: string }
   /** Claude Code compacted the conversation here; `text` is its summary. */
@@ -80,6 +87,8 @@ export function chatRows(
   // A compaction since the last prompt: the /compact command Claude Code writes after its summary is that same event.
   let compacted = false
   let note: LarpNote | null = null
+  // Calls auto mode blocked since the turn began, for the notice at its end.
+  let blocked: CallData[] = []
 
   const lastText = (): number => {
     for (let i = out.length - 1; i > start; i--) if (out[i].k === 'assistant') return i
@@ -123,7 +132,10 @@ export function chatRows(
       const c = calls.get(it.id)
       // A background agent's launch receipt is not its result; that comes later as a notification.
       if (c && isAgent(c.tool) && backgroundId(it, c.tool)) c.launched = true
-      else if (c) c.result = { ok: it.ok, text: it.text, images: it.images, at: it.at }
+      else if (c) {
+        c.result = { ok: it.ok, text: it.text, images: it.images, at: it.at, ...(it.blocked ? { blocked: it.blocked } : {}) }
+        if (it.blocked) blocked.push(c)
+      }
       if (it.images) images.push(...it.images)
     } else if (it.k === 'user' && it.text.trimStart().startsWith('<task-notification>')) {
       // A background agent reporting back: a quiet line, its result belongs to its card.
@@ -154,6 +166,7 @@ export function chatRows(
         flush(false)
         touched = false
         compacted = false
+        blocked = []
         start = out.length
         startId = it.id
       }
@@ -164,6 +177,7 @@ export function chatRows(
         flush(false)
         touched = false
         compacted = false
+        blocked = []
         start = out.length
         startId = it.id
       }
@@ -176,15 +190,23 @@ export function chatRows(
       flush(false)
       touched = false
       compacted = false
+      blocked = []
       start = out.length
       startId = it.id
       out.push({ k: 'user', id: it.id, text: it.text, images: it.images, ...(it.from === 'lead' ? { lead: true as const } : {}) })
       if (it.images) images.push(...it.images)
     } else if (it.k === 'assistant') out.push({ k: 'assistant', id: it.id, text: it.text })
-    else if (it.k === 'turn' || it.k === 'recap') out.push(it)
+    else if (it.k === 'turn') {
+      if (blocked.length) out.push({ k: 'blocks', id: `blocks-${blocked[0].id}`, calls: blocked, ended: true })
+      blocked = []
+      out.push(it)
+    } else if (it.k === 'recap') out.push(it)
     else if (it.k === 'agent') agents.set(it.toolUseId, it)
   }
+  // Blocks in a turn with no end in the transcript yet: the view shows the notice once Claude stopped working.
+  if (blocked.length) out.push({ k: 'blocks', id: `blocks-${blocked[0].id}`, calls: blocked, ended: false })
   flush(true)
+  splitBlocked(out)
   // The row of the turn Claude is in: its prompt, or the notification that woke it. After a finished turn none is.
   const turn = currentTurn(items)
   const first = items[turn.start]
@@ -198,6 +220,31 @@ export function chatRows(
       }
   }
   return { rows: out, images, agents, turnStart }
+}
+
+/**
+ * Blocked calls out of their runs, each on a line of its own, in place: a run [a, b, c] with b blocked becomes [a],
+ * b, [c]. Done at the end, since a call joins its run before its result says it was blocked.
+ */
+function splitBlocked(rows: Row[]): void {
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]
+    if (r.k !== 'tools' || !r.calls.some((c) => c.result?.blocked)) continue
+    const parts: Row[] = []
+    let run: CallData[] = []
+    const close = (): void => {
+      if (run.length) parts.push({ k: 'tools', id: parts.length ? `g-${run[0].id}` : r.id, calls: run })
+      run = []
+    }
+    for (const c of r.calls)
+      if (c.result?.blocked) {
+        close()
+        parts.push({ k: 'blocked', id: `b-${c.id}`, call: c })
+      } else run.push(c)
+    close()
+    rows.splice(i, 1, ...parts)
+    i += parts.length - 1
+  }
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
@@ -242,7 +289,8 @@ export function statsText(s: LineStats): string {
 /** One phrase of a run's summary; `stats` for edits, shown coloured. */
 export type Phrase = { text: string; stats?: LineStats; calls: number }
 
-export type RunSummary = { phrases: Phrase[]; more: number; failed: number; images: string[] }
+/** `blocked`: calls auto mode blocked, apart from the ones that failed. */
+export type RunSummary = { phrases: Phrase[]; more: number; failed: number; blocked: number; images: string[] }
 
 type Kind = 'command' | 'read' | 'search' | 'edit' | 'websearch' | 'fetch' | 'tools' | `skill:${string}` | `other:${string}`
 
@@ -305,7 +353,8 @@ export function summarize(calls: CallData[]): RunSummary {
   return {
     phrases: shown,
     more,
-    failed: calls.filter((c) => c.result && !c.result.ok).length,
+    failed: calls.filter((c) => c.result && !c.result.ok && !c.result.blocked).length,
+    blocked: calls.filter((c) => c.result?.blocked).length,
     images: calls.flatMap((c) => c.result?.images ?? [])
   }
 }
@@ -315,6 +364,7 @@ export function summaryText(s: RunSummary): string {
   const parts = s.phrases.map((p) => (p.stats ? `${p.text} ${statsText(p.stats)}` : p.text))
   if (s.more) parts.push(`and ${plural(s.more, 'more action')}`)
   if (s.failed) parts.push(`${s.failed} failed`)
+  if (s.blocked) parts.push(`${s.blocked} blocked`)
   return parts.join(', ')
 }
 
