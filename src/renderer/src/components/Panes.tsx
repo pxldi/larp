@@ -39,10 +39,11 @@ import { ChatView } from "./ChatView";
 import { SessionBar } from "./SessionTools";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
 import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
-import { Armchair, Sunrise, Workflow } from "lucide-react";
+import { Armchair, Moon, Sunrise, Workflow } from "lucide-react";
 import { Office } from "../office/Office";
 import { ForgePage } from "./ForgePage";
 import { DailyPane } from "./DailyPane";
+import { EveningPane } from "./ReviewEvening";
 import { VoiceButton } from "./VoiceButton";
 import { ForgeDot } from "./ForgeDot";
 import { ManagerGlyph } from './ManagerIcon';
@@ -93,6 +94,7 @@ import {
   OFFICE,
   FORGE,
   DAILY,
+  EVENING,
   type View,
   TICKET_TAB,
 } from "@/lib/layout";
@@ -110,6 +112,7 @@ import { fits } from "../../../../shared/pending.mts";
 import { agyKeysFor, readAgyScreen } from "../../../../shared/agy-screen.mts";
 import { agentOf, AGENT_SHORT, FEATURES } from "../../../../shared/agent-kind.mts";
 import { failedExit } from "../../../../shared/exit.mts";
+import { CONTINUE_TEXT } from "../../../../shared/blocked.mts";
 import { SELF_ARCHIVED_LINE } from "../../../../shared/self-archive.mts";
 import { AgentTag, AgyModelSwitch, useAgents } from "./AgentBits";
 import { AgentView } from "./AgentView";
@@ -336,6 +339,7 @@ const TOOL: Record<string, { label: string; icon: React.ReactNode }> = {
   [OFFICE]: { label: "Office", icon: <Armchair size={12} /> },
   [FORGE]: { label: "Forge", icon: <Workflow size={12} /> },
   [DAILY]: { label: "Daily", icon: <Sunrise size={12} /> },
+  [EVENING]: { label: "End of day", icon: <Moon size={12} /> },
 };
 
 /** Tabs slide when one is moved, inserted or closed. */
@@ -731,7 +735,7 @@ const SessionBody = memo(
           {/* Its own container, so the chat's container queries measure the chat, not chat plus panel. */}
           <div className="@container/pane relative min-h-0 min-w-0 flex-1">
           {view === "chat" ? (
-            <ChatPane s={s} running={running} focused={focused} active={active} host={host} a={a} />
+            <ChatPane s={s} running={running} focused={focused} active={active} host={host} a={a} paneId={paneId} />
           ) : running ? (
             <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={active ? undefined : PARKED} />
           ) : (
@@ -810,7 +814,9 @@ const ToolBody = memo(
           ) : tool === FORGE ? (
             <ForgePage sessions={a.sessions} onOpen={a.show} />
           ) : tool === DAILY ? (
-            <DailyPane onOpen={a.show} />
+            <DailyPane onOpen={a.show} sessions={a.sessions} />
+          ) : tool === EVENING ? (
+            <EveningPane onOpen={a.show} />
           ) : ext ? (
             <ExtensionPane ext={ext} />
           ) : isTicketTab(tool) ? (
@@ -901,10 +907,13 @@ function ChatPane({
   active,
   host,
   a,
+  paneId,
 }: {
   s: Session;
   running: boolean;
   focused: boolean;
+  /** The pane it shows in: "Review in terminal" switches it to the Terminal view. */
+  paneId: string;
   /** The tab its pane shows; a hidden one does not read the terminal or take focus. */
   active: boolean;
   host: React.RefObject<HTMLDivElement | null>;
@@ -1290,6 +1299,25 @@ function ChatPane({
           endNote={s.archived && s.archivedBySelf ? SELF_ARCHIVED_LINE : null}
           foldLastTurn={running && !card}
           background={running && !card && can.runInBackground ? s.id : null}
+          blockActions={
+            running && !busy && !ask && s.status === "waiting" && agent === "claude"
+              ? {
+                  review: async () => {
+                    const r = await window.larp.reviewBlocks(s.id);
+                    if (r.open) a.setView(paneId, "terminal");
+                    return r.open ? "open" : r.empty ? "empty" : "busy";
+                  },
+                  carryOn: () => {
+                    void submit(s.id, CONTINUE_TEXT, []);
+                    const at = Date.now();
+                    setSent((l) => [
+                      ...l,
+                      { id: `sent-${at}-${l.length}`, text: CONTINUE_TEXT, shown: CONTINUE_TEXT, images: [], from: items.length, queued: false, at },
+                    ]);
+                  },
+                }
+              : null
+          }
           tail={
             running &&
             !card && (

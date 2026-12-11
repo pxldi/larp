@@ -2,6 +2,7 @@ import { branchName } from '../../../../shared/branch.mts'
 import type { Session } from '../../../../shared/protocol'
 import { stepOf as taskStep } from '../../../../shared/tasks.mts'
 import { turnOf, waitsOn, waitsOnText } from '../../../../shared/held.mts'
+import { blockedLabel, endedBlocked } from '../../../../shared/blocked.mts'
 
 import type { Group } from './status.mts'
 
@@ -11,10 +12,14 @@ export const branchFor = (key: string, title: string | null): string => branchNa
 
 export const groupOf = (s: Session): Group => turnOf(s)
 
-/** The state in words, with what a held session waits on ("waiting on 2 helpers"). */
+/**
+ * The state in words, with what a held session waits on ("waiting on 2 helpers") and what auto mode blocked in the
+ * turn that just ended ("blocked: Destructive or Unwanted Actions").
+ */
 export function labelOf(s: Session): string {
   const w = groupOf(s) === 'held' ? waitsOn(s) : null
-  return w ? waitsOnText(w) : LABEL[groupOf(s)]
+  const b = groupOf(s) === 'waiting' ? endedBlocked(s) : null
+  return w ? waitsOnText(w) : b ? blockedLabel(b) : LABEL[groupOf(s)]
 }
 
 /** The step Claude works on right now, from its task list ("2/5 · Running the tests"). */

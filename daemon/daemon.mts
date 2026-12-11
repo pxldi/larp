@@ -4,7 +4,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { WebSocketServer, type WebSocket } from 'ws'
-import type { ClientFrame, DaemonConfig, DaemonEvent, Session, StartRequest, UndoStep } from '../shared/protocol.ts'
+import type { ClientFrame, DaemonConfig, DaemonEvent, HeldStart, Session, StartRequest, UndoStep } from '../shared/protocol.ts'
+import { isHeld } from '../shared/clarify.mts'
 import { Sessions, STATE } from './sessions.mts'
 import { SOCKET } from './state.mts'
 import { HELPER_MODES, isApproval, isHelperMode, isSharedGates, parseApprovals, parseHelperConfig, SHARED_GATES } from '../shared/helpers.mts'
@@ -23,9 +24,12 @@ import { groupHooks, Projects } from './projects.mts'
 import { Manager } from './manager.mts'
 import { UsageBoard } from './usage.mts'
 import { parseManagerConfig, patchManagerConfig } from '../shared/manager.mts'
+import { checkFiles, TicketRelay } from './tickets.mts'
+import { isTicketTool, isTicketWrite } from '../shared/tickets.mts'
+import { ReviewQueue, reviewSettingsOf } from './review-queue.mts'
 import { type Available, parseModelChoice, patchModelChoice } from '../shared/model-choice.mts'
 import { ModelChoice } from './model-choice.mts'
-import { sessionConfigDir } from './sessions.mts'
+import { sessionConfigDir, startDir } from './sessions.mts'
 import { signedInDir } from './auto-title.mts'
 import { existsSync } from 'node:fs'
 import { agyPath } from './agy-cli.mts'
@@ -76,6 +80,8 @@ interface Config {
   toolsOff?: string[]
   /** The manager session (shared/manager.mts ManagerConfig); off by default. */
   manager?: unknown
+  /** The review queue's settings (shared/review-queue.mts ReviewSettings). */
+  review?: unknown
   /** Auto model choice (shared/model-choice.mts ModelChoiceConfig): tier table, Auto for helpers, escalation cards. */
   modelChoice?: unknown
 }
@@ -174,11 +180,14 @@ export async function runDaemon(): Promise<void> {
   const events = new Set<WebSocket>()
   // The manager hears every event the apps hear (daemon/manager.mts); it is made right after the sessions.
   let manager: Manager | null = null
+  // The review queue hears them too, with the manager on or off (daemon/review-queue.mts).
+  let review: ReviewQueue | null = null
   let models: ModelChoice | null = null
   const emit = (e: DaemonEvent): void => {
     const msg = JSON.stringify(e)
     for (const ws of events) ws.send(msg)
     manager?.observe(e)
+    review?.observe(e)
     models?.observe(e)
   }
   const sessions = new Sessions(
@@ -206,11 +215,13 @@ export async function runDaemon(): Promise<void> {
       managerRole: (s) => manager!.role(s),
       onItems: (s, items) => {
         manager?.items(s, items)
+        review?.itemsOf(s, items)
         models?.items(s, items)
       },
       models: {
         pick: (req, parent) => models!.pick(req, parent),
-        helpers: async () => parseModelChoice((await config()).modelChoice).helpers
+        helpers: async () => parseModelChoice((await config()).modelChoice).helpers,
+        checked: (req) => models!.checkedFor(req)
       }
     },
     emit
@@ -231,8 +242,26 @@ export async function runDaemon(): Promise<void> {
     },
     projects: () => projects.all(),
     told: (action, byName) => emit({ type: 'manager-action', action, byName }),
+    carried: (day) => review!.priorities(day),
+    reviewNote: (s, text) => void review!.note(s, text),
     groups: groupHooks(projects, (by, text, undo) => told(by, text, undo)),
-    undoModel: (s) => models!.undo(s)
+    undoModel: (s) => models!.undo(s),
+    check: async (req) => (parseModelChoice((await config()).modelChoice).ask.board && req.prompt?.trim() ? models!.check({ ...req, dir: startDir(req.dir) }) : null)
+  })
+  review = new ReviewQueue(sessions, emit, {
+    settings: async () => reviewSettingsOf(await config()),
+    saveSettings: async (r) => {
+      const c = await config()
+      c.review = r
+      await mkdir(dirname(CONFIG), { recursive: true })
+      await writeFile(CONFIG, JSON.stringify(c, null, 2))
+    },
+    manager: { on: () => manager!.config().on, hear: (e) => manager!.hear(e), ask: (t, done) => manager!.ask(t, done), soul: () => manager!.soulOn },
+    costsToday: async () => {
+      const c = await manager!.costs(1)
+      const t = c.total[c.days[0]]
+      return t ? { usd: t.usd, tokens: t.tokens } : { usd: 0, tokens: 0 }
+    }
   })
   // What the machine has for the tier table: agy's models come from `agy models` (slow the first time), so a pick
   // waits at most two seconds for them and otherwise only knows whether agy is there.
@@ -261,6 +290,7 @@ export async function runDaemon(): Promise<void> {
     undoAction: (id) => manager!.undo(id)
   })
   await sessions.load()
+  await review.load()
   await manager.load()
   await models.load()
   const usage = new UsageBoard({ sessions: () => sessions.list(), manager: { on: () => manager!.config().on, tell: (t) => manager!.tell(t), limits: (a) => manager!.limits(a) } })
@@ -359,6 +389,7 @@ export async function runDaemon(): Promise<void> {
   })
   await tools.load()
   const questMcp = new QuestMcp()
+  const tickets = new TicketRelay(join(configDir(), 'trackers.json'))
 
   const body = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
     let raw = ''
@@ -507,6 +538,28 @@ export async function runDaemon(): Promise<void> {
           return send(res, 200, { connection: null })
         }
       }
+      if (parts[0] === 'tickets') {
+        if (parts[1] === 'boards' && req.method === 'GET') return send(res, 200, { boards: await tickets.boards(), app: tickets.connected })
+        if (parts[1] === 'call' && req.method === 'POST') {
+          // Only sessions LARP started: the app runs the call with the user's board login and names the session.
+          const by = byCaller(req)
+          if (!by) return send(res, 403, { error: 'ticket tools are for sessions LARP started' })
+          const b = await body(req)
+          if (!isTicketTool(b.tool)) return send(res, 400, { error: 'tool: a ticket tool' })
+          if (by.manager && isTicketWrite(b.tool)) return send(res, 403, { error: 'the manager only reads the board' })
+          const args = b.args && typeof b.args === 'object' && !Array.isArray(b.args) ? (b.args as Record<string, unknown>) : {}
+          try {
+            if (b.tool === 'ticket_attach') args.files = await checkFiles(args.paths, by.worktree?.path ?? by.dir)
+            // Uploads of up to ten 25 MB files take longer than a read.
+            const r = await tickets.call({ id: by.id, name: by.key ?? by.name }, b.tool, args, b.tool === 'ticket_attach' ? 300_000 : undefined)
+            if (r.wrote) emit({ type: 'ticket-change', by: by.id, byName: by.key ?? by.name, ...r.wrote })
+            return send(res, 200, r.result)
+          } catch (e) {
+            return send(res, 400, { error: (e as Error).message })
+          }
+        }
+        return send(res, 404, { error: 'not found' })
+      }
       if (parts[0] === 'projects') {
         // A change a session made (MCP, x-larp-caller): the apps say which session made it, with an undo.
         const by = byCaller(req)
@@ -559,6 +612,14 @@ export async function runDaemon(): Promise<void> {
         }
         return send(res, 404, { error: 'not found' })
       }
+      if (parts[0] === 'review') {
+        try {
+          const r = await review!.http(parts.slice(1), req.method ?? '', () => body(req), { app: typeof req.headers['x-larp-caller'] !== 'string' })
+          return send(res, r.code, r.data)
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message })
+        }
+      }
       if (parts[0] === 'manager') {
         const h = req.headers['x-larp-caller']
         const from = { app: typeof h !== 'string', caller: byCaller(req) }
@@ -579,6 +640,15 @@ export async function runDaemon(): Promise<void> {
         if (lead) sessions.seen(lead, only ? only.split(',').map((x) => sessions.find(x)?.id ?? x) : undefined)
         return send(res, 200, sessions.list())
       }
+      if (parts.length === 2 && parts[1] === 'check' && req.method === 'POST') {
+        try {
+          const { manager: _m, rule: _r, ...start } = (await body(req)) as unknown as StartRequest
+          const parent = start.parent ? sessions.find(start.parent) : undefined
+          return send(res, 200, await models!.check({ ...start, dir: startDir(start.dir) }, parent))
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message })
+        }
+      }
       if (parts.length === 1 && req.method === 'POST') {
         try {
           // Only the daemon makes the manager (daemon/manager.mts): there is one per install.
@@ -586,7 +656,17 @@ export async function runDaemon(): Promise<void> {
           // A start by one of the manager's rules (the app's board feed): the manager checks the rule and logs it.
           if (rule) {
             if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the app starts for a rule' })
-            return send(res, 201, await manager.startByRule(start, typeof rule.why === 'string' ? rule.why.slice(0, 200) : 'a board rule', rule.id === 'autoStart' ? 'autoStart' : 'ticketStart'))
+            const r = await manager.startByRule(start, typeof rule.why === 'string' ? rule.why.slice(0, 200) : 'a board rule', rule.id === 'autoStart' ? 'autoStart' : 'ticketStart')
+            return send(res, isHeld(r) ? 202 : 201, r)
+          }
+          // Asked to read the brief first (a lead's start_helper, or Settings for helpers): held when it leaves
+          // questions open, so the lead answers them or asks its user; never a helper waiting on the user.
+          const parent = start.parent ? sessions.find(start.parent) : undefined
+          const ask = start.ask ?? (!!parent && parseModelChoice((await config()).modelChoice).ask.helpers)
+          if (ask && !start.checked && start.prompt?.trim()) {
+            const c = await models!.check({ ...start, dir: startDir(start.dir) }, parent)
+            if (c.questions.length) return send(res, 202, { held: 'clarify', check: c.id, questions: c.questions } satisfies HeldStart)
+            start.checked = c.id
           }
           return send(res, 201, await sessions.start(start))
         } catch (e) {
@@ -652,6 +732,15 @@ export async function runDaemon(): Promise<void> {
         if (!['start', 'keep', 'stop', 'cancel'].includes(b.action as string)) return send(res, 400, { error: 'action is start, keep, stop or cancel' })
         try {
           return send(res, 200, await sessions.voice(s, b.action as 'start' | 'keep' | 'stop' | 'cancel'))
+        } catch (e) {
+          return send(res, 409, { error: (e as Error).message })
+        }
+      }
+      // The chat's "Review" on an auto mode block: only the user (the app) opens /permissions in a session.
+      if (parts[2] === 'review-blocks' && req.method === 'POST') {
+        if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the user reviews what auto mode blocked' })
+        try {
+          return send(res, 200, await sessions.openBlockReview(s))
         } catch (e) {
           return send(res, 409, { error: (e as Error).message })
         }
@@ -785,6 +874,10 @@ export async function runDaemon(): Promise<void> {
         ws.on('close', () => events.delete(ws))
         return
       }
+      if (parts[0] === 'tickets' && parts[1] === 'app') {
+        tickets.attach(ws)
+        return
+      }
       if (parts[0] === 'sessions' && parts[2] === 'transcript') {
         const t = sessions.find(decodeURIComponent(parts[1]))
         if (!t) {
@@ -846,6 +939,7 @@ export async function runDaemon(): Promise<void> {
       console.error(`larp: could not save projects.json: ${(e as Error).message}`)
     }
     manager.stop()
+    review?.stop()
     models?.stop()
     sessions.stopAll()
     server.close()

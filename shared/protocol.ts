@@ -1,7 +1,8 @@
 // What clients (the CLI, jiradash) and the daemon say to each other over the unix socket.
 //
 // HTTP   GET    /sessions                 -> Session[]
-//        POST   /sessions                 StartRequest -> Session (started)
+//        POST   /sessions                 StartRequest -> Session (started), or HeldStart (`ask`, the brief leaves questions open)
+//        POST   /sessions/check           StartRequest -> CheckResult   (the brief read before a start, shared/clarify.mts)
 //        POST   /sessions/:id/resume      {cols?, rows?} -> Session
 //        POST   /sessions/:id/kill        -> {}
 //        POST   /sessions/:id/restart     -> Session   (the CLI again, resumed: settings apply, conversation stays)
@@ -17,6 +18,7 @@
 //        GET    /models                   -> ModelStats   (the model choice's history: per label, recent per model)
 //        POST   /sessions/:id/escalate    {action: apply|dismiss|undo} -> Session   (the app: its escalation card)
 //        /manager/...                      the manager session's routes, see daemon/manager.mts
+//        /review/...                       the review queue and the end-of-day report, see daemon/review-queue.mts
 //        GET    /accounts?dir=&key=&parent=&model=  -> AccountChoice   (the accounts, the one a start there would get,
 //                                         and the one with the most headroom on its plan limits)
 //        PUT    /usage                    {list: AccountUsage[]} -> {}   (the app's meters with forecasts, daemon/usage.mts)
@@ -31,6 +33,7 @@
 //        PATCH  /projects/:id             {name?, color?, folders?, collapsed?} -> Project
 //        POST   /projects/order           {ids} -> Project[]   (the sidebar order, first to last)
 //        DELETE /projects/:id             -> {}   (its sessions go back to their folders' project, or Other)
+//        POST   /sessions/:id/review-blocks   -> {open, empty}   (the app only: /permissions on its "Recently blocked" tab)
 //        POST   /sessions/:id/archive-helpers  -> Session[]   (its helpers that are done: archived)
 //        POST   /sessions/:id/archive-self     -> Session   (only the session itself: archived once its turn ends)
 //        POST   /sessions/:id/rename   {name} -> Session   (the session itself or its lead: rename_session)
@@ -60,6 +63,7 @@ import type { Task } from './tasks.mts'
 import type { PromptKind } from './prompt-kind.mts'
 import type { AutoBadge } from './manager-auto.mts'
 import type { Escalation, ModelChoiceConfig, ModelPick } from './model-choice.mts'
+import type { Question } from './clarify.mts'
 
 /** working: Claude is busy. attention: it needs me (permission, question). waiting: turn done, my move. */
 export type Status = 'new' | 'working' | 'attention' | 'waiting'
@@ -194,6 +198,11 @@ export interface Session {
   manager?: boolean
   /** It looks stuck, as the daemon judges it without a model (shared/manager.mts stuckOf). */
   stuck?: Stuck | null
+  /**
+   * Auto mode blocked a call in the turn under way or the last one: the newest such call and how many there were.
+   * Cleared when the next turn starts. Views show it once the turn is over (shared/blocked.mts endedBlocked).
+   */
+  blocked?: { at: string; category: string; tool: string; command: string; count: number } | null
   /** The manager's icon, from Settings → Manager (a lucide name, shared/manager.mts MANAGER_ICONS). */
   managerIcon?: string
   /** The manager only: its short brief for the user back from away, shown at the top of its row until dismissed. */
@@ -294,6 +303,31 @@ export interface StartRequest {
   manager?: boolean
   /** Started by a standing rule of the manager (the app's board feed): the daemon checks the rule is on and logs it. */
   rule?: { id: 'ticketStart' | 'autoStart'; why: string }
+  /**
+   * Read the brief first and start only when it leaves nothing open; otherwise the answer is a HeldStart. Left
+   * out: a helper follows Settings (modelChoice.ask.helpers), any other start does not ask.
+   */
+  ask?: boolean
+  /** The check (POST /sessions/check) this start comes from: its pick and notes are taken, no second call. */
+  checked?: string
+}
+
+/** POST /sessions/check: what a brief leaves open (shared/clarify.mts), before its session starts. */
+export interface CheckResult {
+  /** Pass it as StartRequest.checked. */
+  id: string
+  questions: Question[]
+  /** Research notes the start adds as "Relevant notes:". */
+  notes: string[]
+  /** The tier the call picked; a start with model "auto" runs on it. */
+  pick?: ModelPick
+}
+
+/** POST /sessions with `ask` (or a board start by the manager), when the brief leaves something open: nothing started. */
+export interface HeldStart {
+  held: 'clarify'
+  check: string
+  questions: Question[]
 }
 
 /** One readable piece of a session's transcript (<config dir>/projects/<dir>/<id>.jsonl), already simplified. */
@@ -309,8 +343,11 @@ export type TranscriptItem =
   | { k: 'queue'; id: string; at: string; op: 'enqueue' | 'dequeue' | 'remove' | 'popAll'; text?: string }
   | { k: 'assistant'; id: string; at: string; text: string; model?: string }
   | { k: 'tool'; id: string; at: string; name: string; tool: string; summary: string; args: Record<string, unknown> }
-  /** `taskId`: the id a TaskCreate call got. `bg`: the background task a command or subagent was handed to. */
-  | { k: 'result'; id: string; at: string; ok: boolean; text: string; images?: string[]; taskId?: string; bg?: string }
+  /**
+   * `taskId`: the id a TaskCreate call got. `bg`: the background task a command or subagent was handed to.
+   * `blocked`: auto mode blocked the call; the category it named (shared/blocked.mts).
+   */
+  | { k: 'result'; id: string; at: string; ok: boolean; text: string; images?: string[]; taskId?: string; bg?: string; blocked?: string }
   /** Token use of the last API call: how full the context is. */
   | {
       k: 'usage'
@@ -433,6 +470,10 @@ export type DaemonEvent =
   | { type: 'project-change'; by: string; byName: string; text: string; undo: UndoStep[] }
   /** The manager acted by a standing rule (shared/manager.mts ManagerAction): the app toasts it with Undo. */
   | { type: 'manager-action'; action: import('./manager.mts').ManagerAction; byName: string }
+  /** A session changed a ticket through LARP's ticket tools: the app names the session in a toast. */
+  | { type: 'ticket-change'; by: string; byName: string; board: string; key: string; what: string }
+  /** The review queue changed (shared/review-queue.mts): its cards in order, and the latest decisions. */
+  | { type: 'review-queue'; items: import('./review-queue.mts').ReviewItem[]; decisions: import('./review-queue.mts').ReviewDecision[] }
 
 /** One daemon call of an undo (project-change). */
 export interface UndoStep {

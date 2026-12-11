@@ -5,7 +5,8 @@
 import type { CiState, Session, TranscriptItem } from './protocol.ts'
 import { cleanReport } from './subsessions.mts'
 import { errorLine, failedExit } from './exit.mts'
-import { AWAY_ASK, AWAY_MORE, BATCH_END, BATCH_GUARD, BRIEF_ASK, BRIEF_MORE, FALLBACK_HEAD, MANAGER_PREFIX } from './manager-text.mts'
+import { endedBlocked } from './blocked.mts'
+import { AWAY_ASK, AWAY_MORE, BATCH_END, BATCH_GUARD, BRIEF_ASK, BRIEF_MORE, FALLBACK_HEAD, MANAGER_PREFIX, REVIEW_END, REVIEW_QUEUED } from './manager-text.mts'
 import { askId, AUTO_DEFAULTS, type AutoConfig, isLevel, type Level, parseAuto, patchAuto } from './manager-auto.mts'
 
 // ---- Settings (config.json `manager`)
@@ -266,7 +267,7 @@ export const sameStuck = (a: Pick<Stuck, 'k' | 'text'> | null | undefined, b: Pi
 
 // ---- Events about other sessions, and their batches
 
-export type EventKind = 'finished' | 'asks' | 'stuck' | 'pr' | 'exited' | 'ci' | 'ticket' | 'budget' | 'acted' | 'groups'
+export type EventKind = 'finished' | 'asks' | 'stuck' | 'blocked' | 'pr' | 'exited' | 'ci' | 'ticket' | 'budget' | 'acted' | 'review' | 'groups'
 export interface ManagerEvent {
   /** What it is about: a session id; a ticket (`ticket:<tracker>:<key>`) or a project (`project:<id>`) with `subject`. */
   id: string
@@ -285,12 +286,19 @@ export interface Snap {
   running: boolean
   ask: string | null
   stuck: string | null
+  /** The newest call auto mode blocked in its turn, once the turn ended (shared/blocked.mts). */
+  blocked?: string | null
   pr: string | null
   exited: boolean
   /** Its PR's CI: passed, failed or pending; null before the first reading. */
   ci?: CiState['state'] | null
 }
 
+/** "Destructive or Unwanted Actions: git push --force origin main" for a turn that ended with a block. */
+const blockedText = (s: Session): string | null => {
+  const b = endedBlocked(s)
+  return b ? `${b.category}: ${b.command}${b.count > 1 ? ` (and ${b.count - 1} more)` : ''}` : null
+}
 const askText = (a: Session['ask']): string | null => (a ? [a.title, a.question ?? a.detail].filter(Boolean).join(' · ') || 'a prompt' : null)
 const prText = (pr: Session['pr']): string | null => (pr ? `PR #${pr.number} ${pr.state}` : null)
 
@@ -299,6 +307,7 @@ export const snapOf = (s: Session): Snap => ({
   running: s.running,
   ask: askText(s.ask),
   stuck: s.stuck ? `${s.stuck.k}:${s.stuck.text}` : null,
+  blocked: blockedText(s),
   pr: prText(s.pr),
   exited: !s.running && failedExit(s.exit),
   ci: s.pr?.ci?.state ?? null
@@ -324,6 +333,7 @@ export function eventsOf(prev: Snap | undefined, s: Session, now: number): Manag
   if (prev.status === 'working' && cur.status === 'waiting' && s.running && !s.parent && !s.wake) ev('finished', '')
   if (cur.ask && cur.ask !== prev.ask) ev('asks', cur.ask)
   if (s.stuck && cur.stuck !== prev.stuck) ev('stuck', s.stuck.text)
+  if (cur.blocked && cur.blocked !== (prev.blocked ?? null)) ev('blocked', cur.blocked)
   if (cur.pr && cur.pr !== prev.pr) ev('pr', cur.pr)
   if (cur.exited && !prev.exited) ev('exited', s.exit ? `ended with code ${s.exit.code ?? 'signal'}${errorLine(s.exit.lines) ? `: ${errorLine(s.exit.lines)}` : ''}` : 'ended')
   if (prev.ci && cur.ci !== prev.ci && (cur.ci === 'failed' || cur.ci === 'passed') && s.pr?.ci) ev('ci', ciText(s.pr.ci))
@@ -341,8 +351,13 @@ export function stillTrue(e: ManagerEvent, s: Session | undefined): boolean {
       return !!s.ask && s.running
     case 'stuck':
       return !!s.stuck
+    case 'blocked':
+      return !!endedBlocked(s)
     case 'exited':
       return !s.running
+    case 'review':
+      // Back at work (the user wrote to it): the card left the queue.
+      return !(s.running && s.status === 'working' && !s.wake)
     default:
       return true
   }
@@ -420,6 +435,9 @@ function line(e: ManagerEvent, s: Session | undefined): string | null {
     }
     case 'stuck':
       return `- ${label(s)} looks stuck: ${quote(s.stuck?.text ?? e.text, 160)}`
+    case 'blocked':
+      // The user reviews it in the session; nothing the manager can do approves it.
+      return `- ${label(s)} was blocked by auto mode: ${quote(e.text, 200)}`
     case 'pr':
       return `- ${label(s)}: ${e.text}`
     case 'exited':
@@ -428,6 +446,8 @@ function line(e: ManagerEvent, s: Session | undefined): string | null {
       return `- ${label(s)}: ${e.text}`
     case 'acted':
       return `- LARP acted on ${label(s)} by a rule the user set: ${e.text}`
+    case 'review':
+      return `- ${label(s)} ${REVIEW_QUEUED} ${e.text}. ${REVIEW_END}`
     default:
       return `- ${label(s)}: ${e.text}`
   }
@@ -510,7 +530,7 @@ export interface ManagerAction {
   groupsBefore?: { project: string; groups: import('./projects.mts').TopicGroup[] }[] | null
 }
 /** What Auto did, by kind (start, nudge, answer, clean-up, holding a session for a limit and resuming it, refusals, the budget fallback). */
-export type AutoRule = 'autoStart' | 'autoNudge' | 'autoAnswer' | 'autoCleanup' | 'autoHold' | 'autoResume' | 'autoRefused' | 'autoFallback' | 'autoModel' | 'autoGroup'
+export type AutoRule = 'autoStart' | 'autoNudge' | 'autoAnswer' | 'autoCleanup' | 'autoHold' | 'autoResume' | 'autoRefused' | 'autoFallback' | 'autoModel' | 'autoGroup' | 'clarify'
 /** Room for several days at Auto's hourly cap, so the Daily still finds yesterday's actions. */
 export const ACTIONS_MAX = 1000
 
@@ -561,7 +581,7 @@ export function ticketStartDue(c: BoardChange, column: string, sessions: readonl
   if (c.kind !== 'moved' || !column || c.column.trim().toLowerCase() !== column.trim().toLowerCase() || !c.dir) return null
   if (sessions.some((s) => !s.archived && s.key === c.key)) return null
   const mark = `ticketStart:${c.key}`
-  return marks.has(mark) || marks.has(`autoStart:${c.key}`) ? null : mark
+  return marks.has(mark) || marks.has(`autoStart:${c.key}`) || marks.has(`clarify:${c.key}`) ? null : mark
 }
 
 /** Snapshots of a board as the feed keeps them: column and assignee per ticket key. */

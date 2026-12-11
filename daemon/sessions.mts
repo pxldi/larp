@@ -15,11 +15,13 @@ import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } f
 import { type AgentKind, agentOf, isAgentKind } from '../shared/agent-kind.mts'
 import type { DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem, WaitsOn } from '../shared/protocol.ts'
 import { AUTO_MODEL, type ModelPick } from '../shared/model-choice.mts'
+import { notesLine } from '../shared/clarify.mts'
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
 import { mayTitle, type NameFrom, nameFrom, wantsTitle } from '../shared/auto-title.mts'
 import { Background } from '../shared/background.mts'
 import { agentsIn, helpersOwed } from '../shared/held.mts'
 import { turnOrigin } from '../shared/turn-origin.mts'
+import { NO_RECENT, PERMISSION_TABS, RECENT_TAB, TurnBlocks } from '../shared/blocked.mts'
 import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
 import { type AgentCalls, callDetail, matchCall } from '../shared/pending.mts'
@@ -116,8 +118,16 @@ export interface Options extends ClaudeOptions, AgyOptions {
    * Auto model choice (daemon/model-choice.mts): the pick for a start with model "auto", and whether a helper
    * started without a model gets one. Unset: "auto" means the account's default, and helpers keep it too.
    */
-  models?: { pick: (req: StartRequest & { dir: string }, parent?: Session) => Promise<ModelPick>; helpers: () => Promise<boolean> }
+  models?: {
+    pick: (req: StartRequest & { dir: string }, parent?: Session) => Promise<ModelPick>
+    helpers: () => Promise<boolean>
+    /** What a check before this start found (shared/clarify.mts): its pick and the research notes it named. */
+    checked?: (req: StartRequest & { dir: string }) => { pick: ModelPick; notes: string[] } | null
+  }
 }
+
+/** A start's folder as the session gets it: ~ expanded, absolute. */
+export const startDir = (dir: string): string => resolve(dir.replace(/^~(?=\/|$)/, homedir()))
 
 /** The crew's notes folder: a lead and its helpers hand long material over here. */
 export const crewDir = (leadId: string): string => join(STATE, 'crews', leadId)
@@ -952,8 +962,15 @@ export class Sessions {
     }
     // Tool calls without a result: a permission prompt is about one of them.
     const calls = new Map<string, TranscriptItem>()
+    // Calls auto mode blocked in the turn (shared/blocked.mts): the list and the notification say so once it ends.
+    const blocks = new TurnBlocks()
     const track = (items: TranscriptItem[]): void => {
       this.opts.onItems?.(s, items)
+      blocks.add(items)
+      if (JSON.stringify(blocks.value) !== JSON.stringify(s.blocked ?? null)) {
+        s.blocked = blocks.value
+        this.changed(s)
+      }
       const reported = bg.reported
       bg.add(items)
       countAgents(bg.reported > reported)
@@ -1065,7 +1082,7 @@ export class Sessions {
   }
 
   async start(req: StartRequest): Promise<Session> {
-    let dir = resolve(req.dir.replace(/^~(?=\/|$)/, homedir()))
+    let dir = startDir(req.dir)
     if (!existsSync(dir)) throw new Error(`no such directory: ${dir}`)
     const accounts = await this.opts.accounts()
     this.reconcile(accounts)
@@ -1078,7 +1095,11 @@ export class Sessions {
     // effort. It never stops a start: without the option, or when the pick fails, the defaults apply as before.
     const auto = req.model === AUTO_MODEL || (!!parent && !req.model && !req.manager && !!this.opts.models && (await this.opts.models.helpers().catch(() => false)))
     if (req.model === AUTO_MODEL) req = { ...req, model: undefined }
-    const pick = auto && this.opts.models && !req.manager ? await this.opts.models.pick({ ...req, dir }, parent).catch(() => null) : null
+    // A start checked before (clarify): that call's pick and notes. A start that chose its model keeps no pick, so
+    // the escalation and the history leave it alone.
+    const pre = !req.manager ? (this.opts.models?.checked?.({ ...req, dir }) ?? null) : null
+    const pick = auto && this.opts.models && !req.manager ? (pre?.pick ?? (await this.opts.models.pick({ ...req, dir }, parent).catch(() => null))) : null
+    const notes = pre?.notes ?? pick?.notes ?? []
     const agent: AgentKind = isAgentKind(req.agent) ? req.agent : pick ? pick.agent : parent ? agentOf(parent) : 'claude'
     const lead = parent ?? null
     // A lead from before leads read their repository's rules (or a plain session then): read them now, once.
@@ -1101,7 +1122,7 @@ export class Sessions {
       name,
       nameFrom: nameFrom(req),
       dir,
-      prompt: req.prompt ?? null,
+      prompt: req.prompt && notes.length ? `${req.prompt.trimEnd()}\n\n${notesLine(notes)}` : (req.prompt ?? null),
       createdAt: new Date().toISOString(),
       status: 'new',
       statusAt: null,
@@ -1783,6 +1804,43 @@ export class Sessions {
       for (let t = 0; t < 9 && (read().mode ?? last) === last; t++) await new Promise((r) => setTimeout(r, 100))
     }
     return (read().mode ?? last) === target
+  }
+
+  /**
+   * Open Claude Code's own review of what auto mode blocked: /permissions, then its "Recently blocked" tab (the
+   * dialog opens on "Allow"; ←/→ switch tabs). Only for the user, from the chat's notice: LARP types the command
+   * and moves to the tab, and the user acts in the Terminal view. `open` is false when a prompt or a turn is under
+   * way, or the tab did not come up. Claude Code 2.1.345 keeps the list in its process, so after a resume it is
+   * empty: then LARP closes the dialog again (Esc) and says so (`empty`).
+   */
+  async openBlockReview(s: Session): Promise<{ open: boolean; empty: boolean }> {
+    const live = this.live.get(s.id)
+    if (!live || this.cli(s).kind !== 'claude') throw new Error('only a running Claude Code session')
+    const no = { open: false, empty: false }
+    if (s.status === 'working' || s.ask || this.menuOnScreen(s)) return no
+    const screen = (): string => this.screenNow(live).join('\n')
+    const wait = async (re: RegExp, ms: number): Promise<boolean> => {
+      for (let t = 0; t < ms / 100; t++) {
+        if (re.test(screen())) return true
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      return re.test(screen())
+    }
+    this.input(s, '/permissions')
+    await new Promise((r) => setTimeout(r, 120))
+    this.input(s, '\r')
+    if (!(await wait(PERMISSION_TABS, 3000))) return no
+    for (let i = 0; i < 7 && !RECENT_TAB.test(screen()); i++) {
+      if (this.live.get(s.id) !== live) return no
+      this.input(s, '\x1b[D')
+      await wait(RECENT_TAB, 400)
+    }
+    if (!RECENT_TAB.test(screen())) return no
+    if (NO_RECENT.test(screen())) {
+      this.input(s, '\x1b')
+      return { open: false, empty: true }
+    }
+    return { open: true, empty: false }
   }
 
   /** A message typed in and sent, as if at the prompt (multi-line text goes in as a paste). */

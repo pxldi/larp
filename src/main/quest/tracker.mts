@@ -8,16 +8,23 @@ import type {
   Checklist,
   Comment,
   Issue,
+  NewTicket,
   Person,
   QuestProbe,
   SessionLink,
+  TicketDetails,
+  TicketPatch,
+  TicketQuery,
   Tracker,
+  Upload,
+  Uploaded,
   TrackerCapabilities,
   TrackerCursors
 } from '../../../shared/board.ts'
 import { cursorFrame, type CursorMessage } from '../../../shared/cursors.mts'
 import { needsLogin, OAuthError } from '../../../shared/quest-oauth.mts'
 import type * as S from './api.mts'
+import { PRIORITIES } from './api.mts'
 import { catchUp, EventLog, LiveFeed, type SocketLike } from './events.mts'
 import { byOthers, columnsOf, toActivity, toAttachment, toChecklists, toComment, toIssue, type MapContext } from './map.mts'
 
@@ -117,6 +124,32 @@ class Api {
     return (res.status === 204 ? undefined : await res.json()) as T
   }
   get = <T,>(path: string): Promise<T> => this.req<T>('GET', path)
+  /** A file as the raw body with its type, as QUEST takes attachments (at most 25 MB). */
+  async upload<T>(path: string, data: Uint8Array, type: string): Promise<T> {
+    let res: Response
+    try {
+      res = await this.send(`${this.url}/api/v1${path}`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': type },
+        body: data as unknown as BodyInit,
+        signal: AbortSignal.timeout(120_000)
+      })
+    } catch (e) {
+      if (needsLogin(e)) throw new Error('The QUEST login has ended. Open Settings → Boards, remove the board and add it again.')
+      throw new Error(`QUEST at ${this.url} not reachable: ${(e as Error).message}`)
+    }
+    if (!res.ok) {
+      const text = await res.text().catch(() => '')
+      let msg = text.slice(0, 200)
+      try {
+        msg = (JSON.parse(text) as S.ApiError).error.message
+      } catch {
+        /* not an ApiError */
+      }
+      throw new Error(`QUEST ${res.status}: ${msg}`)
+    }
+    return (await res.json()) as T
+  }
   /** Bytes of any file on the server (an attachment), with the token. */
   async file(path: string): Promise<{ data: Buffer; type: string } | null> {
     const res = await this.send(`${this.url}/api/v1${path}`, { signal: AbortSignal.timeout(60_000) })
@@ -386,6 +419,73 @@ export class QuestTracker implements Tracker {
     const open = d.checklists.flatMap((l) => l.items.filter((i) => !i.done).map((i) => `- [ ] ${i.text}`))
     if (open.length) parts.push(`Open checklist items:\n${open.join('\n')}`)
     return parts.join('\n\n')
+  }
+
+  async details(key: string): Promise<TicketDetails> {
+    const d = await this.#api.get<S.CardDetail>(`/cards/${key}`)
+    const cols = this.#board?.board.id === d.boardId ? this.#board.columns : []
+    const status = (c: S.Card): string => cols.find((x) => x.id === c.columnId)?.name ?? c.category
+    return {
+      description: d.description,
+      links: d.links.map((l) => ({ kind: l.kind, title: l.title ?? l.ref, url: l.url ?? (l.kind === 'url' ? l.ref : null) })),
+      attachments: d.attachments.map((a) => ({ name: a.name, type: a.contentType, size: a.size, url: new URL(a.url, `${this.site}/`).href })),
+      subtasks: d.children.map((c) => ({ key: c.key, summary: c.title, status: status(c) }))
+    }
+  }
+
+  /** QUEST's search needs words; a column or "mine" alone is answered from the board, which holds every card. */
+  async search(q: TicketQuery): Promise<Issue[] | null> {
+    if (!q.text?.trim()) return null
+    const [me, id] = await Promise.all([this.#meNow(), this.#resolveBoard()])
+    const project = this.#board?.project.key ?? this.prefixes[0]
+    const r = await this.#api.get<S.SearchResult>(`/search?q=${encodeURIComponent(q.text.trim())}${project ? `&project=${encodeURIComponent(project)}` : ''}`)
+    const board = this.#board
+    const ctx: MapContext = {
+      me: me.id,
+      columns: board && board.board.id === id ? board.columns : [],
+      titles: new Map(board ? [...board.cards, ...board.subtasks].map((c) => [c.key, c.title]) : []),
+      touched: this.log.touched()
+    }
+    return r.cards
+      .filter((c) => !c.archived && !c.trashed)
+      .filter((c) => !q.statusIds?.length || q.statusIds.includes(String(c.columnId)))
+      .filter((c) => !q.mine || c.assignee?.id === me.id)
+      .slice(0, q.limit)
+      .map((c) => toIssue(c, ctx))
+  }
+
+  /** QUEST cards have no type; `parent` makes a sub-task. Without a column the card goes to the board's first. */
+  async create(t: NewTicket): Promise<Issue> {
+    const columnId = t.statusId ? Number(t.statusId) : undefined
+    if (columnId !== undefined && !Number.isInteger(columnId)) throw new Error(`No column ${t.statusId}`)
+    const body: S.CreateCardRequest = {
+      ...(t.parent ? { parentKey: t.parent } : { boardId: await this.#resolveBoard() }),
+      ...(columnId !== undefined ? { columnId } : {}),
+      title: t.title,
+      ...(t.description ? { description: t.description } : {})
+    }
+    return (await this.#fromDetail(await this.#api.req<S.CardDetail>('POST', '/cards', body))).issue
+  }
+
+  async edit(key: string, p: TicketPatch): Promise<Issue> {
+    const body: S.UpdateCardRequest = {}
+    if (p.title !== undefined) body.title = p.title
+    if (p.description !== undefined) body.description = p.description
+    if (p.labels !== undefined) body.labels = p.labels
+    if (p.priority !== undefined) {
+      const v = p.priority?.toLowerCase() ?? null
+      if (v !== null && !PRIORITIES.includes(v as S.Priority)) throw new Error(`priority: one of ${PRIORITIES.join(', ')}, or null`)
+      body.priority = v as S.Priority | null
+    }
+    return (await this.#fromDetail(await this.#api.req<S.CardDetail>('PATCH', `/cards/${key}`, body))).issue
+  }
+
+  async upload(key: string, f: Upload): Promise<Uploaded> {
+    if (f.data.length > MAX_FILE) throw new Error(`${f.name} is larger than QUEST takes (25 MB)`)
+    const a = await this.#api.upload<S.Attachment>(`/cards/${key}/attachments?name=${encodeURIComponent(f.name)}`, f.data, f.type)
+    const url = new URL(a.url, `${this.site}/`).href
+    // The ticket view loads a picture that is an attachment of the card through its own login.
+    return { name: a.name, url, image: a.image, embed: a.image ? `![${a.name.replace(/[[\]]/g, '')}](${a.url})` : null }
   }
 
   watch(changed: () => void): () => void {

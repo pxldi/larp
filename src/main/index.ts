@@ -22,6 +22,7 @@ import { pathToFileURL } from 'node:url'
 import type WebSocket from 'ws'
 import type { AppInfo, Boot, NotifyPrefs, ThemeMode, WindowPrefs, WindowState } from '../../shared/app'
 import { RingGap, ringFor } from '../../shared/held.mts'
+import { blockedBody, endedBlocked } from '../../shared/blocked.mts'
 import { notifyPrefs, setNotifyPrefs } from './notify-prefs'
 import type { AccountChoice, AgentInfo, DaemonConfig, DaemonEvent, Session, StartRequest } from '../../shared/protocol'
 import type { Project } from '../../shared/projects.mts'
@@ -32,7 +33,7 @@ import { listAgyCommands, listCommands } from './commands'
 import { noFolder, pickerStart, recentFolders, recentRepos } from './repos.mts'
 import { demoUsage, UsagePoller } from './usage.mts'
 import { DEMO } from './jira/demo'
-import { boardTickets, dailyTickets, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
+import { boardTickets, checkTicketBrief, dailyTickets, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
 import { keyringName, listening, migrateFromAgentdash, migrateFromWusel, oldAppRunning, oldSocket, renamePairs } from '../../shared/migrate.mts'
 import { baseDirs, cacheDir, configDir, stateDir } from '../../shared/paths.mts'
 import { APP_NAME } from '../../shared/brand.mts'
@@ -51,6 +52,7 @@ import { checkRoot, repoChoices } from './repo-choices.mts'
 import { setupForge } from './forge'
 import type { HeldReview, RangePick, Review } from '../../shared/review.mts'
 import { ReviewOutbox } from '../../shared/review-outbox.mts'
+import { setupReviewQueue } from './review-queue.mts'
 
 const DATA = stateDir()
 const STATE = join(DATA, 'app.json')
@@ -135,10 +137,15 @@ function notify(prev: Session | undefined, s: Session): void {
   // The manager's turn ends after every update it gets: only a prompt waiting on it rings.
   if (!kind || (s.manager && kind !== 'attention') || !prefs[kind] || win?.isFocused()) return
   if (!ringGap.take(s.id, kind, Date.now())) return
+  const blocked = kind === 'waiting' ? endedBlocked(s) : null
   desktop(
     s.id,
     `${s.key ?? s.name} · ${kind === 'attention' ? 'needs you' : 'your turn'}`,
-    (kind === 'attention' && s.ask ? [s.ask.title, s.ask.question, s.ask.detail].filter(Boolean).join('\n') : s.last?.text) || s.dir.replace(homedir(), '~')
+    (kind === 'attention' && s.ask
+      ? [s.ask.title, s.ask.question, s.ask.detail].filter(Boolean).join('\n')
+      : blocked
+        ? blockedBody(blocked)
+        : s.last?.text) || s.dir.replace(homedir(), '~')
   )
 }
 
@@ -312,6 +319,7 @@ ipcMain.handle('boot', async (): Promise<Boot> => {
   return { theme: state.theme, sessions, projects, error: sessions.length ? null : daemonError, focus, up }
 })
 ipcMain.handle('start', (_e, req: StartRequest) => startTicketSession(req))
+ipcMain.handle('check', (_e, req: StartRequest) => checkTicketBrief(req))
 ipcMain.handle('resume', (_e, id: string, cols: number, rows: number) =>
   onSession(id, () => api<Session>('POST', `/sessions/${encodeURIComponent(id)}/resume`, { cols, rows }), goneError)
 )
@@ -349,6 +357,8 @@ ipcMain.handle('tool-drop', (_e, id: string, what: string, item: string) => {
   if (!['results', 'proposals'].includes(what)) throw new Error(`not a list: ${what}`)
   return api('DELETE', `${sid(id)}/${what}/${encodeURIComponent(item)}`)
 })
+// The review queue and the end-of-day report (src/main/review-queue.mts).
+setupReviewQueue()
 // The manager (daemon/manager.mts): the app acts for the user.
 ipcMain.handle('manager-brief', () => api('POST', '/manager/brief'))
 ipcMain.handle('manager-actions', () => api('GET', '/manager/actions'))
@@ -374,6 +384,7 @@ ipcMain.handle('manager-soul-open', async () => {
 })
 ipcMain.handle('proposal-run', (_e, id: string) => api('POST', `/manager/proposals/${encodeURIComponent(id)}/run`))
 ipcMain.handle('say', (_e, id: string, text: string) => api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text }))
+ipcMain.handle('review-blocks', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/review-blocks`, {}))
 ipcMain.handle('voice', (_e, id: string, action: string) => api('POST', `${sid(id)}/voice`, { action }))
 ipcMain.handle('voice-check', (_e, id: string) => api('GET', `${sid(id)}/voice`))
 // Projects (shared/projects.mts): the daemon keeps the list; changes come back to every window as a `projects` event.
@@ -809,6 +820,8 @@ app.whenReady().then(async () => {
       else if (e.type === 'projects') send('projects', e.projects)
       else if (e.type === 'project-change') send('project-change', e)
       else if (e.type === 'manager-action') send('manager-action', e)
+      else if (e.type === 'ticket-change') send('ticket-change', e)
+      else if (e.type === 'review-queue') send('review-queue', e)
       else if (e.type === 'session') {
         const was = known.get(e.session.id)
         // An update about a removed session (a daemon from before the fix sends one when its CLI exits late).

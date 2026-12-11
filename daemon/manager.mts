@@ -6,7 +6,8 @@ import { existsSync, type FSWatcher, mkdirSync, watch } from 'node:fs'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import type { DaemonEvent, Session, TranscriptItem } from '../shared/protocol.ts'
+import type { CheckResult, DaemonEvent, HeldStart, Session, StartRequest, TranscriptItem } from '../shared/protocol.ts'
+import { heldTitle, heldWhy } from '../shared/clarify.mts'
 import { canDeliver } from '../shared/subsessions.mts'
 import {
   ACTIONS_MAX,
@@ -52,7 +53,7 @@ import { membership, type Project } from '../shared/projects.mts'
 import { KEY } from '../shared/keys.mts'
 import { CostLedger } from './costs.mts'
 import { DailyData } from './daily.mts'
-import { type Daily, type DailyTicket, dayWindow, parsePlan, planAsk, planDue } from '../shared/daily.mts'
+import { type Daily, type DailyPlanItem, type DailyTicket, dayWindow, parsePlan, planAsk, planDue } from '../shared/daily.mts'
 import { Registry } from './registry.mts'
 import { APP_ID } from '../shared/brand.mts'
 import type { Role } from './agent-cli.mts'
@@ -74,6 +75,8 @@ const WINDOW = 200_000
 const STUCK_EVERY = 30_000
 /** A failed result older than this when it reaches the daemon (a resumed session's history) does not count. */
 const ERROR_FRESH_MS = 10 * 60_000
+/** How long a one-off ask (the end-of-day summary) waits for its reply before the away and Daily asks may go again. */
+const ONCE_MS = 10 * 60_000
 
 export interface ManagerOptions {
   /** config.json's `manager`, read again on every start of the manager. */
@@ -100,8 +103,14 @@ export interface ManagerOptions {
   budgetEveryMs?: number
   /** The user's soul file (shared/soul.mts); default soul.md in the config folder, next to config.json. */
   soulFile?: string
+  /** The priorities the last end-of-day report before that day set (daemon/review-queue.mts), for its plan. */
+  carried?: (today: string) => Promise<DailyPlanItem[]>
+  /** The card summary the manager writes at the Auto level (act summary; daemon/review-queue.mts). */
+  reviewNote?: (s: Session, text: string) => void
   /** Takes back a model escalation Auto made (daemon/model-choice.mts). */
   undoModel?: (s: Session) => Promise<boolean>
+  /** Reads a board start's brief first (shared/clarify.mts); null when asking is off for board starts. */
+  check?: (req: StartRequest) => Promise<CheckResult | null>
   /** Topic groups in projects (daemon/manager-groups.mts): the manager proposes them. */
   groups?: GroupHooks
 }
@@ -164,6 +173,9 @@ export class Manager {
   private dailyAsk = false
   private dailyTyped: { day: string; at: number } | null = null
   private dailyData: DailyData
+  /** Another part of LARP's one ask (the end-of-day report), and the one typed and waiting for its reply. */
+  private once: { text: string; done: (reply: string, at: string) => void } | null = null
+  private onceTyped: { at: number; done: (reply: string, at: string) => void } | null = null
   /** The user's soul file, the soul as last read from it (what the manager gets), and the watch on its folder. */
   readonly soulFile: string
   private soulNow = ''
@@ -190,7 +202,8 @@ export class Manager {
       tell: (t) => this.tell(t),
       changed: () => void this.syncState().catch((e: Error) => console.error(`larp: manager: ${e.message}`)),
       manager: () => this.session(),
-      ledger: this.ledger
+      ledger: this.ledger,
+      reviewNote: (s, text) => this.opts.reviewNote?.(s, text)
     })
     this.soulFile = opts.soulFile ?? join(CONFIG_DIR, SOUL_FILE)
     this.groups = opts.groups ? new GroupWatch({ file: join(this.dir, 'groups.json'), hooks: opts.groups, sessions: () => sessions.list(), now: () => this.now() }) : null
@@ -446,9 +459,11 @@ export class Manager {
       this.auto.managerSeen(s)
       this.catchAway(s)
       this.catchDaily(s)
+      this.catchOnce(s)
       // Its turn is free again: what waited for it goes in now.
       this.deliverAway()
       this.deliverDaily()
+      this.deliverOnce()
       this.deliverBrief()
       this.flush()
       return
@@ -466,8 +481,8 @@ export class Manager {
     this.hear(events)
   }
 
-  /** Events for the next batch; the away brief remembers that something happened. */
-  private hear(events: ManagerEvent[]): void {
+  /** Events for the next batch (also from the review queue); the away brief remembers that something happened. */
+  hear(events: ManagerEvent[]): void {
     if (!events.length) return
     this.happened.push(...events.map((e) => e.at))
     if (this.happened.length > HAPPENED_MAX) this.happened.splice(0, this.happened.length - HAPPENED_MAX)
@@ -645,16 +660,61 @@ export class Manager {
   }
 
   /** The app starts a ticket's session for the column rule: only while the rule is on, logged with stop-and-archive as undo. */
-  async startByRule(req: Parameters<Sessions['start']>[0], why: string, rule = 'ticketStart'): Promise<Session> {
-    if (rule === 'autoStart') return this.auto.start(req, why)
+  async startByRule(req: Parameters<Sessions['start']>[0], why: string, rule = 'ticketStart'): Promise<Session | HeldStart> {
+    if (rule === 'autoStart') {
+      // Auto's own gate first: a start it refuses anyway costs no call.
+      const held = this.auto.gate('start') ? null : await this.readFirst(req, why)
+      if (held) return held
+      return this.auto.start(req, why)
+    }
     if (!this.ruleOn('ticketStart')) throw new Error('the manager\'s board rule is off')
     const key = req.key ?? ''
     if (!KEY.test(key)) throw new Error('a ticket key')
     const mark = `ticketStart:${key}`
     if (this.marks().has(mark)) throw new Error(`the rule started ${key} before`)
+    const held = await this.readFirst(req, why)
+    if (held) return held
     const s = await this.sessions.start(req)
     this.log({ rule: 'ticketStart', what: `started a session for ${key}`, why, session: s.id, undo: 'stop-archive', mark })
     return s
+  }
+
+  /**
+   * A board start reads its ticket first. When it leaves questions open, nothing starts: one line in the log says
+   * why, and a card on the manager's session opens New session with the questions. Otherwise the start takes the
+   * check's pick (`checked`), so it costs one call.
+   */
+  private async readFirst(req: StartRequest, why: string): Promise<HeldStart | null> {
+    const key = (req.key ?? '').toUpperCase()
+    if (!this.opts.check || !KEY.test(key) || this.marks().has(`clarify:${key}`)) return null
+    const c = await this.opts.check(req).catch(() => null)
+    if (!c) return null
+    if (!c.questions.length) {
+      req.checked = c.id
+      return null
+    }
+    this.auto.forget(key)
+    this.log({ rule: 'clarify', what: `did not start ${key}`, why: `${why}; ${heldWhy(c.questions.length)}`, session: null, undo: null, mark: `clarify:${key}` })
+    const m = this.session()
+    const open = m?.proposals ?? []
+    // The log line stays when there is no room for a card: the user sees the ticket was held either way.
+    if (m && this.cfg.level !== 'observe' && open.length < MANAGER_PROPOSALS_MAX) {
+      const p: Proposal = {
+        id: shortId('p'),
+        title: heldTitle(key),
+        // The ticket skill reads the ticket itself; the answers go along as its words.
+        brief: `/ticket ${key}`,
+        dir: req.dir,
+        project: null,
+        at: new Date(this.now()).toISOString(),
+        action: 'start',
+        key,
+        why: heldWhy(c.questions.length),
+        questions: c.questions
+      }
+      this.sessions.update(m, { proposals: [...open, p] })
+    }
+    return { held: 'clarify', check: c.id, questions: c.questions }
   }
 
   /** Take an action back. The mark stays, so the rule does not do it again. */
@@ -698,7 +758,7 @@ export class Manager {
 
   private deliverAway(): boolean {
     const m = this.session()
-    if (!this.awayAsk || !m || !canDeliver(m, m.running) || this.dailyTyped) return false
+    if (!this.awayAsk || !m || !canDeliver(m, m.running) || this.dailyTyped || this.onceBusy()) return false
     const ask = this.awayAsk
     this.awayAsk = null
     const events = this.batch.take((x) => stillTrue(x, this.sessions.find(x.id)), this.now())
@@ -751,6 +811,8 @@ export class Manager {
       const data = await this.dailyData.build(tickets)
       this.dailyNow = { ...data, plan: had?.plan ?? null, planState: had?.planState ?? 'none' }
     } else this.dailyNow = { ...had, today: this.dailyData.today(tickets.length ? tickets : had.today.tickets) }
+    // The priorities last evening's report set (daemon/review-queue.mts) go into the plan's ask.
+    this.dailyNow!.carried = (await this.opts.carried?.(this.dailyNow!.day).catch(() => [])) ?? []
     this.askPlan(false)
     // What Auto did on its own yesterday, from the log as it is now (an Undo since shows).
     this.dailyNow!.auto = this.auto.doneOn(this.dailyNow!.yesterday.day)
@@ -784,7 +846,7 @@ export class Manager {
   private deliverDaily(): boolean {
     const m = this.session()
     const d = this.dailyNow
-    if (!this.dailyAsk || !d || !m || !canDeliver(m, m.running) || this.awayTyped || this.dailyTyped) return false
+    if (!this.dailyAsk || !d || !m || !canDeliver(m, m.running) || this.awayTyped || this.dailyTyped || this.onceBusy()) return false
     this.dailyAsk = false
     this.dailyTyped = { day: d.day, at: this.now() }
     this.sent.push({ at: this.now(), events: 0, brief: true, daily: true })
@@ -806,6 +868,48 @@ export class Manager {
       d.planState = 'none'
       return this.saveDaily(d)
     }).catch((e: Error) => console.error(`larp: manager: daily: ${e.message}`))
+  }
+
+  /**
+   * One ask of another part of LARP (the end-of-day report): typed at its next free turn, never while the away or
+   * Daily ask waits for its reply (replies are matched by time), and its reply handed back once. False when off.
+   */
+  ask(text: string, done: (reply: string, at: string) => void): boolean {
+    if (!this.cfg.on || !this.session()) return false
+    this.once = { text, done }
+    this.deliverOnce()
+    return true
+  }
+
+  /** The user wrote a soul: asks rank by it. */
+  get soulOn(): boolean {
+    return !!this.soulNow
+  }
+
+  /** The one-off ask is typed and its reply not in yet; after ONCE_MS without one (stopped, interrupted) it is given up. */
+  private onceBusy(): boolean {
+    if (this.onceTyped && this.now() - this.onceTyped.at > ONCE_MS) this.onceTyped = null
+    return !!this.onceTyped
+  }
+
+  private deliverOnce(): boolean {
+    const m = this.session()
+    if (!this.once || !m || !canDeliver(m, m.running) || this.awayTyped || this.dailyTyped || this.onceBusy()) return false
+    const o = this.once
+    this.once = null
+    this.onceTyped = { at: this.now(), done: o.done }
+    this.sent.push({ at: this.now(), events: 0, brief: true })
+    if (this.sent.length > 50) this.sent.shift()
+    this.sessions.say(m, o.text)
+    return true
+  }
+
+  private catchOnce(m: Session): void {
+    const t = this.onceTyped
+    if (!t || m.status === 'working' || !m.last?.text || !m.last.at || Date.parse(m.last.at) < t.at - 1000) return
+    this.onceTyped = null
+    const at = m.last.at
+    void this.rawReply(m, m.last.text).then((text) => t.done(text, at)).catch((e: Error) => console.error(`larp: manager: ${e.message}`))
   }
 
   /** Its last reply as written (line breaks kept); the preview if the transcript cannot be read. */

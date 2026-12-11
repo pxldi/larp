@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import type { AgentInfo, DaemonConfig } from '../../../../shared/protocol'
 import { type LabelStat, type ModelStats, type Tier, type TierChoice, MODEL_CHOICE_DEFAULTS, TIER_NAMES, TIER_TEXT, TIERS } from '../../../../shared/model-choice.mts'
+import type { AskConfig } from '../../../../shared/clarify.mts'
 import { usd } from '../../../../shared/costs.mts'
 import { ModelMenu, Seg } from '@/components/ComposerMenus'
 import { AgyModelMenu } from '@/components/AgentBits'
@@ -58,8 +59,31 @@ export function ModelChoiceSettings({ cfg, change, agy }: { cfg: DaemonConfig | 
           <Switch label="Stronger model when stuck" on={mc.escalate} disabled={!cfg} onChange={(escalate) => change({ modelChoice: { escalate } })} />
         </Item>
       </Group>
+      <AskSettings cfg={cfg} change={change} />
       <ModelHistory />
     </>
+  )
+}
+
+/** Clarify before start (shared/clarify.mts): where the same call's questions stop a start until they are answered. */
+function AskSettings({ cfg, change }: { cfg: DaemonConfig | null; change: Change }) {
+  const ask = (cfg?.modelChoice ?? MODEL_CHOICE_DEFAULTS).ask
+  const set = (k: keyof AskConfig, on: boolean): void => change({ modelChoice: { ask: { [k]: on } } })
+  return (
+    <Group
+      title="Ask before starting when the task is unclear"
+      text="The call that picks the tier also names what a brief leaves open (scope, target, what counts as done), up to four questions. A clear brief gets none and starts at once. The answers go into the brief as a short Clarified block."
+    >
+      <Item label="New session" text="One card with the questions before the session starts; Start anyway keeps the brief as it is. Each start has its own Clarify first switch.">
+        <Switch label="Ask in New session" on={ask.newSession} disabled={!cfg} onChange={(on) => set('newSession', on)} />
+      </Item>
+      <Item label="Helpers" text="The questions go back to the lead as start_helper's result; it answers them or asks you. A lead can ask for this on a single start too.">
+        <Switch label="Ask for helpers" on={ask.helpers} disabled={!cfg} onChange={(on) => set('helpers', on)} />
+      </Item>
+      <Item label="Board starts" text="A ticket the manager would start from the board stays put instead, with one line in its log and a card that opens New session with the questions.">
+        <Switch label="Ask for board starts" on={ask.board} disabled={!cfg} onChange={(on) => set('board', on)} />
+      </Item>
+    </Group>
   )
 }
 

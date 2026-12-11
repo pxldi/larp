@@ -195,6 +195,19 @@ no title. If the call fails or takes over 30 seconds, the name stays. `autoTitle
 Automatic titles) turns it off. Like a rename, the new name reaches Claude Code's own session name
 (`--name`) when the session is next resumed.
 
+**Ask before starting.** The Haiku call that picks a model for an Auto start also names up to four questions
+a brief leaves open (scope, target, what counts as done, constraints); a clear brief gets none. With "Clarify
+first" on, New session makes that call when you press Start and shows the questions on one card, with likely
+answers as chips. Start adds the answers to the brief as a short "Clarified:" block, Start anyway keeps the
+brief as it is, Esc goes back to it. The start reuses the call's result, so a start makes one call in all. A
+helper started with `ask_first` (or with Settings → Agents → Ask before starting → Helpers on) is not
+started when its brief leaves questions open: `start_helper` returns them to the lead, which answers them
+or asks you and calls again with `answers`. A ticket the manager would start from the board stays put
+instead, with one line in its log and a card that opens New session on the questions. When a folder has
+notes under `research/` or a "Research" section in its README, the same call may name up to two of them,
+and LARP adds "Relevant notes: <paths>" to the brief. Measured with Haiku on 10 briefs, two runs: US$0.00019 per
+call before, US$0.00030 to 0.00032 with the questions, US$0.00035 to 0.00037 with a research index.
+
 The board lists its trackers in `~/.config/larp/trackers.json`. Each tracker gets its own board,
 which opens as a pane or tab. Ticket keys are routed by prefix, so two trackers must not share one.
 

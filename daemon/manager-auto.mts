@@ -31,6 +31,7 @@ import {
 } from '../shared/manager-auto.mts'
 import type { PlanAlert } from '../shared/usage-forecast.mts'
 import { cut, oneLine } from '../shared/session-tools.mts'
+import { endedBlocked } from '../shared/blocked.mts'
 import { KEY } from '../shared/keys.mts'
 import type { CostLedger } from './costs.mts'
 import type { Sessions } from './sessions.mts'
@@ -51,6 +52,8 @@ export interface AutoHost {
   changed: () => void
   manager: () => Session | undefined
   ledger: CostLedger
+  /** The card summary of a session in the review queue (daemon/review-queue.mts); throws when it is not queued. */
+  reviewNote?: (s: Session, text: string) => void
 }
 
 /** A held session is resumed this long after its limit's reset, so the new period has begun. */
@@ -252,6 +255,11 @@ export class AutoPilot {
     return due
   }
 
+  /** A ticket handed to the app that did not start (held for its questions): no longer counted against the room. */
+  forget(key: string): void {
+    this.handed.delete(key)
+  }
+
   /** The app starts a ticket's session Auto picked: checked again here, logged with stop, archive and worktree removal as Undo. */
   async start(req: StartRequest, why: string): Promise<Session> {
     const key = req.key ?? ''
@@ -284,7 +292,16 @@ export class AutoPilot {
     const t = str('session') ? this.h.sessions.find(str('session')) : undefined
     const v = managerVerb(a.action)
     if ('refused' in v) this.refuse(String(a.action ?? ''), v.refused, t)
-    const verb = (v as { verb: 'answer' | 'nudge' | 'pause' }).verb
+    const verb = (v as { verb: 'answer' | 'nudge' | 'pause' | 'summary' }).verb
+    // A review card's summary: words on a card the user reads, no action on the session. Auto only; the user
+    // alone accepts a card or sends it back.
+    if (verb === 'summary') {
+      if (!this.active()) this.refuse('summary', `${this.gate('nudge') ?? 'Auto is not active'}; the card shows the session's own reply`, t)
+      if (!t) throw new Error('session: the id or key of a session in the review queue')
+      if (!this.h.reviewNote) throw new Error('no review queue')
+      this.h.reviewNote(t, str('text'))
+      return { done: 'summary', session: nameOf(t) }
+    }
     const no = this.gate(verb)
     if (no) this.refuse(verb, `${no}; propose a card instead`, t)
     if (!t) throw new Error('session: the id or key of a session')
@@ -292,6 +309,8 @@ export class AutoPilot {
     const why = cut(oneLine(str('why')), 300)
     if (!why) throw new Error('why missing: what makes this clear')
     if (verb === 'pause') return this.hold(t, why)
+    // Text typed after an auto mode block could talk the session into the action another way; the user decides.
+    if (endedBlocked(t)) this.refuse(verb, 'auto mode blocked a call in its last turn; only the user answers that', t)
     const text = str('text')
     if (verb === 'nudge') {
       if (!text) throw new Error('text missing: the short message')

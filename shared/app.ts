@@ -2,7 +2,7 @@
 import type { Daily } from './daily.mts'
 import type { AccountUsage } from './accounts.mts'
 import type { Folder, NoFolder } from './setup.ts'
-import type { AccountChoice, AgentInfo, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
+import type { AccountChoice, AgentInfo, CheckResult, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
 import type { Project, ProjectColor, ProjectPatch } from './projects.mts'
 import type { Result } from './session-tools.mts'
 
@@ -13,6 +13,7 @@ export type { AccountUsage } from './accounts.mts'
 export type SessionToolEventOf = Extract<DaemonEvent, { type: 'session-tool' }>
 export type ProjectChange = Extract<DaemonEvent, { type: 'project-change' }>
 export type ManagerActionEvent = Extract<DaemonEvent, { type: 'manager-action' }>
+export type TicketChange = Extract<DaemonEvent, { type: 'ticket-change' }>
 
 /** The soul file as Settings shows it: `sent` is what the manager gets of it (no comments; empty when only headings). */
 export interface SoulState {
@@ -76,6 +77,8 @@ export interface WindowState {
 export interface AgentApi {
   boot(): Promise<Boot>
   start(req: StartRequest): Promise<Session>
+  /** Read a brief before its session starts (shared/clarify.mts): its open questions, and the check id to start with. */
+  check(req: StartRequest): Promise<CheckResult>
   resume(id: string, cols: number, rows: number): Promise<Session>
   kill(id: string): Promise<void>
   /** Restart claude for a session (new settings apply, the conversation stays). */
@@ -89,6 +92,8 @@ export interface AgentApi {
   remove(id: string, worktree?: boolean): Promise<boolean>
   /** Send a message to a running session (no pane needed). */
   say(id: string, text: string): Promise<void>
+  /** Open Claude Code's /permissions on its "Recently blocked" tab; false when it could not (a prompt or a turn is up). */
+  reviewBlocks(id: string): Promise<{ open: boolean; empty: boolean }>
   /**
    * Dictation through Claude Code's voice mode: `start` records, `keep` every 2 s while it does, `stop` returns
    * the words (null: they could not be read), `cancel` drops them. `draft`: text typed into Claude Code's prompt
@@ -216,6 +221,8 @@ export interface AgentApi {
   managerSoulOpen(): Promise<void>
   /** A rule of the manager acted: a toast names it, with Undo. */
   onManagerAction(cb: (e: ManagerActionEvent) => void): () => void
+  /** A session changed a ticket through LARP's ticket tools. */
+  onTicketChange(cb: (e: TicketChange) => void): () => void
   onRemoved(cb: (id: string) => void): () => void
   onDaemon(cb: (online: boolean) => void): () => void
   onFocus(cb: (id: string) => void): () => void
