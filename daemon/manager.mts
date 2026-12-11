@@ -100,6 +100,8 @@ export interface ManagerOptions {
   budgetEveryMs?: number
   /** The user's soul file (shared/soul.mts); default soul.md in the config folder, next to config.json. */
   soulFile?: string
+  /** Takes back a model escalation Auto made (daemon/model-choice.mts). */
+  undoModel?: (s: Session) => Promise<boolean>
   /** Topic groups in projects (daemon/manager-groups.mts): the manager proposes them. */
   groups?: GroupHooks
 }
@@ -674,6 +676,8 @@ export class Manager {
       this.sessions.rename(s, undefined, undefined, false)
       // Its process may still be on its way out (running is still true then): resume waits for that.
       if (a.wasRunning) await this.sessions.resume(s)
+    } else if (a.undo === 'model') {
+      if (!(await this.opts.undoModel?.(s))) throw new Error('this one cannot be taken back')
     } else if (!(await this.auto.undo(a, s))) throw new Error('this one cannot be taken back')
     a.undone = new Date(this.now()).toISOString()
     void this.actionsFile.save()

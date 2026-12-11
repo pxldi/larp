@@ -353,6 +353,12 @@ ipcMain.handle('tool-drop', (_e, id: string, what: string, item: string) => {
 ipcMain.handle('manager-brief', () => api('POST', '/manager/brief'))
 ipcMain.handle('manager-actions', () => api('GET', '/manager/actions'))
 ipcMain.handle('manager-undo', (_e, id: string) => api('POST', `/manager/actions/${encodeURIComponent(String(id))}/undo`))
+// Auto model choice: the escalation card's buttons and the history table in Settings.
+ipcMain.handle('escalate', (_e, id: string, action: string) => {
+  if (!['apply', 'dismiss', 'undo'].includes(action)) throw new Error(`not an escalation action: ${action}`)
+  return api('POST', `${sid(id)}/escalate`, { action })
+})
+ipcMain.handle('model-stats', () => api('GET', '/models'))
 ipcMain.handle('manager-costs', (_e, days: number) => api('GET', `/manager/costs/${Math.max(1, Math.min(31, Math.round(Number(days) || 7)))}`))
 ipcMain.handle('manager-away-dismiss', () => api('DELETE', '/manager/away'))
 ipcMain.handle('manager-pause', (_e, paused: unknown) => api('POST', '/manager/auto/pause', { paused: paused === true }))

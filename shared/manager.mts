@@ -488,7 +488,7 @@ export interface ManagerAction {
    * How it is taken back: unarchive (and resume if it ran), stop and archive a session it started (and remove the
    * worktree made for it when clean), unarchive and put a removed worktree back, or resume a session it stopped.
    */
-  undo: 'unarchive' | 'stop-archive' | 'cleanup' | 'resume' | 'groups' | null
+  undo: 'unarchive' | 'stop-archive' | 'cleanup' | 'resume' | 'model' | 'groups' | null
   /** It ran before it was archived (unarchive resumes it). */
   wasRunning?: boolean
   /** When the user took it back. */
@@ -510,7 +510,7 @@ export interface ManagerAction {
   groupsBefore?: { project: string; groups: import('./projects.mts').TopicGroup[] }[] | null
 }
 /** What Auto did, by kind (start, nudge, answer, clean-up, holding a session for a limit and resuming it, refusals, the budget fallback). */
-export type AutoRule = 'autoStart' | 'autoNudge' | 'autoAnswer' | 'autoCleanup' | 'autoHold' | 'autoResume' | 'autoRefused' | 'autoFallback' | 'autoGroup'
+export type AutoRule = 'autoStart' | 'autoNudge' | 'autoAnswer' | 'autoCleanup' | 'autoHold' | 'autoResume' | 'autoRefused' | 'autoFallback' | 'autoModel' | 'autoGroup'
 /** Room for several days at Auto's hourly cap, so the Daily still finds yesterday's actions. */
 export const ACTIONS_MAX = 1000
 

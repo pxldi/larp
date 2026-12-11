@@ -18,6 +18,7 @@ import { AgyModelMenu, Unsupported, useAgents } from './AgentBits'
 import { AGENT_NAMES, type AgentKind } from '../../../../shared/agent-kind.mts'
 import { useBoards } from '../board/store'
 import { KEY } from '../../../../shared/keys.mts'
+import { AUTO_MODEL } from '../../../../shared/model-choice.mts'
 import { LAST_KEY, agentFrom, agyModelFrom, autoName, autoPrompt, foldersFrom, groupFolders, lastOf, modelFrom, parseLast, startRequest, type Form } from '@/lib/newsession.mts'
 
 const panel = 'ad-pop z-50 origin-(--radix-popover-content-transform-origin) outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95'
@@ -394,8 +395,10 @@ export function NewSession({
               <div className="min-w-0">
                 {claude ? (
                   <ModelMenu
-                    model={model}
+                    model={model === AUTO_MODEL ? null : model}
                     effort={effort}
+                    auto={model === AUTO_MODEL}
+                    onAuto={() => (setModel(AUTO_MODEL), setModelByHand(true))}
                     onModel={(m) => (setModel(m), setModelByHand(true))}
                     onEffort={(e) => (setEffort(e), setModelByHand(true))}
                     chip
@@ -471,7 +474,7 @@ export function NewSession({
             disabled={!where || busy}
             className="flex h-8 w-[104px] items-center justify-center gap-1.5 rounded-lg bg-fg text-[12.5px] font-medium text-[var(--bg)] transition-opacity hover:opacity-90 disabled:opacity-50"
           >
-            <Play size={13} /> {busy ? 'Starting …' : 'Start'}
+            <Play size={13} /> {busy ? (claude && model === AUTO_MODEL ? 'Picking …' : 'Starting …') : 'Start'}
           </button>
         </div>
       </DialogContent>

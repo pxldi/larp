@@ -192,6 +192,10 @@ export interface AgentApi {
   managerActions(): Promise<import('./manager.mts').ManagerAction[]>
   /** Take a rule's action back (unarchive, or stop and archive a session it started). */
   managerUndo(id: string): Promise<import('./manager.mts').ManagerAction>
+  /** A session's escalation card (shared/model-choice.mts): switch, not now, or take it back. */
+  escalate(id: string, action: 'apply' | 'dismiss' | 'undo'): Promise<Session>
+  /** The model choice's history: per label, recent per model. */
+  modelStats(): Promise<import('./model-choice.mts').ModelStats>
   /** Estimated spend per project for the last `days` days. */
   managerCosts(days: number): Promise<ManagerCosts>
   /** Put the away brief's card away. */

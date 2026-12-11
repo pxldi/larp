@@ -23,6 +23,12 @@ import { groupHooks, Projects } from './projects.mts'
 import { Manager } from './manager.mts'
 import { UsageBoard } from './usage.mts'
 import { parseManagerConfig, patchManagerConfig } from '../shared/manager.mts'
+import { type Available, parseModelChoice, patchModelChoice } from '../shared/model-choice.mts'
+import { ModelChoice } from './model-choice.mts'
+import { sessionConfigDir } from './sessions.mts'
+import { signedInDir } from './auto-title.mts'
+import { existsSync } from 'node:fs'
+import { agyPath } from './agy-cli.mts'
 
 export { SOCKET }
 
@@ -70,6 +76,8 @@ interface Config {
   toolsOff?: string[]
   /** The manager session (shared/manager.mts ManagerConfig); off by default. */
   manager?: unknown
+  /** Auto model choice (shared/model-choice.mts ModelChoiceConfig): tier table, Auto for helpers, escalation cards. */
+  modelChoice?: unknown
 }
 
 const CONFIG = join(configDir(), 'config.json')
@@ -115,7 +123,8 @@ const configView = async (c: Config): Promise<DaemonConfig> => ({
   autoTitles: c.autoTitles !== false,
   voice: c.voice === true,
   toolsOff: toolsOffOf(c),
-  manager: parseManagerConfig(c.manager)
+  manager: parseManagerConfig(c.manager),
+  modelChoice: parseModelChoice(c.modelChoice)
 })
 
 const toolsOffOf = (c: Config): string[] => (Array.isArray(c.toolsOff) ? c.toolsOff.filter(isSessionTool) : [])
@@ -165,10 +174,12 @@ export async function runDaemon(): Promise<void> {
   const events = new Set<WebSocket>()
   // The manager hears every event the apps hear (daemon/manager.mts); it is made right after the sessions.
   let manager: Manager | null = null
+  let models: ModelChoice | null = null
   const emit = (e: DaemonEvent): void => {
     const msg = JSON.stringify(e)
     for (const ws of events) ws.send(msg)
     manager?.observe(e)
+    models?.observe(e)
   }
   const sessions = new Sessions(
     {
@@ -193,7 +204,14 @@ export async function runDaemon(): Promise<void> {
       autoTitles: async () => (await config()).autoTitles !== false,
       voice: async () => (await config()).voice === true,
       managerRole: (s) => manager!.role(s),
-      onItems: (s, items) => manager?.items(s, items)
+      onItems: (s, items) => {
+        manager?.items(s, items)
+        models?.items(s, items)
+      },
+      models: {
+        pick: (req, parent) => models!.pick(req, parent),
+        helpers: async () => parseModelChoice((await config()).modelChoice).helpers
+      }
     },
     emit
   )
@@ -213,10 +231,38 @@ export async function runDaemon(): Promise<void> {
     },
     projects: () => projects.all(),
     told: (action, byName) => emit({ type: 'manager-action', action, byName }),
-    groups: groupHooks(projects, (by, text, undo) => told(by, text, undo))
+    groups: groupHooks(projects, (by, text, undo) => told(by, text, undo)),
+    undoModel: (s) => models!.undo(s)
+  })
+  // What the machine has for the tier table: agy's models come from `agy models` (slow the first time), so a pick
+  // waits at most two seconds for them and otherwise only knows whether agy is there.
+  const available = async (): Promise<Available> => {
+    const installed = existsSync(agyPath({ agy: cfg.agy }))
+    if (!installed) return { agy: false, agyModels: [] }
+    const list = await Promise.race([agentInfo(cfg.agy), new Promise<null>((ok) => setTimeout(() => ok(null), 2000).unref())])
+    return { agy: true, agyModels: list?.find((a) => a.kind === 'agy')?.models.map((m) => m.id) ?? [] }
+  }
+  models = new ModelChoice({
+    sessions,
+    config: async () => parseModelChoice((await config()).modelChoice),
+    available,
+    accounts,
+    configDirOf: (a) => sessionConfigDir(a),
+    signedIn: (list) => signedInDir(list),
+    claude: cfg.claude ?? join(homedir(), '.local/bin/claude'),
+    dir: join(STATE, 'models'),
+    ledger: manager.ledger,
+    projectOf: (s) => {
+      const id = membership(sessions.list(), projects.all()).get(s.id) ?? null
+      return id ? (projects.find(id)?.name ?? null) : null
+    },
+    autoGate: () => manager!.auto.gate('escalate'),
+    log: (a) => manager!.log(a),
+    undoAction: (id) => manager!.undo(id)
   })
   await sessions.load()
   await manager.load()
+  await models.load()
   const usage = new UsageBoard({ sessions: () => sessions.list(), manager: { on: () => manager!.config().on, tell: (t) => manager!.tell(t), limits: (a) => manager!.limits(a) } })
   /** The session a request comes from (the MCP server's x-larp-caller), for changes the apps attribute to it. */
   const byCaller = (req: IncomingMessage): Session | undefined => {
@@ -387,6 +433,13 @@ export async function runDaemon(): Promise<void> {
             }
             next.manager = managerNext
           }
+          if ('modelChoice' in b) {
+            try {
+              next.modelChoice = patchModelChoice(parseModelChoice(next.modelChoice), b.modelChoice)
+            } catch (e) {
+              return send(res, 400, { error: (e as Error).message })
+            }
+          }
           if ('toolsOff' in b) {
             if (!Array.isArray(b.toolsOff) || !b.toolsOff.every(isSessionTool)) return send(res, 400, { error: 'toolsOff: names of session tools' })
             next.toolsOff = b.toolsOff
@@ -424,6 +477,8 @@ export async function runDaemon(): Promise<void> {
         const best = usage.best({ model: c.model ?? 'opus', effort: c.effort ?? 'medium', accounts: list }, { model: url.searchParams.get('model'), prefer: suggested })
         return send(res, 200, { accounts: list, suggested, best })
       }
+      // The model choice's history: the app's table and the manager's costs tool.
+      if (parts[0] === 'models' && parts.length === 1 && req.method === 'GET') return send(res, 200, models!.stats())
       if (parts[0] === 'usage' && req.method === 'PUT') {
         usage.set((await body(req)).list)
         return send(res, 200, {})
@@ -602,6 +657,17 @@ export async function runDaemon(): Promise<void> {
         }
       }
       if (parts[2] === 'archive-helpers' && req.method === 'POST') return send(res, 200, sessions.archiveFinished(s))
+      // The escalation card's buttons: only the user (the app) switches, dismisses or takes it back.
+      if (parts[2] === 'escalate' && req.method === 'POST') {
+        if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the user answers an escalation card' })
+        const a = (await body(req)).action
+        if (a !== 'apply' && a !== 'dismiss' && a !== 'undo') return send(res, 400, { error: 'action: apply, dismiss or undo' })
+        try {
+          return send(res, 200, await models!.act(s, a))
+        } catch (e) {
+          return send(res, 409, { error: (e as Error).message })
+        }
+      }
       // Helper tools. The MCP server names its session in x-larp-caller; a call without it comes from
       // the app, which acts for the user.
       const callerHeader = req.headers['x-larp-caller']
@@ -780,6 +846,7 @@ export async function runDaemon(): Promise<void> {
       console.error(`larp: could not save projects.json: ${(e as Error).message}`)
     }
     manager.stop()
+    models?.stop()
     sessions.stopAll()
     server.close()
     process.exit(0)

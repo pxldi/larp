@@ -30,6 +30,15 @@ export function titleEnv(base: NodeJS.ProcessEnv, configDir: string | null): Rec
 }
 
 export async function askTitle(c: TitleCall): Promise<{ title: string | null; out: TitleOutput | null }> {
+  const out = await oneShot({ claude: c.claude, configDir: c.configDir, cwd: c.cwd, args: titleArgs(), input: titleInput(c.message), timeoutMs: c.timeoutMs ?? TITLE_TIMEOUT_MS })
+  return { title: out ? cleanTitle(out.text) : null, out }
+}
+
+/**
+ * One `claude -p` call in an empty folder of LARP's own, on an account's config dir, the input on stdin. Any
+ * failure, a timeout included, gives null. Shared by the titles and the model choice's classifier.
+ */
+export async function oneShot(c: { claude: string; configDir: string | null; cwd: string; args: string[]; input: string; timeoutMs: number }): Promise<TitleOutput | null> {
   await mkdir(c.cwd, { recursive: true })
   return new Promise((ok) => {
     let stdout = ''
@@ -38,20 +47,20 @@ export async function askTitle(c: TitleCall): Promise<{ title: string | null; ou
       if (done) return
       done = true
       clearTimeout(timer)
-      ok({ title: out ? cleanTitle(out.text) : null, out })
+      ok(out)
     }
-    const p = spawn(c.claude, titleArgs(), { cwd: c.cwd, env: titleEnv(process.env, c.configDir), stdio: ['pipe', 'pipe', 'ignore'] })
+    const p = spawn(c.claude, c.args, { cwd: c.cwd, env: titleEnv(process.env, c.configDir), stdio: ['pipe', 'pipe', 'ignore'] })
     const timer = setTimeout(() => {
       p.kill('SIGKILL')
       finish(null)
-    }, c.timeoutMs ?? TITLE_TIMEOUT_MS)
+    }, c.timeoutMs)
     p.on('error', () => finish(null))
     p.stdout.on('data', (d: Buffer) => {
       if (stdout.length < 1_000_000) stdout += d.toString()
     })
     p.on('close', (code) => finish(code === 0 ? parseTitleOutput(stdout) : null))
     p.stdin.on('error', () => {})
-    p.stdin.end(titleInput(c.message))
+    p.stdin.end(c.input)
   })
 }
 

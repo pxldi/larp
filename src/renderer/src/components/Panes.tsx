@@ -1,5 +1,6 @@
 import { Hint } from "@/components/ui/tooltip";
 import { HelperGates } from "./HelperCard";
+import { EscalationBar, PickBadge } from "./ModelPick";
 import { getPref, reducedMotion, sendKey, sendKeys, usePref } from "@/lib/prefs";
 import { actedWithin, layoutTransition } from "@/lib/zen.mts";
 import { dockInstant, SLIDE } from "@/lib/sidedock.mts";
@@ -1313,6 +1314,7 @@ function ChatPane({
       <div className="shrink-0 px-4 pb-2.5">
         <div data-composer-wrap className="mx-auto max-w-[760px]">
           <HelperGates lead={s.id} sessions={a.sessions} />
+          <EscalationBar s={s} />
           {/* Comes and goes in height, so the chat above moves instead of jumping. */}
           <Reveal show={!!card} clip="moving" className={ask ? undefined : "pointer-events-none"}>
             {card && (
@@ -1528,6 +1530,7 @@ function ChatPane({
                   }
                 />
               )}
+              <PickBadge s={s} />
               {agent === "claude" && (
                 <ModeMenu mode={live.mode ?? "manual"} onPick={(m) => void modeTo(m)} />
               )}
