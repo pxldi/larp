@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { parseLines } from '../daemon/transcript.mts'
 import { chatRows, currentTurn, turnStartTime } from '../shared/chat.mts'
 import type { TranscriptItem } from '../shared/protocol.ts'
+import { currentTool } from '../src/renderer/src/office/plan.mts'
 
 const T0 = Date.parse('2026-12-09T08:00:00Z')
 /** Minute `m` of the morning. */
@@ -44,6 +45,9 @@ test('a task notification after the last turn ended starts the next one', () => 
   assert.equal(startOf(items), '<task-notification>')
   const now = T0 + 133.5 * 60_000
   assert.equal(turnStartTime(items, now - 2_000, now), T0 + 133 * 60_000)
+  // The calls it makes belong to it; the old turn's do not.
+  const b = tool(134)
+  assert.equal(currentTool([...items, b])?.id, b.id)
 })
 
 test('a task notification without a turn record after a reply starts a turn too', () => {
@@ -56,6 +60,7 @@ test('a notification right after a call or its result was handed over mid-turn',
   const a = tool(1)
   const running = [user(0, 'Fix the flaky test'), a, notification(2)]
   assert.equal(startOf(running), 'Fix the flaky test')
+  assert.equal(currentTool(running)?.id, a.id)
   const after = [user(0, 'Fix the flaky test'), a, result(2, a.id), notification(3)]
   assert.equal(startOf(after), 'Fix the flaky test')
 })
@@ -94,6 +99,7 @@ test('a typed prompt starts a turn even after a call without a result', () => {
   // A process that died mid-call and was resumed: there is no turn record, but the new prompt is a new turn.
   const items = [user(0, 'Fix the flaky test'), tool(1), user(120, 'Go on')]
   assert.equal(startOf(items), 'Go on')
+  assert.equal(currentTool(items), null)
 })
 
 test('agy: prompts and replies, no turn records', () => {
