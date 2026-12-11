@@ -311,7 +311,8 @@ export function eventsOf(prev: Snap | undefined, s: Session, now: number): Manag
   const cur = snapOf(s)
   const out: ManagerEvent[] = []
   const ev = (k: EventKind, text: string): number => out.push({ id: s.id, k, at: now, text })
-  if (prev.status === 'working' && cur.status === 'waiting' && s.running && !s.parent) ev('finished', '')
+  // A turn a background event started (a Monitor event, a finished command) is no news: one can end every few seconds.
+  if (prev.status === 'working' && cur.status === 'waiting' && s.running && !s.parent && !s.wake) ev('finished', '')
   if (cur.ask && cur.ask !== prev.ask) ev('asks', cur.ask)
   if (s.stuck && cur.stuck !== prev.stuck) ev('stuck', s.stuck.text)
   if (cur.pr && cur.pr !== prev.pr) ev('pr', cur.pr)

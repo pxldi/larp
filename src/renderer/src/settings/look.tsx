@@ -412,6 +412,7 @@ export function Notifications() {
       <Group title="When the window is not in front">
         {row('attention', 'A session needs you', 'It asks for a permission or a choice.')}
         {row('waiting', 'A session finished its turn', 'Your move.')}
+        {row('wakeups', 'Also for background wake-ups', 'A turn that a Monitor event, a finished background command or a scheduled wake-up started. Off: only turns you started ring.')}
         {row('board', 'Others changed your tickets', 'A comment, a move or a new card. More than three at once come as one.')}
       </Group>
       <Group title="Sound">{row('sound', 'Play a sound', "The desktop's notification sound.")}</Group>

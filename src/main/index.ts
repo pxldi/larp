@@ -21,7 +21,7 @@ import { dirname, extname, isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type WebSocket from 'ws'
 import type { AppInfo, Boot, NotifyPrefs, ThemeMode, WindowPrefs, WindowState } from '../../shared/app'
-import { ringFor } from '../../shared/held.mts'
+import { RingGap, ringFor } from '../../shared/held.mts'
 import { notifyPrefs, setNotifyPrefs } from './notify-prefs'
 import type { AccountChoice, AgentInfo, DaemonConfig, DaemonEvent, Session, StartRequest } from '../../shared/protocol'
 import type { Project } from '../../shared/projects.mts'
@@ -122,14 +122,19 @@ const send = (channel: string, ...args: unknown[]): void => {
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args)
 }
 
+/** At most one "your turn" per session a minute; looking at the app starts afresh. */
+const ringGap = new RingGap()
+
 /**
  * Tell me when a session needs me and I'm not looking at the app. A turn that ended while its helpers or
- * background agents work on is no "your turn" yet (see ringFor).
+ * background agents work on is no "your turn" yet, and neither is one a background event started (see ringFor).
  */
 function notify(prev: Session | undefined, s: Session): void {
-  const kind = ringFor(prev, s)
+  const prefs = notifyPrefs()
+  const kind = ringFor(prev, s, prefs.wakeups)
   // The manager's turn ends after every update it gets: only a prompt waiting on it rings.
-  if (!kind || (s.manager && kind !== 'attention') || !notifyPrefs()[kind]) return
+  if (!kind || (s.manager && kind !== 'attention') || !prefs[kind] || win?.isFocused()) return
+  if (!ringGap.take(s.id, kind, Date.now())) return
   desktop(
     s.id,
     `${s.key ?? s.name} · ${kind === 'attention' ? 'needs you' : 'your turn'}`,
@@ -224,7 +229,10 @@ function createWindow(): void {
   win.on('focus', onWindowFocus)
   // The manager's away brief: the window lost focus (or the screen locked) and came back.
   win.on('blur', () => away.leave())
-  win.on('focus', () => away.back())
+  win.on('focus', () => {
+    away.back()
+    ringGap.reset()
+  })
   win.on('close', () => {
     if (win) state.bounds = win.getBounds()
     void saveState()

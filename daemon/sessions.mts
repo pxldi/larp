@@ -5,7 +5,7 @@ import { Registry } from './registry.mts'
 import { latestActivity } from '../shared/session-order.mts'
 import { randomUUID } from 'node:crypto'
 import { existsSync, watch, writeFileSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import headless from '@xterm/headless'
@@ -18,6 +18,7 @@ import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsess
 import { mayTitle, type NameFrom, nameFrom, wantsTitle } from '../shared/auto-title.mts'
 import { Background } from '../shared/background.mts'
 import { agentsIn, helpersOwed } from '../shared/held.mts'
+import { turnOrigin } from '../shared/turn-origin.mts'
 import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
 import { type AgentCalls, callDetail, matchCall } from '../shared/pending.mts'
@@ -267,6 +268,14 @@ export class Sessions {
   private owing = new Set<string>()
   /** Lead id -> helpers whose notes were typed into it, until it starts working on them. */
   private typed = new Map<string, Set<string>>()
+  /** The last UserPromptSubmit payload read per session (its prompt id or file time), so each prompt counts once. */
+  private prompts = new Map<string, string>()
+  /**
+   * Sessions with a prompt of the user's that has not had its "your turn" yet: set by the prompt, cleared by the
+   * first turn end that is the user's (not held). A turn a background event started while none is owed is a wake
+   * (Session.wake): no "your turn", no move up the list.
+   */
+  private owed = new Set<string>()
 
   constructor(opts: Options, emit: (e: DaemonEvent) => void) {
     this.opts = opts
@@ -299,9 +308,12 @@ export class Sessions {
       s.running = false
       s.ask = null
       s.waitsOn = null
+      s.wake = false
       // A restart calls off an archive the session asked for (see shared/self-archive.mts).
       s.archiveAfterTurn = stepArchive(s.archiveAfterTurn ?? null, { k: 'gone' })
       s.status = await this.readStatus(s.id)
+      // A prompt from before the restart is old news: only the next one can be owed a "your turn".
+      await this.readPrompt(s, false)
       s.last = await this.cli(s).lastReply(s).catch(() => null)
       // Helpers from before notes: what they said so far is not news to their lead.
       if (s.parent && s.reported === undefined) s.reported = s.last?.at || null
@@ -352,19 +364,50 @@ export class Sessions {
     return t === 'working' || t === 'attention' || t === 'waiting' ? t : 'new'
   }
 
+  /**
+   * Who started the turn the hooks report (Claude Code only): the payload UserPromptSubmit kept, checked against the
+   * scheduled prompts the last Stop listed. A new prompt of the user's is owed a "your turn".
+   */
+  private async readPrompt(s: Session, owe = true): Promise<void> {
+    const file = join(STATE, `${s.id}.prompt.json`)
+    const [raw, stop, at] = await Promise.all([
+      readFile(file, 'utf8').catch(() => null),
+      readFile(join(STATE, `${s.id}.stop.json`), 'utf8').catch(() => null),
+      stat(file).then((x) => String(x.mtimeMs), () => null)
+    ])
+    const o = turnOrigin(raw, stop)
+    const key = o?.id ?? at
+    if (!o || !key || this.prompts.get(s.id) === key) return
+    this.prompts.set(s.id, key)
+    if (owe && o.origin === 'user') this.owed.add(s.id)
+  }
+
+  /** The turn is a wake: Claude Code's own note started it and no prompt of the user's waits for its answer. */
+  private wake(s: Session): boolean {
+    return this.prompts.has(s.id) && !this.owed.has(s.id)
+  }
+
+  /** The user sent something while Claude works (typed into a busy session, queued): that is owed an answer too. */
+  private owe(s: Session): void {
+    if (s.status !== 'working') return
+    this.owed.add(s.id)
+    s.wake = false
+  }
+
   private async refreshStatus(s: Session): Promise<void> {
-    const st = await this.readStatus(s.id)
+    const [st] = await Promise.all([this.readStatus(s.id), this.readPrompt(s)])
     if (st === s.status) return
     const was = s.status
     s.status = st
     s.statusAt = new Date().toISOString()
+    s.wake = this.wake(s)
     // The lead took the notes typed into it: what they reported is no longer on its way.
     if (st !== 'waiting') this.typed.delete(s.id)
     // A helper's report is on its way from now (noteLead), so its lead never looks done in between.
     if (st === 'waiting' && s.parent) this.owing.add(s.id)
     // The end of a turn moves the session up the list; the transcript's turn record can come later or not at all.
     // A turn that ends with helpers or agents at work is not mine yet: the row moves when the wait ends (changed).
-    if (st === 'waiting' && was === 'working' && !this.waitsOn(s)) s.activeAt = s.statusAt
+    if (st === 'waiting' && was === 'working' && !this.waitsOn(s) && !s.wake) s.activeAt = s.statusAt
     if (s.archiveAfterTurn) this.archiveTurn(s, st)
     if (st !== 'working') {
       s.last = await this.cli(s).lastReply(s).catch(() => s.last ?? null)
@@ -669,10 +712,16 @@ export class Sessions {
     if (!this.all.includes(s)) return
     const held = s.waitsOn
     s.waitsOn = this.waitsOn(s)
+    const mine = s.running && s.status === 'waiting' && !s.waitsOn
     // The wait ended and the turn is mine now: this moves the row up, as the end of a turn does.
-    if (held && !s.waitsOn && s.running && s.status === 'waiting') s.activeAt = new Date().toISOString()
+    if (held && mine) {
+      s.wake = this.wake(s)
+      if (!s.wake) s.activeAt = new Date().toISOString()
+    }
     void this.registry.save()
     this.emit({ type: 'session', session: s })
+    // The user's prompt had its "your turn" with this update (shared/held.mts ringFor).
+    if (mine) this.owed.delete(s.id)
     // A helper's change can end or start its lead's wait.
     if (s.parent) this.rehold(s.parent)
   }
@@ -876,7 +925,7 @@ export class Sessions {
       let tool = false
       // A turn record counts only for a turn that is mine (see refreshStatus): not while the Stop hook's status is
       // still on its way, and not while helpers or agents work on.
-      const mine = s.status !== 'working' && !this.waitsOn(s)
+      const mine = s.status !== 'working' && !this.waitsOn(s) && !s.wake
       const active = latestActivity(mine ? items : items.filter((i) => i.k !== 'turn'), s.activeAt)
       if (active !== (s.activeAt ?? null)) {
         s.activeAt = active
@@ -1549,7 +1598,10 @@ export class Sessions {
   }
 
   input(s: Session, d: string): void {
-    if (sends(d)) this.cancelSelfArchive(s)
+    if (sends(d)) {
+      this.cancelSelfArchive(s)
+      this.owe(s)
+    }
     this.live.get(s.id)?.pty.write(d)
   }
 
@@ -1647,6 +1699,7 @@ export class Sessions {
       return
     }
     live.pty.write(text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text)
+    this.owe(s)
     // 80 ms is enough for both CLIs (agy took a 4 KB paste with 20 ms).
     setTimeout(() => live.pty.write('\r'), 80)
   }
