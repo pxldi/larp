@@ -4,7 +4,7 @@
 // Each section is a memo that compares its rows, so a session's update renders its own section and no other.
 import { AnimatePresence, motion } from 'motion/react'
 import { Check, ChevronDown, ChevronRight, ChevronUp, FolderCog, FolderTree, Palette, Pencil, Plus, Trash2, X } from 'lucide-react'
-import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Session } from '../../../../shared/protocol'
 import { COLORS, type Project, type ProjectColor, suggestProjects } from '../../../../shared/projects.mts'
@@ -25,6 +25,7 @@ import { setPref, usePref } from '@/lib/prefs'
 import { COLOR_NAME, PROJECT_COLOR } from '@/lib/projectcolors.mts'
 import { addProject, moveProject, patchProject, removeProject } from '@/lib/projects'
 import { type Group, groupOf } from '@/lib/session'
+import { Hint } from '@/components/ui/tooltip'
 import { Later } from './Panes'
 import { Reveal } from './Reveal'
 import { StatusIcon } from './StatusIcon'
@@ -452,48 +453,55 @@ export const FocusChips = memo(
       return () => ro.disconnect()
     }, [])
     // Each chip's own width, from a hidden copy of the row; again when names, colours or dots change.
-    const key = projects.map((p) => `${p.id}:${p.name}:${needs.has(p.id)}`).join('|')
-    useEffect(() => {
+    // Zen greys the marks, so there every chip keeps its name: a square alone would not tell projects apart.
+    const zen = usePref('zen')
+    const key = `${focus}|${zen}|${projects.map((p) => `${p.id}:${p.name}:${p.color}:${needs.has(p.id)}`).join('|')}`
+    // Before paint, so a chip that just got its name never shows past the edge for a frame.
+    useLayoutEffect(() => {
       const el = ruler.current
       if (el) setWidths([...el.children].map((c) => Math.ceil((c as HTMLElement).getBoundingClientRect().width)))
     }, [key])
     const all = [{ id: '', p: null as Project | null }, ...projects.map((p) => ({ id: p.id, p }))]
-    // How many fit, "All" first; with a "+N" chip when not all do. The picked one takes the last place if it is further on.
-    let fit = all.length
+    // Which fit: "All" and the picked chip always (its width counted first), then the others in order while they
+    // fit, leaving room for a "+N" chip when some do not.
+    const at = Math.max(0, all.findIndex((x) => x.id === focus))
+    let shown = all
     if (width && widths.length === all.length) {
       const gap = 2
-      let used = 0
-      fit = 0
-      for (let i = 0; i < all.length; i++) {
-        const w = widths[i] + (i ? gap : 0)
-        const rest = i === all.length - 1 ? 0 : MORE_W
-        if (used + w + rest > width) break
+      const keep = new Set([0, at])
+      let used = [...keep].reduce((t, i) => t + widths[i], 0) + gap * (keep.size - 1)
+      const rest = all.map((_, i) => i).filter((i) => !keep.has(i))
+      for (let k = 0; k < rest.length; k++) {
+        const w = widths[rest[k]] + gap
+        const more = k < rest.length - 1 ? MORE_W : 0
+        if (used + w + more > width) break
         used += w
-        fit++
+        keep.add(rest[k])
       }
-      fit = Math.max(1, fit)
+      shown = all.filter((_, i) => keep.has(i))
     }
-    let shown = all.slice(0, fit)
-    const at = all.findIndex((x) => x.id === focus)
-    if (at >= fit && fit > 1) shown = [...all.slice(0, fit - 1), all[at]]
     const hidden = all.filter((x) => !shown.includes(x))
     const chip = (x: (typeof all)[number], measure = false): ReactNode => {
-      const on = !measure && x.id === focus
+      const on = x.id === focus
       const need = x.id ? needs.get(x.id) : undefined
       const n = all.indexOf(x)
-      return (
+      // A project chip not picked is its square (and its dot) only; the picked one and "All" show their name.
+      const named = !x.p || on || zen
+      const button = (
         <button
           key={x.id || 'all'}
           aria-pressed={measure ? undefined : on}
+          aria-label={named ? undefined : x.p!.name}
           aria-keyshortcuts={!measure && n <= 9 ? `Alt+${n}` : undefined}
           tabIndex={measure ? -1 : undefined}
           onClick={() => setPref('projects.focus', x.id)}
           className={[
-            'relative flex h-6 min-w-0 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11.5px] font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--ring)]',
+            'relative flex h-6 min-w-0 shrink-0 items-center gap-1.5 rounded-md text-[11.5px] font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--ring)]',
+            named ? 'px-2' : 'px-[7px]',
             on ? 'text-fg' : 'text-fg-3 hover:text-fg-2'
           ].join(' ')}
         >
-          {on && (
+          {on && !measure && (
             <motion.span
               layoutId="project-focus-pill"
               transition={{ type: 'spring', stiffness: 560, damping: 40 }}
@@ -501,16 +509,22 @@ export const FocusChips = memo(
             />
           )}
           <span className="relative flex min-w-0 items-center gap-1.5">
-            {x.p && <ProjectMark color={x.p.color} size={7} />}
+            {x.p && <ProjectMark color={x.p.color} size={named ? 7 : 9} />}
             {/* A long name is cut, so one project cannot push the others into the menu. */}
-            <span className="max-w-[96px] truncate">{x.p?.name ?? 'All'}</span>
-            {/* A session there waits on me: the chip says so while that project is not the one picked. */}
-            {need && (measure || !on) && <StatusIcon group={need} size={9} />}
+            {named && <span className="max-w-[96px] truncate">{x.p?.name ?? 'All'}</span>}
+            {/* A session there asks me something: the chip says so while that project is not the one picked. */}
+            {need && !on && <StatusIcon group={need} size={9} />}
           </span>
         </button>
       )
+      // The name is not on the chip: it shows on hover.
+      return named || measure ? button : (
+        <Hint key={x.id} label={x.p!.name} side="bottom">
+          {button}
+        </Hint>
+      )
     }
-    // The "+N" chip has a dot when a project in it waits on me.
+    // The "+N" chip has a dot when a project in it asks me something.
     const moreNeed = urgentGroup(hidden.map((x) => needs.get(x.id)).filter((g): g is Group => !!g))
     return (
       <div data-project-chips="" className="relative shrink-0 px-1.5 pt-1 pb-1.5">

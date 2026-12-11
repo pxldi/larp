@@ -1081,14 +1081,13 @@ export function App() {
     },
     editFolders: () => openSettings('projects')
   })
-  // Sessions waiting on me, per project, for the focus chips' dots.
+  // Projects with a session that asks me something (a question, a permission), for the focus chips' dots. Not
+  // "your turn": nearly every project has one of those, and a dot on every chip says nothing.
   const waitingIn = new Map<string, Group>()
   if (projects.length)
     for (const x of list) {
       const p = projectOf.get(x.id)
-      const g = groupOf(x)
-      if (!p || x.archived || (g !== 'attention' && g !== 'waiting')) continue
-      if (waitingIn.get(p) !== 'attention') waitingIn.set(p, g)
+      if (p && !x.archived && groupOf(x) === 'attention') waitingIn.set(p, 'attention')
     }
 
   const focusedTab = focused ? (L.findPane(layout, focused)?.session ?? null) : null
