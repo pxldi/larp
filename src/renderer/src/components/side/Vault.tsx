@@ -5,7 +5,8 @@
 // It shows in two places: a session's side panel (the default export) and the Vault tab of a pane (VaultPane.tsx).
 // Each view has its own note, folders and search; the file list and the change events are shared (lib/vault.ts).
 import { ArrowLeft, ChevronRight, ChevronsDownUp, ExternalLink, FilePlus, FileText, Folder, FolderOpen, Image as ImageIcon, Maximize2, PenTool, Search, Shapes, X } from 'lucide-react'
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { motion } from 'motion/react'
+import { lazy, memo, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
@@ -37,6 +38,11 @@ import { openSettings } from '@/settings/store'
 import { ReaderButton } from './Reader'
 import { Hint } from '@/components/ui/tooltip'
 import type { SideCtx } from './SidePanel'
+import { useTreeMotion } from './treeMotion'
+import { useArrival } from '../Grow'
+import { usePref } from '@/lib/prefs'
+import { layoutTransition } from '@/lib/zen.mts'
+import { FADE, MOVE, quiet } from '@/lib/viewmotion.mts'
 
 const Editor = lazy(() => import('./VaultEditor'))
 const Drawing = lazy(() => {
@@ -70,9 +76,32 @@ export interface VaultViewProps {
   wideAt?: number
 }
 
+/** Whether a vault view was drawn yet. The first one waits for this module to load, so it fades in. */
+let drawn = false
+
+/**
+ * A note switch: the note shown before stays (inert, under the new one) until the new one has its text, and the
+ * new one fades in over it. `ready` is the last note whose text came.
+ */
+type Shown = { now: VaultNote | null; before: VaultNote | null }
+
 /** One view of the vault: search and new-file buttons on top, the tree beside the note when there is room. */
 export function VaultView({ view, note, setNote, toTab = null, wideAt = WIDE }: VaultViewProps) {
   const { list, error, reload } = useVaultList()
+  const [first] = useState(() => !drawn)
+  useEffect(() => void (drawn = true), [])
+  const zen = usePref('zen')
+  const [ready, setReady] = useState<string | null>(null)
+  const [shown, setShown] = useState<Shown>({ now: note, before: null })
+  if ((note?.path ?? null) !== (shown.now?.path ?? null))
+    setShown({ now: note, before: !note || !shown.now ? null : ready === shown.now.path ? shown.now : shown.before })
+  const before = shown.before && note && shown.before.path !== note.path ? shown.before : null
+  // A note that does not say it is ready (a picture that does not load) shows anyway after a moment.
+  useEffect(() => {
+    if (!note || ready === note.path) return
+    const t = setTimeout(() => setReady(note.path), 800)
+    return () => clearTimeout(t)
+  }, [note, ready])
   const index = list ? linkIndexOf(list) : null
   const [query, setQuery] = useState('')
   const [making, setMaking] = useState<'note' | 'drawing' | null>(null)
@@ -101,7 +130,7 @@ export function VaultView({ view, note, setNote, toTab = null, wideAt = WIDE }: 
 
   const showList = wide || !note || !!query
   return (
-    <div ref={box} data-vault={view === VAULT ? 'tab' : 'side'} className="flex h-full min-h-0 flex-col">
+    <div ref={box} data-vault={view === VAULT ? 'tab' : 'side'} className={['flex h-full min-h-0 flex-col', first ? 'fade-in' : ''].join(' ')}>
       <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-line pr-1.5 pl-3">
         <Search size={12} className="shrink-0 text-fg-3" />
         <input
@@ -166,18 +195,35 @@ export function VaultView({ view, note, setNote, toTab = null, wideAt = WIDE }: 
           {(wide || (note && !query)) && (
             <div data-vault-main className="relative min-w-0 flex-1">
               {note ? (
-                <FilePane
-                  key={note.path}
-                  path={note.path}
-                  heading={note.heading ?? null}
-                  at={note.at}
-                  edit={!!note.edit}
-                  list={list}
-                  index={index}
-                  onOpen={open}
-                  onBack={wide ? null : close}
-                  onTab={toTab && (() => toTab(note))}
-                />
+                // One list, keyed by path, so the note shown before keeps its pane (and its unsaved text) while it
+                // stays under the new one.
+                (before ? [before, note] : [note]).map((n) => {
+                  const on = n === note
+                  return (
+                    <motion.div
+                      key={n.path}
+                      inert={!on}
+                      className="absolute inset-0 bg-surface"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: !on || ready === n.path ? 1 : 0 }}
+                      transition={quiet(zen) ? { duration: 0 } : FADE}
+                      onAnimationComplete={() => on && ready === n.path && setShown((x) => (x.before ? { ...x, before: null } : x))}
+                    >
+                      <FilePane
+                        path={n.path}
+                        heading={n.heading ?? null}
+                        at={n.at}
+                        edit={!!n.edit}
+                        list={list}
+                        index={index}
+                        onOpen={open}
+                        onBack={wide ? null : close}
+                        onTab={toTab && (() => toTab(n))}
+                        onReady={setReady}
+                      />
+                    </motion.div>
+                  )
+                })
               ) : (
                 <Empty>{list ? 'Pick a note in the tree, or search the vault.' : null}</Empty>
               )}
@@ -280,6 +326,8 @@ function Tree({
   const children = useMemo(() => (list ? childrenOf(list) : new Map<string, TreeEntry[]>()), [list])
   const rows = useMemo(() => visibleRows((d) => children.get(d) ?? [], open), [children, open])
   const box = useRef<HTMLDivElement>(null)
+  const arm = useTreeMotion(box, 'data-vault-row', rows, ROW)
+  const arrival = useArrival(!!list)
   const [win, setWin] = useState({ top: 0, height: 600 })
   useEffect(() => {
     const el = box.current
@@ -304,6 +352,7 @@ function Tree({
     const next = new Set(open)
     if (next.has(r.path)) next.delete(r.path)
     else next.add(r.path)
+    arm()
     setOpen(next)
     onFolder(r.path)
   }
@@ -314,7 +363,7 @@ function Tree({
           {list.root.split('/').pop()}
         </span>
         <span className="shrink-0">{list.files.length}</span>
-        <ReaderButton label="Collapse all" onClick={() => setOpen(new Set())}>
+        <ReaderButton label="Collapse all" onClick={() => (arm(), setOpen(new Set()))}>
           <ChevronsDownUp size={12} />
         </ReaderButton>
       </div>
@@ -323,7 +372,7 @@ function Tree({
         role="tree"
         data-vault-tree
         onScroll={(e) => setWin({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
-        className="relative min-h-0 flex-1 overflow-auto outline-none"
+        className={['relative min-h-0 flex-1 overflow-auto outline-none', arrival ?? ''].join(' ')}
       >
         <div style={{ height: rows.length * ROW + 8, position: 'relative' }}>
           <div style={{ position: 'absolute', top: first * ROW, left: 0, right: 0 }}>
@@ -587,6 +636,8 @@ type PaneProps = {
   onBack: (() => void) | null
   /** Opens this file in the Vault tab; null where there is no other place for it. */
   onTab: (() => void) | null
+  /** Called with the path once there is something to show (its text, or why there is none). */
+  onReady?: (path: string) => void
 }
 
 /** A picture shows as itself; everything else is text main reads and saves. */
@@ -594,7 +645,8 @@ function FilePane(p: PaneProps) {
   return vaultKind(p.path) === 'image' ? <PicturePane {...p} /> : <NotePane {...p} />
 }
 
-function PicturePane({ path, list, onBack, onTab }: PaneProps) {
+function PicturePane({ path, list, onBack, onTab, onReady }: PaneProps) {
+  useEffect(() => onReady?.(path), [onReady, path])
   return (
     <div data-vault-note={path} className="absolute inset-0 flex flex-col">
       <div className={['flex h-9 shrink-0 items-center gap-2 border-b border-line pr-1.5', onBack ? 'pl-1.5' : 'pl-3'].join(' ')}>
@@ -622,11 +674,14 @@ function NotePane({
   index,
   onOpen,
   onBack,
-  onTab
+  onTab,
+  onReady
 }: PaneProps) {
   const kind = vaultKind(path)
   const drawing = kind === 'drawing' || kind === 'plugin-drawing'
   const { doc, error, conflict, status, edit: change, save, reload, keepMine } = useDoc(path, drawing ? 1000 : 700)
+  const loaded = !!doc || !!error
+  useEffect(() => void (loaded && onReady?.(path)), [loaded, onReady, path])
   const [mode, setMode] = useState<'read' | 'edit'>(edit ? 'edit' : 'read')
   const dark = useDark()
   const name = noteTitle(path.slice(path.lastIndexOf('/') + 1))
@@ -695,7 +750,10 @@ function NotePane({
           </Suspense>
         ) : mode === 'edit' ? (
           <Suspense fallback={null}>
-            <Editor key={doc.gen} text={doc.text} onChange={change} onSave={() => void save()} />
+            {/* Inside the boundary, so the fade starts when the editor's code has come, not before. */}
+            <div className="fade-in absolute inset-0">
+              <Editor key={doc.gen} text={doc.text} onChange={change} onSave={() => void save()} />
+            </div>
           </Suspense>
         ) : (
           <ReadView path={path} text={doc.text} heading={heading} at={at} list={list} index={index} onOpen={onOpen} />
@@ -714,6 +772,9 @@ function TabButton({ onTab }: { onTab: (() => void) | null }) {
 }
 
 function Segmented({ value, onChange }: { value: 'read' | 'edit'; onChange: (v: 'read' | 'edit') => void }) {
+  // The white pill slides to the chosen side. Its id is this switch's own: another vault view has its own pill.
+  const pill = useId()
+  const zen = usePref('zen')
   return (
     <span className="flex shrink-0 rounded-md bg-[var(--border)] p-px">
       {(['read', 'edit'] as const).map((m) => (
@@ -722,11 +783,18 @@ function Segmented({ value, onChange }: { value: 'read' | 'edit'; onChange: (v: 
           data-vault-mode={m}
           onClick={() => onChange(m)}
           className={[
-            'h-[22px] rounded-[5px] px-2 text-[11px] font-medium transition-colors',
-            m === value ? 'bg-surface text-fg shadow-[0_1px_2px_rgb(0_0_0/0.15)]' : 'text-fg-3 hover:text-fg-2'
+            'relative h-[22px] rounded-[5px] px-2 text-[11px] font-medium transition-colors',
+            m === value ? 'text-fg' : 'text-fg-3 hover:text-fg-2'
           ].join(' ')}
         >
-          {m === 'read' ? 'Read' : 'Edit'}
+          {m === value && (
+            <motion.span
+              layoutId={pill}
+              transition={layoutTransition(zen, MOVE)}
+              className="absolute inset-0 rounded-[5px] bg-surface shadow-[0_1px_2px_rgb(0_0_0/0.15)]"
+            />
+          )}
+          <span className="relative">{m === 'read' ? 'Read' : 'Edit'}</span>
         </button>
       ))}
     </span>

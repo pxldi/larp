@@ -13,7 +13,7 @@ import {
   Users,
   X
 } from 'lucide-react'
-import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
+import { motion, useReducedMotionConfig } from 'motion/react'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Session } from '../../../../../shared/protocol'
 import { type BgItem, bgItems, clock, elapsed, groupBg } from '../../../../../shared/bg-panel.mts'
@@ -25,6 +25,7 @@ import { useTranscript } from '@/lib/transcripts'
 import { usePref } from '@/lib/prefs'
 import { layoutTransition } from '@/lib/zen.mts'
 import { Hint } from '@/components/ui/tooltip'
+import { Reveal } from '../Reveal'
 import { StatusIcon } from '../StatusIcon'
 import { ReaderButton } from './Reader'
 import type { SideState } from '@/lib/sidepanel'
@@ -192,11 +193,11 @@ function FinishedRow({ sid, b, open, onToggle, hit }: { sid: string; b: BgItem; 
           <Mark b={b} />
         </span>
       </button>
-      {open && (
+      <Reveal show={open}>
         <div className="pt-0.5 pr-1.5 pb-2 pl-[26px]">
           <ItemDetail b={b} />
         </div>
-      )}
+      </Reveal>
     </div>
   )
 }
@@ -381,22 +382,11 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
                   )}
                 </span>
               </button>
-              <AnimatePresence initial={false}>
-                {showFinished && (
-                  <motion.div
-                    key="finished"
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: lm.layout ? 0.24 : 0, ease: [0.2, 0, 0, 1] }}
-                    className="flex flex-col gap-0.5 overflow-hidden"
-                  >
-                    {finished.map((b) =>
-                      b.kind === 'agent' ? agentItem(b) : item(b, <FinishedRow sid={s.id} b={b} open={open.has(b.id)} onToggle={() => toggle(b.id)} hit={b.id === hit} />)
-                    )}
-                  </motion.div>
+              <Reveal show={showFinished} className="flex flex-col gap-0.5">
+                {finished.map((b) =>
+                  b.kind === 'agent' ? agentItem(b) : item(b, <FinishedRow sid={s.id} b={b} open={open.has(b.id)} onToggle={() => toggle(b.id)} hit={b.id === hit} />)
                 )}
-              </AnimatePresence>
+              </Reveal>
             </section>
           )}
           {helpers.length > 0 && (

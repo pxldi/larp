@@ -9,6 +9,7 @@ import { agentLine, agentMeta, agentStatus, type AgentCall, type AgentInfo, type
 import { clock } from '../../../../shared/bg-panel.mts'
 import { actedJustNow, openAgent, useNow, useZen } from '@/lib/agents'
 import { useShown } from '@/lib/shown'
+import { Reveal } from './Reveal'
 import { ActivityLoader } from './Activity'
 import { modelLabel } from './ComposerMenus'
 
@@ -132,11 +133,9 @@ export function AgentRow({ sid, info, indent = 0 }: { sid: string; info: AgentIn
 /** Agents this one started: rows while it runs; folded into one line once it is done, opened with a click. */
 function Nested({ sid, list, parentDone }: { sid: string; list: { info: AgentInfo; depth: number }[]; parentDone: boolean }) {
   const [open, setOpen] = useState<boolean | null>(null)
-  const { still, reduced } = useMotionFor()
   // Open while the parent works or one of them still runs; folded when all are through, unless I opened it.
   const anyRunning = list.some((c) => agentStatus({}, c.info, false) === 'running')
   const shownOpen = open ?? (!parentDone || anyRunning)
-  const instant = still && open == null
   const running = list.filter((c) => agentStatus({}, c.info, false) === 'running').length
   return (
     <div data-agent-nested className="mt-1.5 border-t border-line pt-1">
@@ -154,22 +153,11 @@ function Nested({ sid, list, parentDone }: { sid: string; list: { info: AgentInf
           {running > 0 && <span data-zen-hide>{` · ${running} running`}</span>}
         </span>
       </button>
-      <AnimatePresence initial={false}>
-        {shownOpen && (
-          <motion.div
-            key="rows"
-            initial={instant ? false : { height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={instant ? { height: 0, opacity: 0, transition: { duration: 0 } } : { height: 0, opacity: 0 }}
-            transition={{ duration: reduced ? 0 : 0.26, ease: EASE }}
-            className="overflow-hidden"
-          >
-            {list.map((c) => (
-              <AgentRow key={c.info.agentId} sid={sid} info={c.info} indent={c.depth - 1} />
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <Reveal show={shownOpen}>
+        {list.map((c) => (
+          <AgentRow key={c.info.agentId} sid={sid} info={c.info} indent={c.depth - 1} />
+        ))}
+      </Reveal>
     </div>
   )
 }
@@ -206,7 +194,6 @@ export function AgentCard({
   const status = agentStatus(call, info, live)
   const running = status === 'running'
   const bg = !!(info?.background || call.launched)
-  const { still, reduced } = useMotionFor()
   const meta = agentMeta(info?.type ?? type, info?.model, info?.tools ?? 0, label)
   const line = agentLine(status, info, call.result)
   const open = (): void => {
@@ -262,16 +249,11 @@ export function AgentCard({
       {nested.length > 0 && <Nested sid={sid} list={nested} parentDone={!running} />}
     </div>
   )
-  if (!fresh || still) return body
+  if (!fresh) return body
   // A card that just came opens up from nothing, so the chat below it moves down instead of jumping.
   return (
-    <motion.div
-      initial={{ height: 0, opacity: 0 }}
-      animate={{ height: 'auto', opacity: 1 }}
-      transition={{ height: { duration: reduced ? 0 : 0.28, ease: EASE }, opacity: { duration: 0.2, delay: reduced ? 0 : 0.06 } }}
-      className="overflow-hidden"
-    >
+    <Reveal show appear>
       {body}
-    </motion.div>
+    </Reveal>
   )
 }

@@ -1365,6 +1365,152 @@ body.dragging-tab * {
   animation: none;
 }
 
+/* ---- Pop-ins and small changes: popups, the sidebar rail, status dots, the usage meter, the palette ----
+   The Radix popups (dialogs, menus, tooltips, popovers) carry tw-animate-css's class names: animate-in/out,
+   fade-in-0, zoom-in-95, slide-in-from-top-2 and so on. Without that package they did nothing and every popup
+   appeared and vanished in one frame. These utilities give them keyframes of their own: 150 ms in (200 ms where
+   a dialog sets duration-200), 100 ms out, so a popup that closes does not hold up the next one. No fill after the
+   way in: a finished transform would keep the popup on a layer of its own. The transform
+   runs on `transform`; Tailwind's translate and scale utilities use the separate properties, so they add up. */
+@keyframes pop-enter {
+  from {
+    opacity: var(--pop-in-opacity, 1);
+    transform: translate3d(var(--pop-in-x, 0), var(--pop-in-y, 0), 0) scale(var(--pop-in-scale, 1));
+  }
+}
+@keyframes pop-exit {
+  to {
+    opacity: var(--pop-out-opacity, 1);
+    transform: scale(var(--pop-out-scale, 1));
+  }
+}
+@utility animate-in {
+  animation: pop-enter var(--tw-duration, 150ms) cubic-bezier(0.215, 0.61, 0.355, 1) backwards;
+}
+@utility animate-out {
+  animation: pop-exit 100ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+@utility fade-in-* {
+  --pop-in-opacity: calc(--value(number) / 100);
+}
+@utility fade-out-* {
+  --pop-out-opacity: calc(--value(number) / 100);
+}
+@utility zoom-in-* {
+  --pop-in-scale: calc(--value(number) / 100);
+}
+@utility zoom-out-* {
+  --pop-out-scale: calc(--value(number) / 100);
+}
+@utility slide-in-from-top-* {
+  --pop-in-y: calc(var(--spacing) * --value(number) * -1);
+}
+@utility slide-in-from-bottom-* {
+  --pop-in-y: calc(var(--spacing) * --value(number));
+}
+@utility slide-in-from-left-* {
+  --pop-in-x: calc(var(--spacing) * --value(number) * -1);
+}
+@utility slide-in-from-right-* {
+  --pop-in-x: calc(var(--spacing) * --value(number));
+}
+/* Reduced motion: popups only fade. */
+:root.reduce-motion :is([class*='animate-in'], [class*='animate-out']) {
+  --pop-in-x: 0;
+  --pop-in-y: 0;
+  --pop-in-scale: 1;
+  --pop-out-scale: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root :is([class*='animate-in'], [class*='animate-out']) {
+    --pop-in-x: 0;
+    --pop-in-y: 0;
+    --pop-in-scale: 1;
+    --pop-out-scale: 1;
+  }
+}
+/* Zen: what opens on hover (tooltips, the usage popover) is there or gone at once. Menus and dialogs open on a
+   press and keep their short fade. */
+:root[data-zen] :is([data-slot='tooltip-content'], [data-usage-pop]) {
+  animation: none !important;
+}
+
+/* The sidebar folding to the rail and back ([data-sidebar], App.tsx): the labels, badges and the resize edge stay
+   mounted and fade while the width springs, instead of vanishing on the first frame and popping back on the last.
+   "wide" parts show only in the full sidebar, "rail" parts only in the rail. */
+[data-sidebar] [data-rail-part] {
+  transition: opacity 0.15s ease;
+}
+[data-sidebar][data-rail] [data-rail-part='wide'],
+[data-sidebar]:not([data-rail]) [data-rail-part='rail'] {
+  opacity: 0;
+  pointer-events: none;
+}
+/* A helper row's indent goes with the labels. */
+[data-sidebar] [data-rail-indent] {
+  transition-property: color, background-color, padding-left;
+  transition-duration: 0.15s, 0.15s, 0.2s;
+  transition-timing-function: ease, ease, cubic-bezier(0.2, 0, 0, 1);
+}
+:root.reduce-motion [data-sidebar] [data-rail-indent] {
+  transition-property: color, background-color;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-sidebar] [data-rail-indent] {
+    transition-property: color, background-color;
+  }
+}
+
+/* A session's dot (StatusIcon) changes colour and shape with a short cross-fade. Zen: at once ([data-still]),
+   since a state change is the session's doing, not mine. */
+.status-icon > *,
+.status-icon circle {
+  transition:
+    opacity 0.2s ease,
+    background-color 0.2s ease,
+    stroke 0.2s ease;
+}
+.status-icon[data-still] > *,
+.status-icon[data-still] circle {
+  transition: none;
+}
+/* `motion-safe:` follows only the desktop's setting; this follows the app's Appearance choice too. */
+:root.reduce-motion .motion-app {
+  animation: none !important;
+}
+
+/* The usage meter's bars move to new numbers in 250 ms, as short as the rest; not in zen (the numbers arrive on their own), not under reduced
+   motion. */
+[data-usage-bar] {
+  transition-duration: 0.25s;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+:root[data-zen] [data-usage-bar],
+:root.reduce-motion [data-usage-bar] {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-usage-bar] {
+    transition: none;
+  }
+}
+
+/* The palette's list follows its content's height (cmdk measures it into --cmdk-list-height) instead of jumping
+   on each letter. Typing does not count as a press, so in zen it jumps. */
+[cmdk-list] {
+  height: var(--cmdk-list-height);
+  transition: height 0.15s cubic-bezier(0.2, 0, 0, 1);
+}
+:root[data-zen] [cmdk-list],
+:root.reduce-motion [cmdk-list] {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [cmdk-list] {
+    transition: none;
+  }
+}
+
 /* The Forge panel's job log: the 16 ANSI colours, readable on the log's background in either theme. */
 .ansi {
   --a0: #3b3d45; --a1: #c4313a; --a2: #2f8a4c; --a3: #a06a00; --a4: #3a63c9; --a5: #9b45b8; --a6: #1d8796; --a7: #6f727b;
@@ -1541,4 +1687,73 @@ body.dragging-tab * {
 /* Tooltips sit in a portal outside the chrome's containers; their icons and marks go grey with it. */
 :root[data-zen] [data-slot='tooltip-content'] {
   filter: grayscale(1);
+}
+
+/* ---- Chat, composer and pane transitions (fix/smooth-chat-panes). Classes start with sm-. ---- */
+@keyframes sm-fade {
+  from {
+    opacity: 0;
+  }
+}
+/* A message on its way: the bubble of the row it becomes, dimmed. The row then brightens in place. */
+.sm-sending {
+  opacity: 0.6;
+}
+@keyframes sm-settle {
+  from {
+    opacity: 0.6;
+  }
+}
+.sm-settle {
+  animation: sm-settle 0.2s ease-out;
+}
+/* "Nothing yet" before the history is in: it shows only if the history takes a while. */
+.sm-late {
+  animation: sm-fade 0.2s ease-out 0.6s both;
+}
+/* A picture whose size is not known yet fades in once it has loaded. */
+.sm-loading {
+  opacity: 0;
+}
+.sm-loaded {
+  animation: sm-fade 0.16s ease-out;
+}
+/* A badge or count in a tab that appears or changes. */
+@keyframes sm-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+.sm-pop {
+  animation: sm-pop 0.18s cubic-bezier(0.2, 0, 0, 1);
+}
+.sm-swap {
+  animation: sm-fade 0.2s ease-out;
+}
+/* Under reduced motion the rows and panes that come in only fade. */
+:root.reduce-motion :is(.chat-in, .pane-in, .sm-pop) {
+  animation-name: sm-fade;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.chat-in, .pane-in, .sm-pop) {
+    animation-name: sm-fade;
+  }
+}
+/* Zen: what comes on its own does not move or fade. */
+:root[data-zen] :is(.sm-settle, .sm-pop, .sm-swap, .sm-loaded) {
+  animation: none;
+}
+/* Panes in a split (Panes.tsx SplitView): while a pane comes or goes, the others take or give room smoothly, and
+   the new one grows from nothing. Only for that moment: a dragged divider moves them directly. */
+.sm-cell {
+  transition: flex-grow 0.2s cubic-bezier(0.215, 0.61, 0.355, 1);
+}
+@keyframes sm-grow {
+  from {
+    flex-grow: 0;
+  }
+}
+.sm-grow {
+  animation: sm-grow 0.2s cubic-bezier(0.215, 0.61, 0.355, 1);
 }

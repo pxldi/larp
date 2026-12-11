@@ -10,14 +10,17 @@ import {
   Workflow,
   X
 } from 'lucide-react'
-import { motion, useReducedMotionConfig } from 'motion/react'
-import { lazy, Suspense, useCallback, useRef } from 'react'
+import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
+import { lazy, Suspense, useCallback, useEffect, useRef } from 'react'
 import { Hint } from '@/components/ui/tooltip'
 import type { Session } from '../../../../../shared/protocol'
 import { setDragging } from '@/lib/terms'
 import { KEYS } from '@/lib/shortcuts'
 import { closeTab, setSide, showLauncher, type SideState, type SideTab, useSide } from '@/lib/sidepanel'
 import { dockWidth, HANDLE, SIDE_MIN, SLIDE } from '@/lib/sidedock.mts'
+import { usePref } from '@/lib/prefs'
+import { layoutTransition } from '@/lib/zen.mts'
+import { FADE, MOVE, quiet } from '@/lib/viewmotion.mts'
 import { BrowserTab } from './Browser'
 import { Changes } from './Changes'
 import { FilesTab } from './Files'
@@ -99,6 +102,12 @@ export function useSideTabs(): SideEntry[] {
   return SIDE_TABS.filter((t) => available(t.id, vault) && !t.hidden)
 }
 
+/** A side tab coming and going; `custom` is whether it does so at once (zen, without the user's hand in it). */
+const TAB_IN = {
+  in: { opacity: 1, scale: 1 },
+  out: (now: boolean) => (now ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.9, transition: FADE })
+}
+
 /**
  * The side panel of one session: a strip of its open tabs with a + for the launcher. Opening, closing and
  * popping it out are the pane header's buttons, docked or popped out.
@@ -107,16 +116,32 @@ export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx
   const vault = useVaultRoot()
   const tabs = state.tabs.filter((id) => available(id, vault))
   const Body = state.tab && available(state.tab, vault) ? sideEntry(state.tab).Body : null
+  const zen = usePref('zen')
+  const still = quiet(zen)
+  // The panel's first view is just there: it comes with the panel, which slides in on its own.
+  const first = useRef(true)
+  useEffect(() => void (first.current = false), [])
   return (
     <div data-side-panel={s.id} className="flex h-full min-h-0 min-w-0 flex-col bg-surface">
       <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-line px-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+        <div className="relative flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+          {/* Tabs open and close like the pane's own tabs: they fade and scale, the others slide aside. */}
+          <AnimatePresence initial={false} mode="popLayout" custom={still}>
           {tabs.map((id) => {
             const t = sideEntry(id)
             const on = state.tab === id
             return (
-              <div
+              <motion.div
                 key={id}
+                layout="position"
+                layoutDependency={tabs.join()}
+                transition={layoutTransition(zen, MOVE)}
+                // Zen: a tab the session opened or closed (not the user) is there or gone at once.
+                custom={still}
+                variants={TAB_IN}
+                initial={still ? false : 'out'}
+                animate="in"
+                exit="out"
                 data-side-tab={id}
                 className={[
                   // Tabs shrink before they scroll: a strip that scrolled hid the last tab and the + behind its edge.
@@ -147,15 +172,24 @@ export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx
                 >
                   <X size={11} />
                 </button>
-              </div>
+              </motion.div>
             )
           })}
-          <ReaderButton label="Open a view" onClick={() => showLauncher(s.id)} on={!state.tab}>
-            <Plus size={13} />
-          </ReaderButton>
+          <motion.span key="+" layout="position" layoutDependency={tabs.join()} transition={layoutTransition(zen, MOVE)} className="flex">
+            <ReaderButton label="Open a view" onClick={() => showLauncher(s.id)} on={!state.tab}>
+              <Plus size={13} />
+            </ReaderButton>
+          </motion.span>
+          </AnimatePresence>
         </div>
       </div>
-      <div className="relative min-h-0 flex-1">{Body ? <Body s={s} state={state} ctx={ctx} /> : <Launcher s={s} />}</div>
+      <div className="relative min-h-0 flex-1">
+        {/* A switch fades the new view in. Only in: a browser page is a native view, and one on its way out
+            would stay drawn over the next view. */}
+        <motion.div key={state.tab ?? ''} className="absolute inset-0" initial={first.current || still ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={FADE}>
+          {Body ? <Body s={s} state={state} ctx={ctx} /> : <Launcher s={s} />}
+        </motion.div>
+      </div>
     </div>
   )
 }

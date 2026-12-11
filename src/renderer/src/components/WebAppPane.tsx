@@ -3,6 +3,7 @@
 import { appPageId } from '../../../../shared/webapps.mts'
 import { usePageState } from '@/lib/browser'
 import { useWebApps } from '@/lib/webapps'
+import { useArrival } from './Grow'
 import { PageHost, why } from './side/Browser'
 
 /** Not a daemon session: main never closes these pages with one. */
@@ -13,6 +14,7 @@ export function WebAppPane({ id }: { id: string }) {
   const app = apps?.find((a) => a.id === id)
   const pageId = appPageId(id)
   const ps = usePageState(pageId)
+  const arrival = useArrival(!!ps?.error)
   if (!apps) return null
   if (!app) return <div className="grid h-full place-items-center text-[12.5px] text-fg-3">This web app was removed.</div>
   return (
@@ -24,7 +26,8 @@ export function WebAppPane({ id }: { id: string }) {
       <div className="relative min-h-0 flex-1">
       {!ps?.error && <PageHost key={pageId} session={APPS} page={{ id: pageId, url: app.url, title: app.name }} />}
       {ps?.error && (
-        <div data-page-failed className="grid h-full place-items-center p-6">
+        // Fades in where the page was; in zen it is just there, unless the user just asked for it (Try again).
+        <div data-page-failed className={['grid h-full place-items-center p-6', arrival ?? ''].join(' ')}>
           <div className="max-w-[340px] text-center">
             <p className="text-[13px] text-fg-2">{why(ps.error.code, ps.error.text, ps.error.url || app.url)}</p>
             <div className="mt-4 flex justify-center gap-2">

@@ -2,8 +2,9 @@ import { Hint } from '@/components/ui/tooltip'
 import { getPref } from '@/lib/prefs'
 import { diffLines } from 'diff'
 import { ArrowDown, Check, ChevronRight, Circle, Clock, Copy, CornerDownRight, FileSymlink, History, ListTodo, Network, Square, X } from 'lucide-react'
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
+import { FOLD, Reveal, useHeightTween } from './Reveal'
 import Markdown from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
@@ -59,6 +60,7 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
   const lang = cls.match(/language-([\w+#-]+)/)?.[1]
   const isMd = lang === 'markdown' || lang === 'md'
   const [preview, setPreview] = useState(true)
+  const pill = useId()
   const source = textOf(children).replace(/\n$/, '')
   return (
     <div className="group/code relative">
@@ -84,9 +86,11 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
                   <button
                     key={m}
                     onClick={() => setPreview(m === 'Preview')}
-                    className={['h-[22px] rounded-[5px] px-2 text-[11px] font-medium transition-colors', on ? 'bg-surface text-fg shadow-[0_1px_2px_rgb(0_0_0/0.15)]' : 'text-fg-3 hover:text-fg-2'].join(' ')}
+                    className={['relative h-[22px] rounded-[5px] px-2 text-[11px] font-medium transition-colors', on ? 'text-fg' : 'text-fg-3 hover:text-fg-2'].join(' ')}
                   >
-                    {m}
+                    {/* The white pill glides to the picked side; one per code block. */}
+                    {on && <motion.span data-seg-pill layoutId={pill} layoutDependency={preview} transition={FOLD} className="absolute inset-0 rounded-[5px] bg-surface shadow-[0_1px_2px_rgb(0_0_0/0.15)]" />}
+                    <span className="relative">{m}</span>
                   </button>
                 )
               })}
@@ -296,11 +300,11 @@ function Call({ c, live }: { c: CallData; live: boolean }) {
           ))}
         </div>
       )}
-      {open && (
+      <Reveal show={open}>
         <div className="mt-1 mb-2 ml-5 space-y-1.5">
           <Detail c={c} />
         </div>
-      )}
+      </Reveal>
     </div>
   )
 }
@@ -393,13 +397,13 @@ function ToolRun({ calls, live }: { calls: CallData[]; live: boolean }) {
           <ChevronRight size={13} className={['transition-transform', open ? 'rotate-90' : ''].join(' ')} />
         </button>
       </div>
-      {open && (
+      <Reveal show={open}>
         <div className="mt-0.5 mb-1.5 ml-1 border-l border-line pl-3">
           {calls.map((c) => (
             <Call key={c.id} c={c} live={live} />
           ))}
         </div>
-      )}
+      </Reveal>
     </div>
   )
 }
@@ -449,15 +453,24 @@ export function duration(ms: number): string {
 }
 
 /** The end of an earlier turn: how long Claude worked and when it was done. The latest one is the working line's. */
-function Turn({ ms, at }: { ms: number; at: string }) {
-  return (
-    <div data-zen-hide className="flex items-center gap-1.5 pt-0.5 text-[11.5px] text-fg-3">
+function Turn({ ms, at, fresh, grow }: { ms: number; at: string; fresh: boolean; grow: boolean }) {
+  const line = (
+    <div data-zen-hide className={['flex items-center gap-1.5 pt-0.5 text-[11.5px] text-fg-3', fresh && !grow ? 'chat-in' : ''].join(' ')}>
       <Check size={12} className="opacity-70" />
       <span>
         Worked for {duration(ms)}
         {at && <span className="text-fg-3/80"> · done {clock(at)}</span>}
       </span>
     </div>
+  )
+  // Back from the working line (the next turn began): it opens its room, so what is below moves down instead of
+  // jumping. The gap under it (space-y-3) is padding inside the fold, so it grows too; zen hides the whole fold.
+  return grow ? (
+    <Reveal show appear className="mb-0" data-zen-hide="">
+      <div className="pb-3">{line}</div>
+    </Reveal>
+  ) : (
+    line
   )
 }
 
@@ -501,11 +514,11 @@ function Compacted({ text, at, fresh }: { text: string; at: string; fresh: boole
         </button>
         <span className="h-px flex-1 bg-[var(--border)]" />
       </div>
-      {open && (
+      <Reveal show={open}>
         <div data-zen-card className="chat-compact mt-2 max-h-[420px] overflow-y-auto rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5">
           <Text text={text} />
         </div>
-      )}
+      </Reveal>
     </div>
   )
 }
@@ -523,15 +536,21 @@ function PendingImages({ images }: { images: string[] }) {
   )
 }
 
-function UserText({ text, images, all, fresh }: { text: string; images?: string[]; all: string[]; fresh: boolean }) {
+/** My prompt's bubble; a message still on its way (ChatView's `pending`) is the same bubble, dimmed (`.sm-sending`). */
+export const BUBBLE = 'ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-surface-2 px-3.5 py-2.5 text-[13px] text-fg'
+
+function UserText({ text, images, all, fresh, settle, sending = false }: { text: string; images?: string[]; all: string[]; fresh: boolean; settle: boolean; sending?: boolean }) {
   const shown = text.replace(/^(\[Image #\d+\]\s*)+/, '')
   // A review I sent shows as a card; only the text around it counts towards folding.
   const card = useReviewCard(shown)
   const rest = card ? `${card.before}\n${card.after}`.trim() : text
   const long = rest.length > 900 || rest.split('\n').length > 12
   const [open, setOpen] = useState(!long)
+  const hold = useContext(Hold)
+  const [box, mark] = useHeightTween<HTMLDivElement>()
   return (
-    <div className={['mt-5 ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-surface-2 px-3.5 py-2.5 text-[13px] text-fg first:mt-0', fresh ? 'chat-in' : ''].join(' ')}>
+    // A row that takes the place of the message as it was sent (pending) only brightens to its full colours.
+    <div ref={box} className={[BUBBLE, sending ? 'chat-in sm-sending' : settle ? 'sm-settle' : fresh ? 'chat-in' : ''].join(' ')}>
       {images && images.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-2">
           {images.map((im, i) => (
@@ -546,7 +565,14 @@ function UserText({ text, images, all, fresh }: { text: string; images?: string[
           <QuotedText text={shown} className={['select-text', open ? '' : 'line-clamp-6'].join(' ')} />
         ))}
       {long && (
-        <button onClick={() => setOpen((o) => !o)} className="mt-1 text-[11.5px] text-fg-3 hover:text-fg">
+        <button
+          onClick={() => {
+            mark()
+            if (!open) hold()
+            setOpen((o) => !o)
+          }}
+          className="mt-1 text-[11.5px] text-fg-3 transition-colors hover:text-fg"
+        >
           {open ? 'Show less' : `Show more (${rest.split('\n').length} lines)`}
         </button>
       )}
@@ -592,8 +618,10 @@ function ToAgent({ row, session, known, fresh }: { row: Extract<Row, { k: 'to-ag
 function Brief({ text, lead, onLead }: { text: string; lead: string | null; onLead?: () => void }) {
   const long = text.length > 600 || text.split('\n').length > 8
   const [open, setOpen] = useState(!long)
+  const hold = useContext(Hold)
+  const [box, mark] = useHeightTween<HTMLDivElement>()
   return (
-    <div data-zen-card className="rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5 text-[12.5px]">
+    <div ref={box} data-zen-card className="rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5 text-[12.5px]">
       <div className="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-medium text-fg-3">
         <CornerDownRight size={12} />
         Brief
@@ -612,7 +640,14 @@ function Brief({ text, lead, onLead }: { text: string; lead: string | null; onLe
       </div>
       <div className={['whitespace-pre-wrap text-fg-2', open ? '' : 'line-clamp-5'].join(' ')}>{text.trim()}</div>
       {long && (
-        <button onClick={() => setOpen((o) => !o)} className="mt-1 text-[11.5px] text-fg-3 hover:text-fg">
+        <button
+          onClick={() => {
+            mark()
+            if (!open) hold()
+            setOpen((o) => !o)
+          }}
+          className="mt-1 text-[11.5px] text-fg-3 transition-colors hover:text-fg"
+        >
           {open ? 'Show less' : `Show all (${text.split('\n').length} lines)`}
         </button>
       )}
@@ -769,12 +804,15 @@ export function ChatView({
   const [shown, setShown] = useState(place?.shown ?? ROWS_AT_ONCE)
   // Rows that were there when the pane opened appear at once; later ones fade in. By id, since the plan moves.
   // The same view can switch to another session (a tab in the pane): that one counts as just opened, at its end.
+  // The end of the chat (a failed exit, a self-archive line) fades in only when it comes while the chat shows.
+  const endAtMount = useRef({ exit: !!exit, note: !!endNote })
   const initialFor = useRef(id)
   if (initialFor.current !== id) {
     initialFor.current = id
     const p = nested ? undefined : places.get(id)
     atBottom.current = p?.atEnd ?? true
     restore.current = p && !p.atEnd ? p : null
+    endAtMount.current = { exit: !!exit, note: !!endNote }
     if (below) setBelow(false)
     if (shown !== (p?.shown ?? ROWS_AT_ONCE)) setShown(p?.shown ?? ROWS_AT_ONCE)
   }
@@ -792,6 +830,32 @@ export function ChatView({
   const wasShown = useRef(tabShown)
   if (tabShown && !wasShown.current) seen.current.settle(list.map((r) => r.id))
   wasShown.current = tabShown
+  // My message as sent (pending) gives way to the transcript's row of it: that row is the same bubble, so it does
+  // not fade in again; it only brightens (`settled`). Counted by how many pending messages went in this render.
+  const settled = useRef(new Set<string>())
+  const sentBefore = useRef(pending?.length ?? 0)
+  const sentNow = pending?.length ?? 0
+  if (sentNow < sentBefore.current) {
+    let n = sentBefore.current - sentNow
+    for (let i = list.length - 1; i >= 0 && n > 0; i--) {
+      const r = list[i]
+      if (r.k !== 'user' || !seen.current.fresh(r.id) || settled.current.has(r.id)) continue
+      seen.current.seen(r.id)
+      settled.current.add(r.id)
+      n--
+    }
+  }
+  sentBefore.current = sentNow
+  // The turn the working line showed as done comes back as a row when the next turn starts: it is new here.
+  const foldedBefore = useRef(folded)
+  const grown = useRef(new Set<string>())
+  if (foldedBefore.current !== folded) {
+    if (foldedBefore.current && list.some((r) => r.id === foldedBefore.current)) {
+      seen.current.renew(foldedBefore.current)
+      grown.current.add(foldedBefore.current)
+    }
+    foldedBefore.current = folded
+  }
   const fresh = (rid: string): boolean => seen.current.fresh(rid)
   /** Shows the button exactly while the end is out of view, from the box as it is now. */
   const sync = useCallback((el: HTMLElement): boolean => {
@@ -808,14 +872,17 @@ export function ChatView({
     setBelow(false)
     setShown(ROWS_AT_ONCE)
   }, [])
+  const anchorOff = useRef<number | undefined>(undefined)
   const hold = useMemo(
     () => () => {
       atBottom.current = false
       // Scroll anchoring would otherwise keep a row below the opened part in place and push the clicked line up.
       const el = box.current
       if (!el) return
+      // Off for as long as the part grows (Reveal), and a frame more.
       el.style.overflowAnchor = 'none'
-      requestAnimationFrame(() => requestAnimationFrame(() => (el.style.overflowAnchor = '')))
+      clearTimeout(anchorOff.current)
+      anchorOff.current = window.setTimeout(() => (el.style.overflowAnchor = ''), FOLD.duration * 1000 + 50)
     },
     []
   )
@@ -948,20 +1015,20 @@ export function ChatView({
             )}
             {r.lead ? (
               <div className="[&>div]:!mt-0">
-                <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} />
+                <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} settle={settled.current.has(r.id)} />
               </div>
             ) : (
-              <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} />
+              <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} settle={settled.current.has(r.id)} />
             )}
           </div>
         ) : r.k === 'note' ? (
-          <div key={r.id} data-zen-hide={/failed/i.test(r.text) ? undefined : ''} data-zen-meta className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
+          <div key={r.id} data-zen-hide={/failed/i.test(r.text) ? undefined : ''} data-zen-meta className={['flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3', fresh(r.id) ? 'chat-in' : ''].join(' ')}>
             <span className="h-px flex-1 bg-[var(--border)]" />
             {r.text}
             <span className="h-px flex-1 bg-[var(--border)]" />
           </div>
         ) : r.k === 'turn' ? (
-          r.id === folded ? null : <Turn key={r.id} ms={r.ms} at={r.at} />
+          r.id === folded ? null : <Turn key={r.id} ms={r.ms} at={r.at} fresh={fresh(r.id)} grow={grown.current.has(r.id) && fresh(r.id)} />
         ) : r.k === 'compact' ? (
           <div key={r.id} data-row={r.id}>
             <Compacted text={r.text} at={r.at} fresh={fresh(r.id)} />
@@ -1067,23 +1134,24 @@ export function ChatView({
           <div className="mx-auto max-w-[760px] space-y-3">
             {brief && <Brief text={brief.text} lead={brief.lead} onLead={brief.onLead} />}
             {list.length === 0 && !pending?.length && !queued?.length && !exit && (
-              <p className="flex items-center justify-center gap-2 pt-6 text-[12px] text-fg-3">
+              // Before the history is in, the line waits a moment: most chats have rows by then.
+              <p className={['flex items-center justify-center gap-2 pt-6 text-[12px] text-fg-3', loaded || starting ? '' : 'sm-late'].join(' ')}>
                 {starting && <MiniLoader size={12} color="var(--muted)" />}
                 {starting ? `Starting ${AGENT_NAMES[agent]} …` : 'Nothing yet'}
               </p>
             )}
             {rows}
+            {/* Wrapped like a row, so it sits where the transcript's row of it will. */}
             {pending?.map((p) => {
               const m = readAgentMessage(p.text)
               const stop = m ? null : readAgentStop(p.text)
               return m || stop ? (
-                <div key={p.id} className="opacity-70">
+                <div key={p.id} data-pending className="rounded-md opacity-70">
                   <ToAgent row={{ k: 'to-agent', id: p.id, agentId: m?.agentId ?? stop ?? '', description: m?.description ?? '', message: m?.message ?? '', stop: !m }} session={agentSession ?? id.split('/')[0]} known={false} fresh />
                 </div>
               ) : (
-                <div key={p.id} className="chat-in mt-5 ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-surface-2/60 px-3.5 py-2.5 text-[13px] whitespace-pre-wrap text-fg-3">
-                  <PendingImages images={p.images} />
-                  <QuotedText text={p.text} />
+                <div key={p.id} data-pending className="rounded-md">
+                  <UserText text={p.text} images={p.images} all={p.images} fresh={false} settle={false} sending />
                 </div>
               )
             })}
@@ -1110,9 +1178,13 @@ export function ChatView({
                 ))}
               </div>
             )}
-            {exit && <ExitReport exit={exit} agent={agent} />}
+            {exit && (
+              <div className={endAtMount.current.exit ? undefined : 'chat-in'}>
+                <ExitReport exit={exit} agent={agent} />
+              </div>
+            )}
             {endNote && (
-              <div data-end-note className="chat-in flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
+              <div data-end-note className={['flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3', endAtMount.current.note ? '' : 'chat-in'].join(' ')}>
                 <span className="h-px flex-1 bg-[var(--border)]" />
                 {endNote}
                 <span className="h-px flex-1 bg-[var(--border)]" />

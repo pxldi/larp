@@ -200,3 +200,79 @@ test('the deadline holds still while the countdown ticks, and moves when it star
   assert.equal(clock(96_000), '1:36')
   assert.equal(clock(4_200), '0:05')
 })
+
+// Claude Code 2.1.341 writes the key names of a dialog's hint row in lower case ("enter to confirm · esc to cancel").
+// The cc345-* screens are recorded from 2.1.345 through a stand-in API, with paths and prompts replaced.
+
+test('2.1.345 folder trust: lower-case hints, no numbers, arrows and Enter pick', () => {
+  const p = readScreen(fx('cc345-trust')).prompt!
+  assert.equal(p.title, 'Accessing workspace:')
+  assert.deepEqual(p.body[0], '/home/demo/projects/acme')
+  assert.deepEqual(p.choices.map((c) => [c.n, c.label]), [[null, 'No, exit'], [null, 'Yes, I trust this folder']])
+  assert.equal(p.cursor, 0)
+  assert.deepEqual(keysFor(p, p.choices[1]), ['\x1b[B', '\r'])
+  assert.deepEqual(keysFor(p, p.choices[0]), ['\r'])
+  // In a short terminal Claude Code drops the blank rows; the dialog reads the same.
+  const s = readScreen(fx('cc345-trust-short')).prompt!
+  assert.equal(s.title, 'Accessing workspace:')
+  assert.deepEqual(s.choices.map((c) => c.label), ['No, exit', 'Yes, I trust this folder'])
+  assert.equal(s.cut, false)
+})
+
+test('2.1.345 permission, plan and question dialogs read as before', () => {
+  const b = readScreen(fx('cc345-bash')).prompt!
+  assert.equal(b.title, 'Bash command')
+  assert.equal(b.question, 'Do you want to proceed?')
+  assert.deepEqual(b.body, ['Remove the build cache', '', 'rm -rf build/cache'])
+  assert.deepEqual(b.choices.map((c) => c.n), ['1', '2', '3', '4'])
+  assert.deepEqual(keysFor(b, b.choices[3]), ['4'])
+  assert.equal(promptDetail(b), 'Remove the build cache')
+  const w = readScreen(fx('cc345-write')).prompt!
+  assert.equal(w.title, 'Create file')
+  assert.equal(w.question, 'Do you want to create notes.txt?')
+  assert.equal(w.choices[1].desc, '(shift+tab)')
+  const p = readScreen(fx('cc345-plan')).prompt!
+  assert.equal(p.title, 'Ready to code?')
+  assert.equal(p.question, 'Would you like to proceed?')
+  assert.ok(p.body.some((l) => l.includes('Plan: add a greeting')))
+  assert.deepEqual(p.choices.map((c) => c.label), ['Yes, and use auto mode', 'Yes, manually approve edits', 'Tell Claude what to change'])
+  const x = readScreen(fx('cc345-plan-exit')).prompt!
+  assert.equal(x.title, 'Exit plan mode?')
+  assert.deepEqual(x.choices.map((c) => c.label), ['Yes, and switch to default (ask each time) for this session', 'No'])
+  const q = readScreen(fx('cc345-ask')).prompt!
+  assert.equal(q.title, 'Ask · Color')
+  assert.equal(q.question, 'Which colour should the button use?')
+  assert.deepEqual(q.choices.map((c) => c.label), ['Blue', 'Green', 'Type something else'])
+  assert.equal(q.cursor, 0)
+  const m = readScreen(fx('cc345-multi')).prompt!
+  assert.equal(m.multi, true)
+  assert.deepEqual(m.choices.map((c) => c.checked), [true, false, false, null])
+  assert.ok(m.choices[3].submit)
+  for (const name of ['cc345-trust', 'cc345-bash', 'cc345-write', 'cc345-plan', 'cc345-ask']) {
+    const r = readScreen(fx(name)).prompt!
+    assert.equal(r.cut, false, name)
+    assert.equal(r.reason, null, name)
+    assert.equal(r.from, null, name)
+  }
+})
+
+test('2.1.345 working screen: "esc to interrupt" is no prompt', () => {
+  const w = readScreen(fx('cc345-spinner'))
+  assert.equal(w.prompt, null)
+  assert.equal(w.working, 'Stewing…')
+  assert.equal(w.mode, 'accept edits')
+  assert.equal(w.effort, 'high')
+})
+
+test('every recorded prompt reads the same with its hint row in lower case', () => {
+  const names = ['bash-permission', 'write-permission', 'question', 'question-multi', 'multi-toggled', 'multi-submit', 'plan', 'trust', 'other-cursor', 'ask-wrapped', 'long-bash-80', 'long-bash-120', 'scroll-one-line', 'subagent-bash', 'denial-fallback', 'background-cut-80']
+  for (const name of names) {
+    const l = fx(name)
+    const before = readScreen(l).prompt
+    assert.ok(before, name)
+    const foot = l.findLastIndex((x) => /\b(?:Esc|Enter|Space|Tab) to /.test(x))
+    const lower = l.map((x, k) => (k === foot ? x.replace(/\b(Esc|Enter|Space|Tab)\b/g, (w) => w.toLowerCase()) : x))
+    assert.notDeepEqual(lower, l, name)
+    assert.deepEqual(readScreen(lower).prompt, before, name)
+  }
+})

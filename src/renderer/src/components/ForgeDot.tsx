@@ -26,7 +26,7 @@ export function RunIcon({ status, size = 16 }: { status: RunStatus; size?: numbe
     ) : status === 'failed' ? (
       <X size={i} strokeWidth={3} />
     ) : status === 'running' ? (
-      <Loader size={i} strokeWidth={2.6} className="motion-safe:animate-spin [animation-duration:2.4s]" />
+      <Loader size={i} strokeWidth={2.6} className="motion-app motion-safe:animate-spin [animation-duration:2.4s]" />
     ) : status === 'pending' ? (
       <CircleDashed size={i} strokeWidth={2.4} />
     ) : status === 'canceled' ? (
@@ -60,7 +60,7 @@ export function ForgeDot({ session, size = 7 }: { session: string; size?: number
   return (
     <Hint label={DOT_LABEL[d]}>
       <span data-forge-dot={d} aria-label={DOT_LABEL[d]} role="img" className="relative inline-grid shrink-0 place-items-center" style={{ width: size + 4, height: size + 4 }}>
-        {d === 'running' && <span className="absolute rounded-full opacity-50 motion-safe:animate-ping" style={{ width: size, height: size, background: color }} />}
+        {d === 'running' && <span className="motion-app absolute rounded-full opacity-50 motion-safe:animate-ping" style={{ width: size, height: size, background: color }} />}
         <span className="rounded-full" style={{ width: size, height: size, background: color }} />
       </span>
     </Hint>
