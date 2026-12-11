@@ -32,13 +32,15 @@ export function AgentMark({ status, quiet = false, size = 14 }: { status: AgentS
   const label = status === 'running' ? 'Running' : status === 'done' ? 'Done' : status === 'stopped' ? 'Stopped' : 'Failed'
   return (
     <span role="img" aria-label={label} data-agent-mark={status} className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
-      <AnimatePresence initial={false}>
+      {/* `custom` hands the leaving mark today's zen state; its own props are from the render before. */}
+      <AnimatePresence initial={false} custom={still}>
         <motion.span
           key={status}
           className="absolute inset-0 grid place-items-center"
           initial={still ? false : { opacity: 0, scale: reduced ? 1 : 0.6 }}
           animate={{ opacity: 1, scale: 1 }}
-          exit={still ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: reduced ? 1 : 0.6 }}
+          variants={{ out: (now: boolean) => (now ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: reduced ? 1 : 0.6 }) }}
+          exit="out"
           transition={{ duration: 0.22, ease: EASE }}
         >
           {status === 'running' ? (
@@ -62,12 +64,13 @@ export function SwapLine({ text, className = '', live = false }: { text: string;
   const rise = reduced ? 0 : 5
   return (
     <span data-agent-line className="relative block h-[18px] overflow-hidden">
-      <AnimatePresence initial={false}>
+      <AnimatePresence initial={false} custom={still}>
         <motion.span
           key={text}
           initial={still ? false : { opacity: 0, y: rise }}
           animate={{ opacity: 1, y: 0 }}
-          exit={still ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: -rise }}
+          variants={{ out: (now: boolean) => (now ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: -rise }) }}
+          exit="out"
           transition={{ duration: 0.24, ease: EASE }}
           className={['absolute inset-x-0 top-0 block truncate text-[12px] leading-[18px]', live ? 'shimmer' : '', className].join(' ')}
         >

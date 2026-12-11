@@ -128,6 +128,14 @@ export function agentMessageHead(agentId: string, description: string): string {
   return `${LEAD} ${safeId(agentId)}${d ? ` ("${d}")` : ''} with SendMessage, word for word. It is from me and is not a task for you.\n---`
 }
 
+/**
+ * Whether the composer's quotes hold a message head for an agent with nothing typed under it. Sending that would
+ * spend a turn of the session's Claude on an empty message, so the composer does not send it.
+ */
+export function agentHeadWithoutText(quotes: readonly (string | { text: string; raw?: boolean })[], typed: string): boolean {
+  return !typed.trim() && quotes.some((q) => typeof q !== 'string' && !!q.raw && q.text.startsWith(LEAD))
+}
+
 /** A message sent with agentMessageHead, read back for the chat: who it went to and what it said. */
 export function readAgentMessage(text: string): { agentId: string; description: string; message: string } | null {
   const m = text.match(/^Pass the message below on to the background agent ([\w-]+)(?: \("(.*)"\))? with SendMessage, word for word\. It is from me and is not a task for you\.\n---\n*([\s\S]*)$/)

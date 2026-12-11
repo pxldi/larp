@@ -43,6 +43,7 @@ function StopAgent({ s, info }: { s: Session; info: AgentInfo }) {
           side="bottom"
           align="start"
           sideOffset={6}
+          collisionPadding={12}
           className="ad-pop z-50 w-[300px] p-3.5 text-[12.5px] outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
         >
           <div className="font-medium text-fg">Stop “{info.description || info.type}”?</div>

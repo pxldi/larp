@@ -18,11 +18,12 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import type { Session } from '../../../../../shared/protocol'
 import { type BgItem, bgItems, clock, elapsed, groupBg } from '../../../../../shared/bg-panel.mts'
 import { agentLine, descendants, type AgentInfo, type AgentStatus } from '../../../../../shared/agent-view.mts'
-import { actedJustNow, openAgent, useAgentChildren, useAgents, useZen } from '@/lib/agents'
+import { openAgent, useAgentChildren, useAgents, useZen } from '@/lib/agents'
 import { AgentClock, AgentMark, AgentRow, SwapLine } from '../AgentCard'
 import { groupOf, labelOf } from '@/lib/session'
 import { useTranscript } from '@/lib/transcripts'
 import { usePref } from '@/lib/prefs'
+import { layoutTransition } from '@/lib/zen.mts'
 import { Hint } from '@/components/ui/tooltip'
 import { StatusIcon } from '../StatusIcon'
 import { ReaderButton } from './Reader'
@@ -206,11 +207,10 @@ const statusOf = (b: BgItem): AgentStatus => (b.status === 'ok' ? 'done' : b.sta
  * How an item moves between Running and Finished: it slides to its new place. In zen only right after my own
  * click; under reduced motion it does not move at all.
  */
-function useListMotion(): { layout: boolean; transition: object } {
+function useListMotion(): { layout: boolean; transition: object | undefined } {
   const zen = useZen()
   const reduced = !!useReducedMotionConfig()
-  const still = reduced || (zen && !actedJustNow())
-  return { layout: !reduced, transition: still ? { duration: 0 } : { duration: 0.28, ease: [0.2, 0, 0, 1] } }
+  return { layout: !reduced, transition: layoutTransition(zen, { duration: 0.28, ease: [0.2, 0, 0, 1] }) }
 }
 
 /**

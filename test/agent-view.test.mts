@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   agentChildren,
+  agentHeadWithoutText,
   agentLine,
   agentMessageHead,
   agentMeta,
@@ -169,4 +170,14 @@ test("an agent's call in the session: its launch, then its report", () => {
   assert.deepEqual(callOf([...items, note('completed')], 'toolu_a'), { launched: true, result: { ok: true, text: 'All good.', at: later(9) } })
   assert.equal(callOf([...items, note('killed')], 'toolu_a').result?.stopped, true)
   assert.deepEqual(callOf(items, ''), {})
+})
+
+test('a message head with nothing typed under it is not sent', () => {
+  const head = { text: agentMessageHead('a7', 'Tax tables'), raw: true }
+  assert.equal(agentHeadWithoutText([head], ''), true)
+  assert.equal(agentHeadWithoutText([head], '  \n'), true)
+  assert.equal(agentHeadWithoutText([head], 'Use the 2026 rates.'), false)
+  // Ordinary quotes may go alone.
+  assert.equal(agentHeadWithoutText(['a line from the chat'], ''), false)
+  assert.equal(agentHeadWithoutText([{ text: 'Pass the salt', raw: true }], ''), false)
 })
