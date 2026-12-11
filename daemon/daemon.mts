@@ -210,7 +210,9 @@ export async function runDaemon(): Promise<void> {
     project: (ref) => {
       const p = findProject(projects.all(), ref)
       return { id: p.id, folders: p.folders }
-    }
+    },
+    projects: () => projects.all(),
+    told: (action, byName) => emit({ type: 'manager-action', action, byName })
   })
   await sessions.load()
   await manager.load()
@@ -436,7 +438,12 @@ export async function runDaemon(): Promise<void> {
       if (parts.length === 1 && req.method === 'POST') {
         try {
           // Only the daemon makes the manager (daemon/manager.mts): there is one per install.
-          const { manager: _m, ...start } = (await body(req)) as unknown as StartRequest
+          const { manager: _m, rule, ...start } = (await body(req)) as unknown as StartRequest
+          // A start by one of the manager's rules (the app's board feed): the manager checks the rule and logs it.
+          if (rule) {
+            if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the app starts for a rule' })
+            return send(res, 201, await manager.startByRule(start, typeof rule.why === 'string' ? rule.why.slice(0, 200) : 'a board rule'))
+          }
           return send(res, 201, await sessions.start(start))
         } catch (e) {
           return send(res, 400, { error: (e as Error).message })

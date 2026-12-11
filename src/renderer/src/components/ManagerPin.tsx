@@ -1,7 +1,7 @@
 // The manager in the sidebar (shared/manager.mts): its row pinned above the projects with its own icon, its proposal
 // cards under it, and the inbox, every question and permission prompt across all sessions. The inbox is plain app
 // data from the sessions and shows with the manager off too.
-import { Gauge, Hourglass, Inbox, Pencil, Power, Play, Repeat, Settings, FileText } from 'lucide-react'
+import { Gauge, Hourglass, Inbox, Pencil, Power, Play, Repeat, Settings, FileText, ScrollText } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -18,6 +18,9 @@ import { Reveal, still } from './Reveal'
 import { StatusIcon } from './StatusIcon'
 import { ProposalCards } from './SessionTools'
 import { ManagerGlyph } from './ManagerIcon'
+import { AwayCard } from './ManagerTab'
+import { showTab } from '@/lib/sidepanel'
+import { DAILY } from '@/lib/layout'
 
 const clean = (e: Error): string => e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '')
 
@@ -52,6 +55,12 @@ function Count({ n, zen }: { n: number; zen: boolean }) {
       )}
     </AnimatePresence>
   )
+}
+
+/** Its log and costs: the session in front, its side panel on the manager's tab. */
+function openLog(id: string, onShow: (id: string) => void): void {
+  onShow(id)
+  showTab(id, 'manager')
 }
 
 export function ManagerPin({
@@ -97,6 +106,25 @@ export function ManagerPin({
               </button>
               {!rail && (
                 <button
+                  data-manager-log=""
+                  aria-label="Actions and costs"
+                  onClick={() => openLog(manager.id, onShow)}
+                  className="shrink-0 rounded-md p-1 text-fg-3 transition-colors hover:bg-line-strong hover:text-fg"
+                >
+                  <ScrollText size={12} />
+                </button>
+              )}
+              {!rail && (
+                <button
+                  data-manager-daily=""
+                  onClick={() => onShow(DAILY)}
+                  className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-fg-3 transition-colors hover:bg-line-strong hover:text-fg"
+                >
+                  Daily
+                </button>
+              )}
+              {!rail && (
+                <button
                   data-manager-brief=""
                   onClick={askBrief}
                   disabled={!manager.running}
@@ -110,6 +138,9 @@ export function ManagerPin({
           <ContextMenuContent>
             <ContextMenuItem onSelect={askBrief} disabled={!manager.running}>
               <FileText /> Brief me
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={() => openLog(manager.id, onShow)}>
+              <ScrollText /> Actions and costs
             </ContextMenuItem>
             {manager.running ? (
               <ContextMenuItem onSelect={() => onStop(manager)}>
@@ -130,6 +161,7 @@ export function ManagerPin({
           </ContextMenuContent>
         </ContextMenu>
       )}
+      {manager && !rail && <AwayCard manager={manager} />}
       {manager && !rail && !!manager.proposals?.length && <ProposalCards s={manager} />}
       {items.length > 0 && (
         <>

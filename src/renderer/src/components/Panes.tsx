@@ -38,9 +38,10 @@ import { ChatView } from "./ChatView";
 import { SessionBar } from "./SessionTools";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
 import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
-import { Armchair, Timer, Workflow } from "lucide-react";
+import { Armchair, Sunrise, Timer, Workflow } from "lucide-react";
 import { Office } from "../office/Office";
 import { ForgePage } from "./ForgePage";
+import { DailyPane } from "./DailyPane";
 import { VoiceButton } from "./VoiceButton";
 import { ForgeDot } from "./ForgeDot";
 import { ManagerGlyph } from './ManagerIcon';
@@ -90,6 +91,7 @@ import {
   TICKET,
   OFFICE,
   FORGE,
+  DAILY,
   type View,
   TICKET_TAB,
 } from "@/lib/layout";
@@ -333,6 +335,7 @@ const TOOL: Record<string, { label: string; icon: React.ReactNode }> = {
   [TICKET]: { label: "Ticket", icon: <FileText size={12} /> },
   [OFFICE]: { label: "Office", icon: <Armchair size={12} /> },
   [FORGE]: { label: "Forge", icon: <Workflow size={12} /> },
+  [DAILY]: { label: "Daily", icon: <Sunrise size={12} /> },
 };
 
 /** Tabs slide when one is moved, inserted or closed. */
@@ -806,6 +809,8 @@ const ToolBody = memo(
             <Office sessions={a.sessions} online={a.online} onOpen={a.show} />
           ) : tool === FORGE ? (
             <ForgePage sessions={a.sessions} onOpen={a.show} />
+          ) : tool === DAILY ? (
+            <DailyPane onOpen={a.show} />
           ) : ext ? (
             <ExtensionPane ext={ext} />
           ) : isTicketTab(tool) ? (

@@ -178,6 +178,17 @@ export interface Session {
   stuck?: Stuck | null
   /** The manager's icon, from Settings → Manager (a lucide name, shared/manager.mts MANAGER_ICONS). */
   managerIcon?: string
+  /** The manager only: its short brief for the user back from away, shown at the top of its row until dismissed. */
+  awayBrief?: AwayBrief | null
+}
+
+/** What the manager wrote for the user back after a while away (shared/manager.mts). */
+export interface AwayBrief {
+  text: string
+  /** When it wrote it. */
+  at: string
+  /** Since when the user was away. */
+  since: string
 }
 
 /** What a session whose turn ended still waits for (see Session.waitsOn). */
@@ -202,6 +213,19 @@ export interface PullRequest {
   number: number
   url: string
   state: 'open' | 'draft' | 'merged' | 'closed'
+  /** Its CI checks in short, from the same `gh pr view` (statusCheckRollup); missing when the PR has none. */
+  ci?: CiState | null
+  /** Its title and when it was opened and merged (ISO), from the same call; the Daily overview lists them. */
+  title?: string
+  createdAt?: string
+  mergedAt?: string | null
+}
+
+/** A PR's checks, coarse on purpose: counts would change on every poll while checks run. */
+export interface CiState {
+  state: 'passed' | 'failed' | 'pending'
+  /** The failing checks by name. */
+  failing: string[]
 }
 
 export interface Worktree {
@@ -244,6 +268,8 @@ export interface StartRequest {
   rows?: number
   /** The manager: only the daemon's own start (daemon/manager.mts) may set it; POST /sessions drops it. */
   manager?: boolean
+  /** Started by a standing rule of the manager (the app's board feed): the daemon checks the rule is on and logs it. */
+  rule?: { id: 'ticketStart'; why: string }
 }
 
 /** One readable piece of a session's transcript (<config dir>/projects/<dir>/<id>.jsonl), already simplified. */
@@ -377,6 +403,8 @@ export type DaemonEvent =
    * (the daemon calls that put the state from before back; empty: no undo).
    */
   | { type: 'project-change'; by: string; byName: string; text: string; undo: UndoStep[] }
+  /** The manager acted by a standing rule (shared/manager.mts ManagerAction): the app toasts it with Undo. */
+  | { type: 'manager-action'; action: import('./manager.mts').ManagerAction; byName: string }
 
 /** One daemon call of an undo (project-change). */
 export interface UndoStep {

@@ -89,6 +89,8 @@ import { drop as dropTerm, retheme } from '@/lib/terms'
 import { APP_NAME } from '../../../shared/brand.mts'
 import { ProposalCards, SessionToolEffects, useProposalDraft } from './components/SessionTools'
 import { askBrief, ManagerPin, managerOf, StuckMark } from './components/ManagerPin'
+import { ManagerActionToasts } from './components/ManagerTab'
+import { dailySeenToday } from './components/DailyPane'
 import { inboxOf } from '../../../shared/manager.mts'
 import { publishSessions } from '@/lib/helpers'
 
@@ -380,6 +382,13 @@ export function App() {
     setFocused(r.pane)
     setMaximized((m) => (m && m !== r.pane ? null : m))
   }, [])
+  // Settings → Manager "Open Daily on the first start of the day": once a day, at start.
+  useEffect(() => {
+    void window.larp.config().then(
+      (c) => (c as unknown as { manager?: { dailyOnStart?: boolean } }).manager?.dailyOnStart && !dailySeenToday() && show(L.DAILY),
+      () => {}
+    )
+  }, [show])
   // A file opened from the chat while the session's panel is popped out: bring that tab to the front.
   useEffect(() => {
     const h = (e: Event): void => {
@@ -1366,7 +1375,7 @@ export function App() {
             proposal.clear()
           }
         }}
-        ticket={startFor}
+        ticket={startFor ?? (proposal.draft?.key ? { key: proposal.draft.key, epic: null } : null)}
         folder={proposal.draft?.dir ?? startIn?.folders[0] ?? null}
         draft={proposal.draft}
         ticketTitle={(k) => tickets.tickets[k]?.summary ?? null}
@@ -1397,6 +1406,7 @@ export function App() {
 
       <ImageViewer />
       <SessionToolEffects sessions={sessions} />
+      <ManagerActionToasts />
       <DragLayer />
       <TicketGhost />
       <BoardOverlays />
