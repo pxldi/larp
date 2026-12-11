@@ -737,7 +737,7 @@ const SessionBody = memo(
           ) : (
             <div className="grid h-full place-items-center text-[12.5px] text-fg-3">
               <button onClick={() => a.resume(s.id)} className="flex items-center gap-1.5 hover:text-fg">
-                <Play size={12} /> {s.queued ? `Queued · Start ${s.key ?? s.name} now` : `Resume ${s.key ?? s.name}`}
+                <Play size={12} /> Resume {s.key ?? s.name}
               </button>
             </div>
           )}

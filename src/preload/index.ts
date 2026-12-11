@@ -49,7 +49,6 @@ const api: AgentApi = {
   archiveHelpers: (id) => ipcRenderer.invoke('archive-helpers', id),
   openGate: (id, gate, words) => ipcRenderer.invoke('open-gate', id, gate, words),
   holdGate: (id, gate, words) => ipcRenderer.invoke('hold-gate', id, gate, words),
-  startNow: (id) => ipcRenderer.invoke('start-now', id),
   facts: (id) => ipcRenderer.invoke('facts', id),
   messageHelper: (id, text) => ipcRenderer.invoke('message-helper', id, text),
   archiveHelper: (id, force, reason) => ipcRenderer.invoke('archive-helper', id, !!force, reason ?? ''),

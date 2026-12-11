@@ -273,7 +273,6 @@ test('notifications: none while held, one "your turn" when the wait ends, "needs
 
 test('which helpers a lead waits on', () => {
   const h = (id: string, p: Partial<Session>): Session => held({ id, parent: 'lead', waitsOn: null, ...p })
-  const queued = { after: [], model: null, effort: null, base: null, worktree: false }
   const work = h('w', { status: 'working' })
   const asks = h('a', { status: 'working', asking: { id: 'q', question: 'Which DB?', gate: null, at: at(1) } })
   const needs = h('n', { status: 'attention' })
@@ -281,12 +280,8 @@ test('which helpers a lead waits on', () => {
   const stopped = h('s', { running: false, status: 'working' })
   const archived = h('x', { status: 'working', archived: true })
   const own = h('o', { waitsOn: { helpers: 0, agents: 1 } })
-  const q = h('q', { running: false, queued })
   assert.equal(helpersOwed('lead', [work, needs, done, stopped, archived]), 2, 'at work, or waiting for the user')
   assert.equal(helpersOwed('lead', [asks]), 0, 'one that asked the lead waits for the lead')
   assert.equal(helpersOwed('lead', [own]), 1, 'one that waits on its own agent comes back again')
   assert.equal(helpersOwed('lead', [done], new Set(['d'])), 1, 'its report is on its way')
-  assert.equal(helpersOwed('lead', [q, done]), 0, 'a queued helper alone waits for the lead to free a slot')
-  assert.equal(helpersOwed('lead', [q, work]), 2)
-  assert.equal(helpersOwed('lead', [h('e', { running: false, queued, startError: { at: at(1), message: 'no worktree' } }), work]), 1)
 })

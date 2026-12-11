@@ -21,6 +21,3 @@ const subscribe = (l: () => void): (() => void) => {
 export function useSession(id: string | null): Session | undefined {
   return useSyncExternalStore(subscribe, () => (id ? all[id] : undefined))
 }
-
-/** A session's name for a line of text, by id. */
-export const nameOf = (id: string): string => all[id]?.key ?? all[id]?.name ?? id.slice(0, 8)

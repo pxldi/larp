@@ -179,13 +179,14 @@ test('a turn that ends with a helper at work does not move the lead up the list;
   assert.ok(Date.parse(lead.activeAt!) >= end, `moved up when the wait ended: ${lead.activeAt}`)
 })
 
-test('a lead waits on queued helpers only while another one is at work', async () => {
+test('a lead waits on every helper at work', async () => {
   const { a } = await daemon()
   const lead = await a.start({ dir: repo })
   const one = await a.start({ dir: repo, parent: lead.id, prompt: 'one' })
-  const two = await a.start({ dir: repo, parent: lead.id, prompt: 'two', after: [one.id] })
-  assert.ok(two.queued)
+  const two = await a.start({ dir: repo, parent: lead.id, prompt: 'two' })
+  assert.ok(one.running && two.running)
   status(one.id, 'working')
+  status(two.id, 'working')
   status(lead.id, 'waiting')
   await until('lead waits on both', () => lead.waitsOn?.helpers === 2)
   assert.equal(groupOf(lead), 'held')

@@ -47,7 +47,6 @@ test('the session state wins over the tool', () => {
   // Started but never asked anything: it dozes, where one that just finished its turn is awake.
   assert.equal(poseOf(s({ status: 'new' }), 'waiting', null), 'sleepy')
   assert.equal(poseOf(s({ running: false }), 'stopped', null), 'gone')
-  assert.equal(poseOf(s({ running: false, queued: { after: [], model: null, effort: null, base: null, worktree: false } }), 'stopped', null), 'queued')
   assert.equal(poseOf(s({ asking: { id: 'q', question: 'Which branch?', gate: null, at: at(1) } }), 'working', null), 'ask')
 })
 
