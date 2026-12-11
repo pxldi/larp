@@ -94,14 +94,14 @@ export function toComment(c: S.Comment, me: S.Me): Comment {
   }
 }
 
-export const toChecklists = (lists: S.Checklist[]): Checklist[] =>
-  [...lists]
-    .sort((a, b) => a.position - b.position)
-    .map((l) => ({
-      id: String(l.id),
-      name: l.name,
-      items: [...l.items].sort((a, b) => a.position - b.position).map((i) => ({ id: String(i.id), text: i.text, done: i.done }))
-    }))
+export const toChecklist = (l: S.Checklist): Checklist => ({
+  id: String(l.id),
+  name: l.name,
+  // QUEST keeps positions 0..n-1; the index is the same number and stays right if it ever has gaps.
+  items: [...l.items].sort((a, b) => a.position - b.position).map((i, n) => ({ id: String(i.id), text: i.text, done: i.done, position: n }))
+})
+
+export const toChecklists = (lists: S.Checklist[]): Checklist[] => [...lists].sort((a, b) => a.position - b.position).map(toChecklist)
 
 /**
  * Done by someone other than LARP's own user, as far as notifications go: another person, or my own account

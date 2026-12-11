@@ -2,7 +2,7 @@
 // and writes go through the same trackers as the board UI. Only boards whose "Sessions may use this board" switch
 // is on are reachable, and an error never names a board that is off. No Electron in here (node --test runs it).
 import { readFile, stat } from 'node:fs/promises'
-import type { Column, Issue, Snapshot, Tracker, Uploaded } from '../../../shared/board.ts'
+import type { Checklist, Column, Issue, Snapshot, Tracker, Uploaded } from '../../../shared/board.ts'
 import { htmlText } from '../../../shared/html-text.mts'
 import { isTicketKey, keyPrefix } from '../../../shared/keys.mts'
 import {
@@ -10,8 +10,11 @@ import {
   type AttachFile,
   boardsLine,
   capText,
+  CHECKLIST_NAME_MAX,
+  CHECKLIST_OPS,
   COMMENT_CAP,
   isTicketWrite,
+  ITEM_TEXT_MAX,
   LIST_DEFAULT,
   LIST_MAX,
   TEXT_CAP,
@@ -51,6 +54,43 @@ const row = (i: Issue) => ({
   ...(i.parent ? { parent: i.parent.key } : {}),
   ...(i.labels.length ? { labels: i.labels } : {})
 })
+
+/** A card's checklists as the tools answer with them: each list with its items and counts, and the sum. */
+const checklistView = (lists: Checklist[]) => {
+  const view = lists.map((l) => ({ id: l.id, name: l.name, done: l.items.filter((i) => i.done).length, total: l.items.length, items: l.items }))
+  return { done: view.reduce((n, l) => n + l.done, 0), total: view.reduce((n, l) => n + l.total, 0), lists: view }
+}
+
+type Ref = string | number
+const refs = (a: Args, k: string): Ref[] => {
+  const v = a[k]
+  if (v === undefined || v === null) return []
+  const list = Array.isArray(v) ? v : [v]
+  for (const r of list) if ((typeof r !== 'string' || !r.trim()) && typeof r !== 'number') throw new Error(`${k}: item ids or item texts`)
+  return list as Ref[]
+}
+const pairs = (a: Args, k: string, field: 'text' | 'position'): { item: Ref; v: unknown }[] => {
+  const v = a[k]
+  if (v === undefined || v === null) return []
+  if (!Array.isArray(v)) throw new Error(`${k}: a list of {item, ${field}}`)
+  return v.map((x) => {
+    const o = x as Record<string, unknown>
+    if (!o || typeof o !== 'object' || (typeof o.item !== 'string' && typeof o.item !== 'number')) throw new Error(`${k}: a list of {item, ${field}}`)
+    return { item: o.item as Ref, v: o[field] }
+  })
+}
+const itemText = (t: unknown, what: string): string => {
+  const s = typeof t === 'string' ? t.trim() : ''
+  if (!s) throw new Error(`${what}: text missing`)
+  if (s.length > ITEM_TEXT_MAX) throw new Error(`${what}: at most ${ITEM_TEXT_MAX} characters per item`)
+  return s
+}
+const listName = (t: unknown, what: string): string => {
+  const s = typeof t === 'string' ? t.trim() : ''
+  if (!s) throw new Error(`${what}: a name`)
+  if (s.length > CHECKLIST_NAME_MAX) throw new Error(`${what}: at most ${CHECKLIST_NAME_MAX} characters`)
+  return s
+}
 
 export class TicketTools {
   #h: TicketHost
@@ -135,6 +175,8 @@ export class TicketTools {
         return this.#comment(a)
       case 'ticket_attach':
         return this.#attach(a)
+      case 'ticket_checklist':
+        return this.#checklist(a)
     }
     throw new Error(`unknown tool ${tool}`)
   }
@@ -193,6 +235,7 @@ export class TicketTools {
       updated: i.updated,
       description: capText(description, TEXT_CAP),
       ...(details?.subtasks.length ? { subtasks: details.subtasks } : {}),
+      ...(details?.checklists?.length ? { checklists: checklistView(details.checklists) } : {}),
       ...(details?.links.length ? { links: details.links } : {}),
       ...(details?.attachments.length ? { attachments: details.attachments, attachmentsNote: 'Addresses only: loading them needs the board login, which stays in LARP.' } : {}),
       comments: recent.map((c) => ({ author: c.author, at: c.created, text: capText(htmlText(c.html), COMMENT_CAP) })),
@@ -291,6 +334,141 @@ export class TicketTools {
       result: { attached: done.map((d) => ({ name: d.name, image: d.image, url: d.url })), to: key, ...(commented ? { commented: true } : {}) },
       wrote: { board: b.name, key, what: `attached ${done.length === 1 ? names : `${done.length} files`} to ${key}${commented ? ' with a comment' : ''}` }
     }
+  }
+
+  /**
+   * Checklist changes in one call: every list and item reference is looked up on this ticket's own lists before the
+   * first write, because QUEST's checklist and item ids are global and would otherwise reach other cards and boards.
+   * The writes then run in a fixed order: add, rename, tick, untick, move, remove.
+   */
+  async #checklist(a: Args): Promise<TicketAnswer> {
+    const key = str(a, 'key').toUpperCase()
+    const b = await this.#boardOf(key)
+    const t = b.t
+    if (!t.checklists || !t.addItem || !t.editItem || !t.removeItem || !t.addChecklist || !t.renameChecklist || !t.removeChecklist) {
+      throw new Error(
+        b.kind === 'jira'
+          ? `${b.name} is a Jira board, and Jira has no checklists. Sub-tasks come closest: ticket lists them, ticket_create with parent adds one, ticket_update with column moves one to done.`
+          : `${b.name} has no checklists`
+      )
+    }
+    const lists = await t.checklists(key)
+    const wanted = a.checklist === undefined || a.checklist === null || a.checklist === '' ? null : String(a.checklist).trim()
+    const listsLine = () => (lists.length ? `Checklists: ${lists.map((l) => `${l.name} (id ${l.id})`).join(', ')}` : `${key} has no checklist`)
+    const named = wanted === null ? undefined : lists.find((l) => l.id === wanted) ?? lists.find((l) => l.name.toLowerCase() === wanted.toLowerCase())
+
+    const add = (Array.isArray(a.add) ? a.add : a.add == null ? [] : [a.add]).map((x, n) => itemText(x, `add ${n + 1}`))
+    const addAt = a.add_at == null ? undefined : Number(a.add_at)
+    if (addAt !== undefined && (!Number.isInteger(addAt) || addAt < 0)) throw new Error('add_at: a position from 0')
+    const tick = refs(a, 'tick')
+    const untick = refs(a, 'untick')
+    const remove = refs(a, 'remove')
+    const rename = pairs(a, 'rename', 'text').map((p, n) => ({ item: p.item, text: itemText(p.v, `rename ${n + 1}`) }))
+    const move = pairs(a, 'move', 'position').map((p) => {
+      const pos = Number(p.v)
+      if (p.v === null || p.v === '' || !Number.isInteger(pos) || pos < 0) throw new Error(`move ${p.item}: position, from 0`)
+      return { item: p.item, position: pos }
+    })
+    const renameList = a.rename_checklist == null ? null : listName(a.rename_checklist, 'rename_checklist')
+    const dropList = a.remove_checklist === true
+    const ops = add.length + tick.length + untick.length + remove.length + rename.length + move.length
+    if (ops > CHECKLIST_OPS) throw new Error(`At most ${CHECKLIST_OPS} item changes per call; split them`)
+    if (!ops && !renameList && !dropList) throw new Error('Nothing to change: give add, tick, untick, rename, move, remove, rename_checklist or remove_checklist. ticket shows the checklists.')
+
+    // The list the call works on. Adding to a list that is not there yet makes it, as QUEST's own checklist tool does.
+    if (wanted !== null && !named && !(add.length && !/^\d+$/.test(wanted))) throw new Error(`${key} has no checklist "${wanted}". ${listsLine()}`)
+    if ((renameList || dropList) && !named) throw new Error(`${renameList ? 'rename_checklist' : 'remove_checklist'} needs checklist: the name or id of one. ${listsLine()}`)
+    if (dropList && (ops || renameList)) throw new Error('remove_checklist goes alone: it removes the list with all its items')
+    if (!add.length && !lists.length) throw new Error(`${key} has no checklist; add makes one`)
+    const target = named ?? (wanted === null ? lists[0] : undefined)
+    const scope = wanted !== null ? (named ? [named] : []) : lists
+
+    const findItem = (ref: Ref) => {
+      const items = scope.flatMap((l) => l.items.map((i) => ({ ...i, list: l.id })))
+      const byId = items.find((i) => i.id === String(ref).trim())
+      if (byId) return byId
+      const q = String(ref).trim().toLowerCase()
+      const exact = items.filter((i) => i.text.toLowerCase() === q)
+      if (exact.length === 1) return exact[0]
+      const part = exact.length ? exact : items.filter((i) => i.text.toLowerCase().includes(q))
+      if (part.length === 1) return part[0]
+      throw new Error(
+        part.length > 1
+          ? `"${ref}" matches ${part.length} items on ${key} (${part.map((i) => `${i.id}: ${i.text}`).join('; ').slice(0, 300)}); use the item id`
+          : `No checklist item "${ref}" on ${key}${wanted !== null ? ` in "${wanted}"` : ''}`
+      )
+    }
+    const ticks = tick.map(findItem)
+    const unticks = untick.map(findItem)
+    const both = ticks.find((x) => unticks.some((y) => y.id === x.id))
+    if (both) throw new Error(`"${both.text}" is in both tick and untick`)
+    const renames = rename.map((r) => ({ ...findItem(r.item), to: r.text }))
+    const moves = move.map((m) => ({ ...findItem(m.item), to: m.position }))
+    const removes = [...new Map(remove.map(findItem).map((i) => [i.id, i])).values()]
+
+    // Counted per write, so an error halfway can say exactly what already landed.
+    const n = { added: 0, renamed: 0, ticked: 0, unticked: 0, moved: 0, removed: 0 }
+    const listDone: string[] = []
+    const did = () => [...listDone, ...Object.entries(n).filter(([, c]) => c).map(([verb, c]) => `${verb} ${c}`)]
+    let landed = 0
+    try {
+      if (dropList) {
+        await t.removeChecklist(named!.id)
+        landed++
+        listDone.push(`removed the list "${named!.name}"`)
+      } else {
+        let list = target
+        if (renameList && list && renameList !== list.name) {
+          list = await t.renameChecklist(list.id, renameList)
+          landed++
+          listDone.push(`renamed the list to "${renameList}"`)
+        }
+        if (add.length && !list) {
+          list = await t.addChecklist(key, wanted ?? 'Checklist')
+          landed++
+          listDone.push(`made the list "${list.name}"`)
+        }
+        for (const [i, text] of add.entries()) {
+          await t.addItem(list!.id, text, addAt === undefined ? undefined : addAt + i)
+          landed++
+          n.added++
+        }
+        for (const r of renames) {
+          if (r.text === r.to) continue
+          await t.editItem(r.id, { text: r.to })
+          landed++
+          n.renamed++
+        }
+        for (const [items, done] of [[ticks, true], [unticks, false]] as const) {
+          for (const i of new Map(items.map((x) => [x.id, x])).values()) {
+            if (i.done === done) continue
+            await t.editItem(i.id, { done })
+            landed++
+            n[done ? 'ticked' : 'unticked']++
+          }
+        }
+        for (const m of moves) {
+          await t.editItem(m.id, { position: m.to })
+          landed++
+          n.moved++
+        }
+        for (const r of removes) {
+          await t.removeItem(r.id)
+          landed++
+          n.removed++
+        }
+      }
+    } catch (e) {
+      if (landed) this.#wrote(b.id, await t.issue(key).then((x) => x.issue, () => null))
+      throw new Error(`${(e as Error).message}${landed ? `. Done before it: ${did().join(', ')}; ticket shows the checklists now` : '. Nothing was changed'}`)
+    }
+
+    const after = await t.checklists(key)
+    const result = { key, changed: did(), checklists: checklistView(after) }
+    if (!landed) return { result: { ...result, note: 'Everything was already so; nothing was written.' } }
+    this.#wrote(b.id, await t.issue(key).then((x) => x.issue, () => null))
+    const what = dropList ? `removed the checklist "${named!.name}" from ${key}` : `changed the checklist of ${key}: ${did().join(', ')}`
+    return { result, wrote: { board: b.name, key, what } }
   }
 
   async #comment(a: Args): Promise<TicketAnswer> {
