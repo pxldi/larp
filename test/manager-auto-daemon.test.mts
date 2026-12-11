@@ -181,7 +181,8 @@ test('Pause stops every Auto action and survives a restart; Observe allows no ca
   await until('badge paused', () => mgr.auto?.paused === true)
   await assert.rejects(act({ action: 'nudge', session: one.id, text: 'Go on', why: 'x' }), /Auto is paused/)
   await until('saved', () => read(join(mdir, 'auto.json')).includes('"paused": true'))
-  assert.match(read(join(mdir, 'state.sent.md')), /paused by the user/)
+  // The daemon writes it after the change, without waiting: a read right away can come before it (or mid-write).
+  await until('state sent', () => /paused by the user/.test(read(join(mdir, 'state.sent.md'))))
   // A new daemon reads it back.
   const m2 = new Manager(a, { config: async () => cfg, dir: mdir })
   await m2.auto.load()
@@ -323,7 +324,7 @@ test("the manager's own turns past the budget: back to Suggest for today, said o
   assert.match(fb[0].what, /back to Suggest for today/)
   assert.equal(await m.auto.checkBudget(mgr), false, 'said once')
   await assert.rejects(act({ action: 'nudge', session: two.id, text: 'Go on', why: 'x' }), /back to Suggest for today/)
-  assert.match(read(join(mdir, 'state.sent.md')), /back to Suggest for today/)
+  await until('state sent', () => /back to Suggest for today/.test(read(join(mdir, 'state.sent.md'))))
 })
 
 test('Done on its own: the Auto actions of a day, refusals left out', () => {
