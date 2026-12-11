@@ -816,7 +816,9 @@ export class Sessions {
   }
 
   private spawn(s: Session, l: Launch, cols = 120, rows = 34): void {
-    const p = pty.spawn(l.command, l.args, { name: 'xterm-256color', cols, rows, cwd: s.dir, env: sessionEnv(process.env, l.env, s) })
+    // Windows: node-pty's own ConPTY (conpty.dll and OpenConsole.exe). The one built into Windows can block the
+    // daemon's exit in ClosePseudoConsole, and its kill path forks a helper that fails with "AttachConsole failed".
+    const p = pty.spawn(l.command, l.args, { name: 'xterm-256color', cols, rows, cwd: s.dir, env: sessionEnv(process.env, l.env, s), useConptyDll: true })
     // A little scrollback, so an exit keeps the lines above the last screen (see exitLines).
     const term = new headless.Terminal({ cols, rows, scrollback: 100, allowProposedApi: true })
     const sig: Signals = { state: null, pending: false, osc: null, prompt: false, children: 0, started: !!s.agentId }
