@@ -52,7 +52,7 @@ import { membership, type Project } from '../shared/projects.mts'
 import { KEY } from '../shared/keys.mts'
 import { CostLedger } from './costs.mts'
 import { DailyData } from './daily.mts'
-import { type Daily, type DailyTicket, dayWindow, parsePlan, planAsk, planDue } from '../shared/daily.mts'
+import { type Daily, type DailyPlanItem, type DailyTicket, dayWindow, parsePlan, planAsk, planDue } from '../shared/daily.mts'
 import { Registry } from './registry.mts'
 import { APP_ID } from '../shared/brand.mts'
 import type { Role } from './agent-cli.mts'
@@ -99,6 +99,10 @@ export interface ManagerOptions {
   budgetEveryMs?: number
   /** The user's soul file (shared/soul.mts); default soul.md in the config folder, next to config.json. */
   soulFile?: string
+  /** The priorities the end-of-day report set on a day (daemon/review-queue.mts), for the next day's plan. */
+  carried?: (day: string) => Promise<DailyPlanItem[]>
+  /** The card summary the manager writes at the Auto level (act summary; daemon/review-queue.mts). */
+  reviewNote?: (s: Session, text: string) => void
 }
 
 /** A rule's budget check runs at most this often, and only while transcripts grow. */
@@ -159,6 +163,9 @@ export class Manager {
   private dailyAsk = false
   private dailyTyped: { day: string; at: number } | null = null
   private dailyData: DailyData
+  /** Another part of LARP's one ask (the end-of-day report), and the one typed and waiting for its reply. */
+  private once: { text: string; done: (reply: string, at: string) => void } | null = null
+  private onceTyped: { at: number; done: (reply: string, at: string) => void } | null = null
   /** The user's soul file, the soul as last read from it (what the manager gets), and the watch on its folder. */
   readonly soulFile: string
   private soulNow = ''
@@ -184,7 +191,8 @@ export class Manager {
       tell: (t) => this.tell(t),
       changed: () => void this.syncState().catch((e: Error) => console.error(`larp: manager: ${e.message}`)),
       manager: () => this.session(),
-      ledger: this.ledger
+      ledger: this.ledger,
+      reviewNote: (s, text) => this.opts.reviewNote?.(s, text)
     })
     this.soulFile = opts.soulFile ?? join(CONFIG_DIR, SOUL_FILE)
     this.batch = new Batcher(this.every(this.cfg), opts.gatherMs)
@@ -438,9 +446,11 @@ export class Manager {
       this.auto.managerSeen(s)
       this.catchAway(s)
       this.catchDaily(s)
+      this.catchOnce(s)
       // Its turn is free again: what waited for it goes in now.
       this.deliverAway()
       this.deliverDaily()
+      this.deliverOnce()
       this.deliverBrief()
       this.flush()
       return
@@ -456,8 +466,8 @@ export class Manager {
     this.hear(events)
   }
 
-  /** Events for the next batch; the away brief remembers that something happened. */
-  private hear(events: ManagerEvent[]): void {
+  /** Events for the next batch (also from the review queue); the away brief remembers that something happened. */
+  hear(events: ManagerEvent[]): void {
     if (!events.length) return
     this.happened.push(...events.map((e) => e.at))
     if (this.happened.length > HAPPENED_MAX) this.happened.splice(0, this.happened.length - HAPPENED_MAX)
@@ -679,7 +689,7 @@ export class Manager {
 
   private deliverAway(): boolean {
     const m = this.session()
-    if (!this.awayAsk || !m || !canDeliver(m, m.running) || this.dailyTyped) return false
+    if (!this.awayAsk || !m || !canDeliver(m, m.running) || this.dailyTyped || this.onceTyped) return false
     const ask = this.awayAsk
     this.awayAsk = null
     const events = this.batch.take((x) => stillTrue(x, this.sessions.find(x.id)), this.now())
@@ -732,6 +742,8 @@ export class Manager {
       const data = await this.dailyData.build(tickets)
       this.dailyNow = { ...data, plan: had?.plan ?? null, planState: had?.planState ?? 'none' }
     } else this.dailyNow = { ...had, today: this.dailyData.today(tickets.length ? tickets : had.today.tickets) }
+    // The priorities last evening's report set (daemon/review-queue.mts) go into the plan's ask.
+    this.dailyNow!.carried = (await this.opts.carried?.(this.dailyNow!.yesterday.day).catch(() => [])) ?? []
     this.askPlan(false)
     // What Auto did on its own yesterday, from the log as it is now (an Undo since shows).
     this.dailyNow!.auto = this.auto.doneOn(this.dailyNow!.yesterday.day)
@@ -765,7 +777,7 @@ export class Manager {
   private deliverDaily(): boolean {
     const m = this.session()
     const d = this.dailyNow
-    if (!this.dailyAsk || !d || !m || !canDeliver(m, m.running) || this.awayTyped || this.dailyTyped) return false
+    if (!this.dailyAsk || !d || !m || !canDeliver(m, m.running) || this.awayTyped || this.dailyTyped || this.onceTyped) return false
     this.dailyAsk = false
     this.dailyTyped = { day: d.day, at: this.now() }
     this.sent.push({ at: this.now(), events: 0, brief: true, daily: true })
@@ -787,6 +799,42 @@ export class Manager {
       d.planState = 'none'
       return this.saveDaily(d)
     }).catch((e: Error) => console.error(`larp: manager: daily: ${e.message}`))
+  }
+
+  /**
+   * One ask of another part of LARP (the end-of-day report): typed at its next free turn, never while the away or
+   * Daily ask waits for its reply (replies are matched by time), and its reply handed back once. False when off.
+   */
+  ask(text: string, done: (reply: string, at: string) => void): boolean {
+    if (!this.cfg.on || !this.session()) return false
+    this.once = { text, done }
+    this.deliverOnce()
+    return true
+  }
+
+  /** The user wrote a soul: asks rank by it. */
+  get soulOn(): boolean {
+    return !!this.soulNow
+  }
+
+  private deliverOnce(): boolean {
+    const m = this.session()
+    if (!this.once || !m || !canDeliver(m, m.running) || this.awayTyped || this.dailyTyped || this.onceTyped) return false
+    const o = this.once
+    this.once = null
+    this.onceTyped = { at: this.now(), done: o.done }
+    this.sent.push({ at: this.now(), events: 0, brief: true })
+    if (this.sent.length > 50) this.sent.shift()
+    this.sessions.say(m, o.text)
+    return true
+  }
+
+  private catchOnce(m: Session): void {
+    const t = this.onceTyped
+    if (!t || m.status === 'working' || !m.last?.text || !m.last.at || Date.parse(m.last.at) < t.at - 1000) return
+    this.onceTyped = null
+    const at = m.last.at
+    void this.rawReply(m, m.last.text).then((text) => t.done(text, at)).catch((e: Error) => console.error(`larp: manager: ${e.message}`))
   }
 
   /** Its last reply as written (line breaks kept); the preview if the transcript cannot be read. */

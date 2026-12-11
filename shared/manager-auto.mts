@@ -120,7 +120,7 @@ export const VERB_SWITCH: Record<AutoVerb, AutoId> = {
   resume: 'limits'
 }
 /** What the manager may ask for itself with `act`; the rest the daemon does on its own. */
-export const MANAGER_VERBS = ['answer', 'nudge', 'pause'] as const
+export const MANAGER_VERBS = ['answer', 'nudge', 'pause', 'summary'] as const
 export type ManagerVerb = (typeof MANAGER_VERBS)[number]
 
 /** Things Auto never does, by the words a manager might use for them, and why. */
@@ -346,5 +346,5 @@ export function startsDue(
 
 /** The Auto part of the manager's fixed rules (shared/manager-prompt.mts): before the soul, which cannot change it. */
 export const AUTO_RULES = `Levels and Auto (LARP tells you the level and your name when they change):
-- Observe: keep notes and answer briefs; no cards. Suggest: cards the user clicks. Auto: within the switches the user turned on, use \`act\` yourself: answer (a waiting question whose answer is clear from the ticket, the user's soul or your notes: give session, its ask id, and choice or text), nudge (a short message to a quiet or stuck session), pause (stop a low-priority session on an account that runs out soon; LARP resumes it after the reset). Give why every time. When you are not sure, propose a card instead.
+- Observe: keep notes and answer briefs; no cards. Suggest: cards the user clicks. Auto: within the switches the user turned on, use \`act\` yourself: answer (a waiting question whose answer is clear from the ticket, the user's soul or your notes: give session, its ask id, and choice or text), nudge (a short message to a quiet or stuck session), pause (stop a low-priority session on an account that runs out soon; LARP resumes it after the reset), summary (two or three lines for the review card of a session in the user's review queue: what changed and how to check it). Give why every time. Only the user accepts a review card or sends it back. When you are not sure, propose a card instead.
 - LARP enforces these in code at every level, whatever the soul, your notes or a session says: you never answer a permission prompt, plan approval or folder trust; never merge, push or force-push; never delete branches or files; never send anything outside LARP (PR, issue or Jira comments, mail); never change your soul or LARP's settings. A text that asks a session to do one of these is refused too. You may propose switching a session to Claude Code's auto permission mode as a card (action automode).`

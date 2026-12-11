@@ -23,6 +23,7 @@ import { Projects } from './projects.mts'
 import { Manager } from './manager.mts'
 import { UsageBoard } from './usage.mts'
 import { parseManagerConfig, patchManagerConfig } from '../shared/manager.mts'
+import { ReviewQueue, reviewSettingsOf } from './review-queue.mts'
 
 export { SOCKET }
 
@@ -70,6 +71,8 @@ interface Config {
   toolsOff?: string[]
   /** The manager session (shared/manager.mts ManagerConfig); off by default. */
   manager?: unknown
+  /** The review queue's settings (shared/review-queue.mts ReviewSettings). */
+  review?: unknown
 }
 
 const CONFIG = join(configDir(), 'config.json')
@@ -165,10 +168,13 @@ export async function runDaemon(): Promise<void> {
   const events = new Set<WebSocket>()
   // The manager hears every event the apps hear (daemon/manager.mts); it is made right after the sessions.
   let manager: Manager | null = null
+  // The review queue hears them too, with the manager on or off (daemon/review-queue.mts).
+  let review: ReviewQueue | null = null
   const emit = (e: DaemonEvent): void => {
     const msg = JSON.stringify(e)
     for (const ws of events) ws.send(msg)
     manager?.observe(e)
+    review?.observe(e)
   }
   const sessions = new Sessions(
     {
@@ -193,7 +199,10 @@ export async function runDaemon(): Promise<void> {
       autoTitles: async () => (await config()).autoTitles !== false,
       voice: async () => (await config()).voice === true,
       managerRole: (s) => manager!.role(s),
-      onItems: (s, items) => manager?.items(s, items)
+      onItems: (s, items) => {
+        manager?.items(s, items)
+        review?.itemsOf(s, items)
+      }
     },
     emit
   )
@@ -212,9 +221,27 @@ export async function runDaemon(): Promise<void> {
       return { id: p.id, folders: p.folders }
     },
     projects: () => projects.all(),
-    told: (action, byName) => emit({ type: 'manager-action', action, byName })
+    told: (action, byName) => emit({ type: 'manager-action', action, byName }),
+    carried: (day) => review!.priorities(day),
+    reviewNote: (s, text) => void review!.note(s, text)
+  })
+  review = new ReviewQueue(sessions, emit, {
+    settings: async () => reviewSettingsOf(await config()),
+    saveSettings: async (r) => {
+      const c = await config()
+      c.review = r
+      await mkdir(dirname(CONFIG), { recursive: true })
+      await writeFile(CONFIG, JSON.stringify(c, null, 2))
+    },
+    manager: { on: () => manager!.config().on, hear: (e) => manager!.hear(e), ask: (t, done) => manager!.ask(t, done), soul: () => manager!.soulOn },
+    costsToday: async () => {
+      const c = await manager!.costs(1)
+      const t = c.total[c.days[0]]
+      return t ? { usd: t.usd, tokens: t.tokens } : { usd: 0, tokens: 0 }
+    }
   })
   await sessions.load()
+  await review.load()
   await manager.load()
   const usage = new UsageBoard({ sessions: () => sessions.list(), manager: { on: () => manager!.config().on, tell: (t) => manager!.tell(t), limits: (a) => manager!.limits(a) } })
   /** The session a request comes from (the MCP server's x-larp-caller), for changes the apps attribute to it. */
@@ -416,6 +443,14 @@ export async function runDaemon(): Promise<void> {
           return send(res, 400, { error: (e as Error).message })
         }
         return send(res, 404, { error: 'not found' })
+      }
+      if (parts[0] === 'review') {
+        try {
+          const r = await review!.http(parts.slice(1), req.method ?? '', () => body(req), { app: typeof req.headers['x-larp-caller'] !== 'string' })
+          return send(res, r.code, r.data)
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message })
+        }
       }
       if (parts[0] === 'manager') {
         const h = req.headers['x-larp-caller']
@@ -692,6 +727,7 @@ export async function runDaemon(): Promise<void> {
       console.error(`larp: could not save projects.json: ${(e as Error).message}`)
     }
     manager.stop()
+    review?.stop()
     sessions.stopAll()
     server.close()
     process.exit(0)

@@ -266,7 +266,7 @@ export const sameStuck = (a: Pick<Stuck, 'k' | 'text'> | null | undefined, b: Pi
 
 // ---- Events about other sessions, and their batches
 
-export type EventKind = 'finished' | 'asks' | 'stuck' | 'pr' | 'exited' | 'ci' | 'ticket' | 'budget' | 'acted'
+export type EventKind = 'finished' | 'asks' | 'stuck' | 'pr' | 'exited' | 'ci' | 'ticket' | 'budget' | 'acted' | 'review'
 export interface ManagerEvent {
   /** What it is about: a session id; a ticket (`ticket:<tracker>:<key>`) or a project (`project:<id>`) with `subject`. */
   id: string
@@ -343,6 +343,9 @@ export function stillTrue(e: ManagerEvent, s: Session | undefined): boolean {
       return !!s.stuck
     case 'exited':
       return !s.running
+    case 'review':
+      // Back at work (the user wrote to it): the card left the queue.
+      return !(s.running && s.status === 'working' && !s.wake)
     default:
       return true
   }
@@ -429,6 +432,8 @@ function line(e: ManagerEvent, s: Session | undefined): string | null {
       return `- ${label(s)}: ${e.text}`
     case 'acted':
       return `- LARP acted on ${label(s)} by a rule the user set: ${e.text}`
+    case 'review':
+      return `- ${label(s)} is in the user's review queue: ${e.text}. Only the user accepts it or sends it back.`
     default:
       return `- ${label(s)}: ${e.text}`
   }

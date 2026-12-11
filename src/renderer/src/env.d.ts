@@ -8,6 +8,7 @@ import type { FilesApi } from '../../../shared/files.mts'
 import type { ReviewsApi } from '../../../shared/review.mts'
 import type { PagesApi } from '../../../shared/browser.mts'
 import type { WebAppsApi } from '../../../shared/webapps.mts'
+import type { ReviewQueueApi } from '../../../shared/review-queue.mts'
 
 declare global {
   interface Window {
@@ -21,6 +22,7 @@ declare global {
     reviews: ReviewsApi
     pages: PagesApi
     webapps: WebAppsApi
+    reviewQueue: ReviewQueueApi
   }
 }
 
