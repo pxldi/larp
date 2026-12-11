@@ -19,7 +19,7 @@ import { notesLine } from '../shared/clarify.mts'
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
 import { mayTitle, type NameFrom, nameFrom, wantsTitle } from '../shared/auto-title.mts'
 import { Background } from '../shared/background.mts'
-import { agentsIn, helpersOwed } from '../shared/held.mts'
+import { agentsIn, helpersNeedingYou, helpersOwed } from '../shared/held.mts'
 import { promptText, turnOrigin } from '../shared/turn-origin.mts'
 import { NO_RECENT, PERMISSION_TABS, RECENT_TAB, TurnBlocks } from '../shared/blocked.mts'
 import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
@@ -195,6 +195,10 @@ interface Live {
   check?: NodeJS.Timeout
   /** A text typed in waits for its Enter until then (epoch ms): the next one must not land between the two. */
   typing?: number
+  /** When the pending screen check was first asked for, so output that never settles still gets read. */
+  checkFrom?: number
+  /** The last read found no prompt where there was one; the next read decides. */
+  promptGone?: boolean
   /** Stops following the task list. */
   unfollow: () => void
   /** Reads new lines of the task hook's file. */
@@ -216,6 +220,8 @@ interface Live {
 }
 
 const SETTLE_MS = 4000
+/** The longest a screen check waits for output to settle. */
+const SCREEN_MAX_WAIT_MS = 750
 /**
  * A background agent's report can start a turn (older Claude Code), and the transcript may show it before the
  * prompt hook marks the session working: one that reported back stops counting only this much later.
@@ -498,6 +504,7 @@ export class Sessions {
     if (st === 'waiting') {
       if (s.parent) void this.noteLead(s, was === 'working')
       void this.refreshGit(s)
+      this.gatesToUser(s)
     }
     // A lead back at its prompt takes the notes that waited for it.
     this.flushNotes(s.id)
@@ -571,6 +578,22 @@ export class Sessions {
     this.rehold(lead.id)
   }
 
+  /**
+   * The lead ended its turn with a helper's gate still shut after it got the question: from now on the go is the
+   * user's, and the helper rings "needs you" for it (shared/held.mts). A question whose note has not reached the
+   * lead yet waits for the lead's next turn.
+   */
+  private gatesToUser(lead: Session): void {
+    const queued = this.notes.get(lead.id)
+    const typed = this.typed.get(lead.id)
+    for (const c of this.all) {
+      if (c.parent !== lead.id || !c.asking?.gate || c.asking.answer != null || c.asking.leadDone) continue
+      if (this.owing.has(c.id) || queued?.has(`${c.id}:ask`) || typed?.has(c.id)) continue
+      c.asking.leadDone = true
+      this.changed(c)
+    }
+  }
+
   /** Notes about a helper that are old news (it works again): its report, its wait for the user. */
   private dropNotes(leadId: string, helperId: string): void {
     for (const k of [helperId, `${helperId}:attention`, `${helperId}:exit`]) this.sent.get(leadId)?.notes.delete(k)
@@ -626,6 +649,9 @@ export class Sessions {
       if (this.typed.get(leadId) !== typed) return
       this.typed.delete(leadId)
       this.rehold(leadId)
+      // The lead never started on what was typed in: a gate in it is the user's to open.
+      const l = this.find(leadId)
+      if (l?.status === 'waiting') this.gatesToUser(l)
     }, this.opts.owedMs ?? OWED_MS)
     this.timers.add(t)
     // A dialog that came up between the check and the write: back into the queue, for when it closes.
@@ -783,21 +809,39 @@ export class Sessions {
     // An OSC 9 note holds until what it was about is over: the agent moved on, or the prompt left the screen.
     const moved = (patch.state !== undefined && patch.state !== live.sig.state) || (patch.prompt === false && live.sig.prompt)
     if (moved && !patch.osc) live.sig.osc = null
+    // The agent moved on while a prompt was up: it was answered, so look at the screen now.
+    if (patch.state !== undefined && patch.state !== live.sig.state && live.sig.prompt) this.checkScreen(s, live)
     Object.assign(live.sig, patch)
     const st = cli.status(live.sig, s.status)
     if (!st || st === s.status) return
     void writeFile(join(STATE, `${s.id}.status`), st).then(() => this.refreshStatus(s))
   }
 
-  /** Read the session's screen (a moment after output settles) for a prompt that waits for me. */
+  /**
+   * Read the session's screen (a moment after output settles) for a prompt that waits for me. Output that never
+   * settles is still read every SCREEN_MAX_WAIT_MS: agy's spinner redraws several times a second while it works, and
+   * an answered prompt stayed on the session (attention, its card, the Inbox) until the turn ended.
+   */
   private checkScreen(s: Session, live: Live): void {
+    const now = Date.now()
+    live.checkFrom ??= now
+    if (live.check && now - live.checkFrom >= SCREEN_MAX_WAIT_MS) return
     clearTimeout(live.check)
     live.check = setTimeout(() => {
-      const b = live.term.buffer.active
-      const lines: string[] = []
-      for (let y = 0; y < live.term.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '')
-      const st = this.cli(s).readScreen(lines)
+      live.check = undefined
+      live.checkFrom = undefined
+      if (this.live.get(s.id) !== live) return
+      const st = this.cli(s).readScreen(this.screenNow(live))
       const p = st.prompt
+      // A frame read mid-redraw can lack a prompt (or dialog) that is still up: it counts as gone when a second read agrees.
+      if (!modalUp(st) && (s.ask || live.sig.prompt) && !live.promptGone) {
+        live.promptGone = true
+        // The second read comes in 250 ms, whatever the output does meanwhile.
+        live.checkFrom = Date.now() - SCREEN_MAX_WAIT_MS
+        this.checkScreen(s, live)
+        return
+      }
+      live.promptGone = false
       let call = p ? matchCall(p, live.calls()) : null
       // An agent's call is in its own transcript; a prompt cut at the top no longer says it is from an agent.
       if (p && (p.title === 'Bash command' || p.title === 'Permission') && (p.from || !call)) {
@@ -889,7 +933,8 @@ export class Sessions {
     for (const id of this.owing) if (this.find(id)?.parent === s.id) owed.add(id)
     const helpers = helpersOwed(s.id, this.all, owed)
     const agents = this.live.get(s.id)?.agents() ?? 0
-    return helpers || agents ? { helpers, agents } : null
+    const needs = helpersNeedingYou(s.id, this.all).map((c) => c.key ?? c.name)
+    return helpers || agents ? { helpers, agents, ...(needs.length ? { needs } : {}) } : null
   }
 
   /** Send the session again when what it waits for changed. */
@@ -1354,8 +1399,15 @@ export class Sessions {
     void (g ? this.standing(s, g).catch(() => null) : Promise.resolve(null)).then((standing) => {
       this.owing.delete(s.id)
       // Answered or withdrawn while the config was read: no note.
-      if (s.asking === asking) this.queueNote(s, askNote(s, q, g, standing), 'ask')
-      else this.rehold(s.parent!)
+      if (s.asking === asking) {
+        this.queueNote(s, askNote(s, q, g, standing), 'ask')
+        // A lead that is stopped or archived cannot take the question: a gate's go is the user's at once.
+        const lead = this.find(s.parent!)
+        if (g && (!lead?.running || lead.archived) && !asking.leadDone) {
+          asking.leadDone = true
+          this.changed(s)
+        }
+      } else this.rehold(s.parent!)
     })
     return id
   }

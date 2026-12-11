@@ -11,7 +11,7 @@ import { callHookCommand } from '../daemon/claude-cli.mts'
 import { followAgents } from '../daemon/agents.mts'
 import { parseLines, projectDirName } from '../daemon/transcript.mts'
 import type { Session, TranscriptItem } from '../shared/protocol.ts'
-import { helpersOwed, ringFor, turnOf, waitsOn, waitsOnText } from '../shared/held.mts'
+import { helpersNeedingYou, helpersOwed, ringFor, turnOf, waitsOn, waitsOnText } from '../shared/held.mts'
 import { waitingAgents } from '../shared/waiting.mts'
 
 const AGENT = 'a1b2c3d4e5f6a7b8c'
@@ -284,4 +284,37 @@ test('which helpers a lead waits on', () => {
   assert.equal(helpersOwed('lead', [asks]), 0, 'one that asked the lead waits for the lead')
   assert.equal(helpersOwed('lead', [own]), 1, 'one that waits on its own agent comes back again')
   assert.equal(helpersOwed('lead', [done], new Set(['d'])), 1, 'its report is on its way')
+})
+
+test('a helper that waits for the user holds its lead and names itself there', () => {
+  const h = (id: string, p: Partial<Session>): Session => held({ id, name: id.toUpperCase(), parent: 'lead', waitsOn: null, ...p })
+  const prompt = h('p', { status: 'attention' })
+  const onScreen = h('s', { ask: { title: 'File access', question: 'Allow access to this file?', detail: null } })
+  const gate = h('g', { status: 'working', asking: { id: 'q', question: 'Push?', gate: 'push', at: at(1), answer: null } })
+  // Its question to the lead is still open, but a prompt on its own screen needs the user first.
+  const both = h('b', { status: 'attention', asking: { id: 'r', question: 'Which DB?', gate: null, at: at(1), answer: null } })
+  const asks = h('a', { status: 'working', asking: { id: 'q', question: 'Which DB?', gate: null, at: at(1) } })
+  const work = h('w', { status: 'working' })
+  const keyed = h('k', { status: 'attention', key: 'ACME-7' })
+  assert.equal(helpersOwed('lead', [prompt, onScreen, gate, both]), 4)
+  assert.equal(helpersOwed('lead', [asks]), 0, 'a question to the lead alone is the lead\'s to answer')
+  assert.deepEqual(helpersNeedingYou('lead', [prompt, onScreen, gate, both, asks, work, keyed]).map((c) => c.id), ['p', 's', 'g', 'b', 'k'])
+  assert.deepEqual(helpersNeedingYou('lead', [h('x', { status: 'attention', archived: true }), h('o', { status: 'attention', running: false })]), [])
+  assert.equal(waitsOnText({ helpers: 2, agents: 0, needs: ['API'] }), 'helper needs you: API')
+  assert.equal(waitsOnText({ helpers: 3, agents: 1, needs: ['API', 'DB'] }), 'helpers need you: API, DB')
+  assert.equal(waitsOnText({ helpers: 2, agents: 0, needs: [] }), 'waiting on 2 helpers')
+  const lead = held({ waitsOn: { helpers: 1, agents: 0, needs: ['API'] } })
+  assert.equal(turnOf(lead), 'held')
+  assert.equal(turnOf(held({ ...lead, status: 'attention' })), 'attention', 'a prompt of its own still needs the user in the lead')
+})
+
+test('a gate rings "needs you" once per question, once its lead left it shut', () => {
+  const h = (p: Partial<Session>): Session => held({ id: 'g', parent: 'lead', status: 'working', waitsOn: null, ...p })
+  const q = (id: string, leadDone = true, answer: string | null = null) => ({ id, question: 'Push?', gate: 'push', at: at(1), answer, leadDone })
+  assert.equal(ringFor(h({}), h({ asking: q('1', false) })), null, 'the lead has it: it may open the gate itself')
+  assert.equal(ringFor(h({ asking: q('1', false) }), h({ asking: q('1') })), 'attention', 'the lead ended its turn with the gate shut')
+  assert.equal(ringFor(h({ asking: q('1') }), h({ asking: q('1') })), null, 'the same gate rings no second time')
+  assert.equal(ringFor(h({ asking: q('1') }), h({ asking: q('2') })), 'attention', 'a new gate rings')
+  assert.equal(ringFor(h({ asking: q('1', false) }), h({ asking: q('1', true, 'go') })), null, 'answered')
+  assert.equal(ringFor(h({}), h({ asking: { ...q('1'), gate: null } })), null, 'a question to the lead is not mine')
 })

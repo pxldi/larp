@@ -192,7 +192,15 @@ export interface Session {
   /** A lead: .larp/gates.json of the repository it works in, as read when it started (or started its first helper). */
   repoRules?: RepoRules | null
   /** A helper's question to its lead (ask_lead), until it is answered. */
-  asking?: { id: string; question: string; gate: string | null; at: string; answer?: string | null } | null
+  asking?: {
+    id: string
+    question: string
+    gate: string | null
+    at: string
+    answer?: string | null
+    /** A gate's question only: the lead had it and ended its turn with the gate still shut, so the go is the user's. */
+    leadDone?: boolean
+  } | null
   /** How its CLI process last ended when it ended on its own (LARP did not stop it); cleared on the next start. */
   exit?: ExitInfo | null
   /** What it handed me (attach_result), oldest first. */
@@ -233,6 +241,8 @@ export interface AwayBrief {
 export interface WaitsOn {
   helpers: number
   agents: number
+  /** The names of the helpers among `helpers` that wait for the user in their own pane; missing when none does. */
+  needs?: string[]
 }
 
 /** A CLI process that ended on its own (see shared/exit.mts). */
