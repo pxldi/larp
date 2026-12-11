@@ -134,8 +134,7 @@ mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
-  for (const s of running) s.stopAll()
-  return rmTmp(tmp)
+  return rmTmp(tmp, running.map((s) => s.stopAll()))
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(what: string, ok: () => boolean, ms = 6000): Promise<void> {

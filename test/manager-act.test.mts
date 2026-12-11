@@ -83,8 +83,7 @@ const m = new Manager(a, {
 })
 after(() => {
   m.stop()
-  a.stopAll()
-  return rmTmp(tmp)
+  return rmTmp(tmp, [a.stopAll()])
 })
 await a.load()
 await m.load()

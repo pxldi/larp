@@ -18,10 +18,9 @@ const fake = fakeCli(tmp, {})
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
-const stops: (() => void)[] = []
+const stops: (() => Promise<void>)[] = []
 after(() => {
-  for (const f of stops) f()
-  return rmTmp(tmp)
+  return rmTmp(tmp, stops.map((f) => f()))
 })
 /** A daemon's sessions with the session tools on top, as runDaemon wires them, with a short notify limit. */
 async function daemon(file = join(tmp, 'wakes.json')) {
@@ -47,7 +46,7 @@ async function daemon(file = join(tmp, 'wakes.json')) {
   await a.load()
   const tools = new SessionTools(a, emit, { notifyEveryMs: 300, listeners: () => 1 })
   await tools.load(file)
-  const stop = (): void => a.stopAll()
+  const stop = (): Promise<void> => a.stopAll()
   stops.push(stop)
   return { a, tools, events, stop }
 }

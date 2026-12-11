@@ -1,13 +1,12 @@
 import { rmSync } from 'node:fs'
 
 /**
- * Removes a test's temp folder; the after hook returns its promise. On Windows a killed ConPTY session ends a moment
- * later: test files that exited at once crashed now and then, so the hook waits a second there. Windows will not
- * remove a folder a process still runs in, and retrying made test files hang on CI, so it tries once and leaves the
- * rest to the runner.
+ * Removes a test's temp folder once `stops` (Sessions.stopAll) are done; the after hook returns its promise, so the
+ * file does not exit while ConPTY sessions wind down. Windows will not remove a folder a process still runs in: it
+ * tries once and leaves the rest to the runner.
  */
-export async function rmTmp(dir: string): Promise<void> {
-  if (process.platform === 'win32') await new Promise((r) => setTimeout(r, 1000))
+export async function rmTmp(dir: string, stops: Promise<void>[] = []): Promise<void> {
+  await Promise.all(stops)
   try {
     rmSync(dir, { recursive: true, force: true })
   } catch (e) {
