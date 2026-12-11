@@ -59,8 +59,6 @@ test('the card says what the helper does now and when it needs the user', () => 
   assert.deepEqual([asks.label, asks.line, asks.needsYou], ['asks its lead', 'Postgres or SQLite?', false])
   const att = helperCard(mk({ status: 'attention', ask: { title: 'Bash', question: 'Do you want to proceed?', detail: null } }))
   assert.deepEqual([att.label, att.line, att.needsYou], ['needs you', 'Bash · Do you want to proceed?', true])
-  const q = helperCard(mk({ running: false, queued: { after: ['abcdef1234'], model: null, effort: null, base: null, worktree: false } }), () => 'DEMO-1')
-  assert.deepEqual([q.label, q.line], ['queued', 'Waits for DEMO-1'])
   const done = helperCard(mk({ status: 'waiting', last: { text: '\nPR #4 open, CI green.\nDetails', at } }))
   assert.deepEqual([done.mark, done.label, done.line], ['done', 'reported', 'PR #4 open, CI green.'])
   const failed = helperCard(mk({ running: false, exit: { code: 1, signal: null, at, afterMs: 10, lines: ['Error: bad flag'] } }))

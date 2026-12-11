@@ -317,7 +317,6 @@
 .o-desk[data-pose='read'] .o-paper,
 .o-desk[data-pose='command'] .o-term,
 .o-desk[data-pose='web'] .o-net,
-.o-desk[data-pose='queued'] .o-queued,
 .o-desk[data-pose='type'] .o-work,
 .o-desk[data-pose='read'] .o-work,
 .o-desk[data-pose='command'] .o-work,
@@ -326,8 +325,7 @@
   display: inline;
 }
 /* Nobody at the desk. */
-.o-desk[data-pose='gone'] .o-blob,
-.o-desk[data-pose='queued'] .o-blob {
+.o-desk[data-pose='gone'] .o-blob {
   display: none;
 }
 /* Faded as one layer, so the chair does not show through the desk. On the light floor half opacity washed it
@@ -349,9 +347,6 @@
 }
 .o-desk[data-pose='gone'] .o-chair {
   transform: translate(14px, 4px) rotate(8deg);
-}
-.o-desk[data-pose='queued'] .o-chair {
-  opacity: 0.45;
 }
 /* Away at a helper's desk: no hands on the keyboard, no bubbles. */
 .o-desk[data-walking] .o-hands,

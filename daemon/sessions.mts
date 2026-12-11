@@ -35,8 +35,6 @@ import {
   gateMessage,
   gateHeldNote,
   gateOpenedNote,
-  HARD_MAX,
-  holdsSlot,
   kindOf,
   isSharedGates,
   lateAnswer,
@@ -50,8 +48,9 @@ import {
   parseRepoRules,
   type RepoRules,
   renderPrompt,
-  settled,
-  toStart
+  type SavedQueue,
+  savedQueue,
+  settled
 } from '../shared/helpers.mts'
 import { commonDir, currentBranch, helperFacts, type HelperFacts, mainCheckout, pullRequest } from './git.mts'
 import { TaskList } from '../shared/tasks.mts'
@@ -283,9 +282,15 @@ export class Sessions {
   async load(): Promise<void> {
     await mkdir(STATE, { recursive: true })
     this.all = await this.registry.load()
-    // Orchestrators from before 2026-12-11 are plain sessions now, with their helpers.
+    // Orchestrators from before 2026-12-11 are plain sessions now, with their helpers. Helpers that waited in
+    // their lead's queue then (a lead ran at most six at once) start below.
     let migrated = false
-    for (const s of this.all) migrated = migrateSession(s) || migrated
+    const waited = new Map<Session, SavedQueue>()
+    for (const s of this.all) {
+      const q = savedQueue(s)
+      if (q && s.parent && !s.archived) waited.set(s, q)
+      migrated = migrateSession(s) || migrated
+    }
     // After a daemon restart nothing runs. Sessions that were running when it stopped continue on their own
     // (claude --resume), so restarting or updating the daemon does not cost a conversation.
     const resume = this.all.filter((s) => s.running)
@@ -296,15 +301,16 @@ export class Sessions {
       s.waitsOn = null
       // A restart calls off an archive the session asked for (see shared/self-archive.mts).
       s.archiveAfterTurn = stepArchive(s.archiveAfterTurn ?? null, { k: 'gone' })
-      if (s.queued) continue
       s.status = await this.readStatus(s.id)
       s.last = await this.cli(s).lastReply(s).catch(() => null)
       // Helpers from before notes: what they said so far is not news to their lead.
       if (s.parent && s.reported === undefined) s.reported = s.last?.at || null
     }
     for (const s of resume) await this.resume(s).catch(() => {})
-    // Queued helpers whose slot freed while the daemon was down.
-    for (const s of this.all) if (s.queued && s.parent) void this.pump(s.parent)
+    for (const [s, q] of waited) {
+      const lead = this.find(s.parent!)
+      if (lead && !lead.archived) await this.startSaved(s, q).catch((e: Error) => this.startFailed(s, e))
+    }
     if (migrated) void this.registry.save()
     // Subagents at work, per running session (for the list and the tabs). Unref'd: the server keeps the
     // daemon alive, and tests that load sessions can end.
@@ -790,7 +796,6 @@ export class Sessions {
         // before the update, so its lead never looks done in between.
         if (!ours && s.parent && failedExit(s.exit)) this.queueNote(s, exitNote(s, s.exit), 'exit')
         this.changed(s)
-        if (s.parent) void this.pump(s.parent)
       }
       if (ours) return done([])
       // The last output may still be in the terminal's write queue: read the screen once it is drawn.
@@ -989,7 +994,6 @@ export class Sessions {
     const lead = parent ?? null
     // A lead from before leads read their repository's rules (or a plain session then): read them now, once.
     if (lead && lead.repoRules === undefined) lead.repoRules = await repoRules(lead.dir)
-    const after = lead ? (req.after ?? []).map((x) => this.find(x)).filter((x): x is Session => !!x && x.parent === lead.id).map((x) => x.id) : []
     const account = agent === 'claude' ? pickAccount(accounts, this.all, { ...req, dir }) : null
     const id = randomUUID()
     // A session without a ticket is named after what it was asked to do.
@@ -1031,15 +1035,7 @@ export class Sessions {
         : {})
     }
     // A ticket session gets its worktree on request; a helper without a ticket too (one named after it).
-    const queued = { after, model, effort, base, worktree: !!(req.worktree && (req.key || parent)), title: req.title ?? null }
-    // A helper waits in the queue for what it comes after, or for a free slot (HARD_MAX running at once).
-    if (lead && (after.some((x) => !settled(this.find(x)!)) || this.helpers(lead).filter(holdsSlot).length >= HARD_MAX)) {
-      s.queued = queued
-      this.all.unshift(s)
-      this.changed(s)
-      return s
-    }
-    if (queued.worktree) await this.checkout(s, req.title, base)
+    if (req.worktree && (req.key || parent)) await this.checkout(s, req.title, base)
     this.all.unshift(s)
     await this.launch(s, model, effort, req.cols, req.rows)
     // The prompt is the first message; one typed later comes through the transcript (followTasks).
@@ -1104,39 +1100,17 @@ export class Sessions {
     }
   }
 
-  /** Start the queued helpers of a lead that may run now (a slot is free, what they wait for is settled). */
-  async pump(leadId: string): Promise<void> {
-    const lead = this.find(leadId)
-    if (!lead || lead.archived || this.stopping) return
-    for (const h of toStart(this.helpers(lead), HARD_MAX)) await this.startQueued(h).catch((e: Error) => this.startFailed(h, e))
+  /** A helper saved in its lead's queue before the queue went (2026-12-11): it starts now, as start() would have. */
+  private async startSaved(s: Session, q: SavedQueue): Promise<void> {
+    if (q.worktree && !s.worktree) await this.checkout(s, q.title, q.base)
+    s.createdAt = new Date().toISOString()
+    await this.launch(s, q.model, q.effort)
   }
 
-  /** A queued helper could not start: its card and its lead say why (once per reason; it stays queued). */
+  /** A saved queued helper could not start: it stays stopped, and its lead hears why. */
   private startFailed(s: Session, e: Error): void {
-    const message = e.message.trim() || 'unknown error'
-    if (s.startError?.message === message) return
-    s.startError = { at: new Date().toISOString(), message }
-    // The note first, so its lead never looks done in between.
-    this.queueNote(s, startErrorNote(s, message), 'exit')
+    this.queueNote(s, startErrorNote(s, e.message.trim() || 'unknown error'), 'exit')
     this.changed(s)
-  }
-
-  /** A queued helper's process, now (the queue's turn, or "Start now" on its card). */
-  async startQueued(s: Session): Promise<Session> {
-    const q = s.queued
-    if (!q) return s
-    s.queued = null
-    try {
-      if (q.worktree) await this.checkout(s, q.title, q.base)
-      s.createdAt = new Date().toISOString()
-      await this.launch(s, q.model, q.effort)
-      s.startError = null
-    } catch (e) {
-      s.queued = q
-      this.changed(s)
-      throw e
-    }
-    return s
   }
 
   // ---- Helper tools ----------------------------------------------------------------------------------
@@ -1243,7 +1217,7 @@ export class Sessions {
     const mine = await this.repoOf(s)
     let shared = false
     for (const o of this.helpers(this.find(s.parent) ?? s)) {
-      if (o.id === s.id || settled(o) || (!o.running && !o.queued)) continue
+      if (o.id === s.id || settled(o) || !o.running) continue
       if ((await this.repoOf(o)) === mine) shared = true
     }
     const hit = gatesFor(command, gates, shared, s.sharedGates ?? (await this.helperCfg()).sharedGates)
@@ -1328,14 +1302,13 @@ export class Sessions {
     for (const g of s.gates ?? []) g.open = null
   }
 
-  /** The lead checked the helper's report against the source. A queued helper waiting for this one may start. */
+  /** The lead checked the helper's report against the source. */
   verify(s: Session, evidence: string): Session {
     const e = evidence.trim().replace(/\s+/g, ' ').slice(0, 300)
     if (!e) throw new Error('evidence missing: one line of what you checked')
     s.verified = { at: new Date().toISOString(), evidence: e }
     this.shutGates(s)
     this.changed(s)
-    if (s.parent) void this.pump(s.parent)
     return s
   }
 
@@ -1346,7 +1319,6 @@ export class Sessions {
     this.shutGates(s)
     this.setArchived(s, true)
     this.changed(s)
-    if (s.parent) void this.pump(s.parent)
     return s
   }
 
@@ -1358,10 +1330,10 @@ export class Sessions {
     if (s.archived) throw new Error(`${s.name} is archived already`)
     if (!this.live.has(s.id)) throw new Error(`${s.name} is not running`)
     // A lead must not leave helpers behind at work: their notes would go to an archived lead and be dropped.
-    const busy = this.helpers(s).filter((h) => !h.archived && (h.running || h.queued))
+    const busy = this.helpers(s).filter((h) => !h.archived && h.running)
     if (busy.length)
       throw new Error(
-        `not archived: ${busy.map((h) => h.key ?? h.name).join(', ')} still ${busy.length === 1 ? 'runs or waits' : 'run or wait'} under this session. Stop or archive ${busy.length === 1 ? 'it' : 'them'} first, or ask the user.`
+        `not archived: ${busy.map((h) => h.key ?? h.name).join(', ')} still ${busy.length === 1 ? 'runs' : 'run'} under this session. Stop or archive ${busy.length === 1 ? 'it' : 'them'} first, or ask the user.`
       )
     s.archiveAfterTurn = { at: new Date().toISOString(), turnEnded: null }
     this.changed(s)
@@ -1420,7 +1392,6 @@ export class Sessions {
     s.archivedBySelf = new Date().toISOString()
     this.shutGates(s)
     this.rename(s, undefined, undefined, true)
-    if (s.parent) void this.pump(s.parent)
   }
 
   /** The roster, or '' while the session never started a helper (its compaction hooks say nothing then). */
@@ -1542,8 +1513,6 @@ export class Sessions {
   /** A stopped session continues where it was (claude --resume <id>). */
   async resume(s: Session, cols?: number, rows?: number): Promise<Session> {
     if (this.live.has(s.id)) return s
-    // A queued helper never ran: "resume" starts it now, ahead of the queue.
-    if (s.queued) return this.startQueued(s)
     // A resumed claude sits at its prompt: my turn, whatever the last status was.
     await writeFile(join(STATE, `${s.id}.status`), 'waiting')
     // In memory too: at daemon start the file watcher is not up yet, and a lead marked working would hold its notes.

@@ -53,7 +53,7 @@ export function canDeliver(lead: Pick<Session, 'running' | 'status' | 'ask' | 'a
 }
 
 /** A helper is done for now: stopped, or its turn ended without a question to the user. */
-export const finished = (s: Pick<Session, 'running' | 'status' | 'queued'>): boolean => !s.queued && (!s.running || s.status === 'waiting')
+export const finished = (s: Pick<Session, 'running' | 'status'>): boolean => !s.running || s.status === 'waiting'
 
 export type TreeRow<S> = { s: S; depth: 0 | 1; helpers: S[]; open: boolean }
 

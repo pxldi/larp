@@ -148,8 +148,6 @@ export interface Session {
   agentId?: string | null
   /** What it is for: a helper was started by a lead; missing = plain (or helper with a parent). See kindOf. */
   kind?: Kind
-  /** A helper waiting in its lead's queue: no process yet, started when a slot frees and `after` is settled. */
-  queued?: Queued | null
   /** Its lead checked its report against the source: one line of evidence. */
   verified?: { at: string; evidence: string } | null
   /** Archived without being verified: the lead's reason. */
@@ -166,8 +164,6 @@ export interface Session {
   asking?: { id: string; question: string; gate: string | null; at: string; answer?: string | null } | null
   /** How its CLI process last ended when it ended on its own (LARP did not stop it); cleared on the next start. */
   exit?: ExitInfo | null
-  /** A queued helper LARP could not start (its worktree, say); cleared once it starts. */
-  startError?: { at: string; message: string } | null
   /** What it handed me (attach_result), oldest first. */
   results?: Result[]
   /** New sessions it proposes (propose_session), until I start or dismiss them. */
@@ -198,16 +194,6 @@ export interface ExitInfo {
   lines: string[]
 }
 
-export interface Queued {
-  after: string[]
-  model: string | null
-  effort: string | null
-  /** The branch its worktree is cut from (default origin's HEAD). */
-  base: string | null
-  worktree: boolean
-  title?: string | null
-}
-
 export interface PullRequest {
   number: number
   url: string
@@ -230,8 +216,6 @@ export interface StartRequest {
   parent?: string
   /** The CLI to run (default claude; a helper gets its lead's). */
   agent?: AgentKind
-  /** A helper: start only once these helpers of the same lead are verified or archived. */
-  after?: string[]
   /** A helper: gated command patterns on top of the defaults. */
   gates?: unknown
   /** A helper: how its merge gate applies (see SharedGates); default from .larp/gates.json, then config.json. */

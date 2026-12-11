@@ -303,7 +303,6 @@ ipcMain.handle('archive-helpers', (_e, id: string) => api('POST', `/sessions/${e
 const sid = (id: string): string => `/sessions/${encodeURIComponent(id)}`
 ipcMain.handle('open-gate', (_e, id: string, gate: string, words: string) => api('POST', `${sid(id)}/open-gate`, { gate, words }))
 ipcMain.handle('hold-gate', (_e, id: string, gate: string, words: string) => api('POST', `${sid(id)}/hold-gate`, { gate, words }))
-ipcMain.handle('start-now', (_e, id: string) => api('POST', `${sid(id)}/start-now`))
 ipcMain.handle('facts', (_e, id: string) => api('GET', `${sid(id)}/facts`))
 ipcMain.handle('message-helper', (_e, id: string, text: string) => api('POST', `${sid(id)}/answer`, { text, mode: 'message' }))
 ipcMain.handle('archive-helper', (_e, id: string, force: boolean, reason: string) =>

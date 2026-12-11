@@ -302,9 +302,8 @@ sessions that run like any other (visible in the app, with their own worktree if
 `stop_helper`, `crew`, `helper_status`, `mark_verified`, `archive_helper`, `answer_helper` and `open_gate`.
 The session decides when a helper fits better than one of Claude Code's own subagents (work that should be
 visible, runs long, needs its own worktree, runs on agy or another account, or that the user may want to
-steer), and picks the agent, model, account and worktree for it. At most six helpers of one session run at
-once; LARP queues the rest and starts each when one is verified, archived or stopped. Every session, helpers
-included, also gets `archive_self`: asked by the user, it archives that session alone once its turn ends
+steer), and picks the agent, model, account and worktree for it. Each helper starts at once; LARP sets no
+limit on how many run. Every session, helpers included, also gets `archive_self`: asked by the user, it archives that session alone once its turn ends
 (a new message calls it off, a daemon restart too), and the app offers Undo.
 Every session also gets `rename_session`: it renames that session, or one of its own helpers, in LARP.
 Every session also gets `show_in_panel`: it puts a card into the session's chat that opens a file at its
