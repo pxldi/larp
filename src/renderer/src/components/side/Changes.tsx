@@ -204,7 +204,8 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
     const now = Date.now()
     setFlash({ n: c.n, at: now })
     if (!placedAll.has(c.n)) {
-      const row = document.querySelector(`[data-side-panel="${s.id}"] [data-comment-row="${c.n}"]`)
+      // The panel this view is in: a pane may keep another copy of the session's panel, hidden.
+      const row = [...document.querySelectorAll(`[data-side-panel="${s.id}"] [data-comment-row="${c.n}"]`)].find((e) => e.checkVisibility())
       row?.scrollIntoView({ block: 'nearest' })
       row?.animate([{ background: 'var(--accent-soft)' }, { background: 'transparent' }], { duration: 1400 })
     }

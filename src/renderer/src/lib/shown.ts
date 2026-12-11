@@ -1,11 +1,65 @@
 // Whether the tab a component sits in is the one its pane shows. A pane keeps its recently shown session tabs
 // mounted but hidden, so a switch back shows them at once; while hidden they hold still.
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useLayoutEffect } from 'react'
 
 export const Shown = createContext(true)
 
 /** False inside a tab its pane keeps hidden: timers and live updates there can wait until it shows again. */
 export const useShown = (): boolean => useContext(Shown)
+
+/**
+ * `Shown` for a hook that only starts and stops work (a poll, a clock): it reads `now` and hears changes through
+ * `on`, so the view around it does not render again when it hides or shows. A side panel view (SidePanel.tsx)
+ * provides one; elsewhere it is always shown.
+ */
+export interface ShownStore {
+  readonly now: boolean
+  on: (f: () => void) => () => void
+}
+export const ShownSignal = createContext<ShownStore>({ now: true, on: () => () => {} })
+export const useShownStore = (): ShownStore => useContext(ShownSignal)
+
+/** A store for ShownSignal; `set` tells its listeners. */
+export function shownStore(now: boolean): ShownStore & { set: (v: boolean) => void } {
+  const subs = new Set<() => void>()
+  const st = {
+    now,
+    on: (f: () => void) => {
+      subs.add(f)
+      return () => void subs.delete(f)
+    },
+    set: (v: boolean) => {
+      if (v === st.now) return
+      st.now = v
+      for (const f of [...subs]) f()
+    }
+  }
+  return st
+}
+
+/**
+ * A terminal host nobody sees: a hidden tab's, and the chat's own. The host keeps its size, so the session's
+ * screen keeps its size too, and the terminal stays in the document (see reprioritize in terms.ts). Its content
+ * is not drawn, and xterm's own visibility check pauses the terminal's drawing. Out of layout (display: none),
+ * showing the tab laid out the whole terminal again, 15 to 40 ms with the DOM renderer.
+ */
+export const PARKED: React.CSSProperties = { contentVisibility: 'hidden' }
+
+/**
+ * How a kept tab hides: it keeps its box and its layout (so its scroll position), but paints nothing. Content
+ * that content-visibility hides is also out of the tab order, find-in-page and hit testing; the box itself sits
+ * under the shown tab. No inherited property changes (visibility, pointer-events, inert): each of those restyled
+ * every element of the tab on show and hide, 10 to 20 ms per switch for a chat of 150 rows.
+ */
+export const HIDDEN: React.CSSProperties = { contentVisibility: 'hidden', zIndex: -1 }
+
+/** A tab that hides with the focus inside gives it up, so keys do not go to what nobody sees. */
+export function useLetGo(box: React.RefObject<HTMLElement | null>, active: boolean): void {
+  useLayoutEffect(() => {
+    const f = document.activeElement
+    if (!active && f instanceof HTMLElement && box.current?.contains(f)) f.blur()
+  }, [active, box])
+}
 
 /**
  * Run `f` once the next frame is painted; returns a cancel. A tab switch reads layout here (focus, a tab's
