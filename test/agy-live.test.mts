@@ -16,63 +16,8 @@ import { agyTranscriptPath } from '../daemon/agy-transcript.mts'
 const FIX = join(import.meta.dirname, 'fixtures/agy')
 const screen = (name: string): string[] => readFileSync(join(FIX, `screen-${name}.txt`), 'utf8').split('\n')
 
-test('agy screen: the spinner line above the input box is what agy does now', () => {
-  assert.equal(readAgyScreen(screen('reading')).working, 'Reading file…', 'the tip under it is skipped')
-  assert.equal(readAgyScreen(screen('running-elapsed')).working, 'Running command…', 'agy’s own seconds are left out')
-  const thinking = readAgyScreen(screen('thinking')).working
-  assert.match(thinking ?? '', /^Thinking… \(Initial inspection points toward/, 'a thought: Thinking, the thought behind it')
-  assert.equal(readAgyScreen(screen('thinking')).mode, 'auto')
-  // 1.5.26 had no spinner line, only "esc to cancel".
-  assert.equal(readAgyScreen(screen('working')).working, 'Working')
-  assert.equal(readAgyScreen(screen('idle-auto')).working, null)
-})
-
-test('agy screen: the file access prompt, and the screen after it was answered', () => {
-  const p = readAgyScreen(screen('file-access'))
-  assert.equal(p.working, null)
-  assert.equal(p.prompt?.title, 'File access')
-  assert.equal(p.prompt?.question, 'Allow access to this file?')
-  assert.deepEqual(p.prompt?.choices.map((c) => c.label), ['Yes, allow access', 'No, deny access'])
-  const after = readAgyScreen(screen('file-access-answered'))
-  assert.equal(after.prompt, null)
-  assert.equal(after.working, 'Reading file…')
-})
-
-test('agy screen: a command prompt whose long choices run on in the first column', () => {
-  const p = readAgyScreen(screen('permission-wrapped')).prompt
-  assert.equal(p?.title, 'Command')
-  assert.equal(p?.question, 'Run this command?')
-  assert.deepEqual(p?.choices.map((c) => c.n), ['1', '2', '3', '4'])
-  assert.equal(p?.choices[1].label, "Yes, and always allow in this conversation for commands that start with 'rm -rf /home/demo1/projects/fog-tree-wt/scratch.txt'")
-  assert.match(p?.choices[2].label ?? '', /\(Persist to settings\.json\)$/)
-  assert.equal(p?.choices[3].label, 'No, cancel')
-})
-
-test('agy status: idle before the status line says working is no turn end, also once the conversation exists', () => {
-  const sig = { state: 'idle', pending: false, osc: null, prompt: false, children: 0, started: true }
-  assert.equal(agyStatus(sig, 'new'), null)
-  assert.equal(agyStatus({ ...sig, osc: 'ready' }, 'new'), 'waiting', 'agy says it is done')
-  assert.equal(agyStatus(sig, 'working'), 'waiting')
-})
-
-test('agy reads: its folder, the main checkout, role folders and existing paths of the brief; never / or home', () => {
-  assert.deepEqual(briefPaths('Read /srv/repo/docs/plan.md, then ~/notes/ and `/opt/x`.', '/home/demo'), [
-    '/srv/repo/docs/plan.md',
-    '/home/demo/notes',
-    '/opt/x'
-  ])
-  const ok = new Set(['/srv/repo/docs/plan.md', '/home/demo/notes', '/home/demo', '/home', '/'])
-  assert.deepEqual(
-    agyReadable(
-      { dir: '/home/demo/repo-wt', main: '/home/demo/repo', addDirs: ['/home/demo/crew'], brief: ['/srv/repo/docs/plan.md', '/home/demo/notes', '/missing', '/home/demo', '/home', '/'] },
-      '/home/demo',
-      (p) => ok.has(String(p))
-    ),
-    ['/home/demo/repo-wt', '/home/demo/repo', '/home/demo/crew', '/srv/repo/docs/plan.md', '/home/demo/notes']
-  )
-  assert.deepEqual(agyReadable({ dir: '/home/demo/repo', main: '/home/demo/repo', addDirs: [], brief: [] }, '/home/demo'), ['/home/demo/repo'])
-})
-
+// Every await above runs before the first test: with --test-force-exit a file whose tests all finished exits before
+// a later top-level await returns, and the tests after it never run.
 // ---- The daemon with a fake agy that draws a recorded file access prompt, and after any key the recorded working
 // screen with its spinner turning, as the real one does, until the turn ends.
 process.env.FAKE_LOG = join(tmp, 'log')
@@ -136,6 +81,63 @@ const argsOf = (id: string): string[] => {
   const f = join(process.env.FAKE_LOG!, `${id}.args`)
   return existsSync(f) ? readFileSync(f, 'utf8').trim().split('\n') : []
 }
+
+test('agy screen: the spinner line above the input box is what agy does now', () => {
+  assert.equal(readAgyScreen(screen('reading')).working, 'Reading file…', 'the tip under it is skipped')
+  assert.equal(readAgyScreen(screen('running-elapsed')).working, 'Running command…', 'agy’s own seconds are left out')
+  const thinking = readAgyScreen(screen('thinking')).working
+  assert.match(thinking ?? '', /^Thinking… \(Initial inspection points toward/, 'a thought: Thinking, the thought behind it')
+  assert.equal(readAgyScreen(screen('thinking')).mode, 'auto')
+  // 1.5.26 had no spinner line, only "esc to cancel".
+  assert.equal(readAgyScreen(screen('working')).working, 'Working')
+  assert.equal(readAgyScreen(screen('idle-auto')).working, null)
+})
+
+test('agy screen: the file access prompt, and the screen after it was answered', () => {
+  const p = readAgyScreen(screen('file-access'))
+  assert.equal(p.working, null)
+  assert.equal(p.prompt?.title, 'File access')
+  assert.equal(p.prompt?.question, 'Allow access to this file?')
+  assert.deepEqual(p.prompt?.choices.map((c) => c.label), ['Yes, allow access', 'No, deny access'])
+  const after = readAgyScreen(screen('file-access-answered'))
+  assert.equal(after.prompt, null)
+  assert.equal(after.working, 'Reading file…')
+})
+
+test('agy screen: a command prompt whose long choices run on in the first column', () => {
+  const p = readAgyScreen(screen('permission-wrapped')).prompt
+  assert.equal(p?.title, 'Command')
+  assert.equal(p?.question, 'Run this command?')
+  assert.deepEqual(p?.choices.map((c) => c.n), ['1', '2', '3', '4'])
+  assert.equal(p?.choices[1].label, "Yes, and always allow in this conversation for commands that start with 'rm -rf /home/demo1/projects/fog-tree-wt/scratch.txt'")
+  assert.match(p?.choices[2].label ?? '', /\(Persist to settings\.json\)$/)
+  assert.equal(p?.choices[3].label, 'No, cancel')
+})
+
+test('agy status: idle before the status line says working is no turn end, also once the conversation exists', () => {
+  const sig = { state: 'idle', pending: false, osc: null, prompt: false, children: 0, started: true }
+  assert.equal(agyStatus(sig, 'new'), null)
+  assert.equal(agyStatus({ ...sig, osc: 'ready' }, 'new'), 'waiting', 'agy says it is done')
+  assert.equal(agyStatus(sig, 'working'), 'waiting')
+})
+
+test('agy reads: its folder, the main checkout, role folders and existing paths of the brief; never / or home', () => {
+  assert.deepEqual(briefPaths('Read /srv/repo/docs/plan.md, then ~/notes/ and `/opt/x`.', '/home/demo'), [
+    '/srv/repo/docs/plan.md',
+    '/home/demo/notes',
+    '/opt/x'
+  ])
+  const ok = new Set(['/srv/repo/docs/plan.md', '/home/demo/notes', '/home/demo', '/home', '/'])
+  assert.deepEqual(
+    agyReadable(
+      { dir: '/home/demo/repo-wt', main: '/home/demo/repo', addDirs: ['/home/demo/crew'], brief: ['/srv/repo/docs/plan.md', '/home/demo/notes', '/missing', '/home/demo', '/home', '/'] },
+      '/home/demo',
+      (p) => ok.has(String(p))
+    ),
+    ['/home/demo/repo-wt', '/home/demo/repo', '/home/demo/crew', '/srv/repo/docs/plan.md', '/home/demo/notes']
+  )
+  assert.deepEqual(agyReadable({ dir: '/home/demo/repo', main: '/home/demo/repo', addDirs: [], brief: [] }, '/home/demo'), ['/home/demo/repo'])
+})
 
 test('daemon: an answered agy prompt leaves the helper card, the Inbox and the status while the spinner turns', async () => {
   const lead = await d.start({ dir: repo, agent: 'agy', prompt: 'lead' })
