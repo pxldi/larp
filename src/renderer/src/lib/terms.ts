@@ -24,7 +24,22 @@ let dragging = false
 
 export function setDragging(on: boolean): void {
   dragging = on
-  if (!on) for (const e of mounted) fit(e)
+  if (!on && !fitHolds) for (const e of mounted) fit(e)
+}
+
+/** Holds of `holdFits` still running. */
+let fitHolds = 0
+
+/**
+ * While panes animate their size (a split opening, a pane closing, maximize), terminals keep their size for `ms`
+ * and fit once at the end: a fit on every frame resized the session's screen a dozen times.
+ */
+export function holdFits(ms: number): void {
+  fitHolds++
+  setTimeout(() => {
+    fitHolds--
+    if (!fitHolds && !dragging) for (const e of mounted) fit(e)
+  }, ms)
 }
 
 /** A blinking cursor moves on its own, so zen keeps it still whatever the setting says. */
@@ -120,7 +135,7 @@ function holdSelectionRedraws(term: Terminal): void {
 
 function fit(e: Entry): void {
   // A host out of layout (a hidden tab's) has no size: fitting to it would shrink the session's screen to 1 row.
-  if (dragging || !e.el.parentElement?.offsetWidth) return
+  if (dragging || fitHolds || !e.el.parentElement?.offsetWidth) return
   try {
     e.fit.fit()
   } catch {

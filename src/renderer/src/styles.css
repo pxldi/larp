@@ -1598,3 +1598,16 @@ body.dragging-tab * {
 :root[data-zen] :is(.sm-settle, .sm-pop, .sm-swap, .sm-loaded) {
   animation: none;
 }
+/* Panes in a split (Panes.tsx SplitView): while a pane comes or goes, the others take or give room smoothly, and
+   the new one grows from nothing. Only for that moment: a dragged divider moves them directly. */
+.sm-cell {
+  transition: flex-grow 0.2s cubic-bezier(0.215, 0.61, 0.355, 1);
+}
+@keyframes sm-grow {
+  from {
+    flex-grow: 0;
+  }
+}
+.sm-grow {
+  animation: sm-grow 0.2s cubic-bezier(0.215, 0.61, 0.355, 1);
+}

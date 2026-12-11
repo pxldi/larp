@@ -40,6 +40,14 @@ const emit = (s: DragState | null): void => {
   for (const f of subs) f()
 }
 let onDrop: (item: DragItem, target: Target) => void = () => {}
+/** The last drop, for the pill's landing (DragLayer). */
+let landed: { item: DragItem; target: Target; at: number } | null = null
+
+/** What was dropped where, if the drag that just ended was a drop (not cancelled, not outside a target). */
+export function lastDrop(): { item: DragItem; target: Target } | null {
+  return landed && performance.now() - landed.at < 500 ? landed : null
+}
+
 /** A drag just ended: the click that follows the pointerup must not count as a click on the tab. */
 let ended = 0
 
@@ -160,6 +168,7 @@ export function pressToDrag(e: React.PointerEvent, item: DragItem): void {
     ended = Date.now()
     document.body.classList.remove('dragging-tab')
     const t = state?.target
+    landed = drop && t ? { item, target: t, at: performance.now() } : null
     emit(null)
     if (drop && t) onDrop(item, t)
   }
