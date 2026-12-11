@@ -1,6 +1,6 @@
 // Auto model choice on a session (shared/model-choice.mts): the "Auto" mark beside the model menu under the chat box,
 // whose hover says what was picked and why, and the escalation card over the composer: a stronger model proposed
-// (Switch, Not now), or done by the manager's Auto level (Undo).
+// (Switch, Not now), waiting for the turn to end, or done by the manager's Auto level (Undo).
 import { ArrowUpRight, Check, Gauge, Sparkles, Undo2, X } from 'lucide-react'
 import { useState } from 'react'
 import type { Session } from '../../../../shared/protocol'
@@ -43,7 +43,7 @@ export function EscalationBar({ s }: { s: Session }) {
   const [busy, setBusy] = useState(false)
   // A done one shows until closed here; the hover on "Auto" keeps it after.
   const [closed, setClosed] = useState<string | null>(null)
-  const show = !!e && !s.archived && (e.state === 'proposed' || (e.state === 'done' && e.by === 'auto' && !e.from_session && closed !== e.at))
+  const show = !!e && !s.archived && (e.state === 'proposed' || (e.state === 'done' && (e.by === 'auto' || !!e.queued) && !e.from_session && closed !== e.at))
   const run = (action: 'apply' | 'dismiss' | 'undo'): void => {
     setErr(null)
     setBusy(true)
@@ -57,7 +57,9 @@ export function EscalationBar({ s }: { s: Session }) {
     ? null
     : e.state === 'proposed'
       ? `Stronger model? ${fresh ? 'A fresh session on' : 'Switch to'} ${choiceText(e)} (${TIER_NAMES[e.to].toLowerCase()}): ${e.why}`
-      : `Auto switched to ${choiceText(e)}${fresh ? ' in a fresh session' : ''}: ${e.why}`
+      : e.queued
+        ? `Switches to ${choiceText(e)} when this turn ends: ${e.why}`
+        : `Auto switched to ${choiceText(e)}${fresh ? ' in a fresh session' : ''}: ${e.why}`
   return (
     <Reveal show={show}>
       {e && (
@@ -70,6 +72,10 @@ export function EscalationBar({ s }: { s: Session }) {
                   <>
                     <span className="font-medium text-fg">Stronger model?</span> {fresh ? 'A fresh session on ' : 'Switch to '}
                     <span className="font-medium text-fg">{choiceText(e)}</span> ({TIER_NAMES[e.to].toLowerCase()}): {e.why}
+                  </>
+                ) : e.queued ? (
+                  <>
+                    <span className="font-medium text-fg">Switches to {choiceText(e)}</span> when this turn ends: {e.why}
                   </>
                 ) : (
                   <>

@@ -98,7 +98,7 @@ const models = new ModelChoice({
     asked.push({ brief: c.brief, history: c.history })
     return { result: answer(c.brief), usd: 0.0002, model: 'claude-haiku-5-5' }
   },
-  typeGapMs: 50
+  typeGapMs: 150
 })
 await m.load()
 await models.load()
@@ -207,7 +207,9 @@ test('escalation: two repeats give a card; Switch types /model and /effort; neve
   await until('card', () => s.escalation?.state === 'proposed')
   assert.deepEqual([s.escalation!.from, s.escalation!.to, s.escalation!.model, s.escalation!.effort, s.escalation!.how], ['light', 'standard', 'opus', 'medium', 'switch'])
   await models.act(s, 'apply')
-  await until('typed', () => typed(s.id).includes('/model opus') && typed(s.id).includes('/effort medium'))
+  await until('typed', () => typed(s.id).includes('/effort medium\r'))
+  // Each command on its own line: its Enter comes before the next is typed.
+  assert.match(typed(s.id), /\/model opus\r\/effort medium\r/)
   assert.equal(s.escalation!.state, 'done')
   assert.equal(s.escalation!.by, 'user')
   // Done: more failures and an explicit ask change nothing.
@@ -222,6 +224,34 @@ test('escalation: two repeats give a card; Switch types /model and /effort; neve
   models.items(s, fail(3))
   await sleep(100)
   assert.equal(s.escalation!.state, 'undone')
+})
+
+test('a switch while the session works waits for the turn to end; Undo before that types nothing', async () => {
+  const s = await start('Fix the typo in the support page')
+  s.status = 'working'
+  models.items(s, fail(2))
+  await until('card', () => s.escalation?.state === 'proposed')
+  await models.act(s, 'apply')
+  assert.equal(s.escalation!.state, 'done')
+  assert.equal(s.escalation!.queued, true)
+  await sleep(300)
+  assert.ok(!typed(s.id).includes('/model'))
+  s.status = 'waiting'
+  models.observe({ type: 'session', session: s })
+  await until('typed at the turn end', () => typed(s.id).includes('/effort medium\r'))
+  assert.equal(s.escalation!.queued, false)
+  // Again on another session, taken back before the turn ends: nothing typed at all.
+  const t = await start('Fix the typo in the about box')
+  t.status = 'working'
+  models.items(t, fail(2))
+  await until('card', () => t.escalation?.state === 'proposed')
+  await models.act(t, 'apply')
+  await models.act(t, 'undo')
+  assert.equal(t.escalation!.state, 'undone')
+  t.status = 'waiting'
+  models.observe({ type: 'session', session: t })
+  await sleep(400)
+  assert.equal(typed(t.id), '')
 })
 
 test('Not now; only an explicit ask brings the card back; heavy never escalates', async () => {
@@ -291,4 +321,9 @@ test('learning: an archived picked session is recorded once with its outcome; th
   assert.ok(models.stats().labels.some((l) => l.label === 'docs'))
   await start('Fix the typo in the index')
   assert.ok(asked.at(-1)!.history.some((h) => h.startsWith('docs: light')))
+  // A fallback pick has no label from the task: not recorded.
+  const f = await start('this one should fail too')
+  a.rename(f, undefined, undefined, true)
+  await sleep(150)
+  assert.ok(!models.history().some((x) => x.id === f.id))
 })

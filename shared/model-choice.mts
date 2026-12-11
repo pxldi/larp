@@ -343,6 +343,9 @@ export interface Escalation {
   from_session?: string | null
   /** The manager's log entry (Auto), so an Undo from the card and from the log are one. */
   action?: string | null
+  /** In place, while the session works: /model and /effort wait for the turn to end, so they are never sent to
+   * the model as part of a queued message. */
+  queued?: boolean
 }
 
 type EscalateFacts = {
@@ -449,6 +452,9 @@ export interface LabelStat {
  * Per label: sessions, success per tier, and the tier that worked. An escalated session counts as a failure of the
  * tier it started on and as a success of the tier it ended on; `rate` is the share that finished on their first tier.
  */
+/** A tier "worked" for a label when at least this share of its sessions finished. */
+export const WORKED_RATE = 0.75
+
 export function aggregate(records: readonly ModelRecord[]): LabelStat[] {
   const by = new Map<string, Map<Tier, TierStat>>()
   const add = (label: string, tier: Tier, ok: boolean, usd: number | null): void => {
@@ -472,7 +478,11 @@ export function aggregate(records: readonly ModelRecord[]): LabelStat[] {
   for (const [label, m] of by) {
     const tiers = TIERS.map((t) => m.get(t)).filter((t): t is TierStat => !!t)
     const rateOf = (t: TierStat): number => t.ok / t.runs
-    const best = tiers.filter((t) => t.ok > 0).sort((a, b) => rateOf(b) - rateOf(a) || TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier))[0] ?? null
+    // The cheapest tier that finished often enough; one lucky run on a stronger tier does not outrank it.
+    const best =
+      tiers.find((t) => t.ok > 0 && rateOf(t) >= WORKED_RATE) ??
+      tiers.filter((t) => t.ok > 0).sort((a, b) => rateOf(b) - rateOf(a) || TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier))[0] ??
+      null
     const mine = records.filter((r) => r.label === label)
     const runs = mine.length
     const ok = mine.filter((r) => r.outcome === 'done').length

@@ -181,6 +181,11 @@ test('the history table: tier that worked, first-time rate, average cost; escala
   // The agy run has no cost: left out of the average.
   assert.equal(Math.round(bug.avgUsd! * 100), 70)
   assert.equal(t.find((l) => l.label === 'refactor')!.worked, null)
+  // Light finished 5 of 6, standard 1 of 1: light worked (the cheapest tier at 75 % or more).
+  const docs6 = aggregate([...[1, 2, 3, 4, 5].map((i) => rec(`d${i}`, 'docs', 'light', 'done', 0.1)), rec('d6', 'docs', 'light', 'escalated', 0.1, { endTier: 'standard', endOk: true })])
+  assert.equal(docs6[0].worked, 'light')
+  // Below 75 % everywhere: the best rate.
+  assert.equal(aggregate([rec('x1', 'x', 'light', 'done', 0), rec('x2', 'x', 'light', 'abandoned', 0), rec('x3', 'x', 'standard', 'done', 0), rec('x4', 'x', 'standard', 'done', 0), rec('x5', 'x', 'standard', 'abandoned', 0)])[0].worked, 'standard')
   // Most runs first.
   assert.deepEqual(t.map((l) => l.label), ['bugfix', 'docs', 'refactor'])
   assert.deepEqual(historyLines(records, 2), ['bugfix: light 0 of 1, standard 3 of 3; worked: standard', 'docs: light 2 of 3; worked: light'])

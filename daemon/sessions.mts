@@ -1779,6 +1779,12 @@ export class Sessions {
    * Type text and Enter. `unlessAsking` (the manager's messages and nudges, like /send's): nothing is typed while a
    * prompt or menu is up, checked again when a deferred write happens, so its Enter can never pick an answer.
    */
+  /** How long until text typed into a session is no longer held back (just started or resumed), in ms. */
+  settleLeft(s: Session): number {
+    const live = this.live.get(s.id)
+    return live ? Math.max(0, live.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()) : 0
+  }
+
   say(s: Session, text: string, o: { unlessAsking?: boolean } = {}): void {
     const live = this.live.get(s.id)
     if (!live) throw new Error('session is not running')

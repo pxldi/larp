@@ -84,6 +84,8 @@ export class ModelChoice {
   private seen = new Map<string, { archived: boolean; working: boolean; stuck: string | null; copy: Session }>()
   private timers = new Set<NodeJS.Timeout>()
   private busy = new Set<string>()
+  /** Slash commands held for a session at work, typed when its turn ends (observe). */
+  private held = new Map<string, string[]>()
 
   constructor(h: ModelChoiceHost) {
     this.h = h
@@ -182,6 +184,7 @@ export class ModelChoice {
       const last = this.seen.get(e.id)
       this.seen.delete(e.id)
       this.runs.delete(e.id)
+      this.held.delete(e.id)
       if (last && !last.archived) void this.record(last.copy, last.working)
       return
     }
@@ -191,6 +194,7 @@ export class ModelChoice {
     const now = this.snap(s)
     this.seen.set(s.id, now)
     if (s.archived && prev && !prev.archived) void this.record(s, prev.working)
+    if (this.held.has(s.id)) this.release(s)
     if (!s.archived && now.stuck && now.stuck !== prev?.stuck) void this.consider(s)
   }
 
@@ -252,17 +256,35 @@ export class ModelChoice {
     this.h.sessions.update(s, {})
   }
 
-  /** Type slash commands one after the other: each gets its Enter before the next is typed. */
+  /** Type slash commands one after the other: each gets its Enter before the next is typed. A session that just
+   * started holds typed text back, and two held lines would land on one prompt line, so the first waits for that.
+   * While the session works they wait for its turn to end: typed mid-turn they would queue as a message. */
   private type(s: Session, lines: string[]): void {
+    if (s.status === 'working') {
+      this.held.set(s.id, lines)
+      return
+    }
+    this.held.delete(s.id)
     const gap = this.h.typeGapMs ?? 700
+    const first = this.h.sessions.settleLeft(s)
     lines.forEach((line, n) => {
-      if (!n) return this.h.sessions.say(s, line, { unlessAsking: true })
       const t = setTimeout(() => {
         this.timers.delete(t)
         if (s.running) this.h.sessions.say(s, line, { unlessAsking: true })
-      }, gap * n)
+      }, first + gap * n)
       this.timers.add(t)
     })
+  }
+
+  /** The held commands of a session whose turn just ended. */
+  private release(s: Session): void {
+    const lines = this.held.get(s.id)
+    if (!lines || s.status === 'working' || !s.running || s.ask || this.h.sessions.menuOnScreen(s)) return
+    this.type(s, lines)
+    if (s.escalation?.queued) {
+      s.escalation = { ...s.escalation, queued: false }
+      this.changed(s)
+    }
   }
 
   /** The switch itself: in place (/model, /effort), or a fresh session that takes over with a handoff brief. */
@@ -275,7 +297,7 @@ export class ModelChoice {
     if (e.how === 'switch') {
       const was = { model: s.live?.model || s.pick?.model || null, effort: s.live?.effort ?? s.pick?.effort ?? null }
       this.type(s, [...(e.model ? [`/model ${e.model}`] : []), ...(e.effort && agentOf(s) === 'claude' ? [`/effort ${e.effort}`] : [])])
-      s.escalation = { ...e, state: 'done', by, was }
+      s.escalation = { ...e, state: 'done', by, was, queued: this.held.has(s.id) }
     } else {
       const fresh = await this.takeOver(s, e)
       s.escalation = { ...e, state: 'done', by, fresh: fresh.id }
@@ -342,7 +364,10 @@ export class ModelChoice {
   async undo(s: Session): Promise<boolean> {
     const e = s.escalation
     if (!e || e.state !== 'done') return false
-    if (e.how === 'switch') {
+    if (e.how === 'switch' && this.held.has(s.id)) {
+      // Not typed yet: nothing to take back in the session.
+      this.held.delete(s.id)
+    } else if (e.how === 'switch') {
       if (!s.running) throw new Error(`${s.key ?? s.name} is not running`)
       if (s.ask || this.h.sessions.menuOnScreen(s)) throw new Error(`${s.key ?? s.name} waits at a prompt: answer it first`)
       const was = e.was ?? { model: s.pick?.model ?? null, effort: s.pick?.effort ?? null }
@@ -355,7 +380,7 @@ export class ModelChoice {
       }
       if (!s.running) await this.h.sessions.resume(s)
     }
-    s.escalation = { ...e, state: 'undone' }
+    s.escalation = { ...e, state: 'undone', queued: false }
     this.changed(s)
     return true
   }
@@ -364,7 +389,8 @@ export class ModelChoice {
 
   /** A picked session was archived or removed: how it ended, on which tier, at what cost. One record per session. */
   async record(s: Session, workingAtEnd: boolean): Promise<void> {
-    if (!s.pick || s.manager) return
+    // A fallback pick has no label from the task, so it says nothing about what kind of task needs which tier.
+    if (!s.pick || s.manager || s.pick.by === 'fallback') return
     const turns = await this.turns(s)
     const usd = agentOf(s) === 'claude' ? await this.cost(s) : null
     const e = s.escalation
