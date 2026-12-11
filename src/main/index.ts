@@ -22,6 +22,7 @@ import { pathToFileURL } from 'node:url'
 import type WebSocket from 'ws'
 import type { AppInfo, Boot, NotifyPrefs, ThemeMode, WindowPrefs, WindowState } from '../../shared/app'
 import { RingGap, ringFor } from '../../shared/held.mts'
+import { blockedBody, endedBlocked } from '../../shared/blocked.mts'
 import { notifyPrefs, setNotifyPrefs } from './notify-prefs'
 import type { AccountChoice, AgentInfo, DaemonConfig, DaemonEvent, Session, StartRequest } from '../../shared/protocol'
 import type { Project } from '../../shared/projects.mts'
@@ -136,10 +137,15 @@ function notify(prev: Session | undefined, s: Session): void {
   // The manager's turn ends after every update it gets: only a prompt waiting on it rings.
   if (!kind || (s.manager && kind !== 'attention') || !prefs[kind] || win?.isFocused()) return
   if (!ringGap.take(s.id, kind, Date.now())) return
+  const blocked = kind === 'waiting' ? endedBlocked(s) : null
   desktop(
     s.id,
     `${s.key ?? s.name} · ${kind === 'attention' ? 'needs you' : 'your turn'}`,
-    (kind === 'attention' && s.ask ? [s.ask.title, s.ask.question, s.ask.detail].filter(Boolean).join('\n') : s.last?.text) || s.dir.replace(homedir(), '~')
+    (kind === 'attention' && s.ask
+      ? [s.ask.title, s.ask.question, s.ask.detail].filter(Boolean).join('\n')
+      : blocked
+        ? blockedBody(blocked)
+        : s.last?.text) || s.dir.replace(homedir(), '~')
   )
 }
 
@@ -377,6 +383,7 @@ ipcMain.handle('manager-soul-open', async () => {
 })
 ipcMain.handle('proposal-run', (_e, id: string) => api('POST', `/manager/proposals/${encodeURIComponent(id)}/run`))
 ipcMain.handle('say', (_e, id: string, text: string) => api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text }))
+ipcMain.handle('review-blocks', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/review-blocks`, {}))
 ipcMain.handle('voice', (_e, id: string, action: string) => api('POST', `${sid(id)}/voice`, { action }))
 ipcMain.handle('voice-check', (_e, id: string) => api('GET', `${sid(id)}/voice`))
 // Projects (shared/projects.mts): the daemon keeps the list; changes come back to every window as a `projects` event.

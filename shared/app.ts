@@ -90,6 +90,8 @@ export interface AgentApi {
   remove(id: string, worktree?: boolean): Promise<boolean>
   /** Send a message to a running session (no pane needed). */
   say(id: string, text: string): Promise<void>
+  /** Open Claude Code's /permissions on its "Recently blocked" tab; false when it could not (a prompt or a turn is up). */
+  reviewBlocks(id: string): Promise<{ open: boolean; empty: boolean }>
   /**
    * Dictation through Claude Code's voice mode: `start` records, `keep` every 2 s while it does, `stop` returns
    * the words (null: they could not be read), `cancel` drops them. `draft`: text typed into Claude Code's prompt
