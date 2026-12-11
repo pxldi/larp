@@ -3,12 +3,14 @@
 // stuck marks come from the rules, and its proposals do what the user clicks.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { MANAGER_DEFAULTS, MANAGER_PREFIX, type ManagerConfig } from '../shared/manager.mts'
+import { wantsTitle } from '../shared/auto-title.mts'
+import { transcriptPath } from '../daemon/transcript.mts'
 
 process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
@@ -55,7 +57,7 @@ const a = new Sessions(
   },
   (e: DaemonEvent) => m.observe(e)
 )
-const m = new Manager(a, { config: async () => cfg, saveName: async (name) => void (cfg = { ...cfg, name }), clock: () => Date.now() + skew, gatherMs: 300, everyMs: 1500, stuckEveryMs: 100, dir: join(tmp, 'manager') })
+const m = new Manager(a, { config: async () => cfg, save: async (patch) => void (cfg = { ...cfg, ...patch }), clock: () => Date.now() + skew, gatherMs: 300, everyMs: 1500, stuckEveryMs: 100, dir: join(tmp, 'manager') })
 after(() => {
   m.stop()
   a.stopAll()
@@ -102,6 +104,9 @@ test('on: one manager on opus at medium, no built-in tools, its LARP tools allow
   assert.equal(after('--allowedTools'), 'mcp__larp')
   assert.ok(args.includes('--strict-mcp-config'), 'none of the user\'s own MCP servers')
   assert.equal(mgr.dir, join(tmp, 'manager'))
+  // Its name is the user's, never a small model's title.
+  assert.equal(mgr.nameFrom, 'user')
+  assert.equal(wantsTitle(mgr, 'A long first message with plenty of words in it'), false)
   assert.ok(read(join(STATE, `${mgr.id}.prompt.md`)).includes('notes.md'))
   // A second "on" makes no second manager.
   await m.apply({ ...cfg })
@@ -174,8 +179,13 @@ test('stuck: quiet while working, then the mark goes when it works on; the manag
   await until('s1 marked', () => s1.stuck?.k === 'quiet')
   await until('manager told', () => messages(mgr.id).some((x) => /"Fix login".*looks stuck/.test(x)), 4000)
   skew = 0
-  m.items(s1, [{ k: 'assistant', id: 'x', at: new Date().toISOString(), text: 'still here' }])
-  await until('mark gone', () => !s1.stuck)
+  // A new line in its transcript, as Claude Code writes it, reaches the rules through the daemon's own follower
+  // (no app attached): the mark goes.
+  const path = transcriptPath(s1.dir, s1.id, s1.configDir)
+  mkdirSync(dirname(path), { recursive: true })
+  const rec = { type: 'assistant', uuid: 'a-1', isSidechain: false, timestamp: new Date().toISOString(), message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'Still on it.' }] } }
+  appendFileSync(path, JSON.stringify(rec) + '\n')
+  await until('mark gone', () => !s1.stuck, 8000)
 })
 
 test('proposals: start needs a folder, message is typed in (not into a prompt), archive puts away', async () => {
@@ -240,4 +250,11 @@ test('on again: the same manager resumes, with its model and effort on the resum
   assert.equal(args[args.indexOf('--model') + 1], 'sonnet')
   assert.equal(args[args.indexOf('--effort') + 1], 'high')
   assert.equal(a.list().filter((s) => s.manager).length, 1)
+})
+
+test('archived from its tab like any session: the setting goes off with it', async () => {
+  assert.equal(cfg.on, true)
+  a.rename(mgr, undefined, undefined, true)
+  await until('off', () => cfg.on === false && m.config().on === false)
+  await until('stopped', () => !mgr.running)
 })

@@ -14,7 +14,7 @@ import { justDragged } from '@/lib/drag'
 import { openSettings } from '../settings/store'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Hint } from '@/components/ui/tooltip'
-import { Reveal } from './Reveal'
+import { Reveal, still } from './Reveal'
 import { StatusIcon } from './StatusIcon'
 import { ProposalCards } from './SessionTools'
 import { ManagerGlyph } from './ManagerIcon'
@@ -33,16 +33,17 @@ export function askBrief(): void {
 export const managerOf = (sessions: Record<string, Session>): Session | null =>
   Object.values(sessions).find((s) => s.manager && !s.archived) ?? null
 
-/** A count that scales in and out; in zen it is just there (as the sidebar's other badges). */
+/** A count that scales in and out; in zen it is just there unless I just acted (still()). Reduced motion: MotionConfig. */
 function Count({ n, zen }: { n: number; zen: boolean }) {
+  const calm = still()
   return (
     <AnimatePresence initial={false}>
       {n > 0 && (
         <motion.span
           key="n"
-          initial={zen ? false : { scale: 0 }}
+          initial={calm ? false : { scale: 0 }}
           animate={{ scale: 1 }}
-          exit={zen ? undefined : { scale: 0 }}
+          exit={calm ? undefined : { scale: 0 }}
           transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
           className={['ml-auto grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-semibold tabular-nums', zen ? 'bg-line-strong text-fg-2' : 'bg-[var(--warn-text)] text-[var(--bg)]'].join(' ')}
         >
@@ -166,13 +167,14 @@ export function ManagerPin({
 }
 
 function InboxRow({ it, zen, onShow }: { it: InboxItem; zen: boolean; onShow: (id: string) => void }) {
+  const calm = still()
   return (
     <motion.button
       layout="position"
       transition={layoutTransition(zen)}
-      initial={zen ? false : { opacity: 0 }}
+      initial={calm ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={zen ? undefined : { opacity: 0 }}
+      exit={calm ? undefined : { opacity: 0 }}
       data-inbox-item={it.id}
       onClick={() => onShow(it.id)}
       className="flex w-full flex-col rounded-lg py-1 pr-[13px] pl-[31px] text-left transition-colors hover:bg-surface-2"

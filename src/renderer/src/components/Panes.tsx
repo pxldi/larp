@@ -1836,7 +1836,7 @@ function QuickStart({
       setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}${plain.join(" ")} `);
   };
   const elsewhere = Object.values(a.sessions)
-    .filter((x) => x.running)
+    .filter((x) => x.running && !x.manager)
     .slice(0, 6);
   const go = async (): Promise<void> => {
     const t = text.trim();

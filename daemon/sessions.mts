@@ -1455,7 +1455,8 @@ export class Sessions {
    */
   private autoTitle(s: Session, message: string): void {
     const on = this.opts.autoTitles
-    if (!on || !wantsTitle(s, message) || !this.all.includes(s)) return
+    // The manager's name comes from Settings → Manager.
+    if (!on || s.manager || !wantsTitle(s, message) || !this.all.includes(s)) return
     s.titleAsked = new Date().toISOString()
     this.changed(s)
     const asked = s.name

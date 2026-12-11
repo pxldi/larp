@@ -126,10 +126,9 @@ const send = (channel: string, ...args: unknown[]): void => {
  * background agents work on is no "your turn" yet (see ringFor).
  */
 function notify(prev: Session | undefined, s: Session): void {
-  // The manager's turns are its own business; what it finds reaches me through its proposals and notify.
-  if (s.manager) return
   const kind = ringFor(prev, s)
-  if (!kind || !notifyPrefs()[kind]) return
+  // The manager's turn ends after every update it gets: only a prompt waiting on it rings.
+  if (!kind || (s.manager && kind !== 'attention') || !notifyPrefs()[kind]) return
   desktop(
     s.id,
     `${s.key ?? s.name} · ${kind === 'attention' ? 'needs you' : 'your turn'}`,

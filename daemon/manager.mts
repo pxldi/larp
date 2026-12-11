@@ -52,8 +52,8 @@ export interface ManagerOptions {
   clock?: () => number
   /** The wait after the first event of a quiet time, so a burst goes out as one message (ms). */
   gatherMs?: number
-  /** Writes a new name to config.json when the user renamed the manager's session. */
-  saveName?: (name: string) => Promise<void>
+  /** Writes to config.json's `manager` what the user changed on its session: a new name, or off after archiving or removing it. */
+  save?: (patch: Partial<ManagerConfig>) => Promise<void>
   /** The interval between batches in ms instead of the setting's minutes (tests). */
   everyMs?: number
   stuckEveryMs?: number
@@ -95,6 +95,8 @@ export class Manager {
     this.dir = opts.dir ?? MANAGER_DIR
     this.batch = new Batcher(this.every(this.cfg), opts.gatherMs)
   }
+
+  private managerId: string | null = null
 
   private every(c: ManagerConfig): number {
     return this.opts.everyMs ?? c.everyMin * 60_000
@@ -192,6 +194,15 @@ export class Manager {
     if (m && !m.archived) this.sessions.rename(m, undefined, undefined, true)
   }
 
+  private turnedOff(): void {
+    this.cfg = { ...this.cfg, on: false }
+    this.batch.clear()
+    this.briefAsked = false
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+    void this.opts.save?.({ on: false }).catch((err: Error) => console.error(`larp: manager: ${err.message}`))
+  }
+
   /** The manager's role on every start and resume: its prompt, its notes after a compaction, its model, no built-in tools. */
   async role(s: Session): Promise<Role> {
     const cfg = await this.opts.config().catch(() => this.cfg)
@@ -222,16 +233,21 @@ export class Manager {
     if (e.type === 'removed') {
       this.snaps.delete(e.id)
       this.activity.delete(e.id)
+      // Removed like any session: it is off, so the setting does not say on with no session behind it.
+      if (e.id === this.managerId && this.cfg.on) this.turnedOff()
       return
     }
     if (e.type !== 'session') return
     const s = e.session
     if (s.manager) {
+      this.managerId = s.id
+      // Archived from its tab like any session: the same as off.
+      if (s.archived && this.cfg.on) return this.turnedOff()
       // Renamed like any session (its row's Rename): the setting follows, so the name holds after a restart.
       const n = managerName(s.name)
-      if (n && n !== this.cfg.name) {
+      if (n && n !== this.cfg.name && s.nameFrom === 'user') {
         this.cfg = { ...this.cfg, name: n }
-        void this.opts.saveName?.(n).catch((err: Error) => console.error(`larp: manager: ${err.message}`))
+        void this.opts.save?.({ name: n }).catch((err: Error) => console.error(`larp: manager: ${err.message}`))
         void this.restartIdle(s).catch((err: Error) => console.error(`larp: manager: ${err.message}`))
         return
       }

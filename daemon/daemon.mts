@@ -202,9 +202,9 @@ export async function runDaemon(): Promise<void> {
   await projects.load()
   manager = new Manager(sessions, {
     config: async () => parseManagerConfig((await config()).manager),
-    saveName: async (name) => {
+    save: async (patch) => {
       const c = await config()
-      c.manager = { ...parseManagerConfig(c.manager), name }
+      c.manager = { ...parseManagerConfig(c.manager), ...patch }
       await mkdir(dirname(CONFIG), { recursive: true })
       await writeFile(CONFIG, JSON.stringify(c, null, 2))
     },
