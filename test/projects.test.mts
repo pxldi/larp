@@ -1,5 +1,6 @@
 // Projects (shared/projects.mts, daemon/projects.mts): which project a session is in, the first-run suggestion,
 // projects.json kept like sessions.json, and `larp ls --project`.
+import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -12,7 +13,10 @@ import { byFolder, inside, membership, nextColor, normFolder, parseProjects, typ
 import { Projects } from '../daemon/projects.mts'
 
 const dir = mkdtempSync(join(tmpdir(), 'larp-projects-'))
-test.after(() => rmSync(dir, { recursive: true, force: true }))
+test.after(() => {
+  rmSync(dir, { recursive: true, force: true })
+  rmSync(tmp, { recursive: true, force: true })
+})
 
 const H = '/home/demo'
 const proj = (id: string, folders: string[], order = 0, extra: Partial<Project> = {}): Project => ({ id, name: id, color: 'blue', folders, order, ...extra })
@@ -102,6 +106,9 @@ test('suggestion: one project per repo among sessions not archived, leads only, 
     { name: 'p/acme-api', folders: ['/p/acme-api'] },
     { name: 'x/acme-api', folders: ['/x/acme-api'] }
   ])
+  // While a lead's repo is not known yet, nothing is suggested: its folder could be a subfolder, or no repo.
+  assert.deepEqual(suggestProjects([...list, sess('new', '/p/acme-web/src')]), [])
+  assert.equal(suggestProjects([...list, sess('new-archived', '/p/x', { archived: true }), sess('new-helper', '/p/y', { parent: '1' })]).length, 3)
   // A session from a daemon that has not looked for its repo yet counts by its folder.
   assert.equal(repoRoot(sess('old', '/p/acme-web')), '/p/acme-web')
 })

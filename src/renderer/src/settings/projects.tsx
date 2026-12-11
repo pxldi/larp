@@ -18,10 +18,11 @@ export function ProjectList() {
     const p = await addProject({ name: 'New project' })
     if (p) setFresh(p.id)
   }
+  // One project per repo the sessions run in that no project has yet (none while a session's repo is unknown).
+  const have = new Set(projects.flatMap((p) => p.folders))
+  const ideas = suggestProjects(getSessions()).filter((p) => !p.folders.some((f) => have.has(f)))
   const byRepo = async (): Promise<void> => {
-    const sessions = getSessions()
-    const have = new Set(projects.flatMap((p) => p.folders))
-    for (const p of suggestProjects(sessions)) if (!p.folders.some((f) => have.has(f))) await addProject(p)
+    for (const p of ideas) await addProject(p)
   }
   return (
     <div className="space-y-1.5">
@@ -37,7 +38,7 @@ export function ProjectList() {
         <Btn kind="ghost" className="h-7 px-2 text-[11.5px]" onClick={() => void add()}>
           <Plus size={13} /> Add a project
         </Btn>
-        <Btn kind="ghost" className="h-7 px-2 text-[11.5px]" onClick={() => void byRepo()}>
+        <Btn kind="ghost" className="h-7 px-2 text-[11.5px]" disabled={!ideas.length} onClick={() => void byRepo()}>
           <FolderPlus size={13} /> One per repo of my sessions
         </Btn>
       </div>
@@ -106,7 +107,7 @@ function ProjectCard({ p, first, last, editName }: { p: Project; first: boolean;
               c === p.color && 'bg-surface-2 ring-1 ring-line-strong'
             )}
           >
-            <ProjectMark color={c} size={10} />
+            <ProjectMark color={c} size={10} keep />
           </button>
         ))}
       </div>

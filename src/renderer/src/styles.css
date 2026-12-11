@@ -1631,7 +1631,7 @@ body.dragging-tab * {
 }
 
 /* Project marks (lib/projectcolors.mts) go grey: the name next to each one says which project it is. */
-:root[data-zen] .pc-mark {
+:root[data-zen] .pc-mark:not([data-pc-keep]) {
   background: var(--muted) !important;
 }
 

@@ -125,6 +125,9 @@ const baseName = (p: string): string => p.split('/').filter(Boolean).pop() ?? p
  * adds none: a project on a shared parent folder would hold every repo in it.
  */
 export function suggestProjects(sessions: readonly Placed[]): { name: string; folders: string[] }[] {
+  // A session whose repo the daemon has not looked up yet (just started, or the daemon is still at it after an
+  // upgrade): its folder could be a subfolder or no repo at all, so no suggestion until every one is known.
+  if (sessions.some((s) => !s.archived && !s.parent && s.repo === undefined && !s.worktree?.repo)) return []
   const ids = new Set(sessions.map((s) => s.id))
   const count = new Map<string, number>()
   for (const s of sessions) {

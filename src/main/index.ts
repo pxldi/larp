@@ -748,8 +748,11 @@ app.whenReady().then(async () => {
     },
     (up) => {
       send('daemon', up)
-      // Back in touch: what the daemon removed meanwhile goes now.
-      if (up) void resync().catch(() => {})
+      // Back in touch: what the daemon removed meanwhile goes now, and the projects come (again).
+      if (up) {
+        void resync().catch(() => {})
+        void api<Project[]>('GET', '/projects').then((l) => send('projects', l), () => {})
+      }
     }
   )
 })

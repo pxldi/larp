@@ -51,8 +51,16 @@ export type SectionFns = {
 }
 
 /** A project's mark: a small square, so it does not read as a session's round status dot. Grey in zen (styles.css). */
-export function ProjectMark({ color, size = 8 }: { color: ProjectColor; size?: number }) {
-  return <span aria-hidden className="pc-mark inline-block shrink-0 rounded-[2.5px]" style={{ width: size, height: size, background: PROJECT_COLOR[color] }} />
+export function ProjectMark({ color, size = 8, keep }: { color: ProjectColor; size?: number; keep?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      // keep: a colour picker shows the colours in zen too.
+      data-pc-keep={keep ? '' : undefined}
+      className="pc-mark inline-block shrink-0 rounded-[2.5px]"
+      style={{ width: size, height: size, background: PROJECT_COLOR[color] }}
+    />
+  )
 }
 
 /** The most urgent state among `list`, the way a folded helper group shows it (App.tsx SessionRow). */
@@ -297,7 +305,7 @@ function Header({
                     {COLORS.map((c) => (
                       <ContextMenuItem key={c} onSelect={() => patchProject(p.id, { color: c })}>
                         <span className="grid size-4 place-items-center">
-                          <ProjectMark color={c} size={9} />
+                          <ProjectMark color={c} size={9} keep />
                         </span>
                         {COLOR_NAME[c]}
                         {c === p.color && <Check className="ml-auto" />}
