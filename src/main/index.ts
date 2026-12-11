@@ -308,10 +308,10 @@ ipcMain.handle('archive-helper', (_e, id: string, force: boolean, reason: string
   api('POST', `${sid(id)}/archive-helper`, { force: !!force, reason: String(reason ?? '') })
 )
 // The session tools' lists (shared/session-tools.mts): results with whether their files are still there; the user's
-// dismiss and cancel.
+// dismiss.
 ipcMain.handle('tool-results', (_e, id: string) => api('GET', `${sid(id)}/results`))
 ipcMain.handle('tool-drop', (_e, id: string, what: string, item: string) => {
-  if (!['results', 'wakes', 'proposals'].includes(what)) throw new Error(`not a list: ${what}`)
+  if (!['results', 'proposals'].includes(what)) throw new Error(`not a list: ${what}`)
   return api('DELETE', `${sid(id)}/${what}/${encodeURIComponent(item)}`)
 })
 ipcMain.handle('say', (_e, id: string, text: string) => api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text }))

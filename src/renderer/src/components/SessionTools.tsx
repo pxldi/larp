@@ -1,13 +1,13 @@
-// What a session's own LARP tools show (shared/session-tools.mts): its progress line, its pending wakes, the results
-// it handed over, the sessions it proposes, and the toasts that say what a tool changed, with an Undo where that is
-// cheap. A session's open_view changes only its own side panel and never moves a pane or the focus.
-import { AlarmClock, ExternalLink, FileText, Link2, Paperclip, Play, Sparkles, X } from 'lucide-react'
+// What a session's own LARP tools show (shared/session-tools.mts): the results it handed over, the sessions it
+// proposes, and the toasts that say what a tool changed, with an Undo where that is cheap. A session's open_view
+// changes only its own side panel and never moves a pane or the focus.
+import { ExternalLink, FileText, Link2, Paperclip, Play, Sparkles, X } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { Popover } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Session } from '../../../../shared/protocol'
-import type { OpenView, Proposal, Result, WakeView } from '../../../../shared/session-tools.mts'
+import type { OpenView, Proposal, Result } from '../../../../shared/session-tools.mts'
 import type { SessionToolEventOf } from '../../../../shared/app'
 import { getPref, usePref } from '@/lib/prefs'
 import { closePage, openLink, ownPage } from '@/lib/browser'
@@ -18,59 +18,20 @@ import { FOLD, Reveal, still } from './Reveal'
 import { openImage } from './ImageViewer'
 
 const nameOf = (s: Pick<Session, 'key' | 'name'>): string => s.key ?? s.name
-const at = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const fileUrl = (p: string): string => `adfile://${encodeURI(p)}`
-const drop = (id: string, what: 'results' | 'wakes' | 'proposals', item: string): void =>
+const drop = (id: string, what: 'results' | 'proposals', item: string): void =>
   void window.larp.toolDrop(id, what, item).catch((e: Error) => toast.error('Not undone', { description: e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '') }))
 
-// ---- Progress and wakes
+// ---- The bar over a session's chat: results
 
-/** The progress line in a few words: its text, and the fraction when the session gave one. */
-export function progressText(s: Pick<Session, 'progress' | 'running'>): string | null {
-  const p = s.running ? s.progress : null
-  if (!p) return null
-  return p.fraction != null ? `${Math.round(p.fraction * 100)}% ${p.text}` : p.text
-}
-
-/** The next wake, as the sidebar row shows it: a small clock and its time ("now" once it waits for a free turn). */
-export function WakeMark({ wakes }: { wakes: WakeView[] | undefined }) {
-  const next = [...(wakes ?? [])].sort((a, b) => (a.state === 'ready' ? -1 : b.state === 'ready' ? 1 : a.due.localeCompare(b.due)))[0]
-  if (!next) return null
-  return (
-    <span data-wake-mark className="flex items-center gap-0.5 text-[10.5px] text-fg-3 tabular-nums">
-      <AlarmClock size={11} aria-label="Wakes" />
-      {next.state === 'ready' ? 'now' : next.watch ? 'watch' : at(next.due)}
-      {(wakes?.length ?? 0) > 1 && <span>+{wakes!.length - 1}</span>}
-    </span>
-  )
-}
-
-// ---- The bar over a session's chat: progress, wakes, results
-
-/**
- * A small strip at the top of the chat: the progress line with its bar, the wakes with what each waits for, and
- * the Results button. Nothing when the session has none of them.
- */
+/** A small strip at the top of the chat with the Results button. Nothing when the session has no results. */
 export function SessionBar({ s }: { s: Session }) {
-  const progress = s.running ? s.progress : null
-  const wakes = s.wakes ?? []
   const results = s.results ?? []
-  const show = !!progress || wakes.length > 0 || results.length > 0
+  const show = results.length > 0
   return (
     // In the flow above the chat, so it never covers a message.
     <Reveal show={show} data-session-bar="" className="shrink-0">
       <div className="flex items-center justify-end gap-1.5 px-3 pt-2">
-        {progress && (
-          <span data-progress className="flex min-w-0 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1 text-[11.5px] text-fg-2">
-            <span className="truncate">{progress.text}</span>
-            {progress.fraction != null && (
-              <span className="relative h-1 w-12 shrink-0 overflow-hidden rounded-full bg-line">
-                <span data-progress-fill className="absolute inset-y-0 left-0 rounded-full bg-fg-3" style={{ width: `${Math.round(progress.fraction * 100)}%` }} />
-              </span>
-            )}
-          </span>
-        )}
-        {wakes.length > 0 && <WakesChip s={s} wakes={wakes} />}
         {results.length > 0 && <ResultsChip s={s} results={results} />}
       </div>
     </Reveal>
@@ -81,33 +42,6 @@ const chip =
   'flex h-[26px] shrink-0 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-[11.5px] text-fg-2 outline-none transition-colors hover:text-fg focus-visible:ring-1 focus-visible:ring-[var(--border-strong)] data-[state=open]:text-fg'
 const panel =
   'ad-pop z-50 w-[340px] origin-(--radix-popover-content-transform-origin) p-1.5 outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 motion-app'
-
-function WakesChip({ s, wakes }: { s: Session; wakes: WakeView[] }) {
-  return (
-    <Popover.Root>
-      <Popover.Trigger className={chip} aria-label={`Wakes: ${wakes.length}`}>
-        <WakeMark wakes={wakes} />
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content align="end" sideOffset={6} className={panel}>
-          <div className="px-2 pt-1 pb-1.5 text-[11px] font-medium text-fg-3">LARP will write to {nameOf(s)}</div>
-          {wakes.map((w) => (
-            <div key={w.id} className="group flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-2">
-              <AlarmClock size={13} className="mt-0.5 shrink-0 text-fg-3" />
-              <div className="min-w-0 flex-1 text-[12px]">
-                <div className="text-fg">{w.state === 'ready' ? 'At its next free turn' : w.watch ? `When ${w.watch}` : `At ${at(w.due)}`}</div>
-                <div className="truncate text-fg-3">{w.why}</div>
-              </div>
-              <button aria-label="Cancel this wake" onClick={() => drop(s.id, 'wakes', w.id)} className="rounded p-0.5 text-fg-3 opacity-0 transition-opacity group-hover:opacity-100 hover:text-fg focus-visible:opacity-100">
-                <X size={12} />
-              </button>
-            </div>
-          ))}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  )
-}
 
 type Shown = Result & { gone?: boolean }
 
@@ -352,23 +286,16 @@ const viewText = (v: OpenView): string => {
  * (the app's start, a new session) brings no toasts for what it had already.
  */
 export function SessionToolEffects({ sessions }: { sessions: Record<string, Session> }) {
-  const seen = useRef(new Map<string, { wakes: Set<string>; results: Set<string>; proposals: Set<string> }>())
+  const seen = useRef(new Map<string, { results: Set<string>; proposals: Set<string> }>())
   const all = useRef(sessions)
   all.current = sessions
   useEffect(() => {
     for (const s of Object.values(sessions)) {
-      const ids = { wakes: new Set((s.wakes ?? []).map((x) => x.id)), results: new Set((s.results ?? []).map((x) => x.id)), proposals: new Set((s.proposals ?? []).map((x) => x.id)) }
+      const ids = { results: new Set((s.results ?? []).map((x) => x.id)), proposals: new Set((s.proposals ?? []).map((x) => x.id)) }
       const was = seen.current.get(s.id)
       seen.current.set(s.id, ids)
       if (!was) continue
       const name = nameOf(s)
-      for (const w of s.wakes ?? [])
-        if (!was.wakes.has(w.id) && w.state === 'pending')
-          toast(`${name} set a wake`, {
-            duration: CHANGE_MS,
-            description: w.watch ? `When ${w.watch}` : `At ${at(w.due)}`,
-            action: { label: 'Undo', onClick: () => drop(s.id, 'wakes', w.id) }
-          })
       for (const r of s.results ?? [])
         if (!was.results.has(r.id)) toast(`${name} attached a result`, { duration: CHANGE_MS, description: r.title, action: { label: 'Undo', onClick: () => drop(s.id, 'results', r.id) } })
       for (const p of s.proposals ?? []) if (!was.proposals.has(p.id)) toast(`${name} proposes a session`, { duration: CHANGE_MS, description: p.title })

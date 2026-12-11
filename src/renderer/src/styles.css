@@ -1763,12 +1763,3 @@ body.dragging-tab * {
   animation: sm-grow 0.2s cubic-bezier(0.215, 0.61, 0.355, 1);
 }
 
-
-/* A session's progress bar (set_progress, components/SessionTools.tsx) moves to a new fraction as the usage bars do. */
-[data-progress-fill] {
-  transition: width 0.25s cubic-bezier(0.2, 0, 0, 1);
-}
-:root[data-zen] [data-progress-fill],
-:root.reduce-motion [data-progress-fill] {
-  transition: none;
-}

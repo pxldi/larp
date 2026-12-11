@@ -159,11 +159,9 @@ export async function runDaemon(): Promise<void> {
   renameOnStart()
   const cfg = await config()
   const events = new Set<WebSocket>()
-  let tools: SessionTools | null = null
   const emit = (e: DaemonEvent): void => {
     const msg = JSON.stringify(e)
     for (const ws of events) ws.send(msg)
-    tools?.observe(e)
   }
   const sessions = new Sessions(
     {
@@ -200,7 +198,7 @@ export async function runDaemon(): Promise<void> {
     return typeof h === 'string' && h ? sessions.find(h) : undefined
   }
   const told = (by: Session, text: string, undo: UndoStep[]): void => emit({ type: 'project-change', by: by.id, byName: by.key ?? by.name, text, undo })
-  tools = new SessionTools(sessions, emit, {
+  const tools = new SessionTools(sessions, emit, {
     listeners: () => events.size,
     off: async () => toolsOffOf(await config()),
     project: (ref) => findProject(projects.all(), ref).id
@@ -464,8 +462,8 @@ export async function runDaemon(): Promise<void> {
         fromApp || (!!caller && s.parent === caller.id && (!orchestrator || kindOf(caller) === 'orchestrator'))
       const refuse = (): void => send(res, 403, { error: `${s.key ?? s.name} is not one of this session's helpers` })
       try {
-        // The session tools: the session on itself, the app's cancel and dismiss (daemon/session-tools.mts).
-        const t = await tools!.http(s, parts.slice(2), req.method ?? '', () => body(req), { app: fromApp, caller })
+        // The session tools: the session on itself, the app's dismiss (daemon/session-tools.mts).
+        const t = await tools.http(s, parts.slice(2), req.method ?? '', () => body(req), { app: fromApp, caller })
         if (t) return send(res, t.code, t.data)
         if (parts[2] === 'ask' && parts.length === 3 && req.method === 'POST') {
           if (!caller || caller.id !== s.id) return send(res, 403, { error: 'only the helper itself can ask its lead' })
@@ -632,7 +630,6 @@ export async function runDaemon(): Promise<void> {
   server.listen(SOCKET, () => void chmod(SOCKET, 0o600))
   console.log(`larp: listening on ${SOCKET}`)
   const stop = (): void => {
-    tools?.close()
     try {
       projects.close()
     } catch (e) {

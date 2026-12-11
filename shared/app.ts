@@ -163,8 +163,8 @@ export interface AgentApi {
   onSessionTool(cb: (e: SessionToolEventOf) => void): () => void
   /** A session's results, each with whether its file is gone. */
   toolResults(id: string): Promise<(Result & { gone: boolean })[]>
-  /** The user dismisses a result or proposal, or cancels a wake. */
-  toolDrop(id: string, what: 'results' | 'wakes' | 'proposals', item: string): Promise<Session>
+  /** The user dismisses a result or proposal. */
+  toolDrop(id: string, what: 'results' | 'proposals', item: string): Promise<Session>
   onRemoved(cb: (id: string) => void): () => void
   onDaemon(cb: (online: boolean) => void): () => void
   onFocus(cb: (id: string) => void): () => void

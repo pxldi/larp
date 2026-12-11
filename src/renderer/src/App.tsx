@@ -89,7 +89,7 @@ import { addTicketContext } from '@/lib/ticketctx'
 import { base, COLOR, type Group, groupOf, labelOf } from '@/lib/session'
 import { drop as dropTerm, retheme } from '@/lib/terms'
 import { APP_NAME } from '../../../shared/brand.mts'
-import { ProposalCards, progressText, SessionToolEffects, useProposalDraft, WakeMark } from './components/SessionTools'
+import { ProposalCards, SessionToolEffects, useProposalDraft } from './components/SessionTools'
 
 const resolveDark = (m: ThemeMode): boolean =>
   m === 'dark' || (m === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
@@ -224,11 +224,10 @@ const SessionRow = memo(
                 {orchestrator && <Network size={12} className="-mx-0.5 shrink-0 text-fg-3" aria-label="Orchestrator" />}
                 <span className="min-w-0 flex-1 truncate text-[12.5px]">
                   <span className="font-medium">{s.key ?? s.name}</span>
-                  {progressText(s) ? <span data-row-progress className="text-fg-3"> {progressText(s)}</span> : s.key && name && <span className="text-fg-2"> {name}</span>}
+                  {s.key && name && <span className="text-fg-2"> {name}</span>}
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5">
                   {s.queued && <span className="text-[10.5px] text-fg-3">queued</span>}
-                  <WakeMark wakes={s.wakes} />
                   {showPr && s.pr && <PrIcon pr={s.pr} />}
                   <AnimatePresence initial={false}>
                     {(s.agents ?? 0) > 0 && (

@@ -146,7 +146,8 @@ test('mcp: each kind gets its tools; read_session stops at its cap and says what
   assert.ok(names('orchestrator').includes('open_gate') && names('orchestrator').includes('mark_verified'))
   assert.ok(!names('orchestrator').includes('ask_lead'))
   assert.deepEqual(names('helper'), ['sessions', 'read_session', 'ask_lead', 'archive_self', 'rename_session', 'show_in_panel', 'projects', ...SESSION_TOOL_NAMES], 'a helper cannot start sessions or change projects')
-  assert.ok(!toolsFor('plain', undefined, ['notify', 'wake_me']).some((t) => t.name === 'notify' || t.name === 'wake_me'), 'a session tool turned off is not listed')
+  assert.ok(!toolsFor('plain', undefined, ['notify', 'open_view']).some((t) => t.name === 'notify' || t.name === 'open_view'), 'a session tool turned off is not listed')
+  assert.ok(!toolsFor('plain').some((t) => t.name === 'set_progress' || t.name === 'wake_me'), 'set_progress and wake_me are gone')
   const orchestrated = toolsFor('orchestrator').find((t) => t.name === 'start_helper')!
   assert.ok('after' in orchestrated.inputSchema.properties && 'agent' in orchestrated.inputSchema.properties)
   assert.ok(!('after' in toolsFor('plain').find((t) => t.name === 'start_helper')!.inputSchema.properties))
