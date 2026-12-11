@@ -21,6 +21,7 @@ import { useTranscript } from '@/lib/transcripts'
 import { usePref } from '@/lib/prefs'
 import { Hint } from '@/components/ui/tooltip'
 import { MiniLoader } from '../Activity'
+import { Reveal } from '../Reveal'
 import { StatusIcon } from '../StatusIcon'
 import { ReaderButton } from './Reader'
 import type { SideState } from '@/lib/sidepanel'
@@ -233,11 +234,11 @@ function AgentBody({ sid, b, open, onToggle }: { sid: string; b: BgItem; open: b
       <button onClick={onToggle} className="flex w-full min-w-0 items-center gap-1 text-left text-[11.5px] text-fg-3 hover:text-fg-2">
         <span className="truncate">{stepsLine(s.steps, s.todos)}</span>
       </button>
-      {open && (
+      <Reveal show={open}>
         <div className="mt-1">
           <AgentDetail {...s} />
         </div>
-      )}
+      </Reveal>
     </div>
   )
 }
@@ -270,7 +271,9 @@ function FinishedRow({ sid, b, open, onToggle, hit }: { sid: string; b: BgItem; 
           <Mark b={b} />
         </span>
       </button>
-      {open && <div className="pt-0.5 pr-1.5 pb-2 pl-[26px]">{b.kind === 'agent' ? <OpenAgent sid={sid} b={b} /> : <ItemDetail b={b} />}</div>}
+      <Reveal show={open}>
+        <div className="pt-0.5 pr-1.5 pb-2 pl-[26px]">{b.kind === 'agent' ? <OpenAgent sid={sid} b={b} /> : <ItemDetail b={b} />}</div>
+      </Reveal>
     </div>
   )
 }
@@ -388,7 +391,9 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
                   )}
                 </span>
               </button>
-              {showFinished && finished.map((b) => <FinishedRow key={b.id} sid={s.id} b={b} open={open.has(b.id)} onToggle={() => toggle(b.id)} hit={b.id === hit} />)}
+              <Reveal show={showFinished}>
+                {finished.map((b) => <FinishedRow key={b.id} sid={s.id} b={b} open={open.has(b.id)} onToggle={() => toggle(b.id)} hit={b.id === hit} />)}
+              </Reveal>
             </section>
           )}
           {helpers.length > 0 && (
