@@ -461,16 +461,14 @@ function Turn({ ms, at, fresh, grow }: { ms: number; at: string; fresh: boolean;
       </span>
     </div>
   )
-  // Back from the working line (the next turn began): it opens its room, so what is below moves down instead of jumping.
-  return grow ? <Grow>{line}</Grow> : line
-}
-
-/** Grows in from no height when it mounts, like a Fold that opens. */
-function Grow({ children }: { children: React.ReactNode }) {
-  return (
-    <Fold open initial>
-      {children}
+  // Back from the working line (the next turn began): it opens its room, so what is below moves down instead of
+  // jumping. The gap under it (space-y-3) is padding inside the fold, so it grows too; zen hides the whole fold.
+  return grow ? (
+    <Fold open initial className="mb-0" data-zen-hide="">
+      <div className="pb-3">{line}</div>
     </Fold>
+  ) : (
+    line
   )
 }
 
