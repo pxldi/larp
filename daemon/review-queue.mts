@@ -358,9 +358,12 @@ export class ReviewQueue {
     const t = this.track(id)
     const item = this.st.items.find((i) => i.session === id)
     if (item) {
+      // More work while it waited (a wake turn, or it went on after the comment): the card shows it as it is now.
       if (item.foot !== key) {
+        const reply = await this.host.cli(s).lastReply(s, 1500).catch(() => null)
         item.foot = key
         item.stats = f.stats
+        item.summary = trimSummary(reply?.text ?? s.last?.text) ?? item.summary
         this.changed()
       }
       return

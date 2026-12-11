@@ -92,7 +92,8 @@ function Card({
   onOpen: (id: string) => void
   onAct: (a: ReviewAction) => void
   composing: boolean
-  setComposing: (on: boolean) => void
+  /** sent: the comment went out and the card leaves. */
+  setComposing: (on: boolean, sent?: boolean) => void
 }) {
   const zen = usePref('zen')
   const calm = still()
@@ -109,7 +110,7 @@ function Card({
     setBusy(false)
     if (d) {
       setText('')
-      setComposing(false)
+      setComposing(false, true)
     }
   }
   const stats = statsText(item.stats)
@@ -253,7 +254,7 @@ function Decisions({ list }: { list: ReviewDecision[] }) {
           <span className="tabular-nums">{hhmm(d.at)}</span>
           <span className={['min-w-0 flex-1 truncate', d.undone ? 'line-through' : ''].join(' ')}>
             {d.key ?? d.name} {ACTIONS[d.action].done}
-            {d.ticket ? ` · ${d.ticket.key} → ${d.ticket.to.name}` : ''}
+            {d.ticket ? ` · ${d.ticket.key === (d.key ?? d.name) ? '' : `${d.ticket.key} `}→ ${d.ticket.to.name}` : ''}
             {d.held ? ' · waits for its prompt' : ''}
           </span>
           {undoable(d) && (
@@ -281,10 +282,31 @@ export function ReviewSection({ sessions, onOpen }: { sessions: Record<string, S
   const root = useRef<HTMLElement>(null)
   const at = Math.min(active, Math.max(0, cards.length - 1))
 
+  const ids = cards.map((c) => c.s.id)
+  const idsNow = useRef(ids)
+  idsNow.current = ids
+  /** By session id: a card on its way out (exit animation) is still in the DOM at its old place. */
   const focusCard = (i: number): void => {
-    const el = root.current?.querySelectorAll<HTMLElement>('[data-review-card]')[i]
+    const id = idsNow.current[Math.max(0, Math.min(i, idsNow.current.length - 1))]
+    const el = id ? root.current?.querySelector<HTMLElement>(`[data-review-card="${CSS.escape(id)}"]`) : null
     el?.focus()
     el?.scrollIntoView({ block: 'nearest' })
+  }
+  // A decision taken from the keyboard: once its card is gone, the one now at its place takes the keyboard.
+  const refocus = useRef<number | null>(null)
+  const key = ids.join(' ')
+  useEffect(() => {
+    if (refocus.current == null) return
+    const i = refocus.current
+    refocus.current = null
+    if (!idsNow.current.length) return
+    setActive(Math.min(i, idsNow.current.length - 1))
+    focusCard(i)
+  }, [key])
+  /** After a decision on the card at `i`: focus whatever is at its place once the card has left. */
+  const after = (id: string, i: number): void => {
+    if (idsNow.current.includes(id)) refocus.current = i
+    else requestAnimationFrame(() => focusCard(i))
   }
   // The palette or the sidebar row asked for the queue: the first card takes the keyboard.
   useEffect(() => {
@@ -302,7 +324,8 @@ export function ReviewSection({ sessions, onOpen }: { sessions: Record<string, S
   const act = (s: Session, a: ReviewAction): void => {
     if (a === 'again') return setComposing(s.id)
     if (a === 'discard') return setDiscard(s)
-    void decide(s.id, nameOf(s), 'accept').then(() => requestAnimationFrame(() => focusCard(Math.min(at, cards.length - 2))))
+    const i = ids.indexOf(s.id)
+    void decide(s.id, nameOf(s), 'accept').then((d) => d && after(s.id, i))
   }
 
   const onKey = (e: React.KeyboardEvent): void => {
@@ -349,15 +372,23 @@ export function ReviewSection({ sessions, onOpen }: { sessions: Record<string, S
             onOpen={onOpen}
             onAct={(a) => act(s, a)}
             composing={composing === s.id}
-            setComposing={(on) => {
+            setComposing={(on, sent) => {
               setComposing(on ? s.id : null)
-              if (!on) requestAnimationFrame(() => focusCard(i))
+              if (sent) after(s.id, i)
+              else if (!on) requestAnimationFrame(() => focusCard(i))
             }}
           />
         ))}
       </AnimatePresence>
       <Decisions list={q.decisions} />
-      <DiscardDialog s={discard} onClose={() => setDiscard(null)} onDiscard={(s) => void decide(s.id, nameOf(s), 'discard')} />
+      <DiscardDialog
+        s={discard}
+        onClose={() => setDiscard(null)}
+        onDiscard={(s) => {
+          const i = ids.indexOf(s.id)
+          void decide(s.id, nameOf(s), 'discard').then((d) => d && after(s.id, i))
+        }}
+      />
     </section>
   )
 }
@@ -365,18 +396,25 @@ export function ReviewSection({ sessions, onOpen }: { sessions: Record<string, S
 const badge = (zen: boolean): string =>
   ['grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-semibold tabular-nums', zen ? 'bg-line-strong text-fg-2' : 'bg-[var(--accent)] text-[var(--bg)]'].join(' ')
 
-/** The count on the manager row's Daily button: cards waiting for review. */
+/** The count on the manager row's Daily button: cards waiting for review. A corner mark, so the row keeps its width. */
 export function ReviewBadge({ n }: { n: number }) {
   const zen = usePref('zen')
   if (!n) return null
   return (
-    <span data-review-badge={n} aria-label={`${n} to review`} className={`ml-1 inline-grid ${badge(zen)}`}>
+    <span
+      data-review-badge={n}
+      aria-label={`${n} to review`}
+      className={[
+        'pointer-events-none absolute -top-1.5 -right-2 grid h-3.5 min-w-3.5 place-items-center rounded-full px-[3px] text-[9px] font-semibold tabular-nums',
+        zen ? 'bg-line-strong text-fg-2' : 'bg-[var(--accent)] text-[var(--bg)]'
+      ].join(' ')}
+    >
       {n}
     </span>
   )
 }
 
-/** The row under the manager in the sidebar's pinned part, with the manager off too: opens the queue in Daily. */
+/** With the manager off, a row in the sidebar's pinned part says how many cards wait and opens the queue in Daily. */
 export function ReviewPinRow({ n, rail, onShow }: { n: number; rail: boolean; onShow: (id: string) => void }) {
   const zen = usePref('zen')
   if (!n) return null

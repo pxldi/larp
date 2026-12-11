@@ -121,7 +121,7 @@ export function ManagerPin({
                 <button
                   data-manager-daily=""
                   onClick={() => onShow(DAILY)}
-                  className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-fg-3 transition-colors hover:bg-line-strong hover:text-fg"
+                  className="relative -ml-2 shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-fg-3 transition-colors hover:bg-line-strong hover:text-fg"
                 >
                   Daily
                   <ReviewBadge n={review} />
@@ -132,7 +132,7 @@ export function ManagerPin({
                   data-manager-evening=""
                   aria-label="End of day"
                   onClick={() => onShow(EVENING)}
-                  className="shrink-0 rounded-md p-1 text-fg-3 transition-colors hover:bg-line-strong hover:text-fg"
+                  className="-ml-2 shrink-0 rounded-md p-0.5 text-fg-3 transition-colors hover:bg-line-strong hover:text-fg"
                 >
                   <Moon size={12} />
                 </button>
@@ -142,7 +142,7 @@ export function ManagerPin({
                   data-manager-brief=""
                   onClick={askBrief}
                   disabled={!manager.running}
-                  className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-fg-3 transition-colors hover:bg-line-strong hover:text-fg disabled:opacity-40"
+                  className="-ml-2 shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-fg-3 transition-colors hover:bg-line-strong hover:text-fg disabled:opacity-40"
                 >
                   Brief
                 </button>
@@ -178,7 +178,7 @@ export function ManagerPin({
       {manager && !rail && manager.auto && <AutoStrip manager={manager} />}
       {manager && !rail && <AwayCard manager={manager} />}
       {manager && !rail && !!manager.proposals?.length && <ProposalCards s={manager} />}
-      <ReviewPinRow n={review} rail={rail} onShow={onShow} />
+      {(!manager || rail) && <ReviewPinRow n={review} rail={rail} onShow={onShow} />}
       {items.length > 0 && (
         <>
           <button

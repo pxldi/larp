@@ -77,7 +77,7 @@ export function ReviewSettings() {
               disabled={!s?.eveningAt}
               value={s?.eveningAt ?? '18:00'}
               onChange={(e) => e.target.value && change({ eveningAt: e.target.value })}
-              className={`${input} w-[110px]`}
+              className={`${input} w-[124px]`}
             />
             <Switch label="Open the end-of-day report on its own" on={!!s?.eveningAt} disabled={!s} onChange={(on) => change({ eveningAt: on ? (s?.eveningAt ?? '18:00') : null })} />
           </div>
