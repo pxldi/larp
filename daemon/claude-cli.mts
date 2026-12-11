@@ -144,6 +144,18 @@ export function roleArgs(role: Role | null | undefined): string[] {
 /** A role's own model and effort (the manager's): on resume too, since `claude --resume` starts on the default model. */
 const roleModel = (role: Role | null | undefined): string[] => [...(role?.model ? ['--model', role.model] : []), ...(role?.effort ? ['--effort', role.effort] : [])]
 
+/**
+ * A session Auto model choice started: `claude --resume` would come back on the default model, so it gets the model
+ * and effort it last ran on (its status line's, which follows /model and an escalation), else the pick's.
+ */
+export function pickModel(s: Pick<Session, 'pick' | 'live' | 'escalation'>): string[] {
+  if (!s.pick || s.pick.agent !== 'claude') return []
+  const done = s.escalation?.state === 'done' && s.escalation.how === 'switch' ? s.escalation : null
+  const model = s.live?.model || done?.model || s.pick.model
+  const effort = s.live?.effort ?? done?.effort ?? s.pick.effort
+  return [...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : [])]
+}
+
 export function claudeCli(o: ClaudeOptions): AgentCli {
   const remoteArgs = (s: Session): string[] => {
     if (!o.remoteControl) return []
@@ -178,7 +190,7 @@ export function claudeCli(o: ClaudeOptions): AgentCli {
     async resume(s, role) {
       s.compactAt = role?.window ?? o.autoCompactWindow
       const v = await voice(s)
-      const args = ['--resume', s.id, '--name', s.name, ...roleModel(role), '--settings', await settings(s, o, role, v.on), ...remoteArgs(s), ...roleArgs(role)]
+      const args = ['--resume', s.id, '--name', s.name, ...(role?.model || role?.effort ? roleModel(role) : pickModel(s)), '--settings', await settings(s, o, role, v.on), ...remoteArgs(s), ...roleArgs(role)]
       return { command: o.claude, args: [...o.args, ...args], env: v.env }
     },
     transcriptPath: path,

@@ -107,6 +107,8 @@ export interface AgentApi {
   orderProjects(ids: string[]): Promise<Project[]>
   /** Its sessions go back to their folders' project, or none. */
   removeProject(id: string): Promise<void>
+  /** Topic groups (shared/groups.mts): a call under /projects/:id/groups or /projects/:id/move. */
+  groupCall(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: Record<string, unknown>): Promise<unknown>
   /** Put a session in a project by hand: an id, null for none, "auto" for its folders' one. Null: the daemon did not know it. */
   setProject(id: string, project: string | null): Promise<Session | null>
   /** The whole list, whenever it changes. */
@@ -191,6 +193,10 @@ export interface AgentApi {
   managerActions(): Promise<import('./manager.mts').ManagerAction[]>
   /** Take a rule's action back (unarchive, or stop and archive a session it started). */
   managerUndo(id: string): Promise<import('./manager.mts').ManagerAction>
+  /** A session's escalation card (shared/model-choice.mts): switch, not now, or take it back. */
+  escalate(id: string, action: 'apply' | 'dismiss' | 'undo'): Promise<Session>
+  /** The model choice's history: per label, recent per model. */
+  modelStats(): Promise<import('./model-choice.mts').ModelStats>
   /** Estimated spend per project for the last `days` days. */
   managerCosts(days: number): Promise<ManagerCosts>
   /** Put the away brief's card away. */

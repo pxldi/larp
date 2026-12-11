@@ -22,9 +22,10 @@ import { AccountsList, AgentsBody, ProjectsBody, RESTART_DAEMON, SessionsBody, p
 import { openSetup } from '../setup/store'
 import { closeSettings, type SectionId, useSettingsOpen } from './store'
 import { Board, General, Notifications, Sessions, type SettingsProps, Sidebar } from './look'
-import { Group, Item, Switch } from './ui'
+import { Group, Item, PrefSeg, Switch } from './ui'
 import { SessionToolSettings } from './session-tools'
 import { ManagerSettings } from './manager'
+import { ModelChoiceSettings } from './model-choice'
 import { Shortcuts } from './keys'
 import { ForgeSettings } from './forge'
 import { WebApps } from './webapps'
@@ -189,6 +190,20 @@ export function Settings(p: SettingsProps) {
               <>
                 <h3 className="mb-1.5 text-[11.5px] font-medium text-fg-3">In the sidebar</h3>
                 <ProjectList />
+                <Group title="Topic groups">
+                  <PrefSeg
+                    k="groups.doneKeep"
+                    label="Keep done sessions"
+                    text="An archived session in a topic group stays there, muted with a check mark, until then. After that it is in Archived."
+                    width={280}
+                    options={[
+                      { v: 'off', label: 'No' },
+                      { v: 'day', label: 'Today' },
+                      { v: 'nextday', label: 'Till tomorrow' },
+                      { v: 'week', label: 'A week' }
+                    ]}
+                  />
+                </Group>
                 <h3 className="mt-6 mb-1.5 text-[11.5px] font-medium text-fg-3">Where new sessions look for repos</h3>
                 <ProjectsBody all />
               </>
@@ -241,7 +256,7 @@ function Agents() {
   useEffect(() => {
     void window.larp.config().then(setCfg, (e) => setError(errText(e)))
   }, [])
-  const change = (c: Partial<DaemonConfig> | { accounts: AccountPatch[] }): void => {
+  const change = (c: Partial<DaemonConfig> | { accounts: AccountPatch[] } | { modelChoice: unknown }): void => {
     setError(null)
     void window.larp.setConfig(c as Partial<DaemonConfig>).then(setCfg, (e) => setError(errText(e)))
   }
@@ -305,6 +320,7 @@ function Agents() {
           <Switch label="Voice dictation" on={cfg?.voice === true} disabled={!cfg} onChange={(voice) => change({ voice })} />
         </Item>
       </Group>
+      <ModelChoiceSettings cfg={cfg} change={change} agy={agy} />
       <SessionToolSettings cfg={cfg} change={change} />
       <HelperSettings cfg={cfg} change={change} />
       {agyFound && (

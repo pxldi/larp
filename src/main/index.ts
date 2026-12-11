@@ -353,6 +353,12 @@ ipcMain.handle('tool-drop', (_e, id: string, what: string, item: string) => {
 ipcMain.handle('manager-brief', () => api('POST', '/manager/brief'))
 ipcMain.handle('manager-actions', () => api('GET', '/manager/actions'))
 ipcMain.handle('manager-undo', (_e, id: string) => api('POST', `/manager/actions/${encodeURIComponent(String(id))}/undo`))
+// Auto model choice: the escalation card's buttons and the history table in Settings.
+ipcMain.handle('escalate', (_e, id: string, action: string) => {
+  if (!['apply', 'dismiss', 'undo'].includes(action)) throw new Error(`not an escalation action: ${action}`)
+  return api('POST', `${sid(id)}/escalate`, { action })
+})
+ipcMain.handle('model-stats', () => api('GET', '/models'))
 ipcMain.handle('manager-costs', (_e, days: number) => api('GET', `/manager/costs/${Math.max(1, Math.min(31, Math.round(Number(days) || 7)))}`))
 ipcMain.handle('manager-away-dismiss', () => api('DELETE', '/manager/away'))
 ipcMain.handle('manager-pause', (_e, paused: unknown) => api('POST', '/manager/auto/pause', { paused: paused === true }))
@@ -376,11 +382,16 @@ ipcMain.handle('add-project', (_e, p: Record<string, unknown>) => api<Project>('
 ipcMain.handle('update-project', (_e, id: string, patch: Record<string, unknown>) => api<Project>('PATCH', `/projects/${encodeURIComponent(id)}`, patch))
 ipcMain.handle('order-projects', (_e, ids: string[]) => api<Project[]>('POST', '/projects/order', { ids }))
 ipcMain.handle('remove-project', (_e, id: string) => api('DELETE', `/projects/${encodeURIComponent(id)}`))
+// Topic groups: only their own routes.
+ipcMain.handle('group-call', (_e, method: string, path: string, body?: Record<string, unknown>) => {
+  if (!/^\/projects\/[^/]+\/(groups(\/[^/]+)?|move)$/.test(path) || !['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) throw new Error(`not a group call: ${method} ${path}`)
+  return api(method, path, body)
+})
 // The undo of a change a session made (project-change): only project calls and a session's project.
 ipcMain.handle('undo-project-change', async (_e, steps: UndoStep[]) => {
   for (const st of steps) {
     const ok =
-      (st.path.startsWith('/projects') && ['POST', 'PATCH', 'DELETE'].includes(st.method)) ||
+      (st.path.startsWith('/projects') && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(st.method)) ||
       (/^\/sessions\/[^/]+$/.test(st.path) && st.method === 'PATCH' && Object.keys(st.body ?? {}).join() === 'project')
     if (!ok) throw new Error(`not an undo step: ${st.method} ${st.path}`)
     await api(st.method, st.path, st.body)

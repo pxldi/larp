@@ -61,6 +61,7 @@ import type { Sessions } from './sessions.mts'
 import { CONFIG_DIR, STATE } from './state.mts'
 import { managerPrompt } from '../shared/manager-prompt.mts'
 import { AutoPilot } from './manager-auto.mts'
+import { type GroupHooks, GroupWatch } from './manager-groups.mts'
 import { AUTO_RULES, type BoardTicket } from '../shared/manager-auto.mts'
 import type { PlanAlert } from '../shared/usage-forecast.mts'
 import { applySoulEdit, SOUL_EDIT_MAX, SOUL_FILE, SOUL_MAX, soulText, soulUpdate } from '../shared/soul.mts'
@@ -99,6 +100,10 @@ export interface ManagerOptions {
   budgetEveryMs?: number
   /** The user's soul file (shared/soul.mts); default soul.md in the config folder, next to config.json. */
   soulFile?: string
+  /** Takes back a model escalation Auto made (daemon/model-choice.mts). */
+  undoModel?: (s: Session) => Promise<boolean>
+  /** Topic groups in projects (daemon/manager-groups.mts): the manager proposes them. */
+  groups?: GroupHooks
 }
 
 /** A rule's budget check runs at most this often, and only while transcripts grow. */
@@ -167,6 +172,7 @@ export class Manager {
 
   /** The Auto level (daemon/manager-auto.mts): every action it takes goes through its gate. */
   readonly auto: AutoPilot
+  private readonly groups: GroupWatch | null
 
   constructor(sessions: Sessions, opts: ManagerOptions) {
     this.sessions = sessions
@@ -187,6 +193,7 @@ export class Manager {
       ledger: this.ledger
     })
     this.soulFile = opts.soulFile ?? join(CONFIG_DIR, SOUL_FILE)
+    this.groups = opts.groups ? new GroupWatch({ file: join(this.dir, 'groups.json'), hooks: opts.groups, sessions: () => sessions.list(), now: () => this.now() }) : null
     this.batch = new Batcher(this.every(this.cfg), opts.gatherMs)
     this.dailyData = new DailyData({ list: () => sessions.list(), transcriptPath: (s) => sessions.cli(s).transcriptPath(s) }, () => opts.projects?.() ?? [], this.now)
     this.actionsFile = new Registry(join(this.dir, 'actions.json'), () => this.actions, (v) => {
@@ -216,6 +223,7 @@ export class Manager {
     this.batch.everyMs = this.every(this.cfg)
     this.actions = (await this.actionsFile.load()).slice(-ACTIONS_MAX)
     await this.auto.load()
+    await this.groups?.load()
     for (const s of this.sessions.list()) {
       if (s.stuck) this.sessions.update(s, { stuck: null })
       this.snaps.set(s.id, snapOf(s))
@@ -453,6 +461,8 @@ export class Manager {
     if (!this.cfg.on) return
     this.rules(s)
     if (prev && (prev.pr !== snapOf(s).pr || prev.running !== s.running || s.archived)) this.scheduleCi()
+    // A finished turn: is its project crowded with sessions in no topic group, or does it fit one?
+    if (this.groups && this.cfg.level !== 'observe' && events.some((x) => x.k === 'finished')) events.push(...this.groups.check(s))
     this.hear(events)
   }
 
@@ -653,12 +663,21 @@ export class Manager {
     if (!a) throw new Error('no such action')
     if (!a.undo) throw new Error('this one cannot be taken back')
     if (a.undone) throw new Error('taken back already')
+    if (a.undo === 'groups') {
+      // The groups as they were; a grouping touches no session.
+      for (const g of a.groupsBefore ?? []) await this.opts.groups?.set(g.project, g.groups)
+      a.undone = new Date(this.now()).toISOString()
+      void this.actionsFile.save()
+      return a
+    }
     const s = a.session ? this.sessions.find(a.session) : undefined
     if (!s) throw new Error('that session is gone')
     if (a.undo === 'unarchive') {
       this.sessions.rename(s, undefined, undefined, false)
       // Its process may still be on its way out (running is still true then): resume waits for that.
       if (a.wasRunning) await this.sessions.resume(s)
+    } else if (a.undo === 'model') {
+      if (!(await this.opts.undoModel?.(s))) throw new Error('this one cannot be taken back')
     } else if (!(await this.auto.undo(a, s))) throw new Error('this one cannot be taken back')
     a.undone = new Date(this.now()).toISOString()
     void this.actionsFile.save()
@@ -976,7 +995,7 @@ export class Manager {
   // ---- Proposals
 
   /** The manager proposes something the user does with a click (propose). It does nothing itself. */
-  async propose(m: Session, a: Record<string, unknown>): Promise<Proposal> {
+  async propose(m: Session, a: Record<string, unknown>): Promise<Proposal & { applied?: string }> {
     const str = (k: string): string => (typeof a[k] === 'string' ? (a[k] as string).trim() : '')
     const action = (str('action') || 'start') as ProposalAction
     if (!PROPOSAL_ACTIONS.includes(action)) throw new Error(`action: one of ${PROPOSAL_ACTIONS.join(', ')}`)
@@ -987,7 +1006,23 @@ export class Manager {
     if (!title) throw new Error('title missing')
     const base = { id: shortId('p'), title, at: new Date(this.now()).toISOString(), action }
     let p: Proposal
-    if (action === 'soul') {
+    if (action === 'group') {
+      if (!this.groups) throw new Error('no projects here')
+      const { project, groups } = this.groups.plan(a)
+      const why = cut(oneLine(str('why')), 300)
+      if (!why) throw new Error('why missing: what the sessions in each group share')
+      // At the Auto level a grouping is applied at once, logged with its Undo; else it is a card.
+      if (!this.auto.gate('group')) {
+        const r = await this.groups.apply(project.id, groups)
+        if (!r) throw new Error('nothing left to group')
+        this.log(
+          { rule: 'autoGroup', what: r.text, why, session: null, undo: 'groups', mark: `autoGroup:${project.id}:${this.now()}`, auto: true, groupsBefore: [...r.before].map(([p, g]) => ({ project: p, groups: g })) },
+          { quiet: true }
+        )
+        return { ...base, brief: '', dir: project.folders[0] ?? '', project: project.id, target: null, groups, why, applied: r.text }
+      }
+      p = { ...base, brief: '', dir: project.folders[0] ?? '', project: project.id, target: null, groups, why }
+    } else if (action === 'soul') {
       // An edit of the user's soul for them to apply; the manager never writes the file.
       const text = str('text')
       const old = typeof a.old === 'string' && a.old.trim() ? a.old : ''
@@ -1033,6 +1068,14 @@ export class Manager {
   async run(m: Session, id: string): Promise<Session | null> {
     const p = (m.proposals ?? []).find((x) => x.id === id)
     if (!p) throw new Error('no such proposal')
+    if (p.action === 'group') {
+      // As things stand now: sessions archived or moved since the card came are left out.
+      const r = this.groups && p.project ? await this.groups.apply(p.project, p.groups ?? []) : null
+      this.drop(m, id)
+      if (!r) throw new Error('nothing left to group: its sessions were archived or moved')
+      this.opts.groups!.told(m, r.text, GroupWatch.undoSteps(r.before))
+      return null
+    }
     if (p.action === 'soul') {
       // Against the file as it is now: the user may have changed it since the card came.
       const { raw } = await this.readSoul()

@@ -3,6 +3,7 @@ import {
   ArchiveRestore,
   ArrowUpRight,
   Bot,
+  Check,
   ChevronRight,
   Columns2,
   Copy,
@@ -11,6 +12,7 @@ import {
   FolderX,
   GitBranch,
   GitPullRequestArrow,
+  Layers,
   PanelLeft,
   Pencil,
   Play,
@@ -75,8 +77,9 @@ import {
   ContextMenuTrigger
 } from '@/components/ui/context-menu'
 import { FocusChips, ProjectMark, ProjectSidebar, type Row, type SectionFns, SuggestProjects } from './components/ProjectSections'
-import { followProjects, noteSessions, setProjects, setSessionProject, useProjects } from '@/lib/projects'
+import { followProjects, moveToGroup, noteSessions, setProjects, setSessionProject, useProjects } from '@/lib/projects'
 import { AUTO, membership, ownProject, type Project } from '../../../shared/projects.mts'
+import { groupMembership, lingers, nextExpiry, rootOf } from '../../../shared/groups.mts'
 import * as L from '@/lib/layout'
 import { Hint } from '@/components/ui/tooltip'
 import { reveal } from '@/lib/reveal'
@@ -163,11 +166,14 @@ const SessionRow = memo(
     showPr,
     agentMarks,
     dimStopped,
+    done,
     fns
   }: {
     /** The sidebar's order: when it changes every row renders, so motion animates the rows that move. */
     order: string
     s: Session
+    /** Archived and still shown in its topic group (shared/groups.mts): muted, a check mark for its dot. */
+    done?: boolean
     depth: number
     helpers: Session[]
     open: boolean
@@ -211,15 +217,22 @@ const SessionRow = memo(
             'relative flex w-full flex-col justify-center rounded-lg py-[6px] pr-[13px] text-left outline-none transition-colors hover:bg-surface-2 focus-visible:bg-surface-2',
             depth && !rail ? 'pl-[31px]' : 'pl-[13px]',
             active ? 'bg-surface-2/80 text-fg' : inPane ? 'text-fg' : 'text-fg-2',
-            g === 'stopped' && dimStopped ? 'opacity-55' : ''
+            g === 'stopped' && dimStopped && !done ? 'opacity-55' : ''
           ].join(' ')}
+          data-done={done ? '' : undefined}
         >
           {depth > 0 && <span data-rail-part="wide" className="absolute top-0 bottom-0 left-[19px] w-px bg-[var(--border)]" />}
-          {/* One line, as in Claude Desktop: dot, title, then small marks. */}
-          <span className="flex w-full min-w-0 items-center gap-2.5">
-            <Hint label={rail ? null : state}>
+          {/* One line, as in Claude Desktop: dot, title, then small marks. A done row is muted here: motion's own opacity is on the button. */}
+          <span className={['flex w-full min-w-0 items-center gap-2.5', done ? 'text-fg-3 opacity-60' : ''].join(' ')}>
+            <Hint label={rail ? null : done ? 'Done' : state}>
               <span className="shrink-0">
-                <StatusIcon group={g} size={12} />
+                {done ? (
+                  <span className="grid size-3 place-items-center text-fg-3">
+                    <Check size={12} strokeWidth={2.5} aria-label="Done" />
+                  </span>
+                ) : (
+                  <StatusIcon group={g} size={12} />
+                )}
               </span>
             </Hint>
             {/* Kept in the rail, faded out (styles.css, [data-rail-part]), so folding the sidebar does not cut it off at once. */}
@@ -612,7 +625,17 @@ export function App() {
       if (t.kind === 'project') {
         const s = sessions[item.id]
         // A helper goes where its lead is (shared/projects.mts), so only a lead moves.
-        if (s && !(s.parent && sessions[s.parent]) && (projectOf.get(s.id) ?? null) !== t.project) setSessionProject(s.id, t.project)
+        if (!s || (s.parent && sessions[s.parent])) return
+        if ((projectOf.get(s.id) ?? null) !== t.project) setSessionProject(s.id, t.project)
+        // Onto its own project's header: out of its topic group.
+        else if (t.project && inGroup.has(s.id)) moveToGroup([s.id], t.project, null)
+        return
+      }
+      // Onto a topic group's header: into that group (and its project, by hand, when it was in another one).
+      if (t.kind === 'group') {
+        const s = sessions[item.id]
+        if (!s || (s.parent && sessions[s.parent]) || inGroup.get(s.id) === t.group) return
+        moveToGroup([s.id], t.project, t.group)
         return
       }
       // Middle: a tab in that pane; a side: a new pane there; the tab bar: a tab at that spot.
@@ -831,6 +854,28 @@ export function App() {
   const projects = useProjects()
   noteSessions(list)
   const projectOf = useMemo(() => membership(list, projects), [list, projects])
+  // Topic groups inside the projects: each session's group, and the archived ones still shown there as done.
+  const inGroup = useMemo(() => groupMembership(list, projects, projectOf), [list, projects, projectOf])
+  const doneKeep = usePref('groups.doneKeep')
+  const [doneTick, setDoneTick] = useState(0)
+  const lingering = useMemo(() => {
+    const now = Date.now()
+    const byId = new Map(list.map((x) => [x.id, x]))
+    // A lead archived in a group stays with its archived helpers; a helper archived alone goes to Archived.
+    return new Set(list.filter((x) => x.archived && inGroup.has(x.id) && lingers(rootOf(x, byId) as Session, doneKeep, now) && (rootOf(x, byId) as Session).archived).map((x) => x.id))
+    // doneTick: a done session's time ran out.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list, inGroup, doneKeep, doneTick])
+  useEffect(() => {
+    const next = nextExpiry(
+      list.filter((x) => lingering.has(x.id)),
+      doneKeep,
+      Date.now()
+    )
+    if (next === null) return
+    const t = setTimeout(() => setDoneTick((n) => n + 1), Math.min(next - Date.now() + 250, 2 ** 31 - 1))
+    return () => clearTimeout(t)
+  }, [list, lingering, doneKeep])
   const focusPref = usePref('projects.focus')
   const focus = projects.some((p) => p.id === focusPref) ? focusPref : ''
   const shown = new Set(L.panes(layout).flatMap((p) => p.tabs))
@@ -843,7 +888,7 @@ export function App() {
   setDropHandler(actions.drop)
   // The list: helpers right under their lead (a lead's group folds), archived ones apart.
   // Archived sessions keep their block at the bottom; with one project shown alone, only that project's.
-  const archived = list.filter((x) => x.archived && (!focus || projectOf.get(x.id) === focus))
+  const archived = list.filter((x) => x.archived && !lingering.has(x.id) && (!focus || projectOf.get(x.id) === focus))
   // The narrow rail has no fold toggles: every helper shows, so one that needs me cannot hide in a folded group.
   const folded = rail ? new Set<string>() : collapsed
   const ordered = sessionTree(
@@ -851,6 +896,12 @@ export function App() {
     folded
   )
   const archivedTree = sessionTree(archived, folded)
+  const doneTree = lingering.size
+    ? sessionTree(
+        list.filter((x) => lingering.has(x.id)),
+        folded
+      )
+    : []
   const helpersOf = (id: string): Session[] => list.filter((x) => x.parent === id)
   const focusedNow = focused ? (L.findPane(layout, focused)?.session ?? null) : null
   const activeSession = focusedNow && !L.isTool(focusedNow) ? focusedNow : null
@@ -896,6 +947,7 @@ export function App() {
             <Pencil /> Rename …
           </ContextMenuItem>
           {projects.length > 0 && !(s.parent && sessions[s.parent]) && projectMenu(s)}
+          {!(s.parent && sessions[s.parent]) && groupMenu(s)}
           {s.running && isTicket(s.key) && (
             <ContextMenuItem
               onSelect={() =>
@@ -993,6 +1045,34 @@ export function App() {
     )
   }
 
+  /** "Move to group": the topic groups of the session's project, or none of them. Only once its project has groups. */
+  const groupMenu = (s: Session): React.ReactNode => {
+    const pid = projectOf.get(s.id) ?? null
+    const p = pid ? projects.find((x) => x.id === pid) : undefined
+    if (!p?.groups?.length) return null
+    const now = inGroup.get(s.id) ?? null
+    return (
+      <ContextMenuSub>
+        <ContextMenuSubTrigger>
+          <Layers /> Move to group
+        </ContextMenuSubTrigger>
+        <ContextMenuSubContent>
+          {p.groups.map((g) => (
+            <ContextMenuItem key={g.id} disabled={now === g.id} onSelect={() => moveToGroup([s.id], p.id, g.id)}>
+              <span className="size-4" />
+              {g.name}
+            </ContextMenuItem>
+          ))}
+          <ContextMenuSeparator />
+          <ContextMenuItem disabled={now === null} onSelect={() => moveToGroup([s.id], p.id, null)}>
+            <span className="size-4" />
+            No group
+          </ContextMenuItem>
+        </ContextMenuSubContent>
+      </ContextMenuSub>
+    )
+  }
+
   /** A lead's menu: put its finished helpers away, or the whole group (back). */
   const helpersMenu = (s: Session): React.ReactNode => {
     const hs = helpersOf(s.id)
@@ -1067,7 +1147,9 @@ export function App() {
     open,
     name: title(s),
     active: activeSession === s.id,
-    inPane: shown.has(s.id)
+    inPane: shown.has(s.id),
+    group: inGroup.get(s.id) ?? null,
+    done: lingering.has(s.id)
   })
   const sectionFns = useLatest<SectionFns>({
     render: (r, sectionOrder) => [
@@ -1084,6 +1166,7 @@ export function App() {
         showPr={!!showPr}
         agentMarks={!!agentMarks}
         dimStopped={!!dimStopped}
+        done={r.done}
         fns={rowFns}
         order={sectionOrder}
       />,
@@ -1235,6 +1318,7 @@ export function App() {
               <ProjectSidebar
                 projects={projects}
                 rows={ordered.map(rowOf)}
+                done={doneTree.map(rowOf)}
                 live={list.filter((x) => !x.archived)}
                 of={projectOf}
                 focus={focus}

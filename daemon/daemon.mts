@@ -18,13 +18,19 @@ import { QuestMcp } from './quest-mcp.mts'
 import { APP_ID } from '../shared/brand.mts'
 import { SessionTools } from './session-tools.mts'
 import { isSessionTool } from '../shared/session-tools.mts'
-import { AUTO, findProject } from '../shared/projects.mts'
-import { Projects } from './projects.mts'
+import { AUTO, findProject, membership, type TopicGroup } from '../shared/projects.mts'
+import { groupHooks, Projects } from './projects.mts'
 import { Manager } from './manager.mts'
 import { UsageBoard } from './usage.mts'
 import { parseManagerConfig, patchManagerConfig } from '../shared/manager.mts'
 import { checkFiles, TicketRelay } from './tickets.mts'
 import { isTicketTool, isTicketWrite } from '../shared/tickets.mts'
+import { type Available, parseModelChoice, patchModelChoice } from '../shared/model-choice.mts'
+import { ModelChoice } from './model-choice.mts'
+import { sessionConfigDir } from './sessions.mts'
+import { signedInDir } from './auto-title.mts'
+import { existsSync } from 'node:fs'
+import { agyPath } from './agy-cli.mts'
 
 export { SOCKET }
 
@@ -72,6 +78,8 @@ interface Config {
   toolsOff?: string[]
   /** The manager session (shared/manager.mts ManagerConfig); off by default. */
   manager?: unknown
+  /** Auto model choice (shared/model-choice.mts ModelChoiceConfig): tier table, Auto for helpers, escalation cards. */
+  modelChoice?: unknown
 }
 
 const CONFIG = join(configDir(), 'config.json')
@@ -117,7 +125,8 @@ const configView = async (c: Config): Promise<DaemonConfig> => ({
   autoTitles: c.autoTitles !== false,
   voice: c.voice === true,
   toolsOff: toolsOffOf(c),
-  manager: parseManagerConfig(c.manager)
+  manager: parseManagerConfig(c.manager),
+  modelChoice: parseModelChoice(c.modelChoice)
 })
 
 const toolsOffOf = (c: Config): string[] => (Array.isArray(c.toolsOff) ? c.toolsOff.filter(isSessionTool) : [])
@@ -167,10 +176,12 @@ export async function runDaemon(): Promise<void> {
   const events = new Set<WebSocket>()
   // The manager hears every event the apps hear (daemon/manager.mts); it is made right after the sessions.
   let manager: Manager | null = null
+  let models: ModelChoice | null = null
   const emit = (e: DaemonEvent): void => {
     const msg = JSON.stringify(e)
     for (const ws of events) ws.send(msg)
     manager?.observe(e)
+    models?.observe(e)
   }
   const sessions = new Sessions(
     {
@@ -195,7 +206,14 @@ export async function runDaemon(): Promise<void> {
       autoTitles: async () => (await config()).autoTitles !== false,
       voice: async () => (await config()).voice === true,
       managerRole: (s) => manager!.role(s),
-      onItems: (s, items) => manager?.items(s, items)
+      onItems: (s, items) => {
+        manager?.items(s, items)
+        models?.items(s, items)
+      },
+      models: {
+        pick: (req, parent) => models!.pick(req, parent),
+        helpers: async () => parseModelChoice((await config()).modelChoice).helpers
+      }
     },
     emit
   )
@@ -214,10 +232,39 @@ export async function runDaemon(): Promise<void> {
       return { id: p.id, folders: p.folders }
     },
     projects: () => projects.all(),
-    told: (action, byName) => emit({ type: 'manager-action', action, byName })
+    told: (action, byName) => emit({ type: 'manager-action', action, byName }),
+    groups: groupHooks(projects, (by, text, undo) => told(by, text, undo)),
+    undoModel: (s) => models!.undo(s)
+  })
+  // What the machine has for the tier table: agy's models come from `agy models` (slow the first time), so a pick
+  // waits at most two seconds for them and otherwise only knows whether agy is there.
+  const available = async (): Promise<Available> => {
+    const installed = existsSync(agyPath({ agy: cfg.agy }))
+    if (!installed) return { agy: false, agyModels: [] }
+    const list = await Promise.race([agentInfo(cfg.agy), new Promise<null>((ok) => setTimeout(() => ok(null), 2000).unref())])
+    return { agy: true, agyModels: list?.find((a) => a.kind === 'agy')?.models.map((m) => m.id) ?? [] }
+  }
+  models = new ModelChoice({
+    sessions,
+    config: async () => parseModelChoice((await config()).modelChoice),
+    available,
+    accounts,
+    configDirOf: (a) => sessionConfigDir(a),
+    signedIn: (list) => signedInDir(list),
+    claude: cfg.claude ?? join(homedir(), '.local/bin/claude'),
+    dir: join(STATE, 'models'),
+    ledger: manager.ledger,
+    projectOf: (s) => {
+      const id = membership(sessions.list(), projects.all()).get(s.id) ?? null
+      return id ? (projects.find(id)?.name ?? null) : null
+    },
+    autoGate: () => manager!.auto.gate('escalate'),
+    log: (a) => manager!.log(a),
+    undoAction: (id) => manager!.undo(id)
   })
   await sessions.load()
   await manager.load()
+  await models.load()
   const usage = new UsageBoard({ sessions: () => sessions.list(), manager: { on: () => manager!.config().on, tell: (t) => manager!.tell(t), limits: (a) => manager!.limits(a) } })
   /** The session a request comes from (the MCP server's x-larp-caller), for changes the apps attribute to it. */
   const byCaller = (req: IncomingMessage): Session | undefined => {
@@ -225,6 +272,88 @@ export async function runDaemon(): Promise<void> {
     return typeof h === 'string' && h ? sessions.find(h) : undefined
   }
   const told = (by: Session, text: string, undo: UndoStep[]): void => emit({ type: 'project-change', by: by.id, byName: by.key ?? by.name, text, undo })
+  /** The undo of a change to groups: each project's groups as they were. */
+  const groupsBack = (ids: string[], before: Map<string, TopicGroup[]>): UndoStep[] =>
+    ids.map((pid) => ({ method: 'PUT' as const, path: `/projects/${pid}/groups`, body: { groups: before.get(pid) ?? [] } }))
+  const groupsNow = (): Map<string, TopicGroup[]> => new Map(projects.all().map((p) => [p.id, structuredClone(p.groups ?? [])]))
+  /** Leads of the list by id or key; a helper goes with its lead and is refused. */
+  const leadsOf = (refs: unknown): Session[] => {
+    if (!Array.isArray(refs) || !refs.length) throw new Error('sessions: a list of session ids or keys')
+    return refs.map((r) => {
+      const s = typeof r === 'string' ? sessions.find(r) : undefined
+      if (!s) throw new Error(`no session ${JSON.stringify(r)}`)
+      if (s.manager) throw new Error('the manager is in no project')
+      const lead = s.parent ? sessions.find(s.parent) : undefined
+      if (lead) throw new Error(`${s.key ?? s.name} is a helper of ${lead.key ?? lead.name} and goes with its lead's group`)
+      return s
+    })
+  }
+  /**
+   * /projects/:id/groups[/:gid] and /projects/:id/move: topic groups (shared/groups.mts). A session that is not in
+   * the project yet is put in it by hand first. A change a session made goes to the apps with its undo.
+   */
+  const groupRoute = async (id: string, rest: string[], method: string, b: Record<string, unknown>, by: Session | undefined): Promise<{ code: number; data: unknown }> => {
+    const p = projects.find(id)
+    if (!p) return { code: 404, data: { error: 'no such project' } }
+    const before = groupsNow()
+    const gid = rest[1] ? decodeURIComponent(rest[1]) : null
+    const named = (g: string): string => p.groups?.find((x) => x.id === g)?.name ?? g
+    if (rest[0] === 'groups' && !gid && method === 'PUT') {
+      const now = await projects.setGroups(id, b.groups)
+      if (by) told(by, `changed the groups of ${p.name}`, groupsBack([id], before))
+      return { code: 200, data: now }
+    }
+    if (rest[0] === 'groups' && !gid && method === 'POST') {
+      const ids = b.sessions === undefined ? [] : leadsOf(b.sessions)
+      const of = membership(sessions.list(), projects.all())
+      const moved = ids.filter((s) => (of.get(s.id) ?? null) !== id)
+      const was = new Map(moved.map((s) => [s.id, s.project]))
+      for (const s of moved) sessions.setProject(s, id)
+      const g = await projects.addGroup(id, { name: b.name, sessions: ids.map((s) => s.id) })
+      if (by)
+        told(by, `made the group ${g.name} in ${p.name}${ids.length ? ` with ${ids.length} session${ids.length === 1 ? '' : 's'}` : ''}`, [
+          ...groupsBack([...new Set([id, ...before.keys()])].filter((x) => JSON.stringify(before.get(x)) !== JSON.stringify(projects.find(x)?.groups ?? [])), before),
+          ...moved.map((s) => ({ method: 'PATCH' as const, path: `/sessions/${s.id}`, body: { project: was.get(s.id) === undefined ? AUTO : was.get(s.id) } }))
+        ])
+      return { code: 201, data: g }
+    }
+    if (rest[0] === 'groups' && gid && method === 'PATCH') {
+      const was = named(gid)
+      const g = await projects.updateGroup(id, gid, b)
+      if (by && 'name' in b && g.name !== was) told(by, `renamed the group ${was} in ${p.name} to ${g.name}`, groupsBack([id], before))
+      return { code: 200, data: g }
+    }
+    if (rest[0] === 'groups' && gid && method === 'DELETE') {
+      const was = named(gid)
+      if (!(await projects.removeGroup(id, gid))) return { code: 404, data: { error: 'no such group' } }
+      if (by) told(by, `deleted the group ${was} in ${p.name}`, groupsBack([id], before))
+      return { code: 200, data: {} }
+    }
+    if (rest[0] === 'move' && rest.length === 1 && method === 'POST') {
+      const g = typeof b.group === 'string' && b.group ? b.group : null
+      if (g && !p.groups?.some((x) => x.id === g)) return { code: 400, data: { error: 'no such group' } }
+      const list = leadsOf(b.sessions)
+      const of = membership(sessions.list(), projects.all())
+      const was = new Map(list.map((s) => [s.id, s.project]))
+      // Into a group of another project: the session goes into that project by hand.
+      const moved = g ? list.filter((s) => (of.get(s.id) ?? null) !== id) : []
+      for (const s of moved) sessions.setProject(s, id)
+      const changed = await projects.moveSessions(
+        list.map((s) => s.id),
+        id,
+        g
+      )
+      if (by && (changed.length || moved.length)) {
+        const who = list.length === 1 ? (list[0].id === by.id ? 'itself' : (list[0].key ?? list[0].name)) : `${list.length} sessions`
+        told(by, g ? `moved ${who} to the group ${named(g)} in ${p.name}` : `took ${who} out of ${list.length === 1 ? 'its group' : 'their groups'}`, [
+          ...groupsBack(changed, before),
+          ...moved.map((s) => ({ method: 'PATCH' as const, path: `/sessions/${s.id}`, body: { project: was.get(s.id) === undefined ? AUTO : was.get(s.id) } }))
+        ])
+      }
+      return { code: 200, data: { projects: changed, movedToProject: moved.map((s) => s.id) } }
+    }
+    return { code: 404, data: { error: 'not found' } }
+  }
   const tools = new SessionTools(sessions, emit, {
     listeners: () => events.size,
     off: async () => toolsOffOf(await config()),
@@ -307,6 +436,13 @@ export async function runDaemon(): Promise<void> {
             }
             next.manager = managerNext
           }
+          if ('modelChoice' in b) {
+            try {
+              next.modelChoice = patchModelChoice(parseModelChoice(next.modelChoice), b.modelChoice)
+            } catch (e) {
+              return send(res, 400, { error: (e as Error).message })
+            }
+          }
           if ('toolsOff' in b) {
             if (!Array.isArray(b.toolsOff) || !b.toolsOff.every(isSessionTool)) return send(res, 400, { error: 'toolsOff: names of session tools' })
             next.toolsOff = b.toolsOff
@@ -344,6 +480,8 @@ export async function runDaemon(): Promise<void> {
         const best = usage.best({ model: c.model ?? 'opus', effort: c.effort ?? 'medium', accounts: list }, { model: url.searchParams.get('model'), prefer: suggested })
         return send(res, 200, { accounts: list, suggested, best })
       }
+      // The model choice's history: the app's table and the manager's costs tool.
+      if (parts[0] === 'models' && parts.length === 1 && req.method === 'GET') return send(res, 200, models!.stats())
       if (parts[0] === 'usage' && req.method === 'PUT') {
         usage.set((await body(req)).list)
         return send(res, 200, {})
@@ -411,6 +549,10 @@ export async function runDaemon(): Promise<void> {
             return send(res, 200, list)
           }
           const id = decodeURIComponent(parts[1] ?? '')
+          if (parts[2] === 'groups' || parts[2] === 'move') {
+            const r = await groupRoute(id, parts.slice(2), req.method ?? '', await body(req), by)
+            return send(res, r.code, r.data)
+          }
           if (parts.length === 2 && req.method === 'PATCH') {
             const was = projects.find(id)
             if (!was) return send(res, 404, { error: 'no such project' })
@@ -431,7 +573,7 @@ export async function runDaemon(): Promise<void> {
             const moved = sessions.dropProject(id)
             if (by)
               told(by, `deleted the project ${was.name}`, [
-                { method: 'POST', path: '/projects', body: { id, name: was.name, color: was.color, folders: was.folders } },
+                { method: 'POST', path: '/projects', body: { id, name: was.name, color: was.color, folders: was.folders, ...(was.groups ? { groups: was.groups } : {}) } },
                 { method: 'POST', path: '/projects/order', body: { ids: order } },
                 ...moved.map((s) => ({ method: 'PATCH' as const, path: `/sessions/${s}`, body: { project: id } }))
               ])
@@ -512,6 +654,7 @@ export async function runDaemon(): Promise<void> {
       }
       if (parts.length === 2 && req.method === 'DELETE') {
         await sessions.remove(s, url.searchParams.get('worktree') === '1')
+        await projects.forget([s.id]).catch(() => {})
         return send(res, 200, {})
       }
       if (parts[2] === 'resume' && req.method === 'POST') {
@@ -539,6 +682,17 @@ export async function runDaemon(): Promise<void> {
         }
       }
       if (parts[2] === 'archive-helpers' && req.method === 'POST') return send(res, 200, sessions.archiveFinished(s))
+      // The escalation card's buttons: only the user (the app) switches, dismisses or takes it back.
+      if (parts[2] === 'escalate' && req.method === 'POST') {
+        if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the user answers an escalation card' })
+        const a = (await body(req)).action
+        if (a !== 'apply' && a !== 'dismiss' && a !== 'undo') return send(res, 400, { error: 'action: apply, dismiss or undo' })
+        try {
+          return send(res, 200, await models!.act(s, a))
+        } catch (e) {
+          return send(res, 409, { error: (e as Error).message })
+        }
+      }
       // Helper tools. The MCP server names its session in x-larp-caller; a call without it comes from
       // the app, which acts for the user.
       const callerHeader = req.headers['x-larp-caller']
@@ -721,6 +875,7 @@ export async function runDaemon(): Promise<void> {
       console.error(`larp: could not save projects.json: ${(e as Error).message}`)
     }
     manager.stop()
+    models?.stop()
     sessions.stopAll()
     server.close()
     process.exit(0)
