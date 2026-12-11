@@ -1,7 +1,7 @@
 // What a session has going on besides its own turn: commands left running in the background, subagents, and the
 // helper sessions it started through the LARP MCP server. Running ones as cards with a live clock, finished ones
 // folded away below.
-import { useShown } from '@/lib/shown'
+import { type ShownStore, useShownStore } from '@/lib/shown'
 import {
   Ban,
   Bot,
@@ -70,15 +70,26 @@ function useBg(sid: string): BgItem[] {
   return useMemo(() => bgItems(items), [items])
 }
 
-/** A clock that ticks while `on`. */
-function useNow(on: boolean): number {
+/** A clock that ticks while `on` and the view shows. */
+function useNow(on: boolean, shown: ShownStore): number {
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     if (!on) return
-    setNow(Date.now())
-    const t = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(t)
-  }, [on])
+    let t: ReturnType<typeof setInterval> | undefined
+    const run = (): void => {
+      clearInterval(t)
+      t = undefined
+      if (!shown.now) return
+      setNow(Date.now())
+      t = setInterval(() => setNow(Date.now()), 1000)
+    }
+    run()
+    const off = shown.on(run)
+    return () => {
+      off()
+      clearInterval(t)
+    }
+  }, [on, shown])
   return now
 }
 
@@ -308,10 +319,9 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
   // The count takes nested agents too, as the tab's badge does; they are listed under their parent.
   const runningCount = useMemo(() => groupBg(every, hidden).running.length, [every, hidden])
   const helpers = Object.values(ctx.sessions).filter((x) => x.parent === s.id && !x.archived)
-  // Zen hides the run times, so nothing needs the clock to tick; nor does a hidden view.
+  // Zen hides the run times, so nothing needs the clock to tick; nor does a hidden view (useNow).
   const zen = usePref('zen')
-  const shown = useShown()
-  const now = useNow(running.length > 0 && !zen && shown)
+  const now = useNow(running.length > 0 && !zen, useShownStore())
   const [open, setOpen] = useState<Set<string>>(() => new Set())
   const [showFinished, setShowFinished] = useState(false)
   const toggle = (id: string): void =>

@@ -8,6 +8,36 @@ export const Shown = createContext(true)
 export const useShown = (): boolean => useContext(Shown)
 
 /**
+ * `Shown` for a hook that only starts and stops work (a poll, a clock): it reads `now` and hears changes through
+ * `on`, so the view around it does not render again when it hides or shows. A side panel view (SidePanel.tsx)
+ * provides one; elsewhere it is always shown.
+ */
+export interface ShownStore {
+  readonly now: boolean
+  on: (f: () => void) => () => void
+}
+export const ShownSignal = createContext<ShownStore>({ now: true, on: () => () => {} })
+export const useShownStore = (): ShownStore => useContext(ShownSignal)
+
+/** A store for ShownSignal; `set` tells its listeners. */
+export function shownStore(now: boolean): ShownStore & { set: (v: boolean) => void } {
+  const subs = new Set<() => void>()
+  const st = {
+    now,
+    on: (f: () => void) => {
+      subs.add(f)
+      return () => void subs.delete(f)
+    },
+    set: (v: boolean) => {
+      if (v === st.now) return
+      st.now = v
+      for (const f of [...subs]) f()
+    }
+  }
+  return st
+}
+
+/**
  * A terminal host nobody sees: a hidden tab's, and the chat's own. The host keeps its size, so the session's
  * screen keeps its size too, and the terminal stays in the document (see reprioritize in terms.ts). Its content
  * is not drawn, and xterm's own visibility check pauses the terminal's drawing. Out of layout (display: none),

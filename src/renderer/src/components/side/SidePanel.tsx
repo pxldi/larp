@@ -11,7 +11,7 @@ import {
   X
 } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Hint } from '@/components/ui/tooltip'
 import type { Session } from '../../../../../shared/protocol'
 import { setDragging } from '@/lib/terms'
@@ -19,7 +19,7 @@ import { KEYS } from '@/lib/shortcuts'
 import { closeTab, setSide, showLauncher, type SideState, type SideTab, useSide } from '@/lib/sidepanel'
 import { dockWidth, HANDLE, keptSide, SIDE_MIN, SLIDE } from '@/lib/sidedock.mts'
 import { getPref, usePref } from '@/lib/prefs'
-import { HIDDEN, Shown, useLetGo, useShown } from '@/lib/shown'
+import { HIDDEN, Shown, ShownSignal, shownStore, useLetGo, useShown } from '@/lib/shown'
 import { wakeIn } from '../dots/engine'
 import { isMiddle } from '@/lib/firstprompt.mts'
 import { layoutTransition } from '@/lib/zen.mts'
@@ -245,6 +245,9 @@ const SideView = memo(
     first: React.RefObject<boolean>
   }) {
     const box = useRef<HTMLDivElement>(null)
+    // Polls and clocks hear a hide or a show through this, without rendering the view (lib/shown.ts).
+    const [signal] = useState(() => shownStore(shown))
+    useLayoutEffect(() => signal.set(shown), [signal, shown])
     useLetGo(box, active)
     useLayoutEffect(() => {
       const el = box.current
@@ -264,7 +267,9 @@ const SideView = memo(
         style={active ? undefined : HIDDEN}
       >
         <Shown.Provider value={shown}>
-          <ViewBody entry={entry} s={s} state={state} ctx={ctx} active={active} />
+          <ShownSignal.Provider value={signal}>
+            <ViewBody entry={entry} s={s} state={state} ctx={ctx} active={active} />
+          </ShownSignal.Provider>
         </Shown.Provider>
       </div>
     )

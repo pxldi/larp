@@ -7,7 +7,7 @@ import type { Session } from '../../../../shared/protocol'
 import type { ReviewRange } from '../../../../shared/review.mts'
 import { getPref, onPrefs, usePref } from './prefs'
 import { storedWidth } from './sidedock.mts'
-import { useShown } from './shown'
+import { useShownStore } from './shown'
 
 /** What the panel can show, one tab each. */
 export type SideTab = 'changes' | 'browser' | 'files' | 'terminal' | 'tasks' | 'forge' | 'vault' | 'agent'
@@ -243,33 +243,48 @@ export function useSessionRefresh(s: Session, load: (live: () => boolean) => Pro
   const [n, setN] = useState(0)
   const fn = useRef(load)
   fn.current = load
-  const shown = useShown()
+  // Heard, not rendered: a switch to or from the view does not render it again for this.
+  const shown = useShownStore()
   const working = s.running && (s.status === 'working' || s.status === 'new')
   const key = JSON.stringify([s.id, s.status, working, n, ...deps])
   // What the last finished run was for, and when it started. A run cut off by a hide does not count.
   const last = useRef<{ key: string; at: number } | null>(null)
   useEffect(() => {
-    if (!shown) return
-    let live = true
+    // Which start the work belongs to; 0 while stopped. A run from before a stop does not count.
+    let gen = 0
+    let next = 0
     let running = false
+    let t: ReturnType<typeof setInterval> | undefined
     const tick = (): void => {
       if (running) return
       running = true
+      const g = gen
       const run = { key, at: Date.now() }
       setBusy(true)
-      fn.current(() => live).finally(() => {
+      fn.current(() => gen === g).finally(() => {
+        if (gen !== g) return
         running = false
-        if (!live) return
         setBusy(false)
         last.current = run
       })
     }
-    const l = last.current
-    if (!l || l.key !== key || Date.now() - l.at >= POLL_MS) tick()
-    const t = working ? setInterval(tick, POLL_MS) : undefined
-    return () => {
-      live = false
+    const start = (): void => {
+      gen = ++next
+      const l = last.current
+      if (!l || l.key !== key || Date.now() - l.at >= POLL_MS) tick()
+      if (working) t = setInterval(tick, POLL_MS)
+    }
+    const stop = (): void => {
+      gen = 0
+      running = false
       clearInterval(t)
+      setBusy(false)
+    }
+    if (shown.now) start()
+    const off = shown.on(() => (shown.now ? start() : stop()))
+    return () => {
+      off()
+      stop()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, s.id, s.status, working, n, ...deps])
