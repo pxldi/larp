@@ -27,27 +27,39 @@ export const AUTO = 'auto'
 
 export const isColor = (v: unknown): v is ProjectColor => typeof v === 'string' && (COLORS as readonly string[]).includes(v)
 
+/** A Windows path: a drive letter or a UNC share. The renderer runs on the daemon's machine, so this needs no platform check. */
+const isWinPath = (p: string): boolean => /^[A-Za-z]:([\\/]|$)/.test(p) || /^\\\\[^\\]/.test(p)
+
 /**
- * A folder as projects keep it: `~` expanded, `.` and `..` resolved, no trailing slash. Null for a path that is not
+ * A folder as projects keep it: `~` expanded, `.` and `..` resolved, no trailing slash. Windows paths come out as
+ * `C:\x\y` (upper-case drive, backslashes, as Node builds them), whichever form went in. Null for a path that is not
  * absolute after the `~`. String work only, so the renderer can use it too.
  */
 export function normFolder(p: string, home: string): string | null {
   let t = p.trim()
-  if (t === '~' || t.startsWith('~/')) t = home.replace(/\/+$/, '') + t.slice(1)
-  if (!t.startsWith('/')) return null
+  if (t === '~' || t.startsWith('~/') || (isWinPath(home) && t.startsWith('~\\'))) t = home.replace(/[\\/]+$/, '') + t.slice(1)
+  const win = isWinPath(t)
+  if (!win && !t.startsWith('/')) return null
+  const unc = t.startsWith('\\\\')
   const out: string[] = []
-  for (const seg of t.split('/')) {
+  for (const seg of (win ? t.slice(2) : t).split(win ? /[\\/]/ : '/')) {
     if (!seg || seg === '.') continue
     if (seg === '..') out.pop()
     else out.push(seg)
   }
-  return '/' + out.join('/')
+  if (!win) return '/' + out.join('/')
+  return unc ? `\\\\${out.join('\\')}` : `${t[0].toUpperCase()}:\\${out.join('\\')}`
 }
+
+/** A path for comparing: Windows paths with forward slashes and in lower case, since NTFS ignores case. */
+const cmpKey = (p: string): string => (isWinPath(p) ? p.replace(/\\/g, '/').toLowerCase() : p)
 
 /** Whether `path` is `folder` or lies inside it, by whole path segments: acme-api-wt is not inside acme-api. */
 export function inside(path: string, folder: string): boolean {
-  const f = folder.length > 1 ? folder.replace(/\/+$/, '') : folder
-  const p = path.length > 1 ? path.replace(/\/+$/, '') : path
+  const k = cmpKey(folder)
+  const f = k.length > 1 ? k.replace(/\/+$/, '') : k
+  const q = cmpKey(path)
+  const p = q.length > 1 ? q.replace(/\/+$/, '') : q
   return p === f || p.startsWith(f === '/' ? '/' : `${f}/`)
 }
 

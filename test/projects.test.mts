@@ -40,6 +40,18 @@ test('inside: whole path segments only, so a ticket worktree beside the repo is 
   assert.equal(inside('/anything', '/'), true)
 })
 
+test('Windows folders: any slash and drive case go in, C:\\x\\y comes out; inside ignores case and slash kind', () => {
+  const home = 'C:\\Users\\demo'
+  assert.equal(normFolder('c:/Users/demo/acme-web/', home), 'C:\\Users\\demo\\acme-web')
+  assert.equal(normFolder('C:\\Users\\demo\\acme-web\\..\\acme-api', home), 'C:\\Users\\demo\\acme-api')
+  assert.equal(normFolder('~\\acme-web', home), 'C:\\Users\\demo\\acme-web')
+  assert.equal(normFolder('~/acme-web', home), 'C:\\Users\\demo\\acme-web')
+  assert.equal(normFolder('\\\\nas\\share\\acme', home), '\\\\nas\\share\\acme')
+  assert.equal(normFolder('~\\acme-web', H), null)
+  assert.equal(inside('c:/users/demo/acme-api/src', 'C:\\Users\\demo\\acme-api'), true)
+  assert.equal(inside('C:\\Users\\demo\\acme-api-acme104-wt', 'C:\\Users\\demo\\acme-api'), false)
+})
+
 test('the longest folder that holds the session wins, whatever the order of the projects', () => {
   const ps = [proj('all', ['/p'], 0), proj('web', ['/p/acme-web'], 1), proj('deep', ['/p/acme-web/packages/ui'], 2)]
   assert.equal(byFolder(sess('a', '/p/acme-web/src'), ps), 'web')

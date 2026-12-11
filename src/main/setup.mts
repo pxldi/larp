@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import type { AgentCheck, ClaudeDir, NoFolder, RootsInfo } from '../../shared/setup.ts'
 import { DEFAULT_ROOTS, noFolder, projectRoots, recentRepos } from './repos.mts'
 import { APP_ID } from '../../shared/brand.mts'
+import { baseDirs, expandHome } from '../../shared/paths.mts'
 
 export interface Env {
   home: string
@@ -17,7 +18,7 @@ export interface Env {
   run?: (bin: string, args: string[]) => Promise<{ code: number; out: string }>
 }
 
-export const env = (): Env => ({ home: homedir(), config: process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config') })
+export const env = (): Env => ({ home: homedir(), config: baseDirs().config })
 
 const configPath = (e: Env): string => join(e.config, APP_ID, 'config.json')
 
@@ -40,7 +41,7 @@ export async function patchConfig(e: Env, change: Record<string, unknown>): Prom
 }
 
 const short = (p: string, home: string): string => (p === home ? '~' : p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p)
-const expand = (p: string, home: string): string => p.replace(/^~(?=\/|$)/, home)
+const expand = (p: string, home: string): string => expandHome(p, home)
 
 const executable = (p: string): Promise<boolean> =>
   access(p, constants.X_OK).then(

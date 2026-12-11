@@ -62,6 +62,7 @@ import { agyCli, type AgyOptions } from './agy-cli.mts'
 import { askTitle, signedInDir } from './auto-title.mts'
 import { claudeCli, type ClaudeOptions } from './claude-cli.mts'
 import { CONFIG_DIR, SOCKET, STATE } from './state.mts'
+import { expandHome as expandHomeDir } from '../shared/paths.mts'
 import { follow, parseLines, readLines } from './transcript.mts'
 import { remove as removeWorktree, ticketCheckout } from './worktree.mts'
 import { APP_ID, OLD_ID } from '../shared/brand.mts'
@@ -1037,7 +1038,7 @@ export class Sessions {
   }
 
   async start(req: StartRequest): Promise<Session> {
-    let dir = resolve(req.dir.replace(/^~(?=\/|$)/, homedir()))
+    let dir = resolve(expandHomeDir(req.dir))
     if (!existsSync(dir)) throw new Error(`no such directory: ${dir}`)
     const accounts = await this.opts.accounts()
     this.reconcile(accounts)

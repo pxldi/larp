@@ -10,7 +10,7 @@ import { SOCKET } from './state.mts'
 import { HELPER_MODES, isApproval, isHelperMode, isSharedGates, parseApprovals, parseHelperConfig, SHARED_GATES } from '../shared/helpers.mts'
 import { parseAccounts, pickAccount } from '../shared/accounts.mts'
 import { listening, migrateFromAgentdash, migrateFromWusel, oldAppRunning, oldSocket, renamePairs } from '../shared/migrate.mts'
-import { baseDirs, configDir, isPipe } from '../shared/paths.mts'
+import { baseDirs, configDir, expandHome, isPipe } from '../shared/paths.mts'
 import { agentInfo, agyUsage } from './agent-info.mts'
 import { search } from './search.mts'
 import { follow } from './transcript.mts'
@@ -333,7 +333,7 @@ export async function runDaemon(): Promise<void> {
         const list = await accounts()
         sessions.reconcile(list)
         const raw = url.searchParams.get('dir')
-        const dir = raw ? resolve(raw.replace(/^~(?=\/|$)/, homedir())) : ''
+        const dir = raw ? resolve(expandHome(raw)) : ''
         const key = url.searchParams.get('key')
         const parent = url.searchParams.get('parent')
         const suggested = pickAccount(list, sessions.list(), { dir, key, parent }).id

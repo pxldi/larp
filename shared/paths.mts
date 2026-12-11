@@ -2,7 +2,7 @@
 // config (config.json, trackers.json, secrets, and Electron's own data: Local Storage, Partitions …),
 // state (sessions, status files, app.json), data (board caches), cache (usage) and the daemon's socket.
 import { homedir } from 'node:os'
-import { join, win32 } from 'node:path'
+import { join, resolve, win32 } from 'node:path'
 import { APP_ID } from './brand.mts'
 import { appEnv } from './env.mts'
 
@@ -60,6 +60,9 @@ export const isPipe = (p: string): boolean => /^[\\/]{2}[.?][\\/]pipe[\\/]/i.tes
 export const socketPath = (env: Env = process.env, home = homedir(), platform = process.platform): string =>
   appEnv('SOCKET', env) ??
   (platform === 'win32' ? `\\\\.\\pipe\\${APP_ID}-${(env.USERNAME ?? 'user').replace(/[\\/]/g, '_')}` : join(baseDirs(env, home, platform).runtime, `${APP_ID}.sock`))
+
+/** A path git printed, in Node's form: Git for Windows prints C:/x/y where Node builds C:\\x\\y. */
+export const gitPath = (p: string): string => (p ? resolve(p) : p)
 
 /** `~` and `~/…` with the home folder put in; on Windows `~\…` too. Other paths come back as they are. */
 export const expandHome = (p: string, home = homedir(), platform = process.platform): string =>

@@ -9,6 +9,7 @@ import { parse } from 'smol-toml'
 import { fromJiradash } from '../../../shared/trackers-config.mts'
 import { OLD_KIND, renamedId } from '../../../shared/quest-rename.mts'
 import { APP_ID } from '../../../shared/brand.mts'
+import { baseDirs, expandHome as expandHomeDir } from '../../../shared/paths.mts'
 
 export interface Paths {
   home: string
@@ -20,7 +21,8 @@ export interface Paths {
 
 export function paths(env: NodeJS.ProcessEnv = process.env): Paths {
   const home = homedir()
-  return { home, config: env.XDG_CONFIG_HOME ?? join(home, '.config'), data: env.XDG_DATA_HOME ?? join(home, '.local/share') }
+  const b = baseDirs(env, home)
+  return { home, config: b.config, data: b.data }
 }
 
 export const trackersPath = (p: Paths): string => join(p.config, APP_ID, 'trackers.json')
@@ -32,7 +34,7 @@ export const extDataDir = (p: Paths): string => join(p.data, APP_ID, 'ext')
 export const oldConfigPath = (p: Paths): string => join(p.config, 'jiradash/config.toml')
 const oldDataDir = (p: Paths): string => join(p.data, 'jiradash')
 
-export const expandHome = (path: string, home: string): string => path.replace(/^~(?=\/|$)/, home)
+export const expandHome = (path: string, home: string): string => expandHomeDir(path, home)
 
 /** secrets.json: per tracker id, each secret as base64 of safeStorage's ciphertext. */
 export type Secrets = Record<string, Record<string, string>>

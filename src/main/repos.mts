@@ -7,11 +7,12 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Folder, NoFolder } from '../../shared/setup.ts'
 import { APP_ID } from '../../shared/brand.mts'
+import { baseDirs, expandHome as expandHomeDir } from '../../shared/paths.mts'
 
 export const DEFAULT_ROOTS = ['projects', 'work/projects', 'code', 'src', 'dev', 'git', 'repos', 'Projects']
 
 /** The roots to scan: config.json `projectRoots` (`~/` allowed) when it lists any, else the defaults. */
-export async function projectRoots(home = homedir(), config = process.env.XDG_CONFIG_HOME ?? join(home, '.config')): Promise<string[]> {
+export async function projectRoots(home = homedir(), config = baseDirs(process.env, home).config): Promise<string[]> {
   const raw = await readFile(join(config, APP_ID, 'config.json'), 'utf8').then(JSON.parse, () => null)
   const listed: unknown = raw?.projectRoots
   const roots = Array.isArray(listed) ? listed.filter((r): r is string => typeof r === 'string' && r.trim() !== '') : []
@@ -19,7 +20,7 @@ export async function projectRoots(home = homedir(), config = process.env.XDG_CO
 }
 
 /** A path from config.json: `~` and `~/…` expanded, relative ones taken from home. */
-export const expandHome = (r: string, home: string): string => (r === '~' ? home : r.startsWith('~/') ? join(home, r.slice(2)) : resolve(home, r))
+export const expandHome = (r: string, home: string): string => resolve(home, expandHomeDir(r, home))
 
 export async function recentRepos(roots?: string[], limit = 14): Promise<string[]> {
   const found = await Promise.all(
@@ -106,7 +107,7 @@ export function defaultNoFolder(repos: string[], home: string, isDir: (p: string
 }
 
 /** config.json `noFolderDir` (`~/` allowed), the default, and the folder a "No folder" session runs in. */
-export async function noFolder(home = homedir(), config = process.env.XDG_CONFIG_HOME ?? join(home, '.config')): Promise<NoFolder> {
+export async function noFolder(home = homedir(), config = baseDirs(process.env, home).config): Promise<NoFolder> {
   const raw = await readFile(join(config, APP_ID, 'config.json'), 'utf8').then(JSON.parse, () => null)
   const set: unknown = raw?.noFolderDir
   const custom = typeof set === 'string' && set.trim() ? expandHome(set.trim(), home) : null
