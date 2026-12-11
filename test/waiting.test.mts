@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { callHookCommand } from '../daemon/claude-cli.mts'
 import { followAgents } from '../daemon/agents.mts'
-import { parseLines } from '../daemon/transcript.mts'
+import { parseLines, projectDirName } from '../daemon/transcript.mts'
 import type { Session, TranscriptItem } from '../shared/protocol.ts'
 import { helpersOwed, ringFor, turnOf, waitsOn, waitsOnText } from '../shared/held.mts'
 import { waitingAgents } from '../shared/waiting.mts'
@@ -200,7 +200,7 @@ test("a background agent's calls after the turn leave the session waiting", () =
 test("the card's activity line: the latest call in words, past tense once its result is in", async () => {
   const config = join(tmp, 'claude-config')
   const dir = '/work/app'
-  const sub = join(config, 'projects', dir.replace(/[/.]/g, '-'), 's1', 'subagents')
+  const sub = join(config, 'projects', projectDirName(dir), 's1', 'subagents')
   mkdirSync(sub, { recursive: true })
   writeFileSync(join(sub, `agent-${AGENT}.meta.json`), JSON.stringify({ agentType: 'general-purpose', description: 'Check the build', toolUseId: CALL, requestShape: 'background' }))
   const rec = (r: Record<string, unknown>): string => JSON.stringify({ isSidechain: true, agentId: AGENT, ...r })
