@@ -18,7 +18,6 @@ export type SectionId =
   | 'boards'
   | 'sessions'
   | 'forge'
-  | 'vault'
   | 'about'
 
 let shown: SectionId | null = null

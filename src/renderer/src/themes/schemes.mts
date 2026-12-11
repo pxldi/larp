@@ -37,8 +37,6 @@ export interface Variant {
   name: string
   tokens: Record<Token, string>
   terminal: TermTheme
-  /** The office window's sky: top and bottom of the gradient. */
-  sky: [string, string]
 }
 
 export interface Scheme {
@@ -262,8 +260,7 @@ function variant(mode: Mode, s: Source): Variant {
     selectionBackground: s.selection,
     ...Object.fromEntries(ANSI.map((k, i) => [k, a[i]]))
   } as TermTheme
-  const sky: [string, string] = dark ? [mix(s.bg, s.blue, 0.12), mix(s.bg, s.blue, 0.28)] : [mix(s.surface, s.blue, 0.3), mix(s.surface, s.blue, 0.08)]
-  return { mode, name: s.name, tokens, terminal, sky }
+  return { mode, name: s.name, tokens, terminal }
 }
 
 const larp = (mode: Mode): Variant => {
@@ -272,8 +269,7 @@ const larp = (mode: Mode): Variant => {
     mode,
     name: mode === 'dark' ? 'Dark' : 'Light',
     tokens: t,
-    terminal: larpTerminal(mode === 'dark', t),
-    sky: mode === 'dark' ? ['#141c33', '#26304d'] : ['#cfe0f7', '#eef3fb']
+    terminal: larpTerminal(mode === 'dark', t)
   }
 }
 
@@ -726,7 +722,6 @@ export function schemeCss(): string {
     for (const v of [s.light, s.dark]) {
       if (!v) continue
       const vars: [string, string][] = TOKENS.filter((t) => !FROM_ACCENT.includes(t) && !FROM_MODE.includes(t)).map((t) => [`--s-${t}`, v.tokens[t]])
-      vars.push(['--s-sky', `linear-gradient(${v.sky[0]}, ${v.sky[1]})`], ['--s-sky-flat', v.sky[1]])
       out.push(block(`:root[data-scheme='${s.id}-${v.mode}']`, vars))
     }
   }

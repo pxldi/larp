@@ -75,31 +75,10 @@ own width and tabs.
 
 ![A session with its side panel open](docs/screenshots/side-panel.png)
 
-**A vault of notes.** With a notes folder set in Settings → Vault, the side panel gets a Vault tab: the
-folder as a tree (dot folders such as `.obsidian` and `.git` left out), notes rendered with tables, task
-lists, code and their frontmatter as a property list, and a search over names and full text.
-Wikilinks (`[[note]]`, `[[note|alias]]`, `[[note#heading]]`) resolve the way Obsidian resolves them,
-links to missing notes show as such, `![[picture.png]]` shows the picture, and each note lists the notes
-that link to it. When an agent or a sync tool writes into the folder, the tree, the open note and its
-backlinks change without a click. Notes are edited in a Markdown editor and drawings (`.excalidraw`) in
-Excalidraw, which follows the app's theme. Drawings of Obsidian's Excalidraw plugin (`.excalidraw.md`)
-open read only. The Vault entry in the sidebar (or the palette, or a drag onto a pane) opens the same
-vault as a tab of its own, with the tree beside the note; it keeps its own note and open folders, and a
-note in a side panel can be sent to it. Without a folder there is no Vault tab and no Vault entry.
-
-![A note in the Vault tab, with its backlinks](docs/screenshots/vault.png)
-
-**The office.** A pane where every session sits at a desk and shows what it is doing: typing, reading,
-running a command, on the web, thinking, a raised hand when it needs you, awake when it is your turn,
-asleep when idle. A lead and its helpers share a corner, and the lead walks over to a helper when it
-messages one.
-
-**A short sidebar.** Under New session the sidebar lists Board, Ticket, Office and extension panels.
+**A short sidebar.** Under New session the sidebar lists Board, Ticket, Forge and extension panels.
 Each one can be switched off in Settings → Sidebar or in the setup's Sidebar step; New session cannot.
 A switched-off view still opens from the palette (Ctrl K). A new install starts with Board (once a
-board is set up) and Office; an install from before keeps every entry it showed.
-
-![The office](docs/screenshots/office.png)
+board is set up); an install from before keeps every entry it showed.
 
 **Antigravity CLI as a second agent.** When `agy` is installed, New Session asks which agent to run.
 An agy session gets the same chat, prompt cards, live task list, status dot, ticket worktrees, helpers
@@ -157,7 +136,6 @@ smaller board (SIDE) to try two trackers side by side.
   "autoTitles": true,
   "projectRoots": ["~/projects"],
   "noFolderDir": "~/projects",
-  "vault": "~/notes",
   "args": ["--permission-mode", "acceptEdits"],
   "accounts": [
     { "id": "personal", "name": "Personal", "provider": "claude", "configDir": "~/.claude" },
@@ -171,15 +149,6 @@ looks in `~/projects`, `~/work/projects`, `~/code`, `~/src`, `~/dev`, `~/git`, `
 
 New sessions start with "No folder". Such a session runs in `noFolderDir` (Settings → Projects). Without
 it LARP uses the folder the repos found share below your home, else `~/projects`, else your home.
-
-`vault` is a folder of Markdown notes, such as an Obsidian vault, shown in the side panel's Vault tab and
-in the Vault tab of a pane; Settings → Vault sets it, and without it neither exists. The main process does all reads and
-writes, only inside that folder: paths are resolved to their real location and a symlink that leads out
-of it is refused. LARP never writes into dot folders (`.obsidian`, `.git`, `.trash`). A save writes a
-temp file next to the note and renames it over the note, so a sync tool such as Self-hosted LiveSync only
-ever sees whole files. When the note changed on disk since it was opened, the panel asks whether to
-reload it or keep your version. `.excalidraw.md` files stay read only: the plugin keeps a text index
-and the embedded files in the Markdown next to the drawing, and LARP does not rewrite them.
 
 `accounts` are the Claude logins sessions can run on; without it there is one, "Default", on
 `~/.claude`. Each one is a Claude Code config dir: a session on it runs with `CLAUDE_CONFIG_DIR` set to
