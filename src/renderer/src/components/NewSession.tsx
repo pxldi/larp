@@ -54,7 +54,8 @@ export function NewSession({
   ticketTitle,
   prefix,
   ticket: forTicket = null,
-  folder = null
+  folder = null,
+  draft = null
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
@@ -67,6 +68,8 @@ export function NewSession({
   ticket?: { key: string; epic: string | null } | null
   /** Opened from a project's "+": its first folder comes preselected. */
   folder?: string | null
+  /** Opened from a session's proposal (propose_session): its brief and title come filled in (its folder as `folder`). */
+  draft?: { prompt: string; name: string } | null
 }) {
   const boards = useBoards()
   const agents = useAgents(open)
@@ -111,8 +114,8 @@ export function NewSession({
   useEffect(() => {
     if (!open) return
     const last = readLast()
-    setPrompt('')
-    setName(null)
+    setPrompt(draft?.prompt ?? '')
+    setName(draft?.name ?? null)
     setTicket(forTicket?.key ?? '')
     setOwn(true)
     pictures.clear()

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { AccountUsage, AgentApi, WindowState } from '../../shared/app'
+import type { AccountUsage, AgentApi, SessionToolEventOf, WindowState } from '../../shared/app'
 import type { Activity, BoardApi, Snapshot, TrackerList } from '../../shared/board'
 import type { CursorMessage } from '../../shared/cursors.mts'
 import { EXT_NAME, type ExtApi } from '../../shared/extensions.mts'
@@ -87,6 +87,9 @@ const api: AgentApi = {
   onData: on<[string, string]>('data'),
   onDetached: on<[string, string]>('detached'),
   onSession: on<[Session]>('session'),
+  onSessionTool: on<[SessionToolEventOf]>('session-tool'),
+  toolResults: (id) => ipcRenderer.invoke('tool-results', id),
+  toolDrop: (id, what, item) => ipcRenderer.invoke('tool-drop', id, what, item),
   onRemoved: on<[string]>('removed'),
   onDaemon: on<[boolean]>('daemon'),
   onFocus: on<[string]>('focus'),
