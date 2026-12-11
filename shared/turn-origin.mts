@@ -27,6 +27,13 @@ const parse = <T,>(raw: string | null | undefined): T | null => {
 }
 
 /**
+ * A cron's prompt can be the autonomous loop's sentinel. Claude Code fires its instructions in its place, which
+ * 2.1.345 starts with this heading.
+ */
+const SENTINEL = /^<<autonomous-loop[\w-]*>>$/
+const LOOP_TEXT = /^# Autonomous loop/
+
+/**
  * The prompt of a UserPromptSubmit payload (raw JSON) and who sent it. `stop` is the payload of the Stop hook before
  * it: a scheduled wake-up hands UserPromptSubmit only its prompt text, the same as a typed prompt, but that text is
  * one of the crons the Stop payload lists. Null when the payload is not one.
@@ -38,6 +45,8 @@ export function turnOrigin(payload: string | null | undefined, stop?: string | n
   if (EVENT.test(p.prompt)) return { id, origin: 'event' }
   const crons = parse<StopPayload>(stop)?.session_crons
   const text = p.prompt.trim()
-  const scheduled = Array.isArray(crons) && crons.some((c) => typeof c?.prompt === 'string' && c.prompt.trim() === text)
+  const scheduled =
+    Array.isArray(crons) &&
+    crons.some((c) => typeof c?.prompt === 'string' && (c.prompt.trim() === text || (SENTINEL.test(c.prompt.trim()) && LOOP_TEXT.test(text))))
   return { id, origin: scheduled ? 'event' : 'user' }
 }

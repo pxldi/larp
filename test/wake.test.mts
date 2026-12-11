@@ -12,8 +12,9 @@ import type { Account } from '../shared/accounts.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { RingGap, ringFor } from '../shared/held.mts'
 import { turnOrigin } from '../shared/turn-origin.mts'
+import { eventsOf, snapOf } from '../shared/manager.mts'
 
-type Rec = { run: string; event: 'UserPromptSubmit' | 'Stop'; payload: Record<string, unknown> & { prompt?: string; prompt_id?: string } }
+type Rec = { run: string; event: 'UserPromptSubmit' | 'Stop' | 'Notification'; payload: Record<string, unknown> & { prompt?: string; prompt_id?: string } }
 const recs = readFileSync(new URL('./fixtures/cc345-wake-hooks.jsonl', import.meta.url), 'utf8')
   .split('\n')
   .filter(Boolean)
@@ -30,6 +31,7 @@ test('recorded prompts: typed ones are the user’s, Monitor events and finished
       .reduce<{ stop: string | null; out: string[] }>(
         (acc, r) => {
           if (r.event === 'Stop') return { ...acc, stop: JSON.stringify(r.payload) }
+          if (r.event !== 'UserPromptSubmit') return acc
           const o = turnOrigin(JSON.stringify(r.payload), acc.stop)
           return { ...acc, out: [...acc.out, `${o?.origin} ${String(r.payload.prompt).slice(0, 24).replace(/\n/g, ' ')}`] }
         },
@@ -45,8 +47,12 @@ test('recorded prompts: typed ones are the user’s, Monitor events and finished
     'user DEMO-hello thanks'
   ])
   assert.deepEqual(seen('bgbash'), ['user DEMO-bgbash please', 'event <task-notification> <tas', 'user DEMO-bgperm please', 'event <task-notification> <tas'])
+  assert.deepEqual(seen('bgperm'), ['user DEMO-bgperm please', 'event <task-notification> <tas'])
   // A wake-up hands UserPromptSubmit only its prompt; the Stop before it lists that prompt as a cron.
   assert.deepEqual(seen('wakeup'), ['user DEMO-wakeup please', 'event look again'])
+  assert.deepEqual(seen('wakeslash'), ['user DEMO-wakeslash please', 'event /loop look again'])
+  // The autonomous loop's cron holds a sentinel; what fires is the loop's instructions.
+  assert.deepEqual(seen('wakeauto'), ['user DEMO-wakeauto please', 'event # Autonomous loop check '])
   const first = ups('monitor')[0].payload
   assert.equal(turnOrigin(JSON.stringify(first))?.id, first.prompt_id)
 })
@@ -103,6 +109,14 @@ test('at most one "your turn" per session a minute; "needs you" always; looking 
   assert.equal(g.take('a', 'waiting', 60_000), true)
   g.reset()
   assert.equal(g.take('a', 'waiting', 60_001), true)
+})
+
+test('the manager hears of a finished turn of mine, not of a wake', () => {
+  const s = (o: Partial<Session>): Session =>
+    ({ id: 'a1', key: null, name: 'Watch CI', dir: '/tmp', prompt: null, createdAt: '2026-12-11T09:00:00Z', status: 'working', running: true, remote: null, ...o }) as Session
+  const prev = snapOf(s({}))
+  assert.deepEqual(eventsOf(prev, s({ status: 'waiting' }), 0).map((e) => e.k), ['finished'])
+  assert.deepEqual(eventsOf(prev, s({ status: 'waiting', wake: true }), 0).map((e) => e.k), [])
 })
 
 // ---- The daemon, with LARP's hook commands run on the recorded payloads -----------------------------------------
@@ -194,9 +208,10 @@ test('a wake that ends on a permission prompt rings "needs you"; its end after t
   await until('started', () => sent(s.id).length > 0)
   await turn(s, typedPrompt('DEMO-bgperm please', 'mine-1'))
   const from = sent(s.id).length
-  hook(s, 'UserPromptSubmit', ups('bgbash')[3].payload)
+  // Recorded: the finished command's turn calls Bash, and Claude Code sends Notification for the permission prompt.
+  hook(s, 'UserPromptSubmit', ups('bgperm')[1].payload)
   await until('working', () => s.status === 'working')
-  hook(s, 'Notification', { hook_event_name: 'Notification', message: 'Claude needs your permission to use Bash', notification_type: 'permission_prompt' })
+  hook(s, 'Notification', recs.find((r) => r.event === 'Notification')!.payload)
   await until('asks', () => s.status === 'attention')
   hook(s, 'PreToolUse', { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf build/cache' } })
   await until('working again', () => s.status === 'working')
