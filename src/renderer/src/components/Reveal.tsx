@@ -4,6 +4,7 @@ import { actedWithin } from '@/lib/zen.mts'
 import { getPref, reducedMotion, usePref } from '@/lib/prefs'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { type ReactNode, useLayoutEffect, useRef } from 'react'
+import { Fresh } from './Grow'
 
 const EASE = [0.2, 0, 0, 1] as const
 /** The grow and shrink of Reveal, for motion that goes with it (a pill that glides, a scroll anchor held). */
@@ -60,7 +61,8 @@ export function Reveal({
           className={[clip === 'always' ? 'overflow-hidden' : '', className ?? ''].join(' ')}
           {...rest}
         >
-          {children}
+          {/* initial={false} above is for this box only: a part that mounts in it later still makes its entrance. */}
+          <Fresh>{children}</Fresh>
         </motion.div>
       )}
     </AnimatePresence>
