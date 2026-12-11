@@ -112,9 +112,18 @@ test('the turn\'s blocks follow the transcript in batches and start afresh with 
   assert.equal(b.value?.command, 'rm -rf build')
   b.add(items.slice(upToTurn(2).length))
   assert.equal(b.value, null, 'a turn without blocks')
+  // A turn a background event started (a finished command) keeps the block the user has not answered yet.
+  const w = new TurnBlocks()
+  const at = '2026-12-11T18:05:00Z'
+  w.add(upToTurn(1))
+  w.add([
+    { k: 'user', id: 'w1', at, text: '<task-notification>\n<status>completed</status>\n</task-notification>' },
+    { k: 'assistant', id: 'w2', at, text: 'The build finished.' },
+    { k: 'turn', id: 'w3', at, ms: 2000 }
+  ])
+  assert.equal(w.value?.category, 'Destructive or Unwanted Actions')
   // A notification that lands right after a call is handed over mid-turn: the block stays.
   const c = new TurnBlocks()
-  const at = '2026-12-11T18:00:00Z'
   c.add([...items.slice(0, firstResult + 1), { k: 'user', id: 'n', at, text: '<task-notification>\n<status>completed</status>\n</task-notification>' }])
   assert.equal(c.value?.count, 1)
 })
@@ -145,11 +154,15 @@ test('outside the chat the block shows once the turn is over: label, notificatio
 })
 
 test('a blocked turn rings "your turn" once, also when a background event started it', () => {
-  const working = sess({ status: 'working', blocked })
+  const working = sess({ status: 'working', statusAt: '2026-12-11T18:00:00Z', blocked })
   assert.equal(ringFor(working, sess({ blocked })), 'waiting')
   assert.equal(ringFor(working, sess({ wake: true })), null, 'a wake without a block stays quiet')
   assert.equal(ringFor(working, sess({ wake: true, blocked })), 'waiting', 'nothing goes on until the user acts')
   assert.equal(ringFor(sess({ blocked }), sess({ blocked })), null, 'the same state rings no second time')
+  // A later wake turn without a block of its own, the old one still unanswered: no second "your turn".
+  const later = sess({ status: 'working', statusAt: '2026-12-11T18:05:00Z', blocked })
+  assert.equal(ringFor(later, sess({ wake: true, blocked })), null)
+  assert.equal(ringFor(later, sess({ wake: true, blocked: { ...blocked, at: '2026-12-11T18:05:03Z', count: 2 } })), 'waiting', 'a new block in it rings')
 })
 
 test('the manager hears of a block once, and the line reads back as its own event', () => {

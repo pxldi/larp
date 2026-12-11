@@ -718,7 +718,7 @@ export async function runDaemon(): Promise<void> {
       if (parts[2] === 'review-blocks' && req.method === 'POST') {
         if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the user reviews what auto mode blocked' })
         try {
-          return send(res, 200, { open: await sessions.openBlockReview(s) })
+          return send(res, 200, await sessions.openBlockReview(s))
         } catch (e) {
           return send(res, 409, { error: (e as Error).message })
         }

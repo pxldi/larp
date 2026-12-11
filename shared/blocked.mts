@@ -47,40 +47,22 @@ const SETTING = /^\/(model|effort|fast|autocompact|compact)\b/
 const INTERRUPT = /^\[Request interrupted by user/
 
 /**
- * The blocks of the turn the transcript is in, or of the last one when it ended. Fed transcript batches as they come
- * (the daemon follows the file); a new turn starts afresh, by the rules of chat.mts currentTurn: a typed prompt
- * starts one, a message handed over mid-turn never does, a note Claude Code puts in starts one only after the turn
- * ended.
+ * The blocks since the last prompt the user (or LARP for them) typed. Fed transcript batches as they come (the daemon
+ * follows the file). A note Claude Code puts in (a finished command, a Monitor event) keeps them: its turn may end
+ * without a block, and the user still has not answered the one before.
  */
 export class TurnBlocks {
   private calls = new Map<string, Extract<TranscriptItem, { k: 'tool' }>>()
   private list: { at: string; category: string; tool: string; command: string }[] = []
-  private last: 'none' | 'user' | 'assistant' | 'call' = 'none'
-  private ended = false
 
   /** True when what `value` says changed. */
   add(items: TranscriptItem[]): boolean {
     const before = JSON.stringify(this.value)
     for (const it of items) {
-      if (it.k === 'turn' || (it.k === 'user' && INTERRUPT.test(it.text))) {
-        this.ended = true
-        this.last = 'none'
-        this.calls.clear()
-      } else if (it.k === 'assistant') this.last = 'assistant'
-      else if (it.k === 'tool') {
-        this.calls.set(it.id, it)
-        this.last = 'call'
-      } else if (it.k === 'result') {
-        this.last = 'call'
-        if (it.blocked) this.list.push({ at: it.at, category: it.blocked, ...blockedWhat(this.calls.get(it.id)) })
-      } else if (it.k === 'user' && !it.queued && !SETTING.test(it.text)) {
-        const tagged = it.text.trimStart().startsWith('<')
-        if (!tagged || this.ended || this.last === 'assistant') {
-          this.list = []
-          this.ended = false
-        }
-        this.last = 'user'
-      }
+      if (it.k === 'turn' || (it.k === 'user' && INTERRUPT.test(it.text))) this.calls.clear()
+      else if (it.k === 'tool') this.calls.set(it.id, it)
+      else if (it.k === 'result' && it.blocked) this.list.push({ at: it.at, category: it.blocked, ...blockedWhat(this.calls.get(it.id)) })
+      else if (it.k === 'user' && !it.queued && !SETTING.test(it.text) && !it.text.trimStart().startsWith('<')) this.list = []
     }
     return JSON.stringify(this.value) !== before
   }
@@ -112,6 +94,8 @@ export const blockedBody = (b: Blocked): string =>
  */
 export const PERMISSION_TABS = /Permissions\s+Recently blocked\s+Allow\s+Ask\s+Deny/
 export const RECENT_TAB = /Commands auto mode recently blocked|No recent blocks/
+/** The tab with nothing in it: the CLI was started (or resumed) after the block. */
+export const NO_RECENT = /No recent blocks/
 
 /**
  * What the chat's "Continue without it" button types: Claude does the rest without the blocked action and says

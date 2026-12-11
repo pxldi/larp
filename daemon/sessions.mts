@@ -20,7 +20,7 @@ import { mayTitle, type NameFrom, nameFrom, wantsTitle } from '../shared/auto-ti
 import { Background } from '../shared/background.mts'
 import { agentsIn, helpersOwed } from '../shared/held.mts'
 import { turnOrigin } from '../shared/turn-origin.mts'
-import { PERMISSION_TABS, RECENT_TAB, TurnBlocks } from '../shared/blocked.mts'
+import { NO_RECENT, PERMISSION_TABS, RECENT_TAB, TurnBlocks } from '../shared/blocked.mts'
 import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
 import { type AgentCalls, callDetail, matchCall } from '../shared/pending.mts'
@@ -1774,13 +1774,15 @@ export class Sessions {
   /**
    * Open Claude Code's own review of what auto mode blocked: /permissions, then its "Recently blocked" tab (the
    * dialog opens on "Allow"; ←/→ switch tabs). Only for the user, from the chat's notice: LARP types the command
-   * and moves to the tab, and the user acts in the Terminal view. False when a prompt or a turn is under way, or the
-   * tab did not come up. Claude Code 2.1.345 keeps the list in its process: after a resume it is empty.
+   * and moves to the tab, and the user acts in the Terminal view. `open` is false when a prompt or a turn is under
+   * way, or the tab did not come up. Claude Code 2.1.345 keeps the list in its process, so after a resume it is
+   * empty: then LARP closes the dialog again (Esc) and says so (`empty`).
    */
-  async openBlockReview(s: Session): Promise<boolean> {
+  async openBlockReview(s: Session): Promise<{ open: boolean; empty: boolean }> {
     const live = this.live.get(s.id)
     if (!live || this.cli(s).kind !== 'claude') throw new Error('only a running Claude Code session')
-    if (s.status === 'working' || s.ask || this.menuOnScreen(s)) return false
+    const no = { open: false, empty: false }
+    if (s.status === 'working' || s.ask || this.menuOnScreen(s)) return no
     const screen = (): string => this.screenNow(live).join('\n')
     const wait = async (re: RegExp, ms: number): Promise<boolean> => {
       for (let t = 0; t < ms / 100; t++) {
@@ -1792,13 +1794,18 @@ export class Sessions {
     this.input(s, '/permissions')
     await new Promise((r) => setTimeout(r, 120))
     this.input(s, '\r')
-    if (!(await wait(PERMISSION_TABS, 3000))) return false
+    if (!(await wait(PERMISSION_TABS, 3000))) return no
     for (let i = 0; i < 7 && !RECENT_TAB.test(screen()); i++) {
-      if (this.live.get(s.id) !== live) return false
+      if (this.live.get(s.id) !== live) return no
       this.input(s, '\x1b[D')
       await wait(RECENT_TAB, 400)
     }
-    return RECENT_TAB.test(screen())
+    if (!RECENT_TAB.test(screen())) return no
+    if (NO_RECENT.test(screen())) {
+      this.input(s, '\x1b')
+      return { open: false, empty: true }
+    }
+    return { open: true, empty: false }
   }
 
   /** A message typed in and sent, as if at the prompt (multi-line text goes in as a paste). */

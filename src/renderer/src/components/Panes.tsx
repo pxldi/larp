@@ -1305,7 +1305,7 @@ function ChatPane({
                   review: async () => {
                     const r = await window.larp.reviewBlocks(s.id);
                     if (r.open) a.setView(paneId, "terminal");
-                    return r.open;
+                    return r.open ? "open" : r.empty ? "empty" : "busy";
                   },
                   carryOn: () => {
                     void submit(s.id, CONTINUE_TEXT, []);

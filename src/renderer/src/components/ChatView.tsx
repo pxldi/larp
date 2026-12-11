@@ -1145,7 +1145,7 @@ export function ChatView({
   blockRef.current = blockActions
   const canAct = !!blockActions
   const stableActions = useMemo<BlockActions>(
-    () => ({ review: () => blockRef.current?.review() ?? Promise.resolve(false), carryOn: () => blockRef.current?.carryOn() }),
+    () => ({ review: () => blockRef.current?.review() ?? Promise.resolve('busy' as const), carryOn: () => blockRef.current?.carryOn() }),
     []
   )
   // Only the newest notice, with no prompt of mine after it, gets the buttons.

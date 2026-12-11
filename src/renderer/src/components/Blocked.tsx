@@ -40,8 +40,11 @@ export function BlockedCall({ c, fresh }: { c: CallData; fresh: boolean }) {
 }
 
 export interface BlockActions {
-  /** Opens Claude Code's /permissions on its "Recently blocked" tab and shows the terminal; false when it could not. */
-  review: () => Promise<boolean>
+  /**
+   * Opens Claude Code's /permissions on its "Recently blocked" tab and shows the terminal. `empty`: the tab listed
+   * nothing (the CLI was restarted since the block), `busy`: a prompt or a turn was under way.
+   */
+  review: () => Promise<'open' | 'empty' | 'busy'>
   /** Types the reply that has Claude go on without the blocked action. */
   carryOn: () => void
 }
@@ -52,15 +55,15 @@ export interface BlockActions {
  */
 export function BlocksNotice({ calls, actions, fresh }: { calls: CallData[]; actions: BlockActions | null; fresh: boolean }) {
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<'empty' | 'busy' | null>(null)
   const cats = [...new Set(calls.map((c) => c.result?.blocked).filter(Boolean))]
   const n = calls.length
   const review = async (): Promise<void> => {
     setBusy(true)
-    setFailed(false)
-    const ok = await actions!.review().catch(() => false)
+    setFailed(null)
+    const r = await actions!.review().catch(() => 'busy' as const)
     setBusy(false)
-    setFailed(!ok)
+    setFailed(r === 'open' ? null : r)
   }
   return (
     <div data-blocks-notice data-zen-card className={['rounded-xl border border-line bg-surface px-3.5 py-2.5', fresh ? 'chat-in' : ''].join(' ')}>
@@ -71,7 +74,7 @@ export function BlocksNotice({ calls, actions, fresh }: { calls: CallData[]; act
         </span>
       </div>
       <p className="mt-1 ml-[22px] text-[12px] leading-[1.5] text-fg-3">
-        {n === 1 ? 'It did not run.' : 'They did not run.'} Claude Code's /permissions shows what it blocked and lets you approve it there.
+        {n === 1 ? 'It did not run.' : 'They did not run.'} Claude Code lists {n === 1 ? 'it' : 'them'} under /permissions → Recently blocked until the CLI restarts.
       </p>
       {actions && (
         <div className="mt-2 ml-[22px] flex flex-wrap items-center gap-1.5">
@@ -91,7 +94,13 @@ export function BlocksNotice({ calls, actions, fresh }: { calls: CallData[]; act
               <CornerDownLeft size={11} /> Continue without it
             </button>
           </Hint>
-          {failed && <span className="text-[11.5px] text-fg-3">Could not open it now: a prompt or a turn is under way.</span>}
+          {failed && (
+            <span data-review-failed={failed} className="text-[11.5px] text-fg-3">
+              {failed === 'empty'
+                ? 'Claude Code lists no recent blocks: it was restarted since. Continue without it, or tell it what to do.'
+                : 'Could not open it now: a prompt or a turn is under way.'}
+            </span>
+          )}
         </div>
       )}
     </div>

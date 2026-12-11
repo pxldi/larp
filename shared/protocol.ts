@@ -32,7 +32,7 @@
 //        PATCH  /projects/:id             {name?, color?, folders?, collapsed?} -> Project
 //        POST   /projects/order           {ids} -> Project[]   (the sidebar order, first to last)
 //        DELETE /projects/:id             -> {}   (its sessions go back to their folders' project, or Other)
-//        POST   /sessions/:id/review-blocks   -> {open}   (the app only: /permissions on its "Recently blocked" tab)
+//        POST   /sessions/:id/review-blocks   -> {open, empty}   (the app only: /permissions on its "Recently blocked" tab)
 //        POST   /sessions/:id/archive-helpers  -> Session[]   (its helpers that are done: archived)
 //        POST   /sessions/:id/archive-self     -> Session   (only the session itself: archived once its turn ends)
 //        POST   /sessions/:id/rename   {name} -> Session   (the session itself or its lead: rename_session)

@@ -7,7 +7,7 @@ import type { Session, WaitsOn } from './protocol.ts'
 
 const isAgent = (tool: string): boolean => tool === 'Agent' || tool === 'Task'
 
-type Held = Pick<Session, 'running' | 'status' | 'ask' | 'asking' | 'waitsOn'> & Partial<Pick<Session, 'wake' | 'blocked'>>
+type Held = Pick<Session, 'running' | 'status' | 'ask' | 'asking' | 'waitsOn'> & Partial<Pick<Session, 'wake' | 'blocked' | 'statusAt'>>
 
 /**
  * What the session waits for after its turn ended, or null when that is the user. Something on its screen that
@@ -46,10 +46,19 @@ export function turnOf(s: Held): Turn {
  * done with that, or at once when they were stopped. A turn a background event started (`wake`: a Monitor event, a
  * finished command, a scheduled wake-up) earns no "your turn" unless `wakeups` is on; a prompt it ends on still
  * needs the user and rings, and so does a turn auto mode blocked a call in: nothing goes on until the user acts.
+ * A block from an earlier turn, still unanswered, does not ring again.
  */
 export function ringFor(prev: Held | undefined, s: Held, wakeups = false): 'attention' | 'waiting' | null {
   const kind = ring(prev, s)
-  return kind === 'waiting' && s.wake && !wakeups && !endedBlocked(s) ? null : kind
+  return kind === 'waiting' && s.wake && !wakeups && !blockedThisTurn(prev, s) ? null : kind
+}
+
+/** Whether the turn that just ended had a block: one newer than the moment it started working. */
+function blockedThisTurn(prev: Held | undefined, s: Held): boolean {
+  const b = endedBlocked(s)
+  if (!b) return false
+  const from = prev?.status === 'working' && prev.statusAt ? Date.parse(prev.statusAt) : NaN
+  return Number.isNaN(from) || Date.parse(b.at) >= from - 2000
 }
 
 function ring(prev: Held | undefined, s: Held): 'attention' | 'waiting' | null {
