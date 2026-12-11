@@ -1,11 +1,14 @@
 // A session's reviews in the renderer: loaded from main once, changed here and written back through main,
 // which keeps them in LARP's state folder. Changes and the chat's R chips read the same list.
 import { useCallback, useSyncExternalStore } from 'react'
-import { newReviewId, openCount, type RangePick, type Review, type ReviewComment, type ReviewRange } from '../../../../shared/review.mts'
+import { type HeldReview, newReviewId, openCount, type RangePick, type Review, type ReviewComment, type ReviewRange, type SendResult } from '../../../../shared/review.mts'
 import { setSide } from './sidepanel'
 
 const NONE: Review[] = []
+const NO_HELD: HeldReview[] = []
 const cache = new Map<string, Review[]>()
+/** The Send reviews main still holds per session (a prompt waits there), loaded when first asked for. */
+const held = new Map<string, HeldReview[]>()
 const loading = new Set<string>()
 const subs = new Map<string, Set<() => void>>()
 
@@ -31,7 +34,70 @@ function listen(): void {
   if (listening || !window.reviews) return
   listening = true
   // Main says when a session's reviews changed on disk; a list this window wrote comes back the same.
-  window.reviews.onChange((session) => cache.has(session) && load(session))
+  window.reviews.onChange((session) => {
+    if (cache.has(session)) load(session)
+    if (held.has(session)) loadHeld(session)
+  })
+}
+
+function loadHeld(session: string): void {
+  window.reviews.held(session).then(
+    (list) => {
+      held.set(session, list.length ? list : NO_HELD)
+      ping(session)
+    },
+    () => {}
+  )
+}
+
+function heldOf(session: string): HeldReview[] {
+  listen()
+  if (!held.has(session)) {
+    held.set(session, NO_HELD)
+    loadHeld(session)
+  }
+  return held.get(session)!
+}
+
+/** The session's Send reviews that wait for a prompt there to be answered. */
+export function useHeld(session: string): HeldReview[] {
+  const subscribe = useCallback(
+    (f: () => void) => {
+      if (!subs.has(session)) subs.set(session, new Set())
+      subs.get(session)!.add(f)
+      return () => subs.get(session)?.delete(f)
+    },
+    [session]
+  )
+  return useSyncExternalStore(subscribe, () => heldOf(session))
+}
+
+/**
+ * Send review: comments `ns` of the review go into the session as one message, with my note after them. The
+ * note leaves the panel now (it travels with the message); main types the message at once, or holds it while a
+ * prompt waits in the session.
+ */
+export async function sendReview(r: Review, ns: number[], opts: Pick<HeldReview, 'followUp' | 'now' | 'note'>): Promise<SendResult> {
+  // Only a send that carries the note takes it out of the panel (a review of one from the editor does not).
+  if (opts.note?.trim() && r.note) saveReview({ ...r, note: '' })
+  await writes.get(r.session)
+  try {
+    const out = await window.reviews.send({ session: r.session, review: r.id, ns, followUp: opts.followUp, ...(opts.now ? { now: opts.now } : {}), ...(opts.note?.trim() ? { note: opts.note } : {}) })
+    loadHeld(r.session)
+    return out
+  } catch (e) {
+    // Nothing went out: the note comes back.
+    if (opts.note?.trim()) saveReview({ ...(reviewsOf(r.session).find((x) => x.id === r.id) ?? r), note: opts.note })
+    throw e
+  }
+}
+
+/** Take back a Send review that still waits; its note goes back into the panel. */
+export async function cancelSend(session: string, id: string): Promise<void> {
+  const h = await window.reviews.cancel(session, id)
+  const r = reviewsOf(session).find((x) => x.id === id)
+  if (h?.note && r && !r.note?.trim()) saveReview({ ...r, note: h.note })
+  loadHeld(session)
 }
 
 export function reviewsOf(session: string): Review[] {
@@ -57,12 +123,16 @@ export function useReviews(session: string | null): Review[] {
   return useSyncExternalStore(subscribe, () => (session ? reviewsOf(session) : NONE))
 }
 
+/** The last write of each session's reviews to main: a send waits for it, so main reads what the panel shows. */
+const writes = new Map<string, Promise<unknown>>()
+
 /** Store a review: here at once, in main's file right after. */
 export function saveReview(r: Review): void {
   const next = { ...r, updated: Date.now() }
   cache.set(r.session, [next, ...reviewsOf(r.session).filter((x) => x.id !== r.id)])
   ping(r.session)
-  void window.reviews.put(next).catch(() => load(r.session))
+  const w = (writes.get(r.session) ?? Promise.resolve()).then(() => window.reviews.put(next)).catch(() => load(r.session))
+  writes.set(r.session, w)
 }
 
 export function deleteReview(session: string, id: string): void {

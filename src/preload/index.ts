@@ -193,7 +193,10 @@ const reviews: ReviewsApi = {
   list: (session) => ipcRenderer.invoke('reviews:list', session),
   put: (review) => ipcRenderer.invoke('reviews:put', review),
   remove: (session, id) => ipcRenderer.invoke('reviews:remove', session, id),
-  onChange: on<[string]>('reviews')
+  onChange: on<[string]>('reviews'),
+  send: (held) => ipcRenderer.invoke('reviews:send', held),
+  held: (session) => ipcRenderer.invoke('reviews:held', session),
+  cancel: (session, id) => ipcRenderer.invoke('reviews:cancel', session, id)
 }
 contextBridge.exposeInMainWorld('reviews', reviews)
 

@@ -644,17 +644,59 @@ body {
 .side-diff .sd-hunk .sd-t {
   color: var(--muted);
 }
-/* Review mode: the line numbers are where a comment starts; a comment sits under its lines at the panel's width. */
+/* Review mode: the line numbers are where a comment starts; a comment sits under its lines at the panel's width.
+   Outside review mode the line numbers start one too (it switches review mode on). */
 .side-diff.reviewing {
   container-type: inline-size;
 }
-.side-diff.reviewing .sd:not(.sd-hunk) .sd-n {
+.side-diff.commentable .sd:not(.sd-hunk) .sd-n {
   cursor: pointer;
 }
-.side-diff.reviewing .sd:not(.sd-hunk):hover .sd-n {
+.side-diff.commentable .sd:not(.sd-hunk):hover .sd-n {
   color: var(--accent);
   opacity: 1;
   background: var(--accent-soft);
+}
+/* The + on a line under the pointer or with the keys on it: a comment on that one line. */
+.side-diff .sd-t {
+  position: relative;
+}
+.side-diff .sd-plus {
+  position: absolute;
+  top: 2px;
+  left: -6px;
+  display: grid;
+  width: 14px;
+  height: 14px;
+  place-items: center;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+  opacity: 0;
+  transform: scale(0.8);
+  transition:
+    opacity 0.12s ease-out,
+    transform 0.12s ease-out;
+}
+.side-diff .sd:hover .sd-plus,
+.side-diff .sd:focus-visible .sd-plus {
+  opacity: 1;
+  transform: none;
+}
+.side-diff .sd-plus:hover {
+  filter: brightness(1.1);
+}
+:root.reduce-motion .side-diff .sd-plus,
+:root[data-zen] .side-diff .sd-plus {
+  transform: none;
+  transition: none;
+}
+.side-diff .sd[data-row]:focus {
+  outline: none;
+}
+.side-diff .sd[data-row]:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--ring);
 }
 .side-diff .sd-cm .sd-n:first-child {
   box-shadow: inset 2px 0 0 var(--accent);
