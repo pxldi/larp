@@ -11,6 +11,7 @@ import {
   nativeTheme,
   net,
   Notification,
+  powerMonitor,
   protocol,
   shell
 } from 'electron'
@@ -31,7 +32,7 @@ import { listAgyCommands, listCommands } from './commands'
 import { noFolder, pickerStart, recentFolders, recentRepos } from './repos.mts'
 import { demoUsage, UsagePoller } from './usage.mts'
 import { DEMO } from './jira/demo'
-import { boardTickets, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
+import { boardTickets, dailyTickets, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
 import { keyringName, listening, migrateFromAgentdash, migrateFromWusel, oldAppRunning, oldSocket, renamePairs } from '../../shared/migrate.mts'
 import { baseDirs, cacheDir, configDir, stateDir } from '../../shared/paths.mts'
 import { APP_NAME } from '../../shared/brand.mts'
@@ -176,6 +177,29 @@ function appKey(input: Electron.Input): boolean {
   return true
 }
 
+/**
+ * When the user left (the window lost focus, the screen locked or the machine slept) and came back. The daemon
+ * decides whether that earns the manager's away brief (long enough, something happened); the app only reports.
+ */
+const away = {
+  since: null as number | null,
+  leave(): void {
+    this.since ??= Date.now()
+  },
+  back(): void {
+    const since = this.since
+    this.since = null
+    if (since == null || Date.now() - since < 60_000) return
+    void api('POST', '/manager/away', { since }).catch(() => {})
+  }
+}
+app.whenReady().then(() => {
+  powerMonitor.on('lock-screen', () => away.leave())
+  powerMonitor.on('suspend', () => away.leave())
+  powerMonitor.on('unlock-screen', () => win?.isFocused() && away.back())
+  powerMonitor.on('resume', () => win?.isFocused() && away.back())
+})
+
 function createWindow(): void {
   const dark = state.theme === 'dark' || (state.theme === 'system' && nativeTheme.shouldUseDarkColors)
   win = new BrowserWindow({
@@ -198,6 +222,9 @@ function createWindow(): void {
   })
   win.once('ready-to-show', () => win?.show())
   win.on('focus', onWindowFocus)
+  // The manager's away brief: the window lost focus (or the screen locked) and came back.
+  win.on('blur', () => away.leave())
+  win.on('focus', () => away.back())
   win.on('close', () => {
     if (win) state.bounds = win.getBounds()
     void saveState()
@@ -316,6 +343,13 @@ ipcMain.handle('tool-drop', (_e, id: string, what: string, item: string) => {
 })
 // The manager (daemon/manager.mts): the app acts for the user.
 ipcMain.handle('manager-brief', () => api('POST', '/manager/brief'))
+ipcMain.handle('manager-actions', () => api('GET', '/manager/actions'))
+ipcMain.handle('manager-undo', (_e, id: string) => api('POST', `/manager/actions/${encodeURIComponent(String(id))}/undo`))
+ipcMain.handle('manager-costs', (_e, days: number) => api('GET', `/manager/costs/${Math.max(1, Math.min(31, Math.round(Number(days) || 7)))}`))
+ipcMain.handle('manager-away-dismiss', () => api('DELETE', '/manager/away'))
+ipcMain.handle('manager-daily', (_e, refresh: unknown) => api('POST', '/manager/daily', { tickets: dailyTickets(), refresh: refresh === true }))
+ipcMain.handle('manager-daily-plan', () => api('POST', '/manager/daily/plan'))
+ipcMain.handle('manager-daily-read', () => api('GET', '/manager/daily'))
 ipcMain.handle('proposal-run', (_e, id: string) => api('POST', `/manager/proposals/${encodeURIComponent(id)}/run`))
 ipcMain.handle('say', (_e, id: string, text: string) => api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text }))
 ipcMain.handle('voice', (_e, id: string, action: string) => api('POST', `${sid(id)}/voice`, { action }))
@@ -747,6 +781,7 @@ app.whenReady().then(async () => {
       if (e.type === 'session-tool') toolEvent(e)
       else if (e.type === 'projects') send('projects', e.projects)
       else if (e.type === 'project-change') send('project-change', e)
+      else if (e.type === 'manager-action') send('manager-action', e)
       else if (e.type === 'session') {
         const was = known.get(e.session.id)
         // An update about a removed session (a daemon from before the fix sends one when its CLI exits late).

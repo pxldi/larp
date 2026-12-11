@@ -28,7 +28,7 @@ export const MANAGER_TOOLS: Tool[] = [
   {
     name: 'propose',
     description:
-      'Put a card in front of the user; nothing happens until they click it. start: a new session (title, brief = its complete first prompt, dir or project). message: text typed into a session. archive: put away a finished session. open: a session worth a look. Never for answering a prompt.',
+      'Put a card in front of the user; nothing happens until they click it. start: a new session (title, brief = its complete first prompt, dir or project; ticket links a board ticket and its worktree). message: text typed into a session. archive: put away a finished session. open: a session worth a look. Never for answering a prompt.',
     inputSchema: {
       type: 'object',
       required: ['action', 'title'],
@@ -39,9 +39,15 @@ export const MANAGER_TOOLS: Tool[] = [
         text: s('message: what to type.'),
         brief: s('start: the first prompt.'),
         dir: s('start: absolute or ~/ folder.'),
-        project: s('start: a project id or name (its first folder when no dir).')
+        project: s('start: a project id or name (its first folder when no dir).'),
+        ticket: s('start: a ticket key like ACME-12.')
       }
     }
+  },
+  {
+    name: 'costs',
+    description: 'Estimated spend per project and day from transcript token counts, at API list prices (not what a subscription pays).',
+    inputSchema: { type: 'object', properties: { days: { type: 'number', description: '1 to 31, default 7.' } } }
   }
 ]
 export const MANAGER_TOOL_NAMES = MANAGER_TOOLS.map((t) => t.name)
@@ -70,6 +76,19 @@ export async function managerCall(api: Api, name: string, a: Record<string, unkn
       return api('GET', `/manager/facts/${encodeURIComponent(str('session'))}`)
     case 'notes':
       return typeof a.text === 'string' ? api('PUT', '/manager/notes', { text: a.text }) : api('GET', '/manager/notes')
+    case 'costs': {
+      const days = typeof a.days === 'number' ? a.days : 7
+      const c = await api<{ days: string[]; projects: { name: string; days: Record<string, { tokens: number; usd: number; unpriced: number }>; budget: number | null }[] }>('GET', `/manager/costs/${days}`)
+      const r2 = (n: number): number => Math.round(n * 100) / 100
+      return {
+        note: 'Estimate at API list prices.',
+        projects: c.projects.map((p) => ({
+          project: p.name,
+          ...(p.budget ? { budgetPerDay: p.budget } : {}),
+          days: Object.fromEntries(c.days.filter((d) => p.days[d]).map((d) => [d, { usd: r2(p.days[d].usd), tokens: p.days[d].tokens }]))
+        }))
+      }
+    }
     case 'propose': {
       const p = await api<{ id: string; action: string }>('POST', '/manager/propose', a)
       return { proposed: p.id, action: p.action, note: 'The user sees a card. Nothing happens until they click it.' }

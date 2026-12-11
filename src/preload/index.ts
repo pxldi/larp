@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { AccountUsage, AgentApi, SessionToolEventOf, WindowState } from '../../shared/app'
+import type { AccountUsage, AgentApi, ManagerActionEvent, SessionToolEventOf, WindowState } from '../../shared/app'
 import type { Activity, BoardApi, Snapshot, TrackerList } from '../../shared/board'
 import type { CursorMessage } from '../../shared/cursors.mts'
 import { EXT_NAME, type ExtApi } from '../../shared/extensions.mts'
@@ -90,6 +90,14 @@ const api: AgentApi = {
   toolDrop: (id, what, item) => ipcRenderer.invoke('tool-drop', id, what, item),
   managerBrief: () => ipcRenderer.invoke('manager-brief'),
   proposalRun: (id) => ipcRenderer.invoke('proposal-run', id),
+  managerActions: () => ipcRenderer.invoke('manager-actions'),
+  managerUndo: (id) => ipcRenderer.invoke('manager-undo', id),
+  managerCosts: (days) => ipcRenderer.invoke('manager-costs', days),
+  managerAwayDismiss: () => ipcRenderer.invoke('manager-away-dismiss'),
+  managerDaily: (refresh) => ipcRenderer.invoke('manager-daily', refresh === true),
+  managerDailyPlan: () => ipcRenderer.invoke('manager-daily-plan'),
+  managerDailyRead: () => ipcRenderer.invoke('manager-daily-read'),
+  onManagerAction: on<[ManagerActionEvent]>('manager-action'),
   onRemoved: on<[string]>('removed'),
   onDaemon: on<[boolean]>('daemon'),
   onFocus: on<[string]>('focus'),

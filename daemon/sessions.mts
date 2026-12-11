@@ -699,7 +699,7 @@ export class Sessions {
   }
 
   /** Set what the session tools keep on a session (daemon/session-tools.mts), then save and send it. */
-  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals' | 'stuck' | 'managerIcon'>>): void {
+  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals' | 'stuck' | 'managerIcon' | 'awayBrief'>>): void {
     Object.assign(s, patch)
     this.changed(s)
   }
@@ -1513,6 +1513,10 @@ export class Sessions {
 
   /** A stopped session continues where it was (claude --resume <id>). */
   async resume(s: Session, cols?: number, rows?: number): Promise<Session> {
+    // Archived and taken back at once: the old process is still on its way out, and its exit would mark the new one
+    // stopped. Its exit handler drops it from `live`, so while it is there the exit has not come yet.
+    const old = this.live.get(s.id)
+    if (old?.stopping) await new Promise<void>((ok) => (old.pty.onExit(() => ok()), setTimeout(ok, 4000)))
     if (this.live.has(s.id)) return s
     // A resumed claude sits at its prompt: my turn, whatever the last status was.
     await writeFile(join(STATE, `${s.id}.status`), 'waiting')
@@ -1610,16 +1614,34 @@ export class Sessions {
   }
 
   /** A message typed in and sent, as if at the prompt (multi-line text goes in as a paste). */
-  say(s: Session, text: string): void {
+  /**
+   * A prompt or a numbered menu on the screen right now, read without waiting for the screen check: text typed with
+   * Enter would pick its first option. A menu the prompt reader does not know still has a cursor on "1.".
+   */
+  menuOnScreen(s: Session): boolean {
+    const live = this.live.get(s.id)
+    if (!live) return false
+    const b = live.term.buffer.active
+    const lines: string[] = []
+    for (let y = 0; y < live.term.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '')
+    return !!this.cli(s).readScreen(lines).prompt || lines.some((l) => /^\s*[❯›>]\s*1[.)]\s/.test(l))
+  }
+
+  /**
+   * Type text and Enter. `unlessAsking` (the manager's messages and nudges, like /send's): nothing is typed while a
+   * prompt or menu is up, checked again when a deferred write happens, so its Enter can never pick an answer.
+   */
+  say(s: Session, text: string, o: { unlessAsking?: boolean } = {}): void {
     const live = this.live.get(s.id)
     if (!live) throw new Error('session is not running')
+    if (o.unlessAsking && (s.ask || this.menuOnScreen(s))) return
     // A process that just came up drops what is typed into it (seen with agy right after a resume). While the
     // user dictates, the Enter would send the words so far along with this.
     const wait = this.dictations.get(s.id)?.busy ? 500 : live.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()
     if (wait > 0) {
       const t = setTimeout(() => {
         this.timers.delete(t)
-        if (this.live.get(s.id) === live) this.say(s, text)
+        if (this.live.get(s.id) === live) this.say(s, text, o)
       }, wait)
       this.timers.add(t)
       return

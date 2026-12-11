@@ -53,6 +53,8 @@ export interface Proposal {
   target?: string | null
   /** message: the text typed into the target once the user clicks Send. */
   text?: string | null
+  /** start: the board ticket it is for; Start links the session to it (its own worktree, /ticket). */
+  key?: string | null
 }
 
 /** A view opened next to the session: what the app's side panel does with it. */

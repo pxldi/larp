@@ -130,7 +130,8 @@ export function NewSession({
   // A linked ticket: the repo it was last started in, else one named after it, else its epic's or its project's.
   // None known: the folder stays as it is ("No folder" unless one was picked).
   useEffect(() => {
-    if (!open || !key) return
+    // A proposal names its folder: the ticket's remembered one does not replace it.
+    if (!open || !key || (draft && folder)) return
     let alive = true
     void window.board
       .claudeDirs(boards.boardFor(key)?.tracker.id ?? '', key, forTicket?.key === key ? forTicket.epic : null)
