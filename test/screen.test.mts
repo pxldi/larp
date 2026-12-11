@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { clock, deadline, keysFor, promptDetail, readScreen } from '../shared/screen.mts'
+import { clock, deadline, formKeys, keysFor, modalUp, promptDetail, readScreen } from '../shared/screen.mts'
+import { readFileSync as readText, readdirSync } from 'node:fs'
 
 const fx = (name: string): string[] =>
   JSON.parse(readFileSync(new URL(`fixtures/${name}.json`, import.meta.url), 'utf8')) as string[]
@@ -274,5 +275,79 @@ test('every recorded prompt reads the same with its hint row in lower case', () 
     const lower = l.map((x, k) => (k === foot ? x.replace(/\b(Esc|Enter|Space|Tab)\b/g, (w) => w.toLowerCase()) : x))
     assert.notDeepEqual(lower, l, name)
     assert.deepEqual(readScreen(lower).prompt, before, name)
+  }
+})
+
+// ---- Claude Code's own dialogs (2.1.345) ------------------------------------------------------------------------
+
+test('auto mode setup: a form with a select, two switches and Continue, at 110 and 70 columns', () => {
+  for (const name of ['cc345-automode-setup', 'cc345-automode-setup-70']) {
+    const st = readScreen(fx(name))
+    assert.equal(st.prompt, null, `${name}: the prompt reader stops at the blank row before Continue`)
+    const f = st.form!
+    assert.equal(f.title, 'Teach auto mode about your environment?', name)
+    assert.match(f.body.join(' '), /Claude Code reads this project/, name)
+    assert.deepEqual(
+      f.rows.map((r) => [r.label, r.value, r.control]),
+      [
+        ['How you use Claude here', 'Mixed', 'select'],
+        ['Also scan shell history', 'on', 'toggle'],
+        ['Also scan your other repos', 'off', 'toggle'],
+        ['Continue', null, 'action']
+      ],
+      name
+    )
+    assert.equal(f.cursor, 1, `${name}: it opens on the first switch`)
+    assert.equal(st.dialog, null)
+    assert.ok(modalUp(st))
+  }
+  // With the cursor on the select Claude Code draws "‹ Mixed ›"; on Continue the hint says "enter to continue".
+  const sel = readScreen(fx('cc345-automode-setup-select')).form!
+  assert.equal(sel.cursor, 0)
+  assert.deepEqual(sel.rows[0], { i: 0, label: 'How you use Claude here', value: 'Mixed', control: 'select' })
+  const cont = readScreen(fx('cc345-automode-setup-continue')).form!
+  assert.equal(cont.cursor, 3)
+  assert.deepEqual(cont.rows.map((r) => r.value), ['Mixed', 'off', 'on', null])
+})
+
+test('auto mode setup: keys move with the arrows, then Space, Enter or one step of the select', () => {
+  const f = readScreen(fx('cc345-automode-setup')).form!
+  assert.deepEqual(formKeys(f, f.rows[1]), [' '])
+  assert.deepEqual(formKeys(f, f.rows[2]), ['\x1b[B', ' '])
+  assert.deepEqual(formKeys(f, f.rows[3]), ['\x1b[B', '\x1b[B', '\r'])
+  assert.deepEqual(formKeys(f, f.rows[0], 1), ['\x1b[A', '\x1b[C'])
+  assert.deepEqual(formKeys(f, f.rows[0], -1), ['\x1b[A', '\x1b[D'])
+})
+
+test('a dialog the reader does not know: its title, text and hints, so LARP shows it and types nothing', () => {
+  const d = readScreen(fx('cc345-automode-unchecked')).dialog!
+  assert.equal(d.title, "Auto mode can't check actions in this session")
+  assert.match(d.body.join('\n'), /safety check runs on the server/)
+  assert.equal(d.hint, 'enter to stay in auto mode · shift+tab to leave for accept edits mode and stop · esc to cancel')
+  assert.equal(readScreen(fx('cc345-automode-unchecked')).prompt, null)
+  // /permissions, which LARP opens for the user to review what auto mode blocked, is a dialog too.
+  assert.match(readScreen(fx('cc345-permissions')).dialog!.hint, /esc to close/)
+  // The setup's proposal review has numbered-free choices the prompt reader knows.
+  const review = readScreen(fx('cc345-automode-review'))
+  assert.deepEqual(review.prompt?.choices.map((c) => c.label), ['Looks good — save it', 'Discard and exit'])
+  assert.equal(review.dialog, null)
+})
+
+test('no dialog under the input box: idle, working, voice and every recorded prompt', () => {
+  for (const name of ['idle', 'spinner', 'cc345-spinner', 'cc345-blocked-resumed']) {
+    const st = readScreen(fx(name))
+    assert.equal(st.form, null, name)
+    assert.equal(st.dialog, null, name)
+  }
+  const voice = new URL('fixtures/voice/2.1.341/', import.meta.url)
+  for (const f of readdirSync(voice).filter((x) => x.endsWith('.txt'))) {
+    const st = readScreen(readText(new URL(f, voice), 'utf8').split('\n'))
+    assert.equal(modalUp(st), false, f)
+  }
+  for (const f of readdirSync(new URL('fixtures/', import.meta.url)).filter((x) => x.endsWith('.json'))) {
+    const rows = JSON.parse(readText(new URL(`fixtures/${f}`, import.meta.url), 'utf8')) as unknown
+    if (!Array.isArray(rows) || !rows.every((r) => typeof r === 'string')) continue
+    const st = readScreen(rows)
+    if (st.prompt) assert.equal(st.form ?? st.dialog ?? null, null, `${f}: a prompt is never also a form or dialog`)
   }
 })

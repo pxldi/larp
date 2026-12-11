@@ -9,7 +9,7 @@ export type Kind = PromptKind
 // Shared with the daemon, which lets the manager's Auto level answer questions only.
 export { promptKind }
 
-const KIND_LABEL: Record<Kind, string> = { question: 'Question', permission: 'Permission', plan: 'Plan', trust: 'Folder trust' }
+const KIND_LABEL: Record<Kind, string> = { question: 'Question', permission: 'Permission', plan: 'Plan', trust: 'Folder trust', dialog: 'Claude Code' }
 
 /**
  * The card's head: a short label for the kind and the title beside it. A question's title is its topic

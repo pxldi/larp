@@ -12,7 +12,8 @@ const TONE: Record<Kind, { border: string; tile: string }> = {
   question: { border: 'border-brand/35', tile: 'bg-brand-soft text-brand' },
   plan: { border: 'border-brand/35', tile: 'bg-brand-soft text-brand' },
   permission: { border: 'border-[var(--warn)]/45', tile: 'bg-[var(--warn)]/[0.13] text-[var(--warn-text)]' },
-  trust: { border: 'border-[var(--warn)]/45', tile: 'bg-[var(--warn)]/[0.13] text-[var(--warn-text)]' }
+  trust: { border: 'border-[var(--warn)]/45', tile: 'bg-[var(--warn)]/[0.13] text-[var(--warn-text)]' },
+  dialog: { border: 'border-[var(--warn)]/45', tile: 'bg-[var(--warn)]/[0.13] text-[var(--warn-text)]' }
 }
 
 function KindIcon({ kind, label }: { kind: Kind; label: string }) {

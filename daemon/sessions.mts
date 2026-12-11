@@ -20,12 +20,12 @@ import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsess
 import { mayTitle, type NameFrom, nameFrom, wantsTitle } from '../shared/auto-title.mts'
 import { Background } from '../shared/background.mts'
 import { agentsIn, helpersOwed } from '../shared/held.mts'
-import { turnOrigin } from '../shared/turn-origin.mts'
+import { promptText, turnOrigin } from '../shared/turn-origin.mts'
 import { NO_RECENT, PERMISSION_TABS, RECENT_TAB, TurnBlocks } from '../shared/blocked.mts'
 import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
 import { type AgentCalls, callDetail, matchCall } from '../shared/pending.mts'
-import { deadline, keysFor, type Prompt, promptDetail } from '../shared/screen.mts'
+import { deadline, keysFor, modalUp, type Prompt, promptDetail, type ScreenState } from '../shared/screen.mts'
 import { promptKind } from '../shared/prompt-kind.mts'
 import { answerable, askId, choiceOf } from '../shared/manager-auto.mts'
 import { Dictation, voiceProbe } from './voice.mts'
@@ -99,6 +99,8 @@ export interface Options extends ClaudeOptions, AgyOptions {
   agentGraceMs?: number
   /** How long notes typed into a lead count as on their way while it does not start on them (ms). */
   owedMs?: number
+  /** How long a note typed into a lead may go without the lead's prompt hook showing it before it is typed again (ms). */
+  confirmMs?: number
   /** The helper part of config.json, read when it is needed so a change in Settings applies at once. */
   helpers?: () => Promise<HelperConfig>
   /** How long after its turn ended a session that asked to be archived is archived (ms): the reply reaches the
@@ -191,6 +193,8 @@ interface Live {
   /** The same screen the user would see, to tell what the session waits for. */
   term: InstanceType<typeof headless.Terminal>
   check?: NodeJS.Timeout
+  /** A text typed in waits for its Enter until then (epoch ms): the next one must not land between the two. */
+  typing?: number
   /** Stops following the task list. */
   unfollow: () => void
   /** Reads new lines of the task hook's file. */
@@ -219,6 +223,10 @@ const SETTLE_MS = 4000
 const AGENT_GRACE_MS = 1500
 /** A report typed into a lead that has not started on it after this long no longer holds its wait. */
 const OWED_MS = 20_000
+/** How often a note the lead did not take is typed in again (a dialog took it, or the lead missed the Enter). */
+const RETYPES = 2
+/** LARP's own messages a session keeps while a dialog is up; the oldest go first. */
+const OUTBOX_MAX = 5
 
 /** A clean environment: nothing of whatever started the daemon (e.g. another Claude Code session). */
 export function sessionEnv(base: NodeJS.ProcessEnv, extra: Record<string, string>, s: Pick<Session, 'id' | 'configDir'>): Record<string, string> {
@@ -257,6 +265,17 @@ function title(prompt: string): string {
   return `${cut.slice(0, cut.lastIndexOf(' ') > 24 ? cut.lastIndexOf(' ') : 48)}…`
 }
 
+/**
+ * What a session waits for when Claude Code shows one of its own dialogs (a settings form, or one the reader does not
+ * know): the user answers it in the chat or the terminal, and nothing LARP types may go in meanwhile.
+ */
+function dialogAsk(st: ScreenState): Session['ask'] {
+  const d = st.form ?? st.dialog
+  if (!d) return null
+  const question = d.title && /\?$/.test(d.title) ? d.title : null
+  return { title: d.title ?? 'Claude Code dialog', question, detail: d.body.find((l) => l.trim())?.trim().slice(0, 160) ?? null, kind: 'dialog', options: null, multi: false }
+}
+
 export class Sessions {
   private all: Session[] = []
   private live = new Map<string, Live>()
@@ -286,6 +305,13 @@ export class Sessions {
   private owing = new Set<string>()
   /** Lead id -> helpers whose notes were typed into it, until it starts working on them. */
   private typed = new Map<string, Set<string>>()
+  /**
+   * Lead id -> the notes last typed into it that its prompt hook has not shown yet, the prompt record it had then,
+   * and how often they were typed. A dialog can swallow typed text whole; these go in again (see confirmNotes).
+   */
+  private sent = new Map<string, { notes: Map<string, string>; prompt: string | null; tries: number }>()
+  /** Session id -> LARP's own messages (the manager's, review comments) that wait for a dialog to close. */
+  private outbox = new Map<string, string[]>()
   /** The last UserPromptSubmit payload read per session (its prompt id or file time), so each prompt counts once. */
   private prompts = new Map<string, string>()
   /**
@@ -335,6 +361,8 @@ export class Sessions {
       s.last = await this.cli(s).lastReply(s).catch(() => null)
       // Helpers from before notes: what they said so far is not news to their lead.
       if (s.parent && s.reported === undefined) s.reported = s.last?.at || null
+      // Notes live in memory: one that was on its way before the restart is not coming.
+      if (s.noteDue) s.noteDue = null
     }
     for (const s of resume) await this.resume(s).catch(() => {})
     for (const [s, q] of waited) {
@@ -398,6 +426,27 @@ export class Sessions {
     if (!o || !key || this.prompts.get(s.id) === key) return
     this.prompts.set(s.id, key)
     if (owe && o.origin === 'user') this.owed.add(s.id)
+    this.confirmNotes(s, promptText(raw))
+  }
+
+  /**
+   * The lead's prompt hook showed a prompt: the notes in it reached the lead. `text` null: the lead started work
+   * and its CLI keeps no prompt record (agy), which is all the proof there is for it.
+   */
+  private confirmNotes(lead: Session, text: string | null): void {
+    const sent = this.sent.get(lead.id)
+    if (!sent) return
+    for (const k of [...sent.notes.keys()]) {
+      const id = k.split(':')[0]
+      if (text != null && !(text.includes(`[${APP_ID}]`) && text.includes(`(${id})`))) continue
+      sent.notes.delete(k)
+      const h = this.find(id)
+      if (h?.noteDue && !k.includes(':')) {
+        h.noteDue = null
+        this.changed(h)
+      }
+    }
+    if (!sent.notes.size) this.sent.delete(lead.id)
   }
 
   /** The turn is a wake: Claude Code's own note started it and no prompt of the user's waits for its answer. */
@@ -421,6 +470,9 @@ export class Sessions {
     s.wake = this.wake(s)
     // The lead took the notes typed into it: what they reported is no longer on its way.
     if (st !== 'waiting') this.typed.delete(s.id)
+    // At work with no new prompt record since the notes went in: a CLI without a prompt hook took them.
+    const sent = this.sent.get(s.id)
+    if (st === 'working' && sent && (this.prompts.get(s.id) ?? null) === sent.prompt) this.confirmNotes(s, null)
     // A helper's report is on its way from now (noteLead), so its lead never looks done in between.
     if (st === 'waiting' && s.parent) this.owing.add(s.id)
     // The end of a turn moves the session up the list; the transcript's turn record can come later or not at all.
@@ -509,12 +561,21 @@ export class Sessions {
     const queue = this.notes.get(lead.id) ?? new Map<string, string>()
     queue.set(kind === 'report' ? s.id : `${s.id}:${kind}`, kind === 'report' ? helperNote(s, text) : text!)
     this.notes.set(lead.id, queue)
+    // A newer note replaces one typed in before that the lead has not shown yet.
+    this.sent.get(lead.id)?.notes.delete(kind === 'report' ? s.id : `${s.id}:${kind}`)
+    if (kind === 'report') {
+      s.noteDue = s.reported ?? new Date().toISOString()
+      this.changed(s)
+    }
     this.flushNotes(lead.id)
     this.rehold(lead.id)
   }
 
   /** Notes about a helper that are old news (it works again): its report, its wait for the user. */
   private dropNotes(leadId: string, helperId: string): void {
+    for (const k of [helperId, `${helperId}:attention`, `${helperId}:exit`]) this.sent.get(leadId)?.notes.delete(k)
+    const h = this.find(helperId)
+    if (h?.noteDue) h.noteDue = null
     const q = this.notes.get(leadId)
     if (!q) return
     q.delete(helperId)
@@ -534,7 +595,8 @@ export class Sessions {
       return
     }
     const live = this.live.get(leadId)
-    if (!canDeliver(lead, !!live)) return
+    // The last screen check can be 250 ms old: a dialog that just came up must not get the notes.
+    if (!canDeliver(lead, !!live) || this.menuOnScreen(lead)) return
     const wait = live!.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()
     if (wait > 0) {
       const t = setTimeout(() => {
@@ -546,6 +608,15 @@ export class Sessions {
     }
     const text = [...queue.values()].join('\n\n')
     this.notes.delete(leadId)
+    // Kept until the lead's prompt hook shows them: typed into a dialog, they are gone without a trace.
+    const before = this.sent.get(leadId)
+    const sent = { notes: new Map([...(before?.notes ?? []), ...queue]), prompt: this.prompts.get(leadId) ?? null, tries: (before?.tries ?? 0) + 1 }
+    this.sent.set(leadId, sent)
+    const check = setTimeout(() => {
+      this.timers.delete(check)
+      if (this.sent.get(leadId) === sent) this.retype(leadId, sent)
+    }, this.opts.confirmMs ?? OWED_MS)
+    this.timers.add(check)
     // Until the lead starts on them (refreshStatus), these helpers still count as coming back to it.
     const typed = this.typed.get(leadId) ?? new Set<string>()
     for (const k of queue.keys()) typed.add(k.split(':')[0])
@@ -557,7 +628,59 @@ export class Sessions {
       this.rehold(leadId)
     }, this.opts.owedMs ?? OWED_MS)
     this.timers.add(t)
-    this.say(lead, text)
+    // A dialog that came up between the check and the write: back into the queue, for when it closes.
+    this.say(lead, text, { held: () => this.requeue(leadId, queue) })
+  }
+
+  /** Notes that did not go in (a dialog came up) wait again, unless a newer note about the same helper does. */
+  private requeue(leadId: string, notes: Map<string, string>): void {
+    const q = this.notes.get(leadId) ?? new Map<string, string>()
+    for (const [k, v] of notes) if (!q.has(k)) q.set(k, v)
+    if (q.size) this.notes.set(leadId, q)
+    // Not in the lead, so nothing to wait for its prompt hook to show.
+    const sent = this.sent.get(leadId)
+    if (sent) {
+      for (const k of notes.keys()) sent.notes.delete(k)
+      if (!sent.notes.size) this.sent.delete(leadId)
+    }
+    this.rehold(leadId)
+  }
+
+  /**
+   * Notes typed into a lead that its prompt hook never showed: the lead did not take them (a dialog swallowed the
+   * text, seen with Claude Code's auto mode setup). Typed in again while the lead's input is empty, at most RETYPES
+   * times; after that the helpers keep noteDue, and the lead can still read them (LARP MCP: sessions, read_session).
+   */
+  private retype(leadId: string, sent: { notes: Map<string, string>; prompt: string | null; tries: number }): void {
+    const lead = this.find(leadId)
+    if (!lead || lead.archived || !lead.running || !sent.notes.size || sent.tries > RETYPES) {
+      this.sent.delete(leadId)
+      return
+    }
+    // Text in the lead's input may be the note itself, sent without its Enter, or the user's own words: leave it.
+    if (!this.inputEmpty(lead)) {
+      sent.tries++
+      const t = setTimeout(() => {
+        this.timers.delete(t)
+        if (this.sent.get(leadId) === sent) this.retype(leadId, sent)
+      }, this.opts.confirmMs ?? OWED_MS)
+      this.timers.add(t)
+      return
+    }
+    this.requeue(leadId, new Map(sent.notes))
+    // The count goes on with the next typing, whenever the lead can take it.
+    this.sent.set(leadId, { notes: new Map(), prompt: sent.prompt, tries: sent.tries })
+    this.flushNotes(leadId)
+  }
+
+  /** The input box at the bottom of the session's screen is there and empty. */
+  private inputEmpty(s: Session): boolean {
+    const live = this.live.get(s.id)
+    if (!live) return false
+    const lines = this.screenNow(live)
+    for (let k = lines.length - 2; k >= 0; k--)
+      if (/^[─━▔]{20,}\s*$/.test(lines[k]) && /^❯(\s|$)/.test(lines[k + 1])) return !lines[k + 1].replace(/^❯\s?/, '').trim()
+    return false
   }
 
   /** Notes still waiting for a lead (for tests and the API). */
@@ -575,6 +698,11 @@ export class Sessions {
       // A note about this answer that is not queued yet (it waits for the transcript) is not sent either.
       if (c.last?.at) this.shown.set(c.id, c.last.at)
       this.notes.get(leadId)?.delete(c.id)
+      this.sent.get(leadId)?.notes.delete(c.id)
+      if (c.noteDue) {
+        c.noteDue = null
+        this.changed(c)
+      }
     }
     const queue = this.notes.get(leadId)
     if (queue && !queue.size) this.notes.delete(leadId)
@@ -668,7 +796,8 @@ export class Sessions {
       const b = live.term.buffer.active
       const lines: string[] = []
       for (let y = 0; y < live.term.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '')
-      const p = this.cli(s).readScreen(lines).prompt
+      const st = this.cli(s).readScreen(lines)
+      const p = st.prompt
       let call = p ? matchCall(p, live.calls()) : null
       // An agent's call is in its own transcript; a prompt cut at the top no longer says it is from an agent.
       if (p && (p.title === 'Bash command' || p.title === 'Permission') && (p.from || !call)) {
@@ -690,12 +819,15 @@ export class Sessions {
             options: kind === 'question' && !p.cut ? p.choices.filter((c) => !c.submit).map((c) => c.label) : null,
             multi: p.multi
           }
-        : null
+        : dialogAsk(st)
       this.signal(s, { prompt: !!p })
       if (JSON.stringify(ask) === JSON.stringify(s.ask ?? null)) return
       s.ask = ask
       this.changed(s)
-      if (!ask) this.flushNotes(s.id)
+      if (!ask) {
+        this.flushNotes(s.id)
+        this.flushOutbox(s)
+      }
     }, 250)
   }
 
@@ -1573,6 +1705,8 @@ export class Sessions {
     }
     this.kill(s)
     this.notes.delete(s.id)
+    this.sent.delete(s.id)
+    this.outbox.delete(s.id)
   }
 
   /** Put a session in a project by hand (an id), in none (null), or back to its folders (undefined). */
@@ -1795,7 +1929,8 @@ export class Sessions {
     const live = this.live.get(s.id)
     if (!live || this.cli(s).kind !== 'claude') throw new Error('only a running Claude Code session')
     const no = { open: false, empty: false }
-    if (s.status === 'working' || s.ask || this.menuOnScreen(s)) return no
+    // The screen as it is now: the last check (s.ask) can still hold a dialog that just closed, this one included.
+    if (s.status === 'working' || this.menuOnScreen(s)) return no
     const screen = (): string => this.screenNow(live).join('\n')
     const wait = async (re: RegExp, ms: number): Promise<boolean> => {
       for (let t = 0; t < ms / 100; t++) {
@@ -1816,6 +1951,8 @@ export class Sessions {
     if (!RECENT_TAB.test(screen())) return no
     if (NO_RECENT.test(screen())) {
       this.input(s, '\x1b')
+      // Until it is gone the dialog still counts as up, and the next Review would be refused.
+      for (let t = 0; t < 10 && PERMISSION_TABS.test(screen()); t++) await new Promise((r) => setTimeout(r, 100))
       return { open: false, empty: true }
     }
     return { open: true, empty: false }
@@ -1832,26 +1969,41 @@ export class Sessions {
     const b = live.term.buffer.active
     const lines: string[] = []
     for (let y = 0; y < live.term.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '')
-    return !!this.cli(s).readScreen(lines).prompt || lines.some((l) => /^\s*[❯›>]\s*1[.)]\s/.test(l))
+    return modalUp(this.cli(s).readScreen(lines)) || lines.some((l) => /^\s*[❯›>]\s*1[.)]\s/.test(l))
   }
 
-  /**
-   * Type text and Enter. `unlessAsking` (the manager's messages and nudges, like /send's): nothing is typed while a
-   * prompt or menu is up, checked again when a deferred write happens, so its Enter can never pick an answer.
-   */
+  /** A prompt or dialog is up, by the last screen check or by the screen right now: nothing LARP types may go in. */
+  private asking(s: Session): boolean {
+    return !!s.ask || this.menuOnScreen(s)
+  }
+
   /** How long until text typed into a session is no longer held back (just started or resumed), in ms. */
   settleLeft(s: Session): number {
     const live = this.live.get(s.id)
     return live ? Math.max(0, live.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()) : 0
   }
 
-  say(s: Session, text: string, o: { unlessAsking?: boolean } = {}): void {
+  /**
+   * Type text and Enter. `unlessAsking` (LARP's own messages: the manager's, review comments, nudges): while a prompt
+   * or dialog is up nothing is typed; the text waits in the session's outbox and goes in once the dialog closes.
+   * `held`: the caller keeps the text itself (helper notes) and hears of it instead. Both read the screen again
+   * before the text and before its Enter, so the Enter can never pick an answer.
+   */
+  say(s: Session, text: string, o: { unlessAsking?: boolean; held?: () => void } = {}): void {
     const live = this.live.get(s.id)
     if (!live) throw new Error('session is not running')
-    if (o.unlessAsking && (s.ask || this.menuOnScreen(s))) return
+    const gated = !!o.unlessAsking || !!o.held
+    const hold = (): void => (o.held ? o.held() : this.hold(s, text))
+    if (gated && this.asking(s)) return hold()
+    // Messages that waited for a dialog go first, in one message with this one.
+    const waiting = o.unlessAsking ? this.outbox.get(s.id) : undefined
+    if (waiting?.length) {
+      this.outbox.delete(s.id)
+      return this.say(s, [...waiting.filter((t) => t !== text), text].join('\n\n'), o)
+    }
     // A process that just came up drops what is typed into it (seen with agy right after a resume). While the
     // user dictates, the Enter would send the words so far along with this.
-    const wait = this.dictations.get(s.id)?.busy ? 500 : live.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()
+    const wait = this.dictations.get(s.id)?.busy ? 500 : Math.max(live.since + (this.opts.settleMs ?? SETTLE_MS), live.typing ?? 0) - Date.now()
     if (wait > 0) {
       const t = setTimeout(() => {
         this.timers.delete(t)
@@ -1862,8 +2014,33 @@ export class Sessions {
     }
     live.pty.write(text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text)
     this.owe(s)
+    live.typing = Date.now() + 120
     // 80 ms is enough for both CLIs (agy took a 4 KB paste with 20 ms).
-    setTimeout(() => live.pty.write('\r'), 80)
+    setTimeout(() => {
+      // A dialog that came up meanwhile took the text; its Enter would answer the dialog.
+      if (gated && this.live.get(s.id) === live && this.menuOnScreen(s)) return hold()
+      live.pty.write('\r')
+    }, 80)
+  }
+
+  /** Keep one of LARP's own messages for when the dialog in the session closes. */
+  private hold(s: Session, text: string): void {
+    const q = this.outbox.get(s.id) ?? []
+    if (!q.includes(text)) q.push(text)
+    this.outbox.set(s.id, q.slice(-OUTBOX_MAX))
+  }
+
+  /** The messages that waited for a dialog to close go in as one. */
+  private flushOutbox(s: Session): void {
+    const q = this.outbox.get(s.id)
+    if (!q?.length || !s.running || !this.live.has(s.id) || this.asking(s)) return
+    this.outbox.delete(s.id)
+    this.say(s, q.join('\n\n'), { unlessAsking: true })
+  }
+
+  /** LARP's own messages that wait for a dialog in the session to close (for tests). */
+  outboxOf(id: string): string[] {
+    return [...(this.outbox.get(id) ?? [])]
   }
 
   resize(s: Session, cols: number, rows: number): void {
@@ -1891,6 +2068,8 @@ export class Sessions {
     this.kill(s)
     this.all = this.all.filter((x) => x.id !== s.id)
     this.notes.delete(s.id)
+    this.sent.delete(s.id)
+    this.outbox.delete(s.id)
     this.shown.delete(s.id)
     this.askPolls.delete(s.id)
     if (s.parent) for (const k of ['', ':attention', ':ask', ':gate', ':exit']) this.notes.get(s.parent)?.delete(`${s.id}${k}`)

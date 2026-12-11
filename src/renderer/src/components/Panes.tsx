@@ -101,11 +101,16 @@ import { AnimatePresence, motion } from "motion/react";
 import { base, COLOR, groupOf, labelOf, stepOf } from "@/lib/session";
 import {
   type Choice,
+  formKeys,
+  modalUp,
+  type FormRow,
   keysFor,
   readScreen,
   type ScreenState,
 } from "../../../../shared/screen.mts";
 import { PromptCard } from "./PromptCard";
+import { DialogCard, FormCard } from "./DialogCards";
+import { selectOptions, stepToward } from "@/lib/dialogcard.mts";
 import { composerKey, promptKey } from "@/lib/promptcard.mts";
 import { fits } from "../../../../shared/pending.mts";
 import { agyKeysFor, readAgyScreen } from "../../../../shared/agy-screen.mts";
@@ -1041,7 +1046,7 @@ function ChatPane({
   useEffect(() => setSent([]), [s.id]);
   // A turn held at a permission prompt or question still holds the queue.
   const midTurn =
-    busy || (running && (s.status === "attention" || !!live.prompt));
+    busy || (running && (s.status === "attention" || !!live.prompt || !!live.form || !!live.dialog));
   const idleSince = useRef<number | null>(midTurn ? null : Date.now());
   useEffect(() => {
     idleSince.current = midTurn ? null : Date.now();
@@ -1084,6 +1089,47 @@ function ChatPane({
   const answered = useRef(0);
   const card = useLinger(ask, PROMPT_HOLD_MS, () => performance.now() - answered.current < 1000);
   const call = card && s.ask?.call && fits(card, s.ask.call) ? s.ask.call : null;
+  // Claude Code's own dialogs: a settings form the chat can drive, or one it can only show (shared/screen.mts).
+  const form = running ? (live.form ?? null) : null;
+  const dialog = running ? (live.dialog ?? null) : null;
+  const formCard = useLinger(form, PROMPT_HOLD_MS, () => performance.now() - answered.current < 1000);
+  const dialogCard = useLinger(dialog, PROMPT_HOLD_MS, () => false);
+  const modal = !!(ask || form || dialog);
+  const anyCard = !!(card || formCard || dialogCard);
+  const [formBusy, setFormBusy] = useState(false);
+  // A form row changes by keys: the arrows to it, then Space, Enter or a step. A select's values are not on the
+  // screen, so it steps one at a time and reads the screen again until the value picked shows, as modeTo does.
+  const formDo = async (r: FormRow, how: { value?: string; step?: 1 | -1; cancel?: boolean }): Promise<void> => {
+    if (formBusy || !readScreen(screen(s.id)).form) return;
+    setFormBusy(true);
+    answered.current = performance.now();
+    try {
+      if (how.cancel) {
+        key(s.id, "\x1b");
+        return;
+      }
+      if (how.value == null) {
+        const f = readScreen(screen(s.id)).form!;
+        const now = f.rows[r.i];
+        if (!now || now.label !== r.label) return;
+        const before = JSON.stringify(f);
+        await keys(s.id, formKeys(f, now, how.step ?? 1));
+        await drawn(s.id, () => JSON.stringify(readScreen(screen(s.id)).form ?? null) !== before, 900);
+        return;
+      }
+      for (let i = 0; i < 8; i++) {
+        const f = readScreen(screen(s.id)).form;
+        const now = f?.rows[r.i];
+        if (!f || !now || now.label !== r.label || now.value === how.value) return;
+        const dir = stepToward(selectOptions(now), now.value, how.value);
+        if (!dir) return;
+        await keys(s.id, formKeys(f, now, dir));
+        await drawn(s.id, () => readScreen(screen(s.id)).form?.rows[r.i]?.value !== now.value, 900);
+      }
+    } finally {
+      setFormBusy(false);
+    }
+  };
   // Which command the card shows whole. Kept here: the card goes while the screen redraws and comes back.
   const [unfolded, setUnfolded] = useState<string | null>(null);
   const other = ask?.choices.find((c) => c.other) ?? null;
@@ -1121,7 +1167,7 @@ function ChatPane({
     const now = (): string => (last = readScreen(screen(s.id)).mode ?? last);
     // Shift+Tab in a permission prompt answers it: stop as soon as one is up.
     const step = async (): Promise<boolean> => {
-      if (readScreen(screen(s.id)).prompt) return false;
+      if (modalUp(readScreen(screen(s.id)))) return false;
       const before = now();
       key(s.id, "\x1b[Z");
       await drawn(s.id, () => now() !== before, 900);
@@ -1216,6 +1262,11 @@ function ChatPane({
       if (other && t) answer(other);
       return;
     }
+    // A dialog of Claude Code's own takes keys too: the text stays in the composer until it closes.
+    if (form || dialog) {
+      toast("Claude Code shows a dialog: answer it first");
+      return;
+    }
     void submit(s.id, t, atts);
     if (!t.startsWith("/")) {
       const at = Date.now();
@@ -1296,10 +1347,10 @@ function ChatPane({
           agent={agent}
           exit={!running && failedExit(s.exit) ? s.exit : null}
           endNote={s.archived && s.archivedBySelf ? SELF_ARCHIVED_LINE : null}
-          foldLastTurn={running && !card}
-          background={running && !card && can.runInBackground ? s.id : null}
+          foldLastTurn={running && !anyCard}
+          background={running && !anyCard && can.runInBackground ? s.id : null}
           blockActions={
-            running && !busy && !ask && s.status === "waiting" && agent === "claude"
+            running && !busy && !modal && s.status === "waiting" && agent === "claude"
               ? {
                   review: async () => {
                     const r = await window.larp.reviewBlocks(s.id);
@@ -1319,7 +1370,7 @@ function ChatPane({
           }
           tail={
             running &&
-            !card && (
+            !anyCard && (
               <WorkingLine
                 items={items}
                 word={live.working}
@@ -1363,6 +1414,23 @@ function ChatPane({
                 picked={picked}
               />
             )}
+          </Reveal>
+          <Reveal show={!card && !!formCard} clip="moving" className={form ? undefined : "pointer-events-none"}>
+            {!card && formCard && (
+              <FormCard
+                f={formCard}
+                busy={formBusy || !form}
+                onToggle={(r) => void formDo(r, {})}
+                onSelect={(r, value) => void formDo(r, { value })}
+                onStep={(r, step) => void formDo(r, { step })}
+                onAction={(r) => void formDo(r, {})}
+                onCancel={() => void formDo(formCard.rows[0], { cancel: true })}
+                onTerminal={() => a.setView(paneId, "terminal")}
+              />
+            )}
+          </Reveal>
+          <Reveal show={!card && !formCard && !!dialogCard} clip="moving" className={dialog ? undefined : "pointer-events-none"}>
+            {!card && !formCard && dialogCard && <DialogCard d={dialogCard} onTerminal={() => a.setView(paneId, "terminal")} />}
           </Reveal>
           <Reveal show={running && matches.length > 0}>
             <div className="mb-1.5 overflow-hidden rounded-xl border border-line-strong bg-surface shadow-[var(--shadow-lift)]">
@@ -1493,7 +1561,7 @@ function ChatPane({
                         return;
                       }
                     }
-                    if (e.key === "Tab" && e.shiftKey && !ask) {
+                    if (e.key === "Tab" && e.shiftKey && !modal) {
                       e.preventDefault();
                       key(s.id, "\x1b[Z");
                       return;

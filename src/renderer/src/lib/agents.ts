@@ -4,7 +4,7 @@ import { usePref } from './prefs'
 import { actedWithin } from './zen.mts'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { agentChildren, agentMessageHead, agentStopRequest, agentTab, type AgentInfo } from '../../../../shared/agent-view.mts'
-import { readScreen } from '../../../../shared/screen.mts'
+import { modalUp, readScreen } from '../../../../shared/screen.mts'
 import { addQuote } from './quotes'
 import { setSide } from './sidepanel'
 import { screen, submit } from './terms'
@@ -59,7 +59,7 @@ export function messageAgent(session: string, info: Pick<AgentInfo, 'agentId' | 
 /** Whether the session's terminal shows a question or permission prompt: typed text would land in it. */
 export function promptUp(session: string): boolean {
   const lines = screen(session)
-  return !lines.length || !!readScreen(lines).prompt
+  return !lines.length || modalUp(readScreen(lines))
 }
 
 // Stops asked for, by session and agent: the button waits for the transcript instead of asking twice.
