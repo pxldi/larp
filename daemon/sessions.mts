@@ -14,6 +14,7 @@ import * as pty from 'node-pty'
 import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } from '../shared/accounts.mts'
 import { type AgentKind, agentOf, isAgentKind } from '../shared/agent-kind.mts'
 import type { DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem, WaitsOn } from '../shared/protocol.ts'
+import { AUTO_MODEL, type ModelPick } from '../shared/model-choice.mts'
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
 import { mayTitle, type NameFrom, nameFrom, wantsTitle } from '../shared/auto-title.mts'
 import { Background } from '../shared/background.mts'
@@ -111,6 +112,11 @@ export interface Options extends ClaudeOptions, AgyOptions {
   managerRole?: (s: Session) => Promise<Role>
   /** Transcript items of a running session as they come (the manager's stuck rules). */
   onItems?: (s: Session, items: TranscriptItem[]) => void
+  /**
+   * Auto model choice (daemon/model-choice.mts): the pick for a start with model "auto", and whether a helper
+   * started without a model gets one. Unset: "auto" means the account's default, and helpers keep it too.
+   */
+  models?: { pick: (req: StartRequest & { dir: string }, parent?: Session) => Promise<ModelPick>; helpers: () => Promise<boolean> }
 }
 
 /** The crew's notes folder: a lead and its helpers hand long material over here. */
@@ -755,7 +761,7 @@ export class Sessions {
   }
 
   /** Set what the session tools keep on a session (daemon/session-tools.mts), then save and send it. */
-  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals' | 'stuck' | 'managerIcon' | 'awayBrief' | 'auto'>>): void {
+  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals' | 'stuck' | 'managerIcon' | 'awayBrief' | 'auto' | 'pick' | 'escalation'>>): void {
     Object.assign(s, patch)
     this.changed(s)
   }
@@ -1046,7 +1052,12 @@ export class Sessions {
     const parent = req.parent ? this.find(req.parent) : undefined
     if (req.parent && !parent) throw new Error(`no session ${req.parent}`)
     if (parent && kindOf(parent) === 'helper') throw new Error('a helper cannot start helpers of its own')
-    const agent: AgentKind = isAgentKind(req.agent) ? req.agent : parent ? agentOf(parent) : 'claude'
+    // "Auto" (New session, or start_helper without a model): a tier from a cheap classifier picks agent, model and
+    // effort. It never stops a start: without the option, or when the pick fails, the defaults apply as before.
+    const auto = req.model === AUTO_MODEL || (!!parent && !req.model && !req.manager && !!this.opts.models && (await this.opts.models.helpers().catch(() => false)))
+    if (req.model === AUTO_MODEL) req = { ...req, model: undefined }
+    const pick = auto && this.opts.models && !req.manager ? await this.opts.models.pick({ ...req, dir }, parent).catch(() => null) : null
+    const agent: AgentKind = isAgentKind(req.agent) ? req.agent : pick ? pick.agent : parent ? agentOf(parent) : 'claude'
     const lead = parent ?? null
     // A lead from before leads read their repository's rules (or a plain session then): read them now, once.
     if (lead && lead.repoRules === undefined) lead.repoRules = await repoRules(lead.dir)
@@ -1057,8 +1068,10 @@ export class Sessions {
     const name = req.name ?? req.key ?? fromPrompt ?? dir.split('/').pop()!
     // A start that names no model gets its account's default, else config.json's (startDefaults).
     const fallback = agent === 'claude' ? startDefaults({ model: this.opts.model, effort: this.opts.effort, accounts }, account?.id) : null
-    const model = MODEL.test(req.model ?? '') ? req.model! : (fallback?.model ?? (agent === 'agy' ? (this.opts.agyModel ?? null) : null))
-    const effort = EFFORT.test(req.effort ?? '') ? req.effort! : (fallback?.effort ?? null)
+    const fromPick = pick && pick.agent === agent ? pick : null
+    const asked = fromPick?.model ?? req.model ?? ''
+    const model = MODEL.test(asked) ? asked : (fallback?.model ?? (agent === 'agy' ? (this.opts.agyModel ?? null) : null))
+    const effort = fromPick ? (fromPick.effort ?? fallback?.effort ?? null) : EFFORT.test(req.effort ?? '') ? req.effort! : (fallback?.effort ?? null)
     const base = typeof req.base === 'string' && /^[\w./-]+$/.test(req.base) ? req.base : null
     const s: Session = {
       id,
@@ -1078,6 +1091,7 @@ export class Sessions {
       configDir: account ? sessionConfigDir(account) : null,
       ...(agent === 'claude' ? {} : { agent, agentId: null }),
       ...(req.manager ? { manager: true } : {}),
+      ...(pick ? { pick: { ...pick, agent, model, effort } } : {}),
       // Every session may lead helpers. Read once: a helper that edits the file later does not change its lead's rules.
       ...(parent ? { kind: 'helper' as const } : { repoRules: await repoRules(dir) }),
       ...(lead

@@ -13,7 +13,9 @@
 //        GET    /quest-mcp/tools      -> {tools}   POST /quest-mcp/call {name, arguments} -> MCP result
 //        GET    /version                  -> {version, startedAt}   (the install it runs from)
 //        GET    /config                   -> DaemonConfig
-//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, sharedGates?, approve?, autoTitles?, voice?, manager?} -> DaemonConfig
+//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, sharedGates?, approve?, autoTitles?, voice?, manager?, modelChoice?} -> DaemonConfig
+//        GET    /models                   -> ModelStats   (the model choice's history: per label, recent per model)
+//        POST   /sessions/:id/escalate    {action: apply|dismiss|undo} -> Session   (the app: its escalation card)
 //        /manager/...                      the manager session's routes, see daemon/manager.mts
 //        GET    /accounts?dir=&key=&parent=&model=  -> AccountChoice   (the accounts, the one a start there would get,
 //                                         and the one with the most headroom on its plan limits)
@@ -57,6 +59,7 @@ import type { Project } from './projects.mts'
 import type { Task } from './tasks.mts'
 import type { PromptKind } from './prompt-kind.mts'
 import type { AutoBadge } from './manager-auto.mts'
+import type { Escalation, ModelChoiceConfig, ModelPick } from './model-choice.mts'
 
 /** working: Claude is busy. attention: it needs me (permission, question). waiting: turn done, my move. */
 export type Status = 'new' | 'working' | 'attention' | 'waiting'
@@ -195,6 +198,10 @@ export interface Session {
   awayBrief?: AwayBrief | null
   /** The manager only, at the Auto level: whether it is paused or fell back to Suggest for today (shared/manager-auto.mts). */
   auto?: AutoBadge | null
+  /** Started with "Auto" (shared/model-choice.mts): the tier, the model and effort it got, and why. */
+  pick?: ModelPick | null
+  /** Its one escalation to a stronger model: proposed as a card, done, dismissed or taken back. */
+  escalation?: Escalation | null
 }
 
 /** What the manager wrote for the user back after a while away (shared/manager.mts). */
@@ -378,6 +385,8 @@ export interface DaemonConfig {
   toolsOff: string[]
   /** The manager session (shared/manager.mts); off by default. */
   manager: ManagerConfig
+  /** Auto model choice: the tier table, Auto for helpers, escalation cards (shared/model-choice.mts). */
+  modelChoice: ModelChoiceConfig
 }
 
 /** The composer's mic for a session: shown with Settings > Voice dictation on; `reason` says why it cannot be used. */

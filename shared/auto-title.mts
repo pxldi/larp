@@ -34,6 +34,11 @@ export function titleInput(message: string): string {
  * read as a flag or a command.
  */
 export function titleArgs(model = TITLE_MODEL): string[] {
+  return oneShotArgs(TITLE_SYSTEM, model)
+}
+
+/** The same flags for any one-shot call with a system prompt of its own (the model choice's classifier too). */
+export function oneShotArgs(system: string, model: string): string[] {
   return [
     '-p',
     '--model',
@@ -47,7 +52,7 @@ export function titleArgs(model = TITLE_MODEL): string[] {
     '--strict-mcp-config',
     '--disable-slash-commands',
     '--system-prompt',
-    TITLE_SYSTEM,
+    system,
     '--tools',
     ''
   ]

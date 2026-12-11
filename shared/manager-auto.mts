@@ -17,12 +17,13 @@ export const LEVELS: { id: Level; label: string; text: string }[] = [
 export const isLevel = (v: unknown): v is Level => v === 'observe' || v === 'suggest' || v === 'auto'
 
 /** One switch per kind of thing Auto may do; all on when the user picks Auto. */
-export type AutoId = 'start' | 'nudge' | 'cleanup' | 'limits'
+export type AutoId = 'start' | 'nudge' | 'cleanup' | 'limits' | 'models'
 export const AUTO_SWITCHES: { id: AutoId; label: string; text: string }[] = [
   { id: 'start', label: 'Start sessions from the board', text: 'Tickets in the column below get a session with the ticket as its brief, in their own worktree. At most the daily number below.' },
   { id: 'nudge', label: 'Nudge and answer questions', text: 'A quiet session gets one short nudge. A plain question whose answer is clear from the ticket or your notes gets that answer; permissions, plans and folder trust never.' },
   { id: 'cleanup', label: 'Clean up', text: 'Archives idle sessions whose PR was merged or closed, and removes the clean worktrees LARP made for merged branches.' },
-  { id: 'limits', label: 'Hold plan limits', text: 'When an account runs out soon, it stops low-priority sessions on it and resumes them after the reset.' }
+  { id: 'limits', label: 'Hold plan limits', text: 'When an account runs out soon, it stops low-priority sessions on it and resumes them after the reset.' },
+  { id: 'models', label: 'Stronger model when stuck', text: 'A session Auto model choice started on a lower tier gets the next tier once, when it is stuck, repeats a failure or is asked to. Never twice.' }
 ]
 const AUTO_IDS = AUTO_SWITCHES.map((x) => x.id)
 
@@ -31,6 +32,8 @@ export interface AutoConfig {
   nudge: boolean
   cleanup: boolean
   limits: boolean
+  /** A stuck session that started on a lower tier switches to the next one (shared/model-choice.mts). */
+  models: boolean
   /** start: the board column (its name) whose tickets get a session. Empty: none. */
   column: string
   /** start: at most this many a day. */
@@ -41,7 +44,7 @@ export interface AutoConfig {
   budgetUsd: number
 }
 
-export const AUTO_DEFAULTS: AutoConfig = { start: false, nudge: false, cleanup: false, limits: false, column: '', startsPerDay: 3, perHour: 10, budgetUsd: 5 }
+export const AUTO_DEFAULTS: AutoConfig = { start: false, nudge: false, cleanup: false, limits: false, models: false, column: '', startsPerDay: 3, perHour: 10, budgetUsd: 5 }
 export const AUTO_COLUMN_MAX = 60
 export const AUTO_BUDGET_MAX = 1000
 
@@ -108,7 +111,7 @@ export function patchAuto(old: { level: Level; auto: AutoConfig }, p: Record<str
  * Everything Auto can do. The daemon runs each through one gate (daemon/manager-auto.mts); there is no other way
  * for it to touch a session, a worktree or anything outside LARP.
  */
-export type AutoVerb = 'start' | 'nudge' | 'answer' | 'archive' | 'remove-worktree' | 'pause' | 'resume'
+export type AutoVerb = 'start' | 'nudge' | 'answer' | 'archive' | 'remove-worktree' | 'pause' | 'resume' | 'escalate'
 /** Which switch each verb needs. */
 export const VERB_SWITCH: Record<AutoVerb, AutoId> = {
   start: 'start',
@@ -117,7 +120,8 @@ export const VERB_SWITCH: Record<AutoVerb, AutoId> = {
   archive: 'cleanup',
   'remove-worktree': 'cleanup',
   pause: 'limits',
-  resume: 'limits'
+  resume: 'limits',
+  escalate: 'models'
 }
 /** What the manager may ask for itself with `act`; the rest the daemon does on its own. */
 export const MANAGER_VERBS = ['answer', 'nudge', 'pause'] as const
