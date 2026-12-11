@@ -38,7 +38,8 @@ import { ChatView } from "./ChatView";
 import { SessionBar } from "./SessionTools";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
 import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
-import { Workflow } from "lucide-react";
+import { Armchair, Workflow } from "lucide-react";
+import { Office } from "../office/Office";
 import { ForgePage } from "./ForgePage";
 import { VoiceButton } from "./VoiceButton";
 import { ForgeDot } from "./ForgeDot";
@@ -87,6 +88,7 @@ import {
   PAGE,
   type Split,
   TICKET,
+  OFFICE,
   FORGE,
   type View,
   TICKET_TAB,
@@ -328,6 +330,7 @@ function SplitView({ split, a, stamp }: { split: Split; a: PaneActions; stamp: o
 const TOOL: Record<string, { label: string; icon: React.ReactNode }> = {
   [BOARD]: { label: "Board", icon: <Columns3 size={12} /> },
   [TICKET]: { label: "Ticket", icon: <FileText size={12} /> },
+  [OFFICE]: { label: "Office", icon: <Armchair size={12} /> },
   [FORGE]: { label: "Forge", icon: <Workflow size={12} /> },
 };
 
@@ -434,7 +437,7 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
   const docked = !!s && !!side?.open && !popped;
   // The pane of a popped-out panel has the button that puts it back next to its chat.
   const sideOf = tool && isSideTab(tool) ? a.sessions[ownerOf(tool)] : undefined;
-  // What this pane's content opens (a helper from its lead, a session from the Forge) is a tab opened from
+  // What this pane's content opens (a helper from its lead, a session from the office) is a tab opened from
   // the current one. The same object for the pane's life: its other fields read App's latest actions when used.
   const paneId = useLatest({ id: pane.id });
   const bodyA = useMemo(() => overlay(a, { show: (id: string) => a.show(id, paneId.id) }), [a, paneId]);
@@ -746,7 +749,7 @@ const SessionBody = memo(
 );
 
 /**
- * A tool tab's content (a board, the ticket, the Forge, a page, a web app, a popped-out
+ * A tool tab's content (a board, the ticket, the office, the Forge, a page, a web app, a popped-out
  * side panel, a new-session form), kept mounted like a session tab: hidden, it does not render from its pane,
  * and what runs in it holds still through `Shown` (polls, cursors, the web page's native view, loops).
  */
@@ -798,6 +801,8 @@ const ToolBody = memo(
             <BoardPane tracker={trackerOfBoardTab(tool)} />
           ) : tool === TICKET ? (
             <TicketPane />
+          ) : tool === OFFICE ? (
+            <Office sessions={a.sessions} online={a.online} onOpen={a.show} />
           ) : tool === FORGE ? (
             <ForgePage sessions={a.sessions} onOpen={a.show} />
           ) : ext ? (

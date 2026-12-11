@@ -16,6 +16,8 @@ const uid = (): string => Math.random().toString(36).slice(2, 10)
 /** Tabs that are not sessions: the board's panes. */
 export const BOARD = '@board'
 export const TICKET = '@ticket'
+/** The office: every session as a blob at a desk. */
+export const OFFICE = '@office'
 /** The Forge page: open pull and merge requests and review requests across repos. */
 export const FORGE = '@forge'
 export const isTool = (id: string | null | undefined): boolean => !!id && id.startsWith('@')
@@ -38,7 +40,7 @@ export const isTicketTab = (id: string | null | undefined): boolean => !!id && i
  * whether or not an extension runs.
  */
 export const isExtTab = (id: string): boolean =>
-  isTool(id) && id !== BOARD && id !== TICKET && id !== FORGE && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id) && !isAppTab(id) &&
+  isTool(id) && id !== BOARD && id !== TICKET && id !== OFFICE && id !== FORGE && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id) && !isAppTab(id) &&
   !isDraftTab(id) && !isAgentTab(id)
 /** A pinned web app (Settings → Web apps): `@app:<id>`. */
 export const APP = '@app:'
@@ -327,10 +329,10 @@ export function open(root: Node, session: string, focused: string | null, from: 
 }
 
 /**
- * Tabs of views LARP no longer has: the office and the vault (removed 2026-12-11). A saved layout may still
- * hold them; they leave it on load.
+ * Tabs of a view LARP no longer has: the vault (removed 2026-12-11). A saved layout may still hold them; they
+ * leave it on load.
  */
-const gone = (id: string): boolean => id === '@office' || id === '@vault' || id.startsWith('@vault:')
+const gone = (id: string): boolean => id === '@vault' || id.startsWith('@vault:')
 
 /**
  * A saved layout as stored, or null when it is none. Layouts from before tabs get their one session as their

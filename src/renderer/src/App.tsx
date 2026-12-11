@@ -1442,7 +1442,7 @@ function OpenInTracker({ ticket }: { ticket: string }) {
   )
 }
 
-/** New session, then the boards, ticket, Forge and extension panels that are switched on (lib/nav.mts), at the top
+/** New session, then the boards, ticket, office, Forge and extension panels that are switched on (lib/nav.mts), at the top
  * of the list: a click brings them into view. */
 /**
  * A count or dot on a sidebar entry. It scales in when news arrives and out when it is read; in zen it is just
