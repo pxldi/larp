@@ -30,6 +30,8 @@ export interface DailySource {
 }
 
 const ref = (s: Session) => ({ id: s.id, name: s.name, key: s.key ?? null })
+const prOf = (s: Session, did: DailyPr['did'] = null): DailyPr | null =>
+  s.pr ? { session: s.id, sessionName: s.name, number: s.pr.number, url: s.pr.url, title: s.pr.title ?? null, state: s.pr.state, ci: s.pr.ci ?? null, did } : null
 const inWindow = (iso: string | null | undefined, from: number, to: number): boolean => !!iso && Date.parse(iso) >= from && Date.parse(iso) < to
 
 export class DailyData {
@@ -82,8 +84,6 @@ export class DailyData {
       if (!t.turns && !t.last) continue
       worked.push({ ...ref(s), ...t, project: projectOf(s), helper: !!s.parent, s })
     }
-    const prOf = (s: Session, did: DailyPr['did'] = null): DailyPr | null =>
-      s.pr ? { session: s.id, sessionName: s.name, number: s.pr.number, url: s.pr.url, title: s.pr.title ?? null, state: s.pr.state, ci: s.pr.ci ?? null, did } : null
     const prs: (DailyPr & { project: string | null })[] = []
     for (const s of all) {
       if (!s.pr) continue
@@ -114,20 +114,24 @@ export class DailyData {
       commits: g.items.filter((r) => r.kind === 'commit').map((r) => r.v as DailyCommit)
     }))
 
-    // Today: what waits on the user now.
-    const live = all.filter((s) => !s.archived)
-    const order = (a: Session, b: Session): number => Date.parse(b.statusAt ?? '') - Date.parse(a.statusAt ?? '') || 0
     return {
       day: w.day,
       builtAt: new Date(now).toISOString(),
       yesterday: { day: w.yesterday, groups, tickets: ticketsDone(tickets, w.from, w.to) },
-      today: {
-        inbox: inboxOf(live),
-        waiting: live.filter((s) => s.running && !s.ask && !s.parent && s.status === 'waiting').sort(order).map(ref),
-        prs: live.filter((s) => s.pr && (s.pr.state === 'open' || s.pr.state === 'draft')).map((s) => prOf(s)!),
-        stuck: live.filter((s) => s.running && s.stuck).map((s) => ({ ...ref(s), text: s.stuck!.text })),
-        tickets: ticketsOpen(tickets)
-      }
+      today: this.today(tickets)
+    }
+  }
+
+  /** What waits on the user now: cheap (no files, no git), so every open shows it fresh. */
+  today(tickets: DailyTicket[]): Daily['today'] {
+    const live = this.src.list().filter((s) => !s.manager && !s.archived)
+    const order = (a: Session, b: Session): number => Date.parse(b.statusAt ?? '') - Date.parse(a.statusAt ?? '') || 0
+    return {
+      inbox: inboxOf(live),
+      waiting: live.filter((s) => s.running && !s.ask && !s.parent && s.status === 'waiting').sort(order).map(ref),
+      prs: live.filter((s) => s.pr && (s.pr.state === 'open' || s.pr.state === 'draft')).map((s) => prOf(s)!),
+      stuck: live.filter((s) => s.running && s.stuck).map((s) => ({ ...ref(s), text: s.stuck!.text })),
+      tickets: ticketsOpen(tickets)
     }
   }
 }

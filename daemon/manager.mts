@@ -596,8 +596,9 @@ export class Manager {
   }
 
   /**
-   * Today's overview: the one built earlier today, or a new one (the first open of the day, or refresh). A plan
-   * kept from earlier today stays; without one, the manager is asked once if it is on.
+   * Today's overview: yesterday's part as built earlier today, or new (the first open of the day, or refresh); the
+   * today part is read fresh on every open. A plan kept from earlier today stays; without one, the manager is asked
+   * once if it is on.
    */
   async daily(tickets: DailyTicket[], refresh = false): Promise<Daily> {
     const day = dayWindow(this.now()).day
@@ -609,7 +610,7 @@ export class Manager {
     if (!had || refresh) {
       const data = await this.dailyData.build(tickets)
       this.dailyNow = { ...data, plan: had?.plan ?? null, planState: had?.planState ?? 'none' }
-    }
+    } else this.dailyNow = { ...had, today: this.dailyData.today(tickets.length ? tickets : had.today.tickets) }
     this.askPlan(false)
     await this.saveDaily(this.dailyNow!)
     return this.dailyNow!

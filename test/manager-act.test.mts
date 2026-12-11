@@ -342,6 +342,14 @@ test('daily: the first open of the day asks the manager once; later opens and a 
   assert.equal(d2.planState, 'none')
   // Kept on disk for the day.
   assert.ok(existsSync(join(m.dir, 'daily', `${d2.day}.json`)))
+  // A later open: yesterday as kept, today read again (here: a session now waits at a prompt).
+  web.ask = { title: 'Bash command', question: 'Do you want to proceed?', detail: null }
+  a.update(web, {})
+  const later = await m.daily([])
+  assert.equal(later.builtAt, d2.builtAt)
+  assert.ok(later.today.inbox.some((i) => i.id === web.id), 'today is fresh')
+  web.ask = null
+  a.update(web, {})
   const d3 = await m.daily([], true)
   assert.equal(d3.plan?.items.length, 2, 'a refresh keeps the plan')
   await sleep(300)
