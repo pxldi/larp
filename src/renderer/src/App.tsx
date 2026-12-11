@@ -216,13 +216,13 @@ const SessionRow = memo(
             'relative flex w-full flex-col justify-center rounded-lg py-[6px] pr-[13px] text-left outline-none transition-colors hover:bg-surface-2 focus-visible:bg-surface-2',
             depth && !rail ? 'pl-[31px]' : 'pl-[13px]',
             active ? 'bg-surface-2/80 text-fg' : inPane ? 'text-fg' : 'text-fg-2',
-            done ? 'opacity-55' : g === 'stopped' && dimStopped ? 'opacity-55' : ''
+            g === 'stopped' && dimStopped && !done ? 'opacity-55' : ''
           ].join(' ')}
           data-done={done ? '' : undefined}
         >
           {depth > 0 && <span data-rail-part="wide" className="absolute top-0 bottom-0 left-[19px] w-px bg-[var(--border)]" />}
-          {/* One line, as in Claude Desktop: dot, title, then small marks. */}
-          <span className="flex w-full min-w-0 items-center gap-2.5">
+          {/* One line, as in Claude Desktop: dot, title, then small marks. A done row is muted here: motion's own opacity is on the button. */}
+          <span className={['flex w-full min-w-0 items-center gap-2.5', done ? 'text-fg-3 opacity-60' : ''].join(' ')}>
             <Hint label={rail ? null : done ? 'Done' : state}>
               <span className="shrink-0">
                 {done ? (

@@ -247,9 +247,7 @@ const ProjectSection = memo(
           {p && (
             <AnimatePresence initial={false}>
               {groups.map((v) => (
-                <Shell key={v.g.id}>
-                  <GroupBlock pid={p.id} v={v} rows={rowsOf(v.g.id)} vkey={`${v.g.id}:${v.g.name}:${v.count}:${v.done}:${v.urgent}:${v.folded}`} fns={fns} />
-                </Shell>
+                <GroupBlock key={v.g.id} pid={p.id} v={v} rows={rowsOf(v.g.id)} vkey={`${v.g.id}:${v.g.name}:${v.count}:${v.done}:${v.urgent}:${v.folded}`} fns={fns} />
               ))}
             </AnimatePresence>
           )}
@@ -302,8 +300,9 @@ const GroupBlock = memo(
     const order = rows.map((r) => r.s.id).join()
     const allDone = v.count === 0 && v.done > 0
     const toggle = (): void => patchGroup(pid, v.g.id, { collapsed: !v.folded })
-    // The state that needs me most; while open only what asks for me, since the rows below show the rest.
-    const dot = v.urgent && v.urgent !== 'stopped' && (v.folded || v.urgent === 'attention' || v.urgent === 'waiting') ? v.urgent : null
+    // Folded: the state that needs me most. Open: only a session that asks me something (a question, a permission),
+    // since the rows below show the rest and "your turn" would put a dot on nearly every group.
+    const dot = v.urgent && v.urgent !== 'stopped' && (v.folded || v.urgent === 'attention') ? v.urgent : null
     const head = (
       <div
         data-drop-group={`${pid}:${v.g.id}`}
@@ -341,29 +340,32 @@ const GroupBlock = memo(
         )}
       </div>
     )
+    // The grow-in wrapper sits inside the memo, so a section's render does not render every group's motion box.
     return (
-      <div data-group={v.g.id}>
-        <ContextMenu modal={false}>
-          <ContextMenuTrigger asChild>{head}</ContextMenuTrigger>
-          <ContextMenuContent>
-            <Later
-              render={() => (
-                <>
-                  <ContextMenuItem onSelect={() => setTimeout(() => setRenaming(true), 0)}>
-                    <Pencil /> Rename group
-                  </ContextMenuItem>
-                  <ContextMenuItem variant="destructive" onSelect={() => removeGroup(pid, v.g.id)}>
-                    <Trash2 /> Delete group
-                  </ContextMenuItem>
-                </>
-              )}
-            />
-          </ContextMenuContent>
-        </ContextMenu>
-        <Reveal show={!v.folded}>
-          <AnimatePresence initial={false}>{rows.map((r) => fns.render(r, order))}</AnimatePresence>
-        </Reveal>
-      </div>
+      <Shell>
+        <div data-group={v.g.id}>
+          <ContextMenu modal={false}>
+            <ContextMenuTrigger asChild>{head}</ContextMenuTrigger>
+            <ContextMenuContent>
+              <Later
+                render={() => (
+                  <>
+                    <ContextMenuItem onSelect={() => setTimeout(() => setRenaming(true), 0)}>
+                      <Pencil /> Rename group
+                    </ContextMenuItem>
+                    <ContextMenuItem variant="destructive" onSelect={() => removeGroup(pid, v.g.id)}>
+                      <Trash2 /> Delete group
+                    </ContextMenuItem>
+                  </>
+                )}
+              />
+            </ContextMenuContent>
+          </ContextMenu>
+          <Reveal show={!v.folded}>
+            <AnimatePresence initial={false}>{rows.map((r) => fns.render(r, order))}</AnimatePresence>
+          </Reveal>
+        </div>
+      </Shell>
     )
   },
   (a, b) => a.pid === b.pid && a.vkey === b.vkey && a.fns === b.fns && a.rows.length === b.rows.length && a.rows.every((r, i) => sameRow(r, b.rows[i]))

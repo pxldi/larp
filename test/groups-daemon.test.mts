@@ -199,6 +199,18 @@ test('mcp group: create, move (default: this session), rename, delete; each with
   assert.deepEqual(await groupsOf(game.id), before)
 })
 
+test('mcp group move into another project\'s group: the undo puts the session back in its own project', async () => {
+  const b = (await groupsOf(apiP.id))[0]
+  const r = await call('group', { action: 'move', project: 'ACME API', group: b.name })
+  assert.ok(r.ok, r.text)
+  assert.equal((await api<Session>('GET', `/sessions/${lead.id}`)).project, apiP.id)
+  await until('event', () => /moved itself to the group Builds in ACME API/.test(changes().at(-1)?.text ?? ''))
+  await undo(changes().at(-1)!.undo)
+  assert.equal('project' in (await api<Session>('GET', `/sessions/${lead.id}`)), false)
+  assert.deepEqual((await groupsOf(game.id)).find((g) => g.name === 'Bows')!.sessions, [lead.id])
+  assert.ok(!(await groupsOf(apiP.id))[0].sessions.includes(lead.id))
+})
+
 test('projects tool: lists each project\'s groups with their sessions and the ones in none', async () => {
   const r = await call('projects')
   assert.ok(r.ok, r.text)
