@@ -280,7 +280,7 @@ const SideView = memo(
 /**
  * The view itself. A switch changes only its wrapper: the view that hides does not render, and the one that
  * shows renders only when its session, the panel's state or the context changed while it was hidden. The
- * stored state is read afresh on every change (getSide), so it is compared by value.
+ * stored state is read afresh on every change (getSide), so it is compared by value, without the shown tab.
  */
 const ViewBody = memo(
   function ViewBody({ entry, s, state, ctx }: { entry: SideEntry; s: Session; state: SideState; ctx: SideCtx; active: boolean }) {
@@ -288,9 +288,12 @@ const ViewBody = memo(
   },
   (prev, next) => {
     if (!next.active) return true
-    return prev.entry === next.entry && prev.s === next.s && prev.ctx === next.ctx && (prev.state === next.state || JSON.stringify(prev.state) === JSON.stringify(next.state))
+    return prev.entry === next.entry && prev.s === next.s && prev.ctx === next.ctx && sameState(prev.state, next.state)
   }
 )
+
+/** The views do not read which tab shows: a switch alone leaves the state the same for them. */
+const sameState = (a: SideState, b: SideState): boolean => a === b || JSON.stringify({ ...a, tab: null }) === JSON.stringify({ ...b, tab: null })
 
 /** The panel with nothing chosen: every view it can show, with its shortcut. */
 function Launcher({ s }: { s: Session }) {
