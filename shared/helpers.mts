@@ -351,9 +351,30 @@ export function crewState(s: Session): CrewState {
   return 'working'
 }
 
-/** A report that claims a merge LARP does not see: the helper card marks it. */
+// Words before "merged" in the same clause that say it did not happen: "not merged", "hasn't been merged",
+// "nicht gemergt"; or that it is still to come: "once merged", "ready to be merged".
+const NOT_YET = /\b(?:not|never|no|isn't|wasn't|hasn't|haven't|aren't|nicht|nie|kein\w*)\b[^.,;:!?()\n]*$/i
+const LATER = /\b(?:once|after|before|until|when|if|to be|can be|could be|will be|would be|should be|must be|ready to be|soll|sobald|bevor|wenn)\b(?:\s+\S+){0,2}\s*$/i
+// "merged main into my branch", "merged origin/main": a merge into the helper's branch, not of its pull request.
+const INTO_BRANCH = /^\s+(?:(?:the\s+)?(?:latest\s+)?(?:origin\/)?(?:main|master|develop|upstream)\b|\S+\s+into\s+(?:my|the|this|its|our|his|her)\b)/i
+
+/** Whether a report says its work was merged, read in its own words ("not merged" is no claim). */
+export function saysMerged(text: string): boolean {
+  for (const m of text.matchAll(/\b(?:merged|gemerged|gemergt)\b/gi)) {
+    const before = text.slice(Math.max(0, m.index - 60), m.index)
+    const after = text.slice(m.index + m[0].length, m.index + m[0].length + 40)
+    if (NOT_YET.test(before) || LATER.test(before) || INTO_BRANCH.test(after)) continue
+    return true
+  }
+  return false
+}
+
+/**
+ * A report that claims a merge LARP does not see: the helper card and the roster mark it. The claim is read from the
+ * report's words; the merge from gh (Session.pr).
+ */
 export const claimsMerge = (s: Pick<Session, 'last' | 'pr'>): boolean =>
-  !!s.last?.text && /\bmerged\b/i.test(s.last.text) && !!s.pr && s.pr.state !== 'merged'
+  !!s.last?.text && !!s.pr && s.pr.state !== 'merged' && saysMerged(s.last.text)
 
 /** The roster as one compact block: what `crew` returns and what comes back after a compaction. */
 export function crewText(lead: Session, helpers: Session[]): string {

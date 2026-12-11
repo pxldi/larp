@@ -472,3 +472,25 @@ test('daemon: a helper whose CLI exits at start keeps the code and its last line
   assert.equal(h.exit, null)
   assert.equal(crewState(h), 'stopped')
 })
+
+test('merge claim: the report must say it was merged, not that it was not', async () => {
+  const { saysMerged } = await import('../shared/helpers.mts')
+  for (const t of ['PR #11 merged, CI green', 'Merged.', 'PR gemergt', 'PR #3 merged; package not marked done', 'Done, merged into main'])
+    assert.equal(saysMerged(t), true, t)
+  for (const t of [
+    'PR #11 (not merged, package not marked done)',
+    'Not yet merged.',
+    "It hasn't been merged",
+    'unmerged branch',
+    'Opened the PR without merging',
+    'PR offen, noch nicht gemergt',
+    'Ready to be merged once CI is green',
+    'Will be merged after review',
+    'I merged main into my branch and fixed conflicts',
+    'Merged origin/main, tests pass'
+  ])
+    assert.equal(saysMerged(t), false, t)
+  const h = mk('n', { status: 'waiting', last: { text: 'PR #11 (not merged, package not marked done)', at }, pr: { number: 11, url: 'u', state: 'open' } })
+  assert.equal(claimsMerge(h), false)
+  assert.doesNotMatch(crewText(mk('lead'), [h]), /report says merged/)
+})
