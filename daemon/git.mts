@@ -56,7 +56,7 @@ export async function mainCheckout(dir: string): Promise<string | null> {
   return c && basename(c) === '.git' ? dirname(c) : null
 }
 
-/** What LARP observes of a helper's work, as facts an orchestrator checks a report against. */
+/** What LARP observes of a helper's work, as facts its lead checks a report against. */
 
 type Check = { name?: string; state?: string; bucket?: string }
 

@@ -133,9 +133,12 @@ function unquote(v: unknown): unknown {
  * `mcp__larp__show_in_panel`; agy logs every MCP call as `call_mcp_tool` with the server, the tool and the
  * arguments inside.
  */
-export function panelCallArgs(c: { tool: string; args: Args }): Args | null {
-  if (SERVERS.some((s) => c.tool === `mcp__${s}__${PANEL_TOOL}`)) return c.args
-  if (c.tool !== 'call_mcp_tool' || !SERVERS.includes(unquote(c.args.ServerName)) || unquote(c.args.ToolName) !== PANEL_TOOL) return null
+export const panelCallArgs = (c: { tool: string; args: Args }): Args | null => mcpCallArgs(c, PANEL_TOOL)
+
+/** The arguments of a call of one of the LARP MCP server's tools, from Claude Code or agy (see panelCallArgs). */
+export function mcpCallArgs(c: { tool: string; args: Args }, tool: string): Args | null {
+  if (SERVERS.some((s) => c.tool === `mcp__${s}__${tool}`)) return c.args
+  if (c.tool !== 'call_mcp_tool' || !SERVERS.includes(unquote(c.args.ServerName)) || unquote(c.args.ToolName) !== tool) return null
   const a = unquote(c.args.Arguments)
   return a && typeof a === 'object' && !Array.isArray(a) ? (a as Args) : {}
 }

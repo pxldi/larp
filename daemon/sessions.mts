@@ -27,8 +27,6 @@ import {
   type Approval,
   askNote,
   attentionNote,
-  clampMax,
-  delegationText,
   compactBrief,
   crewText,
   DEFAULT_GATES,
@@ -40,22 +38,21 @@ import {
   HARD_MAX,
   holdsSlot,
   kindOf,
-  isDelegation,
   isSharedGates,
   lateAnswer,
   logGate,
   markRan,
   mergeGates,
-  type OrchestratorConfig,
-  ORCHESTRATOR_WINDOW,
+  migrateSession,
+  type HelperConfig,
   parseGates,
-  parseOrchestratorConfig,
+  parseHelperConfig,
   parseRepoRules,
   type RepoRules,
   renderPrompt,
   settled,
   toStart
-} from '../shared/orchestrator.mts'
+} from '../shared/helpers.mts'
 import { commonDir, currentBranch, helperFacts, type HelperFacts, mainCheckout, pullRequest } from './git.mts'
 import { TaskList } from '../shared/tasks.mts'
 import type { AgentCli, Launch, Role, Signals } from './agent-cli.mts'
@@ -91,16 +88,14 @@ export interface Options extends ClaudeOptions, AgyOptions {
   noteDelays?: number[]
   /** How long a claude process gets to come up before a note is typed into it (ms). */
   settleMs?: number
-  /** Helper slots an orchestrator gets when its start does not say (default 3). */
-  maxHelpers?: number
   /** How soon after a helper goes to `attention` its lead gets a note (ms): the screen is read a moment later. */
   attentionMs?: number
   /** How long a background agent that reported back still counts in its session's wait (ms, see AGENT_GRACE_MS). */
   agentGraceMs?: number
   /** How long notes typed into a lead count as on their way while it does not start on them (ms). */
   owedMs?: number
-  /** The orchestrator part of config.json, read when it is needed so a change in Settings applies at once. */
-  orchestrator?: () => Promise<OrchestratorConfig>
+  /** The helper part of config.json, read when it is needed so a change in Settings applies at once. */
+  helpers?: () => Promise<HelperConfig>
   /** How long after its turn ended a session that asked to be archived is archived (ms): the reply reaches the
    * transcript a moment after the Stop hook. */
   selfArchiveMs?: number
@@ -116,7 +111,7 @@ export interface Options extends ClaudeOptions, AgyOptions {
   onItems?: (s: Session, items: TranscriptItem[]) => void
 }
 
-/** The crew's notes folder: orchestrator and helpers hand long material over here. */
+/** The crew's notes folder: a lead and its helpers hand long material over here. */
 export const crewDir = (leadId: string): string => join(STATE, 'crews', leadId)
 
 /**
@@ -143,7 +138,7 @@ export async function repoRules(dir: string): Promise<RepoRules | null> {
 }
 
 /** A role prompt: the user's own copy in ~/.config/larp/prompts/ replaces the one LARP ships. */
-async function template(kind: 'orchestrator' | 'helper'): Promise<string> {
+async function template(kind: 'helper'): Promise<string> {
   const own = await readFile(join(CONFIG_DIR, 'prompts', `${kind}.md`), 'utf8').catch(() => '')
   return own.trim() ? own : readFile(join(import.meta.dirname, 'prompts', `${kind}.md`), 'utf8')
 }
@@ -288,6 +283,9 @@ export class Sessions {
   async load(): Promise<void> {
     await mkdir(STATE, { recursive: true })
     this.all = await this.registry.load()
+    // Orchestrators from before 2026-12-11 are plain sessions now, with their helpers.
+    let migrated = false
+    for (const s of this.all) migrated = migrateSession(s) || migrated
     // After a daemon restart nothing runs. Sessions that were running when it stopped continue on their own
     // (claude --resume), so restarting or updating the daemon does not cost a conversation.
     const resume = this.all.filter((s) => s.running)
@@ -306,7 +304,8 @@ export class Sessions {
     }
     for (const s of resume) await this.resume(s).catch(() => {})
     // Queued helpers whose slot freed while the daemon was down.
-    for (const s of this.all) if (kindOf(s) === 'orchestrator' && !s.archived) void this.pump(s.id)
+    for (const s of this.all) if (s.queued && s.parent) void this.pump(s.parent)
+    if (migrated) void this.registry.save()
     // Subagents at work, per running session (for the list and the tabs). Unref'd: the server keeps the
     // daemon alive, and tests that load sessions can end.
     const agentsPoll = setInterval(() => {
@@ -987,15 +986,9 @@ export class Sessions {
     if (req.parent && !parent) throw new Error(`no session ${req.parent}`)
     if (parent && kindOf(parent) === 'helper') throw new Error('a helper cannot start helpers of its own')
     const agent: AgentKind = isAgentKind(req.agent) ? req.agent : parent ? agentOf(parent) : 'claude'
-    const orchestrator = !parent && req.kind === 'orchestrator'
-    if (orchestrator && agent !== 'claude') throw new Error('an orchestrator runs Claude Code')
-    const lead = parent && kindOf(parent) === 'orchestrator' ? parent : null
-    if (lead?.delegation === 'subagents-only')
-      throw new Error(`${lead.name} runs with subagents only: start_helper is off for it. Use the Agent tool, or start a lead with helpers.`)
-    const orch = orchestrator || lead ? await this.orch() : null
-    // A plain lead keeps the old rule: at most six helpers at work, no queue.
-    if (parent && !lead && this.helpers(parent).filter((h) => h.running && !h.archived).length >= HARD_MAX)
-      throw new Error(`already ${HARD_MAX} helpers running; wait for some or stop them first`)
+    const lead = parent ?? null
+    // A lead from before leads read their repository's rules (or a plain session then): read them now, once.
+    if (lead && lead.repoRules === undefined) lead.repoRules = await repoRules(lead.dir)
     const after = lead ? (req.after ?? []).map((x) => this.find(x)).filter((x): x is Session => !!x && x.parent === lead.id).map((x) => x.id) : []
     const account = agent === 'claude' ? pickAccount(accounts, this.all, { ...req, dir }) : null
     const id = randomUUID()
@@ -1025,16 +1018,8 @@ export class Sessions {
       configDir: account ? sessionConfigDir(account) : null,
       ...(agent === 'claude' ? {} : { agent, agentId: null }),
       ...(req.manager ? { manager: true } : {}),
-      ...(orchestrator
-        ? {
-            kind: 'orchestrator' as const,
-            maxHelpers: clampMax(req.maxHelpers ?? this.opts.maxHelpers),
-            delegation: isDelegation(req.delegation) ? req.delegation : orch!.delegation,
-            // Read once: a helper that edits the file later does not change its own lead's rules.
-            repoRules: await repoRules(dir)
-          }
-        : {}),
-      ...(parent ? { kind: 'helper' as const } : {}),
+      // Every session may lead helpers. Read once: a helper that edits the file later does not change its lead's rules.
+      ...(parent ? { kind: 'helper' as const } : { repoRules: await repoRules(dir) }),
       ...(lead
         ? {
             gates: mergeGates(DEFAULT_GATES, lead.repoRules?.gates ?? [], parseGates(req.gates)).map((g) => ({ ...g, open: null })),
@@ -1045,9 +1030,10 @@ export class Sessions {
           }
         : {})
     }
-    const queued = { after, model, effort, base, worktree: !!(req.worktree && req.key), title: req.title ?? null }
-    // An orchestrator's helper waits in the queue for what it comes after, or for a free slot.
-    if (lead && (after.some((x) => !settled(this.find(x)!)) || this.helpers(lead).filter(holdsSlot).length >= clampMax(lead.maxHelpers))) {
+    // A ticket session gets its worktree on request; a helper without a ticket too (one named after it).
+    const queued = { after, model, effort, base, worktree: !!(req.worktree && (req.key || parent)), title: req.title ?? null }
+    // A helper waits in the queue for what it comes after, or for a free slot (HARD_MAX running at once).
+    if (lead && (after.some((x) => !settled(this.find(x)!)) || this.helpers(lead).filter(holdsSlot).length >= HARD_MAX)) {
       s.queued = queued
       this.all.unshift(s)
       this.changed(s)
@@ -1074,7 +1060,8 @@ export class Sessions {
 
   /** A ticket session's own worktree (git), or the reason it runs in its folder (hg, no repository). */
   private async checkout(s: Session, title?: string | null, base?: string | null): Promise<void> {
-    const c = await ticketCheckout(s.dir, s.key!, title, base)
+    // A helper without a ticket: a worktree and branch named after its id, titled with its name.
+    const c = await ticketCheckout(s.dir, s.key ?? `h-${s.id.slice(0, 8)}`, title ?? (s.key ? null : s.name), base)
     if ('worktree' in c) {
       s.worktree = c.worktree
       s.dir = c.worktree.path
@@ -1087,46 +1074,44 @@ export class Sessions {
   }
 
   /**
-   * What an orchestrator or a helper gets on every start and resume: its role prompt (rendered into
-   * <STATE>/<id>.prompt.md), the crew's notes folder, its hooks and an orchestrator's smaller compaction window.
+   * What a session's kind adds on every start and resume. A helper: its role prompt (rendered into
+   * <STATE>/<id>.prompt.md), the crew's notes folder, its gate hook and permission mode. Any other Claude Code
+   * session may lead helpers: the notes folder, and hooks that keep its helpers through a compaction (they say
+   * nothing while it has none).
    */
   async role(s: Session): Promise<Role | null> {
     if (s.manager) return this.opts.managerRole ? this.opts.managerRole(s) : null
     const kind = kindOf(s)
-    if (kind === 'plain') return null
-    const leadId = kind === 'orchestrator' ? s.id : s.parent!
-    const lead = this.find(leadId)
-    const notes = crewDir(leadId)
+    const claude = agentOf(s) === 'claude'
+    if (kind !== 'helper') {
+      if (!claude) return null
+      const notes = crewDir(s.id)
+      await mkdir(notes, { recursive: true })
+      return { prompt: null, addDirs: [notes], hooks: { preCompact: hookCmd('compact-brief', s.id), afterCompact: hookCmd('crew', s.id) }, window: null }
+    }
+    const notes = crewDir(s.parent!)
     await mkdir(notes, { recursive: true })
-    const rendered = renderPrompt(await template(kind), { max: clampMax(lead?.maxHelpers ?? this.opts.maxHelpers), notes })
-    const text = kind === 'orchestrator' ? `${rendered.trimEnd()}\n\n${delegationText(s.delegation ?? 'helpers+subagents')}\n` : rendered
+    const text = renderPrompt(await template('helper'), { notes })
     const file = join(STATE, `${s.id}.prompt.md`)
     await writeFile(file, text)
-    const claude = agentOf(s) === 'claude'
-    const window = this.opts.autoCompactWindow ? Math.min(this.opts.autoCompactWindow, ORCHESTRATOR_WINDOW) : ORCHESTRATOR_WINDOW
     return {
       prompt: { file, text },
       addDirs: [notes],
-      hooks:
-        kind === 'orchestrator'
-          ? { preCompact: hookCmd('compact-brief', s.id), afterCompact: hookCmd('crew', s.id) }
-          : claude && s.gates?.length
-            ? { gate: hookCmd('gate', s.id) }
-            : {},
-      window: kind === 'orchestrator' ? window : null,
+      hooks: claude && s.gates?.length ? { gate: hookCmd('gate', s.id) } : {},
+      window: null,
       // Helpers start in config.json's mode (default auto), so none waits at a permission prompt at night.
-      mode: kind === 'helper' ? (await this.orch()).helperMode : null
+      mode: (await this.helperCfg()).helperMode
     }
   }
 
   /** Start the queued helpers of a lead that may run now (a slot is free, what they wait for is settled). */
   async pump(leadId: string): Promise<void> {
     const lead = this.find(leadId)
-    if (!lead || lead.archived || kindOf(lead) !== 'orchestrator' || this.stopping) return
-    for (const h of toStart(this.helpers(lead), clampMax(lead.maxHelpers))) await this.startQueued(h).catch((e: Error) => this.startFailed(h, e))
+    if (!lead || lead.archived || this.stopping) return
+    for (const h of toStart(this.helpers(lead), HARD_MAX)) await this.startQueued(h).catch((e: Error) => this.startFailed(h, e))
   }
 
-  /** A queued helper could not start: the crew view and its lead say why (once per reason; it stays queued). */
+  /** A queued helper could not start: its card and its lead say why (once per reason; it stays queued). */
   private startFailed(s: Session, e: Error): void {
     const message = e.message.trim() || 'unknown error'
     if (s.startError?.message === message) return
@@ -1136,13 +1121,13 @@ export class Sessions {
     this.changed(s)
   }
 
-  /** A queued helper's process, now (the queue's turn, or "start now" in the crew view). */
+  /** A queued helper's process, now (the queue's turn, or "Start now" on its card). */
   async startQueued(s: Session): Promise<Session> {
     const q = s.queued
     if (!q) return s
     s.queued = null
     try {
-      if (q.worktree && s.key) await this.checkout(s, q.title, q.base)
+      if (q.worktree) await this.checkout(s, q.title, q.base)
       s.createdAt = new Date().toISOString()
       await this.launch(s, q.model, q.effort)
       s.startError = null
@@ -1154,7 +1139,7 @@ export class Sessions {
     return s
   }
 
-  // ---- Orchestrator tools ------------------------------------------------------------------------------
+  // ---- Helper tools ----------------------------------------------------------------------------------
 
   /** A helper's question to its lead: noted to the lead at once; the helper's ask_lead call polls for the answer. */
   ask(s: Session, question: string, gate: string | null): string {
@@ -1178,9 +1163,9 @@ export class Sessions {
     return id
   }
 
-  /** config.json's orchestrator settings (tests pass their own). */
-  async orch(): Promise<OrchestratorConfig> {
-    return this.opts.orchestrator ? this.opts.orchestrator() : parseOrchestratorConfig({})
+  /** config.json's helper settings (tests pass their own). */
+  async helperCfg(): Promise<HelperConfig> {
+    return this.opts.helpers ? this.opts.helpers() : parseHelperConfig({})
   }
 
   /**
@@ -1188,7 +1173,7 @@ export class Sessions {
    * file as read when the lead started.
    */
   async standing(s: Session, gate: string): Promise<{ rule: Approval; source: string } | null> {
-    const own = (await this.orch()).approve[gate]
+    const own = (await this.helperCfg()).approve[gate]
     if (own) return { rule: own, source: 'config.json' }
     const repo = s.parent ? this.find(s.parent)?.repoRules : null
     const r = repo?.approve[gate]
@@ -1261,7 +1246,7 @@ export class Sessions {
       if (o.id === s.id || settled(o) || (!o.running && !o.queued)) continue
       if ((await this.repoOf(o)) === mine) shared = true
     }
-    const hit = gatesFor(command, gates, shared, s.sharedGates ?? (await this.orch()).sharedGates)
+    const hit = gatesFor(command, gates, shared, s.sharedGates ?? (await this.helperCfg()).sharedGates)
     if (!hit.length) return { blocked: false }
     // One open gate must not carry a second gated step chained to it: every gate it runs into must be open.
     const shut = hit.find((g) => !g.open)
@@ -1354,7 +1339,7 @@ export class Sessions {
     return s
   }
 
-  /** Archive one helper: only once verified, or with `force` and a reason the crew view shows. */
+  /** Archive one helper: only once verified, or with `force` and a reason its card shows. */
   archiveHelper(s: Session, force = false, reason = ''): Session {
     if (!s.verified && !(force && reason.trim())) throw new Error(`${s.name} is not verified; verify it first, or pass force with a reason`)
     if (!s.verified) s.archiveReason = reason.trim().slice(0, 300)
@@ -1438,12 +1423,15 @@ export class Sessions {
     if (s.parent) void this.pump(s.parent)
   }
 
+  /** The roster, or '' while the session never started a helper (its compaction hooks say nothing then). */
   crew(lead: Session): string {
-    return crewText(lead, this.helpers(lead))
+    const hs = this.helpers(lead)
+    return hs.length ? crewText(lead, hs) : ''
   }
 
   compactBrief(lead: Session): string {
-    return compactBrief(lead, this.helpers(lead))
+    const hs = this.helpers(lead)
+    return hs.length ? compactBrief(lead, hs) : ''
   }
 
   /** What LARP sees of a helper's work right now: branch, commits, PR, checks, uncommitted files. */

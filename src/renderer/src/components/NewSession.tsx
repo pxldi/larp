@@ -1,12 +1,11 @@
-// The New session dialog: the prompt first, then one row of chips (folder, agent, kind, account, model) that
+// The New session dialog: the prompt first, then one row of chips (folder, agent, account, model) that
 // keep their places, then the session's name and an optional ticket. Every part has a fixed size, so the dialog
 // does not move while choices change or data arrives; a choice that does not apply is disabled with a reason.
 import { Hint } from '@/components/ui/tooltip'
 import { sendKey, usePref } from '@/lib/prefs'
-import { Check, ChevronDown, Folder, FolderGit2, FolderOpen, GitBranch, ImagePlus, Network, Play, SquareTerminal, Ticket, UserRound, X } from 'lucide-react'
+import { Check, ChevronDown, Folder, FolderGit2, FolderOpen, GitBranch, ImagePlus, Play, Ticket, UserRound, X } from 'lucide-react'
 import { Popover } from 'radix-ui'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { motion } from 'motion/react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import type { Session, StartRequest } from '../../../../shared/protocol'
 import { PictureStrip, pastedFiles, sendWhenReady, usePictureFiles } from './Pictures'
@@ -19,22 +18,7 @@ import { AgyModelMenu, Unsupported, useAgents } from './AgentBits'
 import { AGENT_NAMES, type AgentKind } from '../../../../shared/agent-kind.mts'
 import { useBoards } from '../board/store'
 import { KEY } from '../../../../shared/keys.mts'
-import { DEFAULT_MAX, type Delegation, HARD_MAX } from '../../../../shared/orchestrator.mts'
 import { LAST_KEY, agentFrom, agyModelFrom, autoName, autoPrompt, foldersFrom, groupFolders, lastOf, modelFrom, parseLast, startRequest, type Form } from '@/lib/newsession.mts'
-
-/**
- * The picked option's background in a row of options. It slides to the new one (a shared layoutId per row, made
- * unique per dialog with useId, since the dialog and a draft tab can be open at once). Reduced motion: it jumps.
- */
-function SegPill({ id }: { id: string }) {
-  return (
-    <motion.span
-      layoutId={id}
-      transition={{ type: 'spring', stiffness: 560, damping: 40 }}
-      className="absolute inset-0 rounded-md bg-surface shadow-[0_1px_2px_rgb(0_0_0/0.12)]"
-    />
-  )
-}
 
 const panel = 'ad-pop z-50 origin-(--radix-popover-content-transform-origin) outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95'
 const chipClass =
@@ -97,10 +81,6 @@ export function NewSession({
   /** A folder picked by hand or suggested for a ticket goes on top of the list if the scan did not find it. */
   const offer = (d: string): void => setFolders((r) => (r.some((f) => f.dir === d) ? r : [{ dir: d, repo: null }, ...r]))
   const [busy, setBusy] = useState(false)
-  const [orchestrator, setOrchestrator] = useState(false)
-  const pills = useId()
-  const [maxHelpers, setMaxHelpers] = useState(DEFAULT_MAX)
-  const [delegation, setDelegation] = useState<Delegation | null>(null)
   const pictures = usePictureFiles()
   const addFiles = async (files: File[]): Promise<void> => {
     const plain = await pictures.add(files)
@@ -124,9 +104,6 @@ export function NewSession({
     setAgent(last.agent ?? 'claude')
     setModelByHand(false)
     setAgyByHand(false)
-    setOrchestrator(!!last.orchestrator)
-    setMaxHelpers(last.maxHelpers ?? DEFAULT_MAX)
-    setDelegation(last.delegation ?? null)
     // "No folder" unless a project's or a ticket's folder comes in (below) or one is picked.
     setDir(folder)
     if (folder) offer(folder)
@@ -211,10 +188,7 @@ export function NewSession({
     model,
     effort,
     agyModel,
-    account,
-    orchestrator,
-    maxHelpers,
-    delegation
+    account
   })
   const submit = async (): Promise<void> => {
     if (!where || busy) return
@@ -303,7 +277,7 @@ export function NewSession({
             </div>
           </div>
 
-          <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_128px_160px_116px_144px] gap-1.5">
+          <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_128px_116px_144px] gap-1.5">
             <Menu
               label="Folder"
               icon={dir ? <FolderGit2 size={13} className="shrink-0 text-fg-3" /> : <Folder size={13} className="shrink-0 text-fg-3" />}
@@ -375,85 +349,6 @@ export function NewSession({
                   ))}
                   <div className="mx-1 mt-1.5 border-t border-line px-1.5 pt-2.5 pb-1 [&_li]:text-[11.5px] [&_li]:text-fg-3">
                     <Unsupported agent="agy" />
-                  </div>
-                </div>
-              )}
-            </Menu>
-
-            <Menu
-              label="Kind"
-              icon={orchestrator && claude ? <Network size={13} className="shrink-0 text-brand" /> : <SquareTerminal size={13} className="shrink-0 text-fg-3" />}
-              value={claude && orchestrator ? `Orchestrator · ${maxHelpers}` : 'Session'}
-              disabled={claude ? null : `Only ${AGENT_NAMES.claude} runs an orchestrator`}
-              onClosed={refocus}
-              width={300}
-            >
-              {(close) => (
-                <div className="p-1.5">
-                  {([
-                    [false, 'Session', SquareTerminal, `One ${AGENT_NAMES.claude} session`],
-                    [true, 'Orchestrator', Network, 'Plans the work, starts helper sessions and checks what they report']
-                  ] as const).map(([on, l, Icon, note]) => (
-                    <Item key={l} on={orchestrator === on} onClick={() => (setOrchestrator(on), on || close())}>
-                      <Icon size={14} className={orchestrator === on ? 'text-brand' : 'text-fg-3'} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-medium">{l}</span>
-                        <span className="block text-[11.5px] text-fg-3">{note}</span>
-                      </span>
-                    </Item>
-                  ))}
-                  <div className={['mx-1 mt-1.5 border-t border-line px-1.5 pt-2.5 pb-1', orchestrator ? '' : 'opacity-50'].join(' ')}>
-                    <div className="mb-1.5 flex items-baseline justify-between">
-                      <span className="text-[11px] font-medium text-fg-3">Helpers at once</span>
-                      <span className="text-[11px] text-fg-3">more wait in its queue</span>
-                    </div>
-                    <div role="radiogroup" aria-label="Helpers at once" className="flex rounded-lg bg-surface-2 p-0.5">
-                      {Array.from({ length: HARD_MAX }, (_, i) => i + 1).map((n) => (
-                        <button
-                          key={n}
-                          type="button"
-                          role="radio"
-                          aria-checked={maxHelpers === n}
-                          disabled={!orchestrator}
-                          onClick={() => setMaxHelpers(n)}
-                          className={[
-                            'relative h-7 flex-1 rounded-md text-[12px] font-medium tabular-nums transition-colors',
-                            maxHelpers === n ? 'text-fg' : 'text-fg-3 hover:text-fg-2'
-                          ].join(' ')}
-                        >
-                          {maxHelpers === n && <SegPill id={`${pills}-helpers`} />}
-                          <span className="relative z-[1]">{n}</span>
-                        </button>
-                      ))}
-                    </div>
-                    <div className="mt-2.5 mb-1.5 flex items-baseline justify-between">
-                      <span className="text-[11px] font-medium text-fg-3">Hands off to</span>
-                      <span className="text-[11px] text-fg-3">{delegation ? '' : 'as in Settings'}</span>
-                    </div>
-                    <div role="radiogroup" aria-label="Hands off to" data-delegation className="flex rounded-lg bg-surface-2 p-0.5">
-                      {([
-                        [null, 'Default'],
-                        ['helpers+subagents', 'Both'],
-                        ['subagents-only', 'Subagents'],
-                        ['helpers-only', 'Helpers']
-                      ] as const).map(([v, l]) => (
-                        <button
-                          key={l}
-                          type="button"
-                          role="radio"
-                          aria-checked={delegation === v}
-                          disabled={!orchestrator}
-                          onClick={() => setDelegation(v)}
-                          className={[
-                            'relative h-7 flex-1 rounded-md text-[12px] font-medium transition-colors',
-                            delegation === v ? 'text-fg' : 'text-fg-3 hover:text-fg-2'
-                          ].join(' ')}
-                        >
-                          {delegation === v && <SegPill id={`${pills}-delegation`} />}
-                          <span className="relative z-[1]">{l}</span>
-                        </button>
-                      ))}
-                    </div>
                   </div>
                 </div>
               )}

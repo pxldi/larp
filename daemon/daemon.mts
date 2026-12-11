@@ -7,7 +7,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import type { ClientFrame, DaemonConfig, DaemonEvent, Session, StartRequest, UndoStep } from '../shared/protocol.ts'
 import { Sessions, STATE } from './sessions.mts'
 import { SOCKET } from './state.mts'
-import { DELEGATIONS, HELPER_MODES, isApproval, isDelegation, isHelperMode, isSharedGates, kindOf, parseApprovals, parseOrchestratorConfig, SHARED_GATES } from '../shared/orchestrator.mts'
+import { HELPER_MODES, isApproval, isHelperMode, isSharedGates, parseApprovals, parseHelperConfig, SHARED_GATES } from '../shared/helpers.mts'
 import { parseAccounts, pickAccount } from '../shared/accounts.mts'
 import { listening, migrateFromAgentdash, migrateFromWusel, oldAppRunning, oldSocket, renamePairs } from '../shared/migrate.mts'
 import { baseDirs, configDir } from '../shared/paths.mts'
@@ -53,11 +53,11 @@ interface Config {
   taskList?: boolean | string
   /** The logins sessions can run on (see shared/accounts.mts); missing = one account for ~/.claude. */
   accounts?: unknown
-  /** Helpers an orchestrator runs at once unless its start says otherwise (default 3, at most 6). */
+  /** Gone: helpers an orchestrator ran at once. Every session decides now, up to shared/helpers.mts HARD_MAX. Ignored. */
   maxHelpers?: number
   /** The permission mode helpers start in (Claude Code's --permission-mode; default auto). */
   helperMode?: string
-  /** A new lead's delegation: helpers+subagents (default), subagents-only or helpers-only. */
+  /** Gone with the orchestrator kind: a lead's hand-off to helpers or subagents. Ignored. */
   delegation?: string
   /** How the merge gate applies: when-shared (default), off or always. */
   sharedGates?: string
@@ -112,7 +112,7 @@ const configView = async (c: Config): Promise<DaemonConfig> => ({
   effort: c.effort ?? 'medium',
   agyModel: agyModelOf(c),
   accounts: await accounts(),
-  ...parseOrchestratorConfig(c as Record<string, unknown>),
+  ...parseHelperConfig(c as Record<string, unknown>),
   autoTitles: c.autoTitles !== false,
   voice: c.voice === true,
   toolsOff: toolsOffOf(c),
@@ -190,8 +190,7 @@ export async function runDaemon(): Promise<void> {
       agy: cfg.agy,
       agyArgs: Array.isArray(cfg.agyArgs) ? cfg.agyArgs.map(String) : [],
       mcp: cfg.mcp === false ? null : mcpServer(),
-      maxHelpers: typeof cfg.maxHelpers === 'number' ? cfg.maxHelpers : undefined,
-      orchestrator: async () => parseOrchestratorConfig((await config()) as Record<string, unknown>),
+      helpers: async () => parseHelperConfig((await config()) as Record<string, unknown>),
       autoTitles: async () => (await config()).autoTitles !== false,
       voice: async () => (await config()).voice === true,
       managerRole: (s) => manager!.role(s),
@@ -273,10 +272,6 @@ export async function runDaemon(): Promise<void> {
           if ('helperMode' in b) {
             if (!isHelperMode(b.helperMode)) return send(res, 400, { error: `helperMode: one of ${HELPER_MODES.join(', ')}` })
             next.helperMode = b.helperMode
-          }
-          if ('delegation' in b) {
-            if (!isDelegation(b.delegation)) return send(res, 400, { error: `delegation: one of ${DELEGATIONS.join(', ')}` })
-            next.delegation = b.delegation
           }
           if ('sharedGates' in b) {
             if (!isSharedGates(b.sharedGates)) return send(res, 400, { error: `sharedGates: one of ${SHARED_GATES.join(', ')}` })
@@ -492,14 +487,13 @@ export async function runDaemon(): Promise<void> {
         }
       }
       if (parts[2] === 'archive-helpers' && req.method === 'POST') return send(res, 200, sessions.archiveFinished(s))
-      // Orchestrator tools. The MCP server names its session in x-larp-caller; a call without it comes from
+      // Helper tools. The MCP server names its session in x-larp-caller; a call without it comes from
       // the app, which acts for the user.
       const callerHeader = req.headers['x-larp-caller']
       const caller = typeof callerHeader === 'string' && callerHeader ? sessions.find(callerHeader) : undefined
       const fromApp = typeof callerHeader !== 'string'
-      /** The caller is this helper's lead (an orchestrator, when `orchestrator`); the app may act for the user. */
-      const leadOk = (orchestrator: boolean): boolean =>
-        fromApp || (!!caller && s.parent === caller.id && (!orchestrator || kindOf(caller) === 'orchestrator'))
+      /** The caller is this helper's lead; the app may act for the user. The one place that says who may steer a helper. */
+      const leadOk = (): boolean => fromApp || (!!caller && s.parent === caller.id)
       const refuse = (): void => send(res, 403, { error: `${s.key ?? s.name} is not one of this session's helpers` })
       try {
         // The session tools: the session on itself, the app's dismiss (daemon/session-tools.mts).
@@ -527,7 +521,7 @@ export async function runDaemon(): Promise<void> {
           return send(res, 200, {})
         }
         if (parts[2] === 'answer' && req.method === 'POST') {
-          if (!leadOk(false)) return refuse()
+          if (!leadOk()) return refuse()
           const b = await body(req)
           // New words for it: an archive it asked for is off.
           sessions.cancelSelfArchive(s)
@@ -535,7 +529,7 @@ export async function runDaemon(): Promise<void> {
         }
         if (parts[2] === 'gate' && req.method === 'POST') return send(res, 200, await sessions.gate(s, String((await body(req)).command ?? '')))
         if (parts[2] === 'open-gate' && req.method === 'POST') {
-          if (!leadOk(true)) return refuse()
+          if (!leadOk()) return refuse()
           const b = await body(req)
           // A standing approval opens the gate without the user's words; LARP checks its condition itself.
           if (b.rule === true) return send(res, 200, { ...(await sessions.openGateByRule(s, String(b.gate ?? ''))), session: s })
@@ -543,7 +537,7 @@ export async function runDaemon(): Promise<void> {
           return send(res, 200, s)
         }
         if (parts[2] === 'report' && req.method === 'GET') {
-          if (!leadOk(false)) return refuse()
+          if (!leadOk()) return refuse()
           return send(res, 200, await sessions.report(s))
         }
         if (parts[2] === 'hold-gate' && req.method === 'POST') {
@@ -553,26 +547,25 @@ export async function runDaemon(): Promise<void> {
           return send(res, 200, s)
         }
         if (parts[2] === 'verify' && req.method === 'POST') {
-          if (!leadOk(true)) return refuse()
+          if (!leadOk()) return refuse()
           return send(res, 200, sessions.verify(s, String((await body(req)).evidence ?? '')))
         }
         if (parts[2] === 'archive-helper' && req.method === 'POST') {
-          if (!leadOk(true)) return refuse()
+          if (!leadOk()) return refuse()
           const b = await body(req)
           return send(res, 200, sessions.archiveHelper(s, b.force === true, String(b.reason ?? '')))
         }
         if (parts[2] === 'start-now' && req.method === 'POST') {
-          if (!leadOk(true)) return refuse()
+          if (!leadOk()) return refuse()
           return send(res, 200, await sessions.startQueued(s))
         }
         if (parts[2] === 'facts' && req.method === 'GET') {
-          if (!leadOk(true)) return refuse()
+          if (!leadOk()) return refuse()
           return send(res, 200, await sessions.facts(s))
         }
-        if ((parts[2] === 'crew' || parts[2] === 'compact-brief') && req.method === 'GET') {
-          if (kindOf(s) !== 'orchestrator') return send(res, 400, { error: `${s.name} is not an orchestrator` })
+        // Any session's helpers; empty while it has none (its compaction hooks run anyway).
+        if ((parts[2] === 'crew' || parts[2] === 'compact-brief') && req.method === 'GET')
           return send(res, 200, { text: parts[2] === 'crew' ? sessions.crew(s) : sessions.compactBrief(s) })
-        }
       } catch (e) {
         return send(res, 400, { error: (e as Error).message })
       }

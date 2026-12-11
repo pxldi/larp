@@ -34,6 +34,7 @@ import { AgentCard } from './AgentCard'
 import { agentChildren, descendants, readAgentMessage, readAgentStop, type AgentInfo } from '../../../../shared/agent-view.mts'
 import { openAgent } from '@/lib/agents'
 import { PanelCallCard } from './PanelCard'
+import { HelperCallCard } from './HelperCard'
 import { openImage, Thumb } from './ImageViewer'
 import { ActivityLoader, MiniLoader, type ActivityKind } from './Activity'
 import { currentKind } from './WorkingLine'
@@ -1062,6 +1063,12 @@ export function ChatView({
         ) : r.k === 'panel' ? (
           <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
             <PanelCallCard session={id.split('/')[0]} call={r.call} fallback={<ToolRun calls={[r.call]} live={live} />} />
+          </div>
+        ) : r.k === 'helpers' ? (
+          <div key={r.id} className={['grid items-start gap-2', fresh(r.id) ? 'chat-in' : '', r.calls.length > 1 ? '@[640px]/pane:grid-cols-2' : ''].join(' ')}>
+            {r.calls.map((c) => (
+              <HelperCallCard key={c.id} call={c} fallback={<ToolRun calls={[c]} live={live} />} />
+            ))}
           </div>
         ) : r.k === 'agents' ? (
           <div key={r.id} className={['grid gap-2', r.calls.length > 1 ? '@[640px]/pane:grid-cols-2' : ''].join(' ')}>

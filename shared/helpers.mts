@@ -1,33 +1,58 @@
-// Orchestrator sessions: a lead built to run work through helpers. What is pure about it lives here, so the
-// daemon, the MCP server, the CLI hooks and the app agree on it: the kinds, the prompts' placeholders, the
-// notes a lead gets (a question, a helper waiting for the user, a gate the user opened), gates on helper
-// commands, the queue's rules and the roster ("crew") an orchestrator gets back after a compaction.
+// Helper sessions: any session can start them through the LARP MCP server. What is pure about them lives here, so
+// the daemon, the MCP server, the CLI hooks and the app agree on it: the kinds, the helper prompt's placeholder,
+// the notes a lead gets (a question, a helper waiting for the user, a gate the user opened), gates on helper
+// commands, the queue's rules and the roster ("crew") a lead gets back after a compaction.
 import type { Session } from './protocol.ts'
 import { cleanReport, NOTE_PREFIX } from './subsessions.mts'
 import { errorLine, exitHeadline, failedExit } from './exit.mts'
 import { APP_ID } from './brand.mts'
 
-export type Kind = 'plain' | 'orchestrator' | 'helper'
+/**
+ * plain: a session the user started; it may lead helpers. helper: started by a lead. Other kinds may come; code
+ * that branches on a kind treats one it does not know like plain.
+ */
+export type Kind = 'plain' | 'helper' | (string & {})
 
-/** Sessions from before kinds: a helper has a parent, everything else is plain. */
-export const kindOf = (s: Pick<Session, 'kind' | 'parent'>): Kind => s.kind ?? (s.parent ? 'helper' : 'plain')
+/**
+ * Sessions from before kinds: a helper has a parent, everything else is plain. 'orchestrator' (a lead kind until
+ * 2026-12-11) is plain now: every session has the helper tools.
+ */
+export const kindOf = (s: Pick<Session, 'kind' | 'parent'>): Kind => {
+  const k = s.kind as string | undefined
+  if (!k || k === 'orchestrator') return s.parent ? 'helper' : 'plain'
+  return k
+}
 
-/** Running helpers an orchestrator gets by default, and the most it may ask for. */
-export const DEFAULT_MAX = 3
+/**
+ * A session as it was saved, made current: an orchestrator becomes a plain session with its helpers, and the
+ * fields only orchestrators had (their slot count and hand-off setting) go. Returns whether anything changed.
+ */
+export function migrateSession(s: Session): boolean {
+  const o = s as Session & { kind?: string; maxHelpers?: unknown; delegation?: unknown }
+  let changed = false
+  if (o.kind === 'orchestrator') {
+    delete o.kind
+    changed = true
+  }
+  for (const k of ['maxHelpers', 'delegation'] as const)
+    if (k in o) {
+      delete o[k]
+      changed = true
+    }
+  return changed
+}
+
+/**
+ * Helpers of one lead that run at once. More are queued and start when one is verified, archived or stopped.
+ * A safety cap, not a setting: the session decides how many it starts.
+ */
 export const HARD_MAX = 6
-/** An orchestrator's auto-compact window: its many short turns each send the whole context again. */
-export const ORCHESTRATOR_WINDOW = 200_000
 /** How long `ask_lead` blocks before it tells the helper to stop and report. */
 export const ASK_TIMEOUT_MS = 30 * 60_000
 
-export const clampMax = (n: unknown): number => {
-  const v = Math.round(Number(n))
-  return Number.isFinite(v) && v >= 1 ? Math.min(HARD_MAX, v) : DEFAULT_MAX
-}
-
-/** A prompt template with its placeholders filled in. */
-export function renderPrompt(template: string, vars: { max: number; notes: string }): string {
-  return template.replace(/\{max\}/g, String(vars.max)).replace(/\{notes\}/g, vars.notes)
+/** A prompt template with its placeholder filled in. */
+export function renderPrompt(template: string, vars: { notes: string }): string {
+  return template.replace(/\{notes\}/g, vars.notes)
 }
 
 // ---- Gates -------------------------------------------------------------------------------------------------
@@ -47,7 +72,7 @@ export interface Gate {
   open?: { by: Opener; words: string; at: string; rule?: string } | null
 }
 
-/** One opening of a gate, kept after the gate shuts again so the user can read it in the crew view later. */
+/** One opening of a gate, kept after the gate shuts again so the user can read it on the helper's card later. */
 export interface GateEvent {
   gate: string
   by: Opener
@@ -135,7 +160,7 @@ export function parseApprovals(raw: unknown): Record<string, Approval> {
 
 /** A repository's .larp/gates.json: extra gates, standing approvals and the shared rule. */
 export interface RepoRules {
-  /** Where it was read (for the crew view and the notes). */
+  /** Where it was read (for the helper card and the notes). */
   file: string
   gates: Gate[]
   approve: Record<string, Approval>
@@ -198,41 +223,33 @@ export function markRan(log: GateEvent[] | undefined, gate: string, command: str
   return out
 }
 
-/** "merge by standing approval ci-green (config.json)" and the like, for the crew view and crew text. */
+/** "merge by standing approval ci-green (config.json)" and the like, for the helper card and crew text. */
 export function openerText(e: Pick<GateEvent, 'by' | 'rule'>, you = 'you'): string {
   if (e.by === 'rule') return `standing approval ${e.rule ?? ''}`.trim()
-  return e.by === 'user' ? you : 'orchestrator'
+  return e.by === 'user' ? you : 'its lead'
 }
 
-// ---- Orchestrator settings ---------------------------------------------------------------------------------
-
-/** How a lead hands off work: helpers and Claude Code's own subagents, or only one of them. */
-export type Delegation = 'helpers+subagents' | 'subagents-only' | 'helpers-only'
-export const DELEGATIONS: Delegation[] = ['helpers+subagents', 'subagents-only', 'helpers-only']
-export const isDelegation = (v: unknown): v is Delegation => DELEGATIONS.includes(v as Delegation)
+// ---- Helper settings -------------------------------------------------------------------------------------
 
 /** Claude Code's --permission-mode values a helper can start in. */
 export type HelperMode = 'auto' | 'acceptEdits' | 'manual' | 'bypassPermissions' | 'dontAsk' | 'plan'
 export const HELPER_MODES: HelperMode[] = ['auto', 'acceptEdits', 'manual', 'bypassPermissions', 'dontAsk', 'plan']
 export const isHelperMode = (v: unknown): v is HelperMode => HELPER_MODES.includes(v as HelperMode)
 
-/** The orchestrator part of config.json. */
-export interface OrchestratorConfig {
+/** The helper part of config.json (Settings → Helpers). */
+export interface HelperConfig {
   /** The permission mode helpers start in (default auto: nobody clicks at night). */
   helperMode: HelperMode
-  /** A new lead's delegation unless its start says otherwise. */
-  delegation: Delegation
   sharedGates: SharedGates
   /** Standing approvals by gate name. */
   approve: Record<string, Approval>
 }
 
-export function parseOrchestratorConfig(c: Record<string, unknown>): OrchestratorConfig {
+export function parseHelperConfig(c: Record<string, unknown>): HelperConfig {
   // Claude Code called manual "default" before.
   const mode = c.helperMode === 'default' ? 'manual' : c.helperMode
   return {
     helperMode: isHelperMode(mode) ? mode : 'auto',
-    delegation: isDelegation(c.delegation) ? c.delegation : 'helpers+subagents',
     sharedGates: isSharedGates(c.sharedGates) ? c.sharedGates : 'when-shared',
     approve: parseApprovals(c.approve)
   }
@@ -244,32 +261,6 @@ export function agyModeArgs(mode: HelperMode | null | undefined): string[] {
   if (mode === 'acceptEdits') return ['--mode', 'accept-edits']
   if (mode === 'bypassPermissions') return ['--dangerously-skip-permissions']
   return []
-}
-
-/**
- * The part of an orchestrator's prompt that depends on its delegation. Appended after the template, so a
- * user's own copy of the template (~/.config/larp/prompts/) gets it too.
- */
-export function delegationText(mode: Delegation): string {
-  if (mode === 'subagents-only')
-    return [
-      'Delegation: subagents only',
-      '- This lead runs without helpers: start_helper is off and LARP refuses it. Do not plan work for helpers.',
-      "- Hand off pieces to Claude Code's own subagents (the Agent tool) and do the rest yourself. A subagent's result comes back into your context, so ask it for a short answer.",
-      '- The parts of these rules about helpers, gates, the queue and the crew do not apply.'
-    ].join('\n')
-  const both = [
-    'Subagents and helpers',
-    "- Claude Code's own subagents (the Agent tool) run inside your turn and hand their result back to you. Use them for short pieces whose result you need in this turn: searching or reading across many files, reviewing a diff, checking a helper's claim against the source.",
-    '- Helpers (start_helper) are sessions of their own that the user sees and can steer. Use them for work packages that end in their own branch, pull request or note, and for anything that runs longer than your turn.',
-    "- A subagent's output lands in your context, so ask it for a short answer. LARP shows running subagents as cards in your pane."
-  ]
-  if (mode === 'helpers-only')
-    return [
-      'Delegation: helpers only',
-      '- Do not use the Agent tool (subagents) in this session. Do small reads and checks yourself; give everything larger to a helper with start_helper.'
-    ].join('\n')
-  return both.join('\n')
 }
 
 // ---- Notes typed into the lead -----------------------------------------------------------------------------
@@ -309,7 +300,7 @@ export function attentionNote(s: Pick<Session, 'id' | 'name' | 'key'>, ask: Sess
 
 /**
  * The user opened a gate on a card in LARP. Not a quote: LARP writes this line itself, with the user's
- * words in it, so the orchestrator may pass them on as the user's approval for that step.
+ * words in it, so the lead may pass them on as the user's approval for that step.
  */
 export function gateOpenedNote(s: Pick<Session, 'id' | 'name' | 'key'>, gate: string, words: string): string {
   const w = cleanReport(words, 300).replace(/\s+/g, ' ').replace(/"/g, "'")
@@ -377,14 +368,13 @@ export function crewState(s: Session): CrewState {
   return 'working'
 }
 
-/** A report that claims a merge LARP does not see: the crew view marks it. */
+/** A report that claims a merge LARP does not see: the helper card marks it. */
 export const claimsMerge = (s: Pick<Session, 'last' | 'pr'>): boolean =>
   !!s.last?.text && /\bmerged\b/i.test(s.last.text) && !!s.pr && s.pr.state !== 'merged'
 
 /** The roster as one compact block: what `crew` returns and what comes back after a compaction. */
 export function crewText(lead: Session, helpers: Session[]): string {
-  const max = clampMax(lead.maxHelpers)
-  const lines = [`Crew of "${lead.name}" (${lead.id}): ${helpers.filter(holdsSlot).length} of ${max} slots in use.`]
+  const lines = [`Helpers of "${lead.name}" (${lead.id}): ${helpers.filter(holdsSlot).length} of ${HARD_MAX} running.`]
   if (!helpers.length) lines.push('No helpers yet.')
   for (const h of helpers) {
     const st = crewState(h)
@@ -411,7 +401,7 @@ export function crewText(lead: Session, helpers: Session[]): string {
 /** What the PreCompact hook asks the compaction to keep. */
 export function compactBrief(lead: Session, helpers: Session[]): string {
   return [
-    'This is an orchestrator session in LARP. In the summary keep, word for word: every approval the user gave (quote it) and every decision the user made.',
+    'This session leads helper sessions in LARP. In the summary keep, word for word: every approval the user gave (quote it) and every decision the user made.',
     'Keep the plan and its order, open gates and their state, and for each helper that reported but is not verified: what it claims and what is left to check.',
     'Drop tool output, full reports and transcripts; LARP gives the roster back after the compaction.',
     '',

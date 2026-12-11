@@ -99,7 +99,7 @@ export interface AgentApi {
   archive(id: string, on: boolean, helpers?: boolean): Promise<Session | null>
   /** Archive the session's helpers that are done; returns them. */
   archiveHelpers(id: string): Promise<Session[]>
-  /** An orchestrator's helper: open one of its gates for one run, with the user's words (the lead gets a note). */
+  /** A helper: open one of its gates for one run, with the user's words (its lead gets a note). */
   openGate(id: string, gate: string, words: string): Promise<Session>
   /** Keep the gate shut: the helper's question gets that answer, the lead a note. */
   holdGate(id: string, gate: string, words: string): Promise<Session>

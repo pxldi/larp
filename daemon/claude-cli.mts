@@ -92,7 +92,7 @@ async function settings(s: Session, o: ClaudeOptions, role: Role | null | undefi
     PostToolUse: [...callHook, taskHook],
     Notification: notify,
     Stop: set('waiting'),
-    // An orchestrator's compaction keeps the user's approvals and the plan; afterwards the roster comes back.
+    // A lead's compaction keeps the user's approvals and the plan; afterwards the roster comes back (both say nothing without helpers).
     ...(r.preCompact ? { PreCompact: cmd(r.preCompact) } : {}),
     ...(r.afterCompact ? { SessionStart: [{ matcher: 'compact', hooks: [{ type: 'command', command: r.afterCompact }] }] } : {})
   }

@@ -3,7 +3,7 @@
 // Claude Code (claude-cli.mts) and Antigravity CLI (agy-cli.mts) fill it in. Named AgentCli because in LARP
 // "provider" is a tracker and "agents" are subagents.
 import type { AgentKind } from '../shared/agent-kind.mts'
-import type { HelperMode } from '../shared/orchestrator.mts'
+import type { HelperMode } from '../shared/helpers.mts'
 import type { AgentCalls } from '../shared/pending.mts'
 import type { Session, Status, TranscriptItem } from '../shared/protocol.ts'
 import type { ScreenState } from '../shared/screen.mts'
@@ -57,7 +57,7 @@ export interface Signals {
 }
 
 /**
- * What a session's kind adds to its process (orchestrators and helpers), on every start and every resume:
+ * What a session's kind adds to its process (leads and helpers), on every start and every resume:
  * Claude Code renders an appended prompt again from the flags after a compaction.
  */
 export interface Role {
@@ -65,9 +65,9 @@ export interface Role {
   prompt: { file: string; text: string } | null
   /** Folders the session may use besides its own (the crew's notes folder): --settings for claude, --add-dir for agy. */
   addDirs: string[]
-  /** Hook commands: gate checks before Bash (helpers), compaction brief and roster (orchestrators). */
+  /** Hook commands: gate checks before Bash (helpers), compaction brief and roster (leads). */
   hooks: { gate?: string; preCompact?: string; afterCompact?: string }
-  /** Auto-compact window instead of the daemon's (orchestrators). */
+  /** Auto-compact window instead of the daemon's; null: the daemon's. */
   window: number | null
   /** The permission mode it starts and resumes in (helpers; see HelperMode). */
   mode?: HelperMode | null

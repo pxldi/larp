@@ -1,4 +1,5 @@
 import { Hint } from "@/components/ui/tooltip";
+import { HelperGates } from "./HelperCard";
 import { getPref, reducedMotion, sendKey, sendKeys, usePref } from "@/lib/prefs";
 import { actedWithin, layoutTransition } from "@/lib/zen.mts";
 import { dockInstant, SLIDE } from "@/lib/sidedock.mts";
@@ -13,7 +14,6 @@ import {
   Hand,
   Maximize2,
   MessageSquareText,
-  Network,
   Minimize2,
   Play,
   ShieldOff,
@@ -36,7 +36,6 @@ import type {
 } from "../../../../shared/protocol";
 import { ChatView } from "./ChatView";
 import { SessionBar } from "./SessionTools";
-import { CrewView } from "./CrewView";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
 import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
 import { Armchair, Timer, Workflow } from "lucide-react";
@@ -373,11 +372,10 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
   const s = pane.session && !tool ? a.sessions[pane.session] : undefined;
   const ref = useRef<HTMLDivElement>(null);
   const focused = a.focused === pane.id;
-  const orchestrator = s?.kind === "orchestrator";
   const defaultView = usePref("pane.view");
-  // The crew view belongs to orchestrators; a pane that shows another session in it falls back to chat.
-  const want = pane.view ?? defaultView;
-  const view = want === "crew" && !orchestrator ? "chat" : want;
+  // A pane saved with the crew view (gone since helpers show as cards in the chat) shows the chat.
+  const want: View = (pane.view as string) === "crew" ? "chat" : (pane.view ?? defaultView);
+  const view = want;
   // The tabs that stay mounted, hidden, after a switch away: in a stable order, since moving a kept view in the
   // DOM would lose its scroll position. A session tab waits until its session is known.
   const kept = useRef<string[]>([]);
@@ -552,15 +550,6 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
               {defaults.side === "left" ? <PanelLeft size={12} /> : <PanelRight size={12} />}
             </Icon>
           )}
-          {s && orchestrator && (
-            <Icon
-              label={view === "crew" ? "Chat view" : "Crew: its helpers"}
-              hint
-              onClick={() => a.setView(pane.id, view === "crew" ? "chat" : "crew")}
-            >
-              {view === "crew" ? <MessageSquareText size={12} /> : <Network size={12} />}
-            </Icon>
-          )}
           {s && view === "terminal" && (
             <Icon label="Chat view" onClick={() => a.setView(pane.id, "chat")}>
               <MessageSquareText size={12} />
@@ -605,7 +594,7 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
                 key={id}
                 s={k}
                 paneId={pane.id}
-                view={want === "crew" && k.kind !== "orchestrator" ? "chat" : want}
+                view={want}
                 focused={focused}
                 active={active}
                 a={bodyA}
@@ -651,7 +640,7 @@ function HoldWhileHidden({ children }: { children: ReactNode }) {
 }
 
 /**
- * A session tab's content: its chat, crew or terminal view, or the resume button. A pane keeps this mounted
+ * A session tab's content: its chat or terminal view, or the resume button. A pane keeps this mounted
  * while the tab is hidden, so a switch back shows it at once and where it was scrolled to. While hidden it does
  * not render (the comparator below) and what is in it holds still (`Shown`): new transcript lines, timers and
  * loaders wait until it shows. Inert, it takes no focus, keys or find-in-page hits.
@@ -741,9 +730,7 @@ const SessionBody = memo(
           {dock("left")}
           {/* Its own container, so the chat's container queries measure the chat, not chat plus panel. */}
           <div className="@container/pane relative min-h-0 min-w-0 flex-1">
-          {view === "crew" ? (
-            <CrewView lead={s} a={a} />
-          ) : view === "chat" ? (
+          {view === "chat" ? (
             <ChatPane s={s} running={running} focused={focused} active={active} host={host} a={a} />
           ) : running ? (
             <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={active ? undefined : PARKED} />
@@ -842,7 +829,7 @@ const ToolBody = memo(
 );
 
 /**
- * Room for the pane's buttons: maximize and close, plus the side panel, crew and chat view buttons its tabs bring.
+ * Room for the pane's buttons: maximize and close, plus the side panel and chat view buttons its tabs bring.
  * A session tab needs the side panel's toggle and its pop-out. The pop-out shows only while the panel is open, but
  * its place is kept, so opening the panel does not resize the tabs. A popped-out panel's tab needs the button
  * that puts it back.
@@ -852,7 +839,6 @@ function toolsWidth(pane: Pane, a: PaneActions, view: View): number {
   const n =
     2 +
     (sessions.length ? 2 : pane.tabs.some(isSideTab) ? 1 : 0) +
-    (sessions.some((x) => x.kind === "orchestrator") ? 1 : 0) +
     (sessions.length && view === "terminal" ? 1 : 0);
   // size-6 buttons, gap-0.5 between them, pl-1 before them.
   return n * 24 + (n - 1) * 2 + 4;
@@ -1472,6 +1458,7 @@ function ChatPane({
 
       <div className="shrink-0 px-4 pb-2.5">
         <div data-composer-wrap className="mx-auto max-w-[760px]">
+          <HelperGates lead={s.id} sessions={a.sessions} />
           {/* Comes and goes in height, so the chat above moves instead of jumping. */}
           <Reveal show={!!card} clip="moving" className={ask ? undefined : "pointer-events-none"}>
             {card && (

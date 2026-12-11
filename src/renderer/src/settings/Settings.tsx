@@ -2,12 +2,12 @@
 // sections are in look.tsx; the setup ones reuse the setup steps' bodies, without the blobs and the step
 // buttons. Everything saves as soon as it changes (accounts have a Save, as names are typed). A dialog keeps the sessions in view and closes with Escape, as the
 // palette and New session do.
-import { AppWindow, Bell, Bot, Compass, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, Network, NotebookText, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, Workflow, X } from 'lucide-react'
+import { AppWindow, Bell, Bot, Compass, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, NotebookText, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, Workflow, X } from 'lucide-react'
 import { type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AppInfo } from '../../../../shared/app'
 import type { DaemonConfig } from '../../../../shared/protocol'
 import { type Account, startDefaults } from '../../../../shared/accounts.mts'
-import type { Approval, Delegation, HelperMode, SharedGates } from '../../../../shared/orchestrator.mts'
+import type { Approval, HelperMode, SharedGates } from '../../../../shared/helpers.mts'
 import type { TrackerInfo, TrackerList } from '../../../../shared/board'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { COMPACT, ModelMenu, Seg } from '@/components/ComposerMenus'
@@ -52,14 +52,7 @@ const SETUP: Section[] = [
     label: 'Agents',
     Icon: Bot,
     title: 'Agents',
-    text: 'The programs sessions run and whether they are signed in, and what new sessions start with.'
-  },
-  {
-    id: 'orchestrator',
-    label: 'Orchestrator',
-    Icon: Network,
-    title: 'Orchestrator',
-    text: 'How a lead runs its helpers: the mode they start in, what it may hand off, and which gated steps need no answer from you.'
+    text: 'The programs sessions run and whether they are signed in, what new sessions start with, and how the helpers a session starts run.'
   },
   {
     id: 'manager',
@@ -198,7 +191,6 @@ export function Settings(p: SettingsProps) {
             {section === 'webapps' && <WebApps />}
             {section === 'keys' && <Shortcuts />}
             {section === 'agents' && <Agents />}
-            {section === 'orchestrator' && <Orchestrator />}
             {section === 'manager' && <ManagerSettings />}
             {section === 'accounts' && <Accounts />}
             {section === 'projects' && (
@@ -323,6 +315,7 @@ function Agents() {
         </Item>
       </Group>
       <SessionToolSettings cfg={cfg} change={change} />
+      <HelperSettings cfg={cfg} change={change} />
       {agyFound && (
         <Group title="New Antigravity sessions">
           <Item label="Model" text="Antigravity runs on its own login. Its models carry the effort in their name.">
@@ -341,7 +334,7 @@ function Agents() {
   )
 }
 
-// ---- Orchestrator
+// ---- Helpers (in Agents)
 
 const MODES: { v: HelperMode; label: string }[] = [
   { v: 'auto', label: 'Auto' },
@@ -356,16 +349,6 @@ const MODE_TEXT: Record<HelperMode, string> = {
   bypassPermissions: 'Nothing asks. Only gates stop a step.',
   dontAsk: 'Anything not allowed in its settings is refused without asking.',
   plan: 'Helpers only plan and change nothing.'
-}
-const DELEGATION: { v: Delegation; label: string }[] = [
-  { v: 'helpers+subagents', label: 'Both' },
-  { v: 'subagents-only', label: 'Subagents' },
-  { v: 'helpers-only', label: 'Helpers' }
-]
-const DELEGATION_TEXT: Record<Delegation, string> = {
-  'helpers+subagents': 'Subagents for short pieces the lead needs in its turn (search, read, review); helpers for work that ends in a branch or PR.',
-  'subagents-only': 'No helper sessions: the lead works with Claude Code’s own subagents. LARP refuses start_helper.',
-  'helpers-only': 'The lead is told not to use subagents; everything larger goes to a helper.'
 }
 const SHARED: { v: SharedGates; label: string }[] = [
   { v: 'when-shared', label: 'When shared' },
@@ -383,17 +366,11 @@ const APPROVE: { v: Approval | null; label: string }[] = [
   { v: 'always', label: 'Always' }
 ]
 
-function Orchestrator() {
-  const [cfg, setCfgState] = useState<DaemonConfig | null>(() => remembered<DaemonConfig>('config'))
-  const [error, setError] = useState<string | null>(null)
-  const setCfg = (c: DaemonConfig): void => setCfgState(remember('config', c))
-  useEffect(() => {
-    void window.larp.config().then(setCfg, (e) => setError(errText(e)))
-  }, [])
-  const change = (c: Record<string, unknown>): void => {
-    setError(null)
-    void window.larp.setConfig(c as Partial<DaemonConfig>).then(setCfg, (e) => setError(errText(e)))
-  }
+/**
+ * How the helpers any session starts run: the mode they start in, and which gated steps need no answer from me. The
+ * session picks how many and which agent; LARP keeps at most six running per session.
+ */
+function HelperSettings({ cfg, change }: { cfg: DaemonConfig | null; change: (c: Partial<DaemonConfig>) => void }) {
   const mode = cfg?.helperMode
   const merge = cfg ? (cfg.approve?.merge ?? null) : undefined
   return (
@@ -404,13 +381,6 @@ function Orchestrator() {
             <Seg options={MODES} value={mode} onChange={(helperMode) => change({ helperMode })} />
           </div>
         </Item>
-        <Item label="Hands off to" text={cfg?.delegation ? DELEGATION_TEXT[cfg.delegation] : ' '}>
-          <div data-delegation className="w-[300px]">
-            <Seg options={DELEGATION} value={cfg?.delegation} onChange={(delegation) => change({ delegation })} />
-          </div>
-        </Item>
-      </Group>
-      <Group title="Merges">
         <Item label="Merge gate" text={cfg?.sharedGates ? SHARED_TEXT[cfg.sharedGates] : ' '}>
           <div data-shared-gates className="w-[300px]">
             <Seg options={SHARED} value={cfg?.sharedGates} onChange={(sharedGates) => change({ sharedGates })} />
@@ -420,21 +390,20 @@ function Orchestrator() {
           label="Open without asking"
           text={
             merge === 'ci-green'
-              ? 'The lead may open a merge gate once the PR’s checks all passed; LARP checks them itself. The crew view shows each one.'
+              ? 'The lead may open a merge gate once the PR’s checks all passed; LARP checks them itself. The helper’s card shows each one.'
               : merge === 'always'
-                ? 'The lead may open every merge gate without your words. The crew view shows each one.'
+                ? 'The lead may open every merge gate without your words. The helper’s card shows each one.'
                 : 'The lead opens a merge gate only on your words.'
           }
         >
           <div data-approve-merge className="w-[300px]">
-            <Seg options={APPROVE} value={merge} onChange={(v) => change({ approve: { merge: v } })} />
+            <Seg options={APPROVE} value={merge} onChange={(v) => change({ approve: { merge: v } } as unknown as Partial<DaemonConfig>)} />
           </div>
         </Item>
       </Group>
-      <p className="mt-3 text-[11.5px] leading-relaxed text-fg-3">
-        A repository can add gates and approvals of its own in <code className="font-mono text-[11px]">.larp/gates.json</code>, read when a lead starts there. The mode applies whenever a helper starts or resumes, the hand-off to leads started from now on, the rest at once.
+      <p className="mt-3 mb-4 text-[11.5px] leading-relaxed text-fg-3">
+        Every session can start helpers; it picks how many, which agent and which account. Merges, pushes to main, deploys and releases are gated on every helper. A repository can add gates and approvals of its own in <code className="font-mono text-[11px]">.larp/gates.json</code>, read when a session starts there. The mode applies whenever a helper starts or resumes, the rest at once.
       </p>
-      {error && <div className="mt-2"><ErrorText>{error}</ErrorText></div>}
     </>
   )
 }

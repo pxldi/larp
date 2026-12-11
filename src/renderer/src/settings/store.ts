@@ -12,7 +12,6 @@ export type SectionId =
   | 'webapps'
   | 'keys'
   | 'agents'
-  | 'orchestrator'
   | 'manager'
   | 'accounts'
   | 'projects'
