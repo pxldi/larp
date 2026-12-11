@@ -202,6 +202,12 @@ export async function runDaemon(): Promise<void> {
   await projects.load()
   manager = new Manager(sessions, {
     config: async () => parseManagerConfig((await config()).manager),
+    saveName: async (name) => {
+      const c = await config()
+      c.manager = { ...parseManagerConfig(c.manager), name }
+      await mkdir(dirname(CONFIG), { recursive: true })
+      await writeFile(CONFIG, JSON.stringify(c, null, 2))
+    },
     project: (ref) => {
       const p = findProject(projects.all(), ref)
       return { id: p.id, folders: p.folders }

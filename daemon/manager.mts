@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import type { DaemonEvent, Session, TranscriptItem } from '../shared/protocol.ts'
 import { canDeliver } from '../shared/subsessions.mts'
 import {
+  managerName,
   type Activity,
   Batcher,
   batchText,
@@ -51,6 +52,8 @@ export interface ManagerOptions {
   clock?: () => number
   /** The wait after the first event of a quiet time, so a burst goes out as one message (ms). */
   gatherMs?: number
+  /** Writes a new name to config.json when the user renamed the manager's session. */
+  saveName?: (name: string) => Promise<void>
   /** The interval between batches in ms instead of the setting's minutes (tests). */
   everyMs?: number
   stuckEveryMs?: number
@@ -131,16 +134,18 @@ export class Manager {
     return this.cfg
   }
 
-  /** New settings: on and off start and stop it, a new model or effort restarts it once it is idle. */
+  /** New settings: on and off start and stop it; a new model, effort or name restarts it once it is idle. */
   async apply(next: ManagerConfig): Promise<void> {
     const was = this.cfg
     this.cfg = next
     this.batch.everyMs = this.every(next)
     if (next.on && !was.on) await this.ensure()
     else if (!next.on && was.on) this.off()
-    else if (next.on && (next.model !== was.model || next.effort !== was.effort)) {
+    else {
       const m = this.session()
-      if (m?.running && m.status !== 'working') await this.sessions.restart(m)
+      if (m) this.look(m)
+      // Its name is in its prompt, which the CLI reads at start.
+      if (m && next.on && (next.model !== was.model || next.effort !== was.effort || next.name !== was.name)) await this.restartIdle(m)
     }
     if (next.stuckMin !== was.stuckMin || next.errorRepeat !== was.errorRepeat) this.checkAll()
     if (this.timer) {
@@ -150,6 +155,16 @@ export class Manager {
     this.schedule()
   }
 
+  private async restartIdle(m: Session): Promise<void> {
+    if (m.running && m.status !== 'working') await this.sessions.restart(m)
+  }
+
+  /** Its session's name and icon as the settings say. */
+  private look(m: Session): void {
+    if (m.name !== this.cfg.name) this.sessions.rename(m, this.cfg.name, undefined)
+    if (m.managerIcon !== this.cfg.icon) this.sessions.update(m, { managerIcon: this.cfg.icon })
+  }
+
   /** The manager runs: made once, brought back from off, resumed when stopped. */
   async ensure(): Promise<Session> {
     await mkdir(this.dir, { recursive: true })
@@ -157,9 +172,11 @@ export class Manager {
     for (const s of this.sessions.list()) this.snaps.set(s.id, snapOf(s))
     let m = this.session()
     if (!m) {
-      m = await this.sessions.start({ dir: this.dir, name: 'Manager', manager: true, model: this.cfg.model, effort: this.cfg.effort })
+      m = await this.sessions.start({ dir: this.dir, name: this.cfg.name, manager: true, model: this.cfg.model, effort: this.cfg.effort })
+      this.sessions.update(m, { managerIcon: this.cfg.icon })
       return m
     }
+    this.look(m)
     if (m.archived) this.sessions.rename(m, undefined, undefined, false)
     if (!m.running) await this.sessions.resume(m)
     return m
@@ -179,7 +196,7 @@ export class Manager {
   async role(s: Session): Promise<Role> {
     const cfg = await this.opts.config().catch(() => this.cfg)
     await mkdir(this.dir, { recursive: true })
-    const text = (await template()).replace(/\{notes\}/g, this.notesFile.replace(homedir(), '~'))
+    const text = (await template()).replace(/\{notes\}/g, this.notesFile.replace(homedir(), '~')).replace(/\{name\}/g, cfg.name)
     const file = join(STATE, `${s.id}.prompt.md`)
     await writeFile(file, text)
     return {
@@ -210,6 +227,14 @@ export class Manager {
     if (e.type !== 'session') return
     const s = e.session
     if (s.manager) {
+      // Renamed like any session (its row's Rename): the setting follows, so the name holds after a restart.
+      const n = managerName(s.name)
+      if (n && n !== this.cfg.name) {
+        this.cfg = { ...this.cfg, name: n }
+        void this.opts.saveName?.(n).catch((err: Error) => console.error(`larp: manager: ${err.message}`))
+        void this.restartIdle(s).catch((err: Error) => console.error(`larp: manager: ${err.message}`))
+        return
+      }
       // Its turn is free again: what waited for it goes in now.
       this.deliverBrief()
       this.flush()

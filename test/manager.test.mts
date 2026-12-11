@@ -47,6 +47,14 @@ test('settings: off by default, opus at medium, bad values fall back, a patch is
   assert.throws(() => patchManagerConfig(MANAGER_DEFAULTS, { effort: 'huge' }), /effort/)
   assert.throws(() => patchManagerConfig(MANAGER_DEFAULTS, { everyMin: 0 }), /everyMin/)
   assert.throws(() => patchManagerConfig(MANAGER_DEFAULTS, { model: 'opus; rm -rf' }), /model/)
+  // Name and icon: Manager with a compass by default; a name is one trimmed line, an icon one of the set.
+  assert.equal(MANAGER_DEFAULTS.name, 'Manager')
+  assert.equal(MANAGER_DEFAULTS.icon, 'compass')
+  assert.deepEqual(patchManagerConfig(MANAGER_DEFAULTS, { name: '  Watch\ntower ', icon: 'radar' }), { ...MANAGER_DEFAULTS, name: 'Watch tower', icon: 'radar' })
+  assert.throws(() => patchManagerConfig(MANAGER_DEFAULTS, { name: '   ' }), /name/)
+  assert.throws(() => patchManagerConfig(MANAGER_DEFAULTS, { name: 'x'.repeat(41) }), /name/)
+  assert.throws(() => patchManagerConfig(MANAGER_DEFAULTS, { icon: 'skull' }), /icon/)
+  assert.deepEqual(parseManagerConfig({ name: '', icon: 'skull' }), MANAGER_DEFAULTS)
 })
 
 test('events: a finished turn, a prompt, a stuck mark, a PR and a failed exit; nothing on first sight or for the manager', () => {

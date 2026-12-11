@@ -146,9 +146,10 @@ export function ProposalCards({ s }: { s: Session }) {
                 const Button = BUTTON_ICON[action]
                 return (
                   <>
-                    <div className="flex items-center gap-1.5 text-[10.5px] text-fg-3" data-proposal-action={action}>
-                      <Head size={11} />
-                      {ACTION_TEXT[action].head}
+                    <div className="flex min-w-0 items-center gap-1.5 text-[10.5px] whitespace-nowrap text-fg-3" data-proposal-action={action}>
+                      <Head size={11} className="shrink-0" />
+                      <span className="shrink-0">{ACTION_TEXT[action].head}</span>
+                      {s.manager && <span className="min-w-0 truncate">· from {s.name}</span>}
                     </div>
                     <div className="mt-0.5 text-[12px] font-medium text-fg">{p.title}</div>
                     {(p.text || p.brief) && <div className="mt-0.5 line-clamp-2 text-[11.5px] text-fg-2">{p.text || p.brief}</div>}

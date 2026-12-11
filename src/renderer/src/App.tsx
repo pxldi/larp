@@ -1226,6 +1226,7 @@ export function App() {
               onShow={show}
               onResume={(id) => actions.resume(id)}
               onStop={endSession}
+              onRename={setRenaming}
             />
             {projects.length ? (
               <ProjectSidebar
@@ -1337,6 +1338,7 @@ export function App() {
         }}
         inbox={inbox}
         onBrief={manager?.running ? askBrief : null}
+        managerName={manager?.name ?? null}
         stopped={list.filter((s) => !s.running).length}
         onRemoveStopped={() =>
           void act('Could not remove', async () => {

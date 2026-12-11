@@ -2,7 +2,8 @@
 // costs nothing; the inbox and the stuck marks need no model and work either way.
 import { useEffect, useState } from 'react'
 import type { DaemonConfig } from '../../../../shared/protocol'
-import type { ManagerConfig } from '../../../../shared/manager.mts'
+import { MANAGER_ICONS, managerName, NAME_MAX, type ManagerConfig } from '../../../../shared/manager.mts'
+import { MANAGER_ICON } from '@/components/ManagerIcon'
 import { ModelMenu, Seg } from '@/components/ComposerMenus'
 import { errText, ErrorText } from '../setup/parts'
 import { remember, remembered } from '../setup/memo'
@@ -40,6 +41,13 @@ export function ManagerSettings() {
     void window.larp.config().then(setCfg, (e) => setError(errText(e)))
   }, [])
   const m = cfg?.manager
+  const [name, setName] = useState<string | null>(null)
+  const saveName = (): void => {
+    if (name === null || !m) return
+    const n = managerName(name)
+    if (n && n !== m.name) change({ name: n })
+    setName(null)
+  }
   const change = (patch: Partial<ManagerConfig>): void => {
     setError(null)
     void window.larp.setConfig({ manager: patch } as unknown as Partial<DaemonConfig>).then(setCfg, (e) => setError(errText(e)))
@@ -52,6 +60,43 @@ export function ManagerSettings() {
           text="One Claude Code session pinned at the top of the sidebar. It hears when sessions finish, wait for you, look stuck or change their PR, and suggests what to do as cards you click. It does nothing on its own."
         >
           <Switch label="Manager session" on={!!m?.on} disabled={!m} onChange={(on) => change({ on })} />
+        </Item>
+        <Item label="Name" text="Shown on its row, its tab and its cards. Renaming its row changes it too.">
+          <input
+            value={name ?? m?.name ?? ''}
+            maxLength={NAME_MAX}
+            aria-label="Manager name"
+            disabled={!m}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={saveName}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            className="h-8 w-[200px] rounded-md border border-line bg-surface-2 px-2.5 text-[13px] text-fg outline-none hover:border-line-strong focus:border-[var(--ring)]"
+          />
+        </Item>
+        <Item label="Icon">
+          <div role="radiogroup" aria-label="Manager icon" className="grid grid-cols-6 gap-1">
+            {MANAGER_ICONS.map((k) => {
+              const Icon = MANAGER_ICON[k]
+              const on = m?.icon === k
+              return (
+                <button
+                  key={k}
+                  role="radio"
+                  aria-checked={on}
+                  aria-label={k.replace('-', ' ')}
+                  data-icon-choice={k}
+                  disabled={!m}
+                  onClick={() => change({ icon: k })}
+                  className={[
+                    'grid size-8 place-items-center rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]',
+                    on ? 'bg-fg text-[var(--bg)]' : 'text-fg-2 hover:bg-surface-2 hover:text-fg'
+                  ].join(' ')}
+                >
+                  <Icon size={15} />
+                </button>
+              )
+            })}
+          </div>
         </Item>
         <Item label="Model and effort" text="Changes restart the manager once it is idle.">
           {m && <ModelMenu model={m.model} effort={m.effort} onModel={(model) => change({ model })} onEffort={(effort) => change({ effort })} bordered />}

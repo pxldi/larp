@@ -45,6 +45,7 @@ import { NotebookText } from "lucide-react";
 import { VaultPane } from "./VaultPane";
 import { VoiceButton } from "./VoiceButton";
 import { ForgeDot } from "./ForgeDot";
+import { ManagerGlyph } from './ManagerIcon';
 import { StatusIcon } from "./StatusIcon";
 import { BoardPane, PagePane, TicketPane } from "../board/Panes";
 import { ExtensionPane, useExtensions } from "../extensions";
@@ -2212,10 +2213,10 @@ const TabFor = memo(function TabFor({
       id={id}
       paneId={paneId} active={active} tabs={tabs}
       a={a}
-      icon={<StatusIcon group={g} size={10} />}
+      icon={t.manager ? <ManagerGlyph s={t} size={12} /> : <StatusIcon group={g} size={10} />}
       label={t.key ?? t.name}
       keyLike={!!t.key}
-      sub={a.title(t) ?? base(t.dir)}
+      sub={t.manager ? '' : (a.title(t) ?? base(t.dir))}
       step={step}
       color={COLOR[g]}
       agents={t.agents ?? 0}

@@ -1,14 +1,14 @@
 // The manager in the sidebar (shared/manager.mts): its row pinned above the projects with its own icon, its proposal
 // cards under it, and the inbox, every question and permission prompt across all sessions. The inbox is plain app
 // data from the sessions and shows with the manager off too.
-import { Compass, Gauge, Hourglass, Inbox, Power, Play, Repeat, Settings, FileText } from 'lucide-react'
+import { Gauge, Hourglass, Inbox, Pencil, Power, Play, Repeat, Settings, FileText } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import type { Session } from '../../../../shared/protocol'
 import { inboxOf, type InboxItem, type Stuck } from '../../../../shared/manager.mts'
 import { usePref } from '@/lib/prefs'
-import { ago, groupOf } from '@/lib/session'
+import { ago } from '@/lib/session'
 import { layoutTransition } from '@/lib/zen.mts'
 import { justDragged } from '@/lib/drag'
 import { openSettings } from '../settings/store'
@@ -17,6 +17,7 @@ import { Hint } from '@/components/ui/tooltip'
 import { Reveal } from './Reveal'
 import { StatusIcon } from './StatusIcon'
 import { ProposalCards } from './SessionTools'
+import { ManagerGlyph } from './ManagerIcon'
 
 const clean = (e: Error): string => e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '')
 
@@ -59,7 +60,8 @@ export function ManagerPin({
   active,
   onShow,
   onResume,
-  onStop
+  onStop,
+  onRename
 }: {
   manager: Session | null
   sessions: Session[]
@@ -68,6 +70,7 @@ export function ManagerPin({
   onShow: (id: string) => void
   onResume: (id: string) => void
   onStop: (s: Session) => void
+  onRename: (s: Session) => void
 }) {
   const zen = usePref('zen')
   const items = useMemo(() => inboxOf(sessions), [sessions])
@@ -85,15 +88,10 @@ export function ManagerPin({
                 active ? 'bg-surface-2/80 text-fg' : 'text-fg-2'
               ].join(' ')}
             >
-              <button onClick={() => !justDragged() && onShow(manager.id)} aria-label={rail ? 'Manager' : undefined} className="flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none">
-                <span className="relative shrink-0 text-fg-3">
-                  <Compass size={14} />
-                  <span className="absolute -right-1 -bottom-1">
-                    <StatusIcon group={groupOf(manager)} size={8} />
-                  </span>
-                </span>
+              <button onClick={() => !justDragged() && onShow(manager.id)} aria-label={rail ? manager.name : undefined} className="flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none">
+                <ManagerGlyph s={manager} />
                 <span data-rail-part="wide" aria-hidden={rail || undefined} className="truncate text-[12.5px] font-medium">
-                  Manager
+                  {manager.name}
                 </span>
               </button>
               {!rail && (
@@ -121,6 +119,9 @@ export function ManagerPin({
                 <Play /> Resume
               </ContextMenuItem>
             )}
+            <ContextMenuItem onSelect={() => setTimeout(() => onRename(manager), 0)}>
+              <Pencil /> Rename …
+            </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuItem onSelect={() => openSettings('manager')}>
               <Settings /> Manager settings …
@@ -178,7 +179,7 @@ function InboxRow({ it, zen, onShow }: { it: InboxItem; zen: boolean; onShow: (i
     >
       <span className="flex w-full min-w-0 items-center gap-1.5">
         <StatusIcon group="attention" size={10} />
-        <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-fg">{it.manager ? 'Manager' : it.name}</span>
+        <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-fg">{it.name}</span>
         <span className="shrink-0 text-[10.5px] text-fg-3 tabular-nums">{ago(it.at)}</span>
       </span>
       <span className="truncate pl-[16px] text-[11.5px] text-fg-2">{[it.title, it.detail].filter(Boolean).join(' · ')}</span>

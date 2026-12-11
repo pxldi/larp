@@ -176,6 +176,8 @@ export interface Session {
   manager?: boolean
   /** It looks stuck, as the daemon judges it without a model (shared/manager.mts stuckOf). */
   stuck?: Stuck | null
+  /** The manager's icon, from Settings → Manager (a lucide name, shared/manager.mts MANAGER_ICONS). */
+  managerIcon?: string
 }
 
 /** What a session whose turn ended still waits for (see Session.waitsOn). */

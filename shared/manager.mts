@@ -21,9 +21,25 @@ export interface ManagerConfig {
   stuckMin: number
   /** The same failed tool result this many times in a row marks a session stuck (0: never). */
   errorRepeat: number
+  /** What it is called and shown as: its session's name (a rename of the session changes it too) and a lucide icon. */
+  name: string
+  icon: ManagerIcon
 }
 
-export const MANAGER_DEFAULTS: ManagerConfig = { on: false, model: 'opus', effort: 'medium', everyMin: 5, stuckMin: 15, errorRepeat: 3 }
+/** The icons the user can pick for it (lucide names; the renderer maps them to components). */
+export const MANAGER_ICONS = ['compass', 'radar', 'telescope', 'binoculars', 'tower-control', 'crown', 'bot', 'brain', 'bird', 'feather', 'rocket', 'anchor'] as const
+export type ManagerIcon = (typeof MANAGER_ICONS)[number]
+export const NAME_MAX = 40
+/** A name it can have: trimmed, one line, 1 to 40 characters; null when there is none left. */
+export function managerName(v: unknown): string | null {
+  if (typeof v !== 'string') return null
+  // eslint-disable-next-line no-control-regex
+  const n = v.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()
+  return n && n.length <= NAME_MAX ? n : null
+}
+const isIcon = (v: unknown): v is ManagerIcon => MANAGER_ICONS.includes(v as ManagerIcon)
+
+export const MANAGER_DEFAULTS: ManagerConfig = { on: false, model: 'opus', effort: 'medium', everyMin: 5, stuckMin: 15, errorRepeat: 3, name: 'Manager', icon: 'compass' }
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 const MODEL = /^[\w[\]-]+$/
 
@@ -41,7 +57,9 @@ export function parseManagerConfig(raw: unknown): ManagerConfig {
     effort: EFFORTS.includes(r.effort as (typeof EFFORTS)[number]) ? (r.effort as string) : MANAGER_DEFAULTS.effort,
     everyMin: int(r.everyMin, 1, 240) ?? MANAGER_DEFAULTS.everyMin,
     stuckMin: int(r.stuckMin, 0, 24 * 60) ?? MANAGER_DEFAULTS.stuckMin,
-    errorRepeat: int(r.errorRepeat, 0, 50) ?? MANAGER_DEFAULTS.errorRepeat
+    errorRepeat: int(r.errorRepeat, 0, 50) ?? MANAGER_DEFAULTS.errorRepeat,
+    name: managerName(r.name) ?? MANAGER_DEFAULTS.name,
+    icon: isIcon(r.icon) ? r.icon : MANAGER_DEFAULTS.icon
   }
 }
 
@@ -67,6 +85,15 @@ export function patchManagerConfig(old: ManagerConfig, patch: unknown): ManagerC
     const n = int(p[k], min, max)
     if (n == null) throw new Error(`manager.${k}: a whole number from ${min} to ${max}`)
     next[k] = n
+  }
+  if ('name' in p) {
+    const n = managerName(p.name)
+    if (!n) throw new Error(`manager.name: 1 to ${NAME_MAX} characters on one line`)
+    next.name = n
+  }
+  if ('icon' in p) {
+    if (!isIcon(p.icon)) throw new Error(`manager.icon: one of ${MANAGER_ICONS.join(', ')}`)
+    next.icon = p.icon
   }
   return next
 }
@@ -119,7 +146,7 @@ export function stepErrors(run: Activity['errors'], items: TranscriptItem[], now
   return r
 }
 
-type StuckFacts = Pick<Session, 'status' | 'running' | 'archived' | 'agents' | 'waitsOn' | 'live' | 'compactAt' | 'agent' | 'statusAt' | 'queued'>
+type StuckFacts = Pick<Session, 'status' | 'running' | 'archived' | 'agents' | 'waitsOn' | 'live' | 'compactAt' | 'agent' | 'statusAt'>
 
 /**
  * Whether a session looks stuck, and why. Only a running session at work can be quiet or loop on an error; one
@@ -127,7 +154,7 @@ type StuckFacts = Pick<Session, 'status' | 'running' | 'archived' | 'agents' | '
  * running session.
  */
 export function stuckOf(s: StuckFacts, act: Activity | undefined, now: number, cfg: Pick<ManagerConfig, 'stuckMin' | 'errorRepeat'>): { k: StuckKind; text: string; since: number } | null {
-  if (!s.running || s.archived || s.queued) return null
+  if (!s.running || s.archived) return null
   const working = s.status === 'working'
   if (working && cfg.errorRepeat > 0 && act?.errors && act.errors.n >= cfg.errorRepeat)
     return { k: 'errors', text: `the same error ${act.errors.n} times: ${cut(act.errors.text, 90)}`, since: act.errors.since }
@@ -178,8 +205,8 @@ export const snapOf = (s: Session): Snap => ({
   exited: !s.running && failedExit(s.exit)
 })
 
-/** Whether the manager hears about this session at all: not itself, nothing archived or queued. */
-export const watched = (s: Pick<Session, 'manager' | 'archived' | 'queued'>): boolean => !s.manager && !s.archived && !s.queued
+/** Whether the manager hears about this session at all: not itself, nothing archived. */
+export const watched = (s: Pick<Session, 'manager' | 'archived'>): boolean => !s.manager && !s.archived
 
 /**
  * What changed since the last look. A session seen for the first time brings nothing (the daemon's start, a new

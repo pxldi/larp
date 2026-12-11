@@ -62,6 +62,8 @@ export interface PaletteProps {
   inbox: InboxItem[]
   /** Ask the manager for a brief; null while it is off or stopped. */
   onBrief: (() => void) | null
+  /** The manager's name (Settings → Manager). */
+  managerName: string | null
 }
 
 /** More words a view is found by. */
@@ -122,7 +124,7 @@ export function Palette(p: PaletteProps) {
             {p.inbox.map((it) => (
               <CommandItem key={`inbox:${it.id}`} value={`inbox waiting question permission ${it.name} ${it.title}`} onSelect={run(() => p.onShow(it.id))}>
                 <StatusIcon group="attention" size={12} />
-                <span className="shrink-0 font-medium whitespace-nowrap">{it.manager ? 'Manager' : it.name}</span>
+                <span className="shrink-0 font-medium whitespace-nowrap">{it.name}</span>
                 <span className="min-w-0 truncate text-fg-3">{[it.title, it.detail].filter(Boolean).join(' · ')}</span>
               </CommandItem>
             ))}
@@ -194,7 +196,7 @@ export function Palette(p: PaletteProps) {
         <CommandGroup heading="Actions">
           {p.onBrief && (
             <CommandItem value="manager brief status report what waits on me" onSelect={run(p.onBrief)}>
-              <Compass /> Brief me (manager)
+              <Compass /> Brief me ({p.managerName ?? 'manager'})
             </CommandItem>
           )}
           <CommandItem onSelect={run(p.onNew)}>

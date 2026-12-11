@@ -55,7 +55,7 @@ const a = new Sessions(
   },
   (e: DaemonEvent) => m.observe(e)
 )
-const m = new Manager(a, { config: async () => cfg, clock: () => Date.now() + skew, gatherMs: 300, everyMs: 1500, stuckEveryMs: 100, dir: join(tmp, 'manager') })
+const m = new Manager(a, { config: async () => cfg, saveName: async (name) => void (cfg = { ...cfg, name }), clock: () => Date.now() + skew, gatherMs: 300, everyMs: 1500, stuckEveryMs: 100, dir: join(tmp, 'manager') })
 after(() => {
   m.stop()
   a.stopAll()
@@ -201,6 +201,26 @@ test('proposals: start needs a folder, message is typed in (not into a prompt), 
   await assert.rejects(m.propose(mgr, { action: 'open', title: 'Me', session: mgr.id }), /manager/)
 })
 
+test('name and icon: the settings name its session and tell it its name; a rename of the session sets the setting', async () => {
+  assert.equal(mgr.name, 'Manager')
+  assert.equal(mgr.managerIcon, 'compass')
+  status(mgr.id, 'waiting')
+  await until('manager waits', () => mgr.status === 'waiting')
+  const before = argv(mgr.id).join(' ')
+  cfg = { ...cfg, name: 'Watchtower', icon: 'radar' }
+  await m.apply(cfg)
+  assert.equal(mgr.name, 'Watchtower')
+  assert.equal(mgr.managerIcon, 'radar')
+  assert.match(read(join(STATE, `${mgr.id}.prompt.md`)), /You are Watchtower, the manager/)
+  // Its prompt is read at start: an idle manager restarts with it.
+  await until('restarted', () => argv(mgr.id).includes('--resume') && argv(mgr.id).join(' ') !== before)
+  // Renamed from its row (or rename_session): the setting follows.
+  a.rename(mgr, 'Lighthouse', undefined)
+  await until('saved', () => cfg.name === 'Lighthouse')
+  assert.equal(m.config().name, 'Lighthouse')
+  await until('prompt has the new name', () => /You are Lighthouse/.test(read(join(STATE, `${mgr.id}.prompt.md`))))
+})
+
 test('off again: the manager stops and is put away; events are no longer kept', async () => {
   cfg = { ...cfg, on: false }
   await m.apply(cfg)
@@ -215,7 +235,7 @@ test('on again: the same manager resumes, with its model and effort on the resum
   cfg = { ...cfg, on: true, model: 'sonnet', effort: 'high' }
   await m.apply(cfg)
   await until('running again', () => mgr.running && !mgr.archived)
-  await until('resumed', () => argv(mgr.id).includes('--resume'))
+  await until('resumed', () => argv(mgr.id).includes('--resume') && argv(mgr.id).includes('sonnet'))
   const args = argv(mgr.id)
   assert.equal(args[args.indexOf('--model') + 1], 'sonnet')
   assert.equal(args[args.indexOf('--effort') + 1], 'high')
