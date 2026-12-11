@@ -1,7 +1,7 @@
 // What a session's own LARP tools show (shared/session-tools.mts): the results it handed over, the sessions it
 // proposes, and the toasts that say what a tool changed, with an Undo where that is cheap. A session's open_view
 // changes only its own side panel and never moves a pane or the focus.
-import { Archive, Check, Eye, ExternalLink, FileText, Link2, MessageSquare, Paperclip, Play, ScrollText, Send, Sparkles, X } from 'lucide-react'
+import { Archive, Check, Eye, ExternalLink, FileText, Link2, MessageSquare, Paperclip, Play, ScrollText, Send, Sparkles, X, Zap } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { Popover } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
@@ -187,8 +187,8 @@ export function ProposalCards({ s }: { s: Session }) {
   )
 }
 
-const HEAD_ICON = { start: Sparkles, message: MessageSquare, archive: Archive, open: Eye, soul: ScrollText }
-const BUTTON_ICON = { start: Play, message: Send, archive: Archive, open: Eye, soul: Check }
+const HEAD_ICON = { start: Sparkles, message: MessageSquare, archive: Archive, open: Eye, soul: ScrollText, automode: Zap }
+const BUTTON_ICON = { start: Play, message: Send, archive: Archive, open: Eye, soul: Check, automode: Zap }
 
 /**
  * A proposed soul edit: why, then every line it takes out and puts in. All of it shows (scrolling when long), so the
@@ -227,13 +227,15 @@ function runProposal(p: Proposal): void {
     () =>
       p.action === 'message'
         ? toast('Message sent', { description: p.title, duration: 4000 })
-        : p.action === 'soul' && toast('Soul updated', { description: 'The manager’s next turn has it.', duration: 4000 }),
+        : p.action === 'soul'
+          ? toast('Soul updated', { description: 'The manager’s next turn has it.', duration: 4000 })
+          : p.action === 'automode' && toast('Switched to auto mode', { description: p.title, duration: 4000 }),
     (e: Error) => toast.error('Not done', { description: e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '') })
   )
 }
 
 /** The toast's words when a proposal comes. */
-const PROPOSES: Record<ProposalAction, string> = { start: 'a session', message: 'a message', archive: 'archiving a session', open: 'a look at a session', soul: 'a soul edit' }
+const PROPOSES: Record<ProposalAction, string> = { start: 'a session', message: 'a message', archive: 'archiving a session', open: 'a look at a session', soul: 'a soul edit', automode: 'auto mode for a session' }
 
 /** What New session opens with when a proposal's Start was clicked. */
 export interface ProposalDraft {

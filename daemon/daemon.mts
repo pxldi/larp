@@ -216,7 +216,7 @@ export async function runDaemon(): Promise<void> {
   })
   await sessions.load()
   await manager.load()
-  const usage = new UsageBoard({ sessions: () => sessions.list(), manager: { on: () => manager!.config().on, tell: (t) => manager!.tell(t) } })
+  const usage = new UsageBoard({ sessions: () => sessions.list(), manager: { on: () => manager!.config().on, tell: (t) => manager!.tell(t), limits: (a) => manager!.limits(a) } })
   /** The session a request comes from (the MCP server's x-larp-caller), for changes the apps attribute to it. */
   const byCaller = (req: IncomingMessage): Session | undefined => {
     const h = req.headers['x-larp-caller']
@@ -247,6 +247,8 @@ export async function runDaemon(): Promise<void> {
       const parts = url.pathname.split('/').filter(Boolean)
       if (parts[0] === 'version' && req.method === 'GET') return send(res, 200, { version: VERSION, startedAt: STARTED })
       if (parts[0] === 'config') {
+        // Settings are the user's: no session (the manager included) changes them through its tools.
+        if (req.method === 'PATCH' && typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the user changes settings' })
         if (req.method === 'PATCH') {
           const b = await body(req)
           const next = await config()
@@ -442,7 +444,7 @@ export async function runDaemon(): Promise<void> {
           // A start by one of the manager's rules (the app's board feed): the manager checks the rule and logs it.
           if (rule) {
             if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the app starts for a rule' })
-            return send(res, 201, await manager.startByRule(start, typeof rule.why === 'string' ? rule.why.slice(0, 200) : 'a board rule'))
+            return send(res, 201, await manager.startByRule(start, typeof rule.why === 'string' ? rule.why.slice(0, 200) : 'a board rule', rule.id === 'autoStart' ? 'autoStart' : 'ticketStart'))
           }
           return send(res, 201, await sessions.start(start))
         } catch (e) {

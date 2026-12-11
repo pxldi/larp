@@ -278,7 +278,7 @@ export interface StartRequest {
   /** The manager: only the daemon's own start (daemon/manager.mts) may set it; POST /sessions drops it. */
   manager?: boolean
   /** Started by a standing rule of the manager (the app's board feed): the daemon checks the rule is on and logs it. */
-  rule?: { id: 'ticketStart'; why: string }
+  rule?: { id: 'ticketStart' | 'autoStart'; why: string }
 }
 
 /** One readable piece of a session's transcript (<config dir>/projects/<dir>/<id>.jsonl), already simplified. */

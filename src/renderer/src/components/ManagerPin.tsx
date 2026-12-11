@@ -1,7 +1,7 @@
 // The manager in the sidebar (shared/manager.mts): its row pinned above the projects with its own icon, its proposal
 // cards under it, and the inbox, every question and permission prompt across all sessions. The inbox is plain app
 // data from the sessions and shows with the manager off too.
-import { Gauge, Hourglass, Inbox, Pencil, Power, Play, Repeat, Settings, FileText, ScrollText } from 'lucide-react'
+import { Gauge, Hourglass, Inbox, Pause, Pencil, Power, Play, Repeat, Settings, FileText, ScrollText, Zap } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -161,6 +161,7 @@ export function ManagerPin({
           </ContextMenuContent>
         </ContextMenu>
       )}
+      {manager && !rail && manager.auto && <AutoStrip manager={manager} />}
       {manager && !rail && <AwayCard manager={manager} />}
       {manager && !rail && !!manager.proposals?.length && <ProposalCards s={manager} />}
       {items.length > 0 && (
@@ -194,6 +195,46 @@ export function ManagerPin({
           )}
         </>
       )}
+    </div>
+  )
+}
+
+/**
+ * At the Auto level: one wide Pause button under the manager's row that stops every Auto action at once (it holds
+ * across restarts), and what holds Auto now (paused, or back to Suggest for today when its turns reached the budget).
+ */
+function AutoStrip({ manager }: { manager: Session }) {
+  const a = manager.auto!
+  const [busy, setBusy] = useState(false)
+  const set = (paused: boolean): void => {
+    setBusy(true)
+    void window.larp
+      .managerPause(paused)
+      .then(
+        () => toast(paused ? `${manager.name}: Auto paused` : `${manager.name}: Auto resumed`, { duration: 3000 }),
+        (e: Error) => toast.error('Not changed', { description: clean(e) })
+      )
+      .finally(() => setBusy(false))
+  }
+  const line = a.paused ? 'Auto paused' : a.fallback ? `Suggest for today: $${a.fallback.usd.toFixed(2)} of $${a.fallback.budget.toFixed(2)}` : 'Auto'
+  return (
+    <div data-auto-strip={a.paused ? 'paused' : a.fallback ? 'fallback' : 'on'} className="mt-1 mr-1 ml-[25px] flex items-center gap-2">
+      <span className={['flex min-w-0 flex-1 items-center gap-1.5 text-[11px]', a.paused || a.fallback ? 'text-[var(--warn-text)]' : 'text-fg-3'].join(' ')}>
+        <Zap size={11} className="shrink-0" />
+        <span className="truncate">{line}</span>
+      </span>
+      <button
+        data-auto-pause={a.paused ? 'resume' : 'pause'}
+        disabled={busy}
+        onClick={() => set(!a.paused)}
+        className={[
+          'flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-medium transition-colors disabled:opacity-50',
+          a.paused ? 'border-line bg-surface-2 text-fg hover:border-line-strong' : 'border-[var(--warn-text)] text-[var(--warn-text)] hover:bg-surface-2'
+        ].join(' ')}
+      >
+        {a.paused ? <Play size={12} /> : <Pause size={12} />}
+        {a.paused ? 'Resume' : 'Pause'}
+      </button>
     </div>
   )
 }

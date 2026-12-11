@@ -10,6 +10,7 @@ import type { DaemonEvent, Session, TranscriptItem } from '../shared/protocol.ts
 import { canDeliver } from '../shared/subsessions.mts'
 import {
   ACTIONS_MAX,
+  MANAGER_PREFIX,
   archiveDue,
   awayDue,
   awayText,
@@ -59,6 +60,9 @@ import { expand } from './panel.mts'
 import type { Sessions } from './sessions.mts'
 import { CONFIG_DIR, STATE } from './state.mts'
 import { managerPrompt } from '../shared/manager-prompt.mts'
+import { AutoPilot } from './manager-auto.mts'
+import { AUTO_RULES, type BoardTicket } from '../shared/manager-auto.mts'
+import type { PlanAlert } from '../shared/usage-forecast.mts'
 import { applySoulEdit, SOUL_EDIT_MAX, SOUL_FILE, SOUL_MAX, soulText, soulUpdate } from '../shared/soul.mts'
 
 /** The manager's own folder: it touches no repository. Its notes are in it. */
@@ -161,11 +165,27 @@ export class Manager {
   private soulWatch: FSWatcher | null = null
   private soulTimer: NodeJS.Timeout | null = null
 
+  /** The Auto level (daemon/manager-auto.mts): every action it takes goes through its gate. */
+  readonly auto: AutoPilot
+
   constructor(sessions: Sessions, opts: ManagerOptions) {
     this.sessions = sessions
     this.opts = opts
     this.now = opts.clock ?? Date.now
     this.dir = opts.dir ?? MANAGER_DIR
+    this.auto = new AutoPilot({
+      sessions,
+      cfg: () => this.cfg,
+      now: () => this.now(),
+      dir: this.dir,
+      actions: () => this.actions,
+      log: (a, o) => this.log(a, o),
+      saveLog: () => void this.actionsFile.save(),
+      tell: (t) => this.tell(t),
+      changed: () => void this.syncState().catch((e: Error) => console.error(`larp: manager: ${e.message}`)),
+      manager: () => this.session(),
+      ledger: this.ledger
+    })
     this.soulFile = opts.soulFile ?? join(CONFIG_DIR, SOUL_FILE)
     this.batch = new Batcher(this.every(this.cfg), opts.gatherMs)
     this.dailyData = new DailyData({ list: () => sessions.list(), transcriptPath: (s) => sessions.cli(s).transcriptPath(s) }, () => opts.projects?.() ?? [], this.now)
@@ -195,6 +215,7 @@ export class Manager {
     this.cfg = await this.opts.config().catch(() => MANAGER_DEFAULTS)
     this.batch.everyMs = this.every(this.cfg)
     this.actions = (await this.actionsFile.load()).slice(-ACTIONS_MAX)
+    await this.auto.load()
     for (const s of this.sessions.list()) {
       if (s.stuck) this.sessions.update(s, { stuck: null })
       this.snaps.set(s.id, snapOf(s))
@@ -204,10 +225,12 @@ export class Manager {
     this.stuckTimer = setInterval(() => this.checkAll(), this.opts.stuckEveryMs ?? STUCK_EVERY)
     this.stuckTimer.unref()
     await this.refreshSoul().catch((e: Error) => console.error(`larp: manager: soul: ${e.message}`))
+    await this.syncState().catch((e: Error) => console.error(`larp: manager: ${e.message}`))
     this.watchSoul()
   }
 
   stop(): void {
+    this.auto.stop()
     this.soulWatch?.close()
     this.soulWatch = null
     if (this.soulTimer) clearTimeout(this.soulTimer)
@@ -236,9 +259,11 @@ export class Manager {
     else {
       const m = this.session()
       if (m) this.look(m)
-      // Its name is in its prompt, which the CLI reads at start.
-      if (m && next.on && (next.model !== was.model || next.effort !== was.effort || next.name !== was.name)) await this.restartIdle(m)
+      // Model and effort are flags of its process. Its name and level reach it through its prompt-submit hook.
+      if (m && next.on && (next.model !== was.model || next.effort !== was.effort)) await this.restartIdle(m)
     }
+    this.auto.badge()
+    await this.syncState().catch((e: Error) => console.error(`larp: manager: ${e.message}`))
     if (next.stuckMin !== was.stuckMin || next.errorRepeat !== was.errorRepeat) this.checkAll()
     if (this.timer) {
       clearTimeout(this.timer)
@@ -312,7 +337,32 @@ export class Manager {
    */
   private async fixedRules(cfg: ManagerConfig): Promise<string[]> {
     const role = (await template()).replace(/\{notes\}/g, this.notesFile.replace(homedir(), '~')).replace(/\{name\}/g, cfg.name)
-    return [role]
+    return [role, AUTO_RULES, `Now: ${this.stateLine(cfg)}`]
+  }
+
+  // ---- Its name and level for a conversation already running (Claude Code pins the system prompt on --resume)
+
+  private get stateSent(): string {
+    return join(this.dir, 'state.sent.md')
+  }
+
+  private get stateGiven(): string {
+    return join(this.dir, 'state.given.md')
+  }
+
+  private stateLine(cfg = this.cfg): string {
+    return `You are ${cfg.name}. ${this.auto.levelText()}`
+  }
+
+  private stateWritten: string | null = null
+
+  /** Write its name and level where its prompt-submit hook finds them; its next turn gets them once when they changed. */
+  async syncState(): Promise<void> {
+    const text = `${MANAGER_PREFIX} ${this.stateLine()}\n`
+    if (text === this.stateWritten) return
+    await mkdir(this.dir, { recursive: true })
+    if ((await readFile(this.stateSent, 'utf8').catch(() => null)) !== text) await writeFile(this.stateSent, text)
+    this.stateWritten = text
   }
 
   /**
@@ -331,17 +381,23 @@ export class Manager {
     const path = this.sessions.cli(s).transcriptPath(s)
     const fresh = !(path && existsSync(path))
     if (fresh || (!soul && !existsSync(this.soulGiven))) await writeFile(this.soulGiven, await readFile(this.soulSent, 'utf8'))
+    // The same for its name and level: a new conversation has them in its prompt.
+    await this.syncState()
+    if (fresh) await writeFile(this.stateGiven, await readFile(this.stateSent, 'utf8'))
     const sent = sh(this.soulSent)
     const given = sh(this.soulGiven)
+    const stSent = sh(this.stateSent)
+    const stGiven = sh(this.stateGiven)
     return {
       prompt: { file, text },
       addDirs: [],
       hooks: {
         // After a compaction its notes come back on their own (a SessionStart hook's output goes into the context),
         // and the soul as it is now, also when there is none: the summary may have dropped the update that emptied it.
-        afterCompact: `printf '%s\\n' 'Your notes (the notes tool), as you left them:'; cat ${sh(this.notesFile)} 2>/dev/null; echo; cat ${sent} 2>/dev/null; cp ${sent} ${given} 2>/dev/null; true`,
+        afterCompact: `printf '%s\\n' 'Your notes (the notes tool), as you left them:'; cat ${sh(this.notesFile)} 2>/dev/null; echo; cat ${sent} 2>/dev/null; cp ${sent} ${given} 2>/dev/null; echo; cat ${stSent} 2>/dev/null; cp ${stSent} ${stGiven} 2>/dev/null; true`,
         // A soul changed since the conversation got the last one: its next turn gets it, once, with no restart.
-        promptSubmit: `if [ -f ${sent} ] && [ "$(cat ${sent})" != "$(cat ${given} 2>/dev/null)" ]; then cat ${sent}; cp ${sent} ${given}; fi; true`
+        // Its name or level changed (a rename, Auto on or off, Pause, the budget fallback): the same way.
+        promptSubmit: `if [ -f ${sent} ] && [ "$(cat ${sent})" != "$(cat ${given} 2>/dev/null)" ]; then cat ${sent}; cp ${sent} ${given}; fi; if [ -f ${stSent} ] && [ "$(cat ${stSent})" != "$(cat ${stGiven} 2>/dev/null)" ]; then cat ${stSent}; cp ${stSent} ${stGiven}; fi; true`
       },
       window: WINDOW,
       mode: null,
@@ -376,9 +432,10 @@ export class Manager {
       if (n && n !== this.cfg.name && s.nameFrom === 'user') {
         this.cfg = { ...this.cfg, name: n }
         void this.opts.save?.({ name: n }).catch((err: Error) => console.error(`larp: manager: ${err.message}`))
-        void this.restartIdle(s).catch((err: Error) => console.error(`larp: manager: ${err.message}`))
+        void this.syncState().catch((err: Error) => console.error(`larp: manager: ${err.message}`))
         return
       }
+      this.auto.managerSeen(s)
       this.catchAway(s)
       this.catchDaily(s)
       // Its turn is free again: what waited for it goes in now.
@@ -430,6 +487,8 @@ export class Manager {
 
   private checkAll(): void {
     for (const s of this.sessions.list()) if (s.stuck || (s.running && !s.archived)) this.check(s)
+    // What Auto waited for (its hourly cap, a turn that ended) gets another look; nothing is read unless due.
+    this.auto.sweep()
   }
 
   /** A one-shot timer for the batch's time, only while events wait. */
@@ -515,6 +574,8 @@ export class Manager {
   /** The rules that look at one session: archive it once its PR is merged and it is idle, nudge it once when quiet. */
   private rules(s: Session): void {
     if (!this.cfg.on || !this.sessions.list().includes(s)) return
+    // Auto first: its clean-up also removes the worktree, which the archive rule does not.
+    if (this.auto.onSession(s)) return
     const marks = this.marks()
     const merged = this.ruleOn('archiveMerged') ? archiveDue(s, marks) : null
     if (merged) {
@@ -541,33 +602,41 @@ export class Manager {
     else this.sessions.say(s, text, { unlessAsking: true })
   }
 
-  private log(a: Omit<ManagerAction, 'id' | 'at'>): ManagerAction {
+  /** `quiet`: the manager asked for it itself, so it is no news to it. */
+  log(a: Omit<ManagerAction, 'id' | 'at'>, o: { quiet?: boolean } = {}): ManagerAction {
     const entry: ManagerAction = { id: shortId('a'), at: new Date(this.now()).toISOString(), ...a }
     this.actions.push(entry)
     if (this.actions.length > ACTIONS_MAX) this.actions.splice(0, this.actions.length - ACTIONS_MAX)
     void this.actionsFile.save()
     this.opts.told?.(entry, this.cfg.name)
     // It hears of it too, in its next batch: the user may ask it why.
-    if (a.session) this.hear([{ id: a.session, k: 'acted', at: this.now(), text: `${a.what} (${a.why})` }])
+    if (a.session && !o.quiet) this.hear([{ id: a.session, k: 'acted', at: this.now(), text: `${a.what} (${a.why})` }])
     return entry
   }
 
-  /** The board changed (the app's board feed): events for the batch, and the tickets the column rule starts. */
-  board(changes: BoardChange[]): { start: { key: string; dir: string; title: string; why: string }[] } {
-    if (!this.cfg.on || !changes.length) return { start: [] }
-    this.hear(changes.map((c) => boardEvent(c, this.now())))
-    if (!this.ruleOn('ticketStart')) return { start: [] }
-    const marks = this.marks()
-    const start: { key: string; dir: string; title: string; why: string }[] = []
-    for (const c of changes) {
-      if (!ticketStartDue(c, this.cfg.ticketColumn, this.sessions.list(), marks) || start.some((x) => x.key === c.key)) continue
-      start.push({ key: c.key, dir: c.dir!, title: c.summary, why: `${c.key} was moved to ${c.column}` })
+  /**
+   * The board changed (the app's board feed): events for the batch, the tickets the column rule starts, and the
+   * tickets Auto starts from what is in its column now (`present`; the app finds their folder).
+   */
+  board(changes: BoardChange[], present: BoardTicket[] = []): { start: { key: string; dir?: string; title: string; why: string; rule: 'ticketStart' | 'autoStart' }[] } {
+    if (!this.cfg.on) return { start: [] }
+    if (changes.length) this.hear(changes.map((c) => boardEvent(c, this.now())))
+    const start: { key: string; dir?: string; title: string; why: string; rule: 'ticketStart' | 'autoStart' }[] = []
+    if (this.ruleOn('ticketStart')) {
+      const marks = this.marks()
+      for (const c of changes) {
+        if (!ticketStartDue(c, this.cfg.ticketColumn, this.sessions.list(), marks) || start.some((x) => x.key === c.key)) continue
+        start.push({ key: c.key, dir: c.dir!, title: c.summary, why: `${c.key} was moved to ${c.column}`, rule: 'ticketStart' })
+      }
     }
+    for (const t of this.auto.board(present.filter((t) => !start.some((x) => x.key === t.key))))
+      start.push({ key: t.key, title: t.summary, why: `${t.key} is in ${t.column}`, rule: 'autoStart' })
     return { start }
   }
 
   /** The app starts a ticket's session for the column rule: only while the rule is on, logged with stop-and-archive as undo. */
-  async startByRule(req: Parameters<Sessions['start']>[0], why: string): Promise<Session> {
+  async startByRule(req: Parameters<Sessions['start']>[0], why: string, rule = 'ticketStart'): Promise<Session> {
+    if (rule === 'autoStart') return this.auto.start(req, why)
     if (!this.ruleOn('ticketStart')) throw new Error('the manager\'s board rule is off')
     const key = req.key ?? ''
     if (!KEY.test(key)) throw new Error('a ticket key')
@@ -590,7 +659,7 @@ export class Manager {
       this.sessions.rename(s, undefined, undefined, false)
       // Its process may still be on its way out (running is still true then): resume waits for that.
       if (a.wasRunning) await this.sessions.resume(s)
-    } else this.sessions.rename(s, undefined, undefined, true)
+    } else if (!(await this.auto.undo(a, s))) throw new Error('this one cannot be taken back')
     a.undone = new Date(this.now()).toISOString()
     void this.actionsFile.save()
     return a
@@ -631,6 +700,11 @@ export class Manager {
     void this.rawReply(m, m.last.text).then((text) => this.sessions.update(m, { awayBrief: { text: text.slice(0, 1200), at, since: new Date(t.since).toISOString() } }))
   }
 
+  /** The usage board's plan alerts: Auto may hold sessions on those accounts; the closing line of the message. */
+  limits(alerts: PlanAlert[]): string | null {
+    return this.auto.limits(alerts)
+  }
+
   // ---- Daily: the overview's data, and its plan in one turn of the manager
 
   private dailyFile(day: string): string {
@@ -659,6 +733,8 @@ export class Manager {
       this.dailyNow = { ...data, plan: had?.plan ?? null, planState: had?.planState ?? 'none' }
     } else this.dailyNow = { ...had, today: this.dailyData.today(tickets.length ? tickets : had.today.tickets) }
     this.askPlan(false)
+    // What Auto did on its own yesterday, from the log as it is now (an Undo since shows).
+    this.dailyNow!.auto = this.auto.doneOn(this.dailyNow!.yesterday.day)
     await this.saveDaily(this.dailyNow!)
     return this.dailyNow!
   }
@@ -904,6 +980,7 @@ export class Manager {
     const str = (k: string): string => (typeof a[k] === 'string' ? (a[k] as string).trim() : '')
     const action = (str('action') || 'start') as ProposalAction
     if (!PROPOSAL_ACTIONS.includes(action)) throw new Error(`action: one of ${PROPOSAL_ACTIONS.join(', ')}`)
+    if (this.cfg.level === 'observe') throw new Error('the level is Observe: keep it in your notes; the user turned cards off')
     const open = m.proposals ?? []
     if (open.length >= MANAGER_PROPOSALS_MAX) throw new Error(`at most ${MANAGER_PROPOSALS_MAX} open proposals; the user has not answered ${open.map((p) => `"${p.title}"`).join(', ')}`)
     const title = cut(oneLine(str('title')), TITLE_MAX)
@@ -938,6 +1015,7 @@ export class Manager {
       if (t.manager) throw new Error('not about the manager itself')
       if (action === 'archive' && t.archived) throw new Error(`${t.key ?? t.name} is archived already`)
       if (action === 'archive' && t.running && t.status === 'working') throw new Error(`${t.key ?? t.name} is still working; propose archiving it once it is done`)
+      if (action === 'automode' && ((t.agent ?? 'claude') !== 'claude' || !t.running)) throw new Error(`${t.key ?? t.name}: only a running Claude Code session has auto mode`)
       const text = action === 'message' ? str('text') : ''
       if (action === 'message' && !text) throw new Error('text missing: what to type into the session')
       if (text.length > MESSAGE_MAX) throw new Error(`text: at most ${MESSAGE_MAX} characters`)
@@ -973,6 +1051,10 @@ export class Manager {
       this.sessions.cancelSelfArchive(t)
       this.sessions.say(t, p.text ?? '', { unlessAsking: true })
     } else if (p.action === 'archive' && t) this.sessions.rename(t, undefined, undefined, true)
+    else if (p.action === 'automode' && t) {
+      // The user's click switches Claude Code's own permission mode; LARP never does it on its own.
+      if (!(await this.sessions.cycleMode(t, 'auto'))) throw new Error(`${t.key ?? t.name} did not reach auto mode (a prompt is up, or this session does not offer it)`)
+    }
     this.drop(m, id)
     return t ?? null
   }
@@ -1000,7 +1082,8 @@ export class Manager {
     if (what === 'board' && method === 'POST') {
       if (!from.app) return { code: 403, data: { error: 'only the app reports the board' } }
       const b = await body()
-      return { code: 200, data: this.board(Array.isArray(b.changes) ? (b.changes as BoardChange[]).filter(validChange) : []) }
+      const present = Array.isArray(b.present) ? (b.present as BoardTicket[]).filter((t) => t && typeof t.key === 'string' && KEY.test(t.key) && typeof t.column === 'string' && typeof t.summary === 'string' && typeof t.tracker === 'string') : []
+      return { code: 200, data: this.board(Array.isArray(b.changes) ? (b.changes as BoardChange[]).filter(validChange) : [], present) }
     }
     if (what === 'daily' && method === 'POST' && !id) {
       if (!from.app) return { code: 403, data: { error: 'only the app opens the Daily overview' } }
@@ -1027,6 +1110,14 @@ export class Manager {
     if (what === 'actions' && id && sub === 'undo' && method === 'POST') {
       if (!from.app) return { code: 403, data: { error: 'only the user takes an action back' } }
       return { code: 200, data: await this.undo(decodeURIComponent(id)) }
+    }
+    if (what === 'auto' && !id && method === 'GET' && (from.app || mine)) return { code: 200, data: { level: this.cfg.level, active: this.auto.active(), state: this.auto.state(), text: this.auto.levelText() } }
+    if (what === 'auto' && id === 'pause' && method === 'POST') {
+      // The Pause button is the user's: the manager cannot pause or resume itself.
+      if (!from.app) return { code: 403, data: { error: 'only the user pauses or resumes Auto' } }
+      const b = await body()
+      if (typeof b.paused !== 'boolean') return { code: 400, data: { error: 'paused: true or false' } }
+      return { code: 200, data: await this.auto.setPaused(b.paused) }
     }
     if (what === 'costs' && method === 'GET' && (from.app || mine)) return { code: 200, data: await this.costs(Number(id) || 7) }
     if (what === 'ci' && method === 'GET') return { code: 200, data: this.ciPlan() }
@@ -1069,6 +1160,7 @@ export class Manager {
       return { code: 200, data: { saved: text.length } }
     }
     if (what === 'propose' && method === 'POST') return { code: 200, data: await this.propose(m, await body()) }
+    if (what === 'act' && method === 'POST') return { code: 200, data: await this.auto.act(await body()) }
     return { code: 404, data: { error: 'not found' } }
   }
 }
