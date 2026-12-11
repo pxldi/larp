@@ -7,6 +7,7 @@ import { getTree, setTree } from '@/lib/explorer'
 import { STATUS } from './Changes'
 import { ReaderButton } from './Reader'
 import { Hint } from '@/components/ui/tooltip'
+import { useTreeMotion } from './treeMotion'
 
 /** Fixed row height, so a row's place is known without measuring and only the visible rows are drawn. */
 const ROW = 22
@@ -57,6 +58,11 @@ export function Explorer({ s, current }: { s: Session; current: string | null })
     if (qRef.current) await find(qRef.current)
   })
 
+  const box = useRef<HTMLDivElement>(null)
+  // Set below, once the rows are known; toggle only calls it.
+  const armRef = useRef<() => void>(() => {})
+  const arm = useCallback(() => armRef.current(), [])
+
   const seq = useRef(0)
   const find = useCallback(
     async (text: string): Promise<void> => {
@@ -84,11 +90,12 @@ export function Explorer({ s, current }: { s: Session; current: string | null })
       if (want === next.has(path)) return
       if (want) next.add(path)
       else next.delete(path)
+      arm()
       setOpen(next)
       if (want && !children.has(path))
         void window.files.tree(s.id, [path], false).then((d) => setChildren((m) => new Map([...m, ...Object.entries(d.children)])))
     },
-    [children, s.id]
+    [children, s.id, arm]
   )
 
   const marks = data?.marks ?? {}
@@ -103,7 +110,7 @@ export function Explorer({ s, current }: { s: Session; current: string | null })
 
   // ---- Scrolling and the window of drawn rows
 
-  const box = useRef<HTMLDivElement>(null)
+  armRef.current = useTreeMotion(box, 'data-tree-row', rows, ROW)
   const [win, setWin] = useState({ top: 0, height: 600 })
   const restored = useRef(false)
   useLayoutEffect(() => {
@@ -200,6 +207,7 @@ export function Explorer({ s, current }: { s: Session; current: string | null })
     if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) filterBox.current?.focus()
   }
 
+  // No slide here: the list also jumps back to its top.
   const collapse = (): void => {
     setOpen(new Set())
     if (box.current) box.current.scrollTop = 0
