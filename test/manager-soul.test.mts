@@ -12,6 +12,7 @@ import type { Account } from '../shared/accounts.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { MANAGER_DEFAULTS, type ManagerConfig } from '../shared/manager.mts'
 import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
@@ -55,7 +56,7 @@ const m = new Manager(a, { config: async () => cfg, save: async (patch) => void 
 after(() => {
   m.stop()
   a.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 await a.load()
 await m.load()

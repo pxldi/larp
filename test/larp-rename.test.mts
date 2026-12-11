@@ -19,12 +19,13 @@ import { reviewShowArgs } from '../shared/review.mts'
 import { isHelperNote, NOTE_PREFIX } from '../shared/subsessions.mts'
 import { renameKeys } from '../src/renderer/src/lib/larp-rename.mts'
 import { repoRules } from '../daemon/sessions.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 // wusel never ran on Windows: its daemon listened on a unix socket and its homes are Linux homes.
 const LINUX_ONLY = { skip: process.platform === 'win32' && 'the wusel move is Linux-only' }
 
 const root = join(tmp, 'homes')
-after(() => rmSync(tmp, { recursive: true, force: true }))
+after(() => rmTmp(tmp))
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 function write(path: string, text: string): void {

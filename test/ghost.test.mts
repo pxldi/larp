@@ -3,13 +3,14 @@
 // Then what the app keeps of the daemon's list: a late update, a missed removal, a 404.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { SessionMirror, unknownSession } from '../shared/session-mirror.mts'
 import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
@@ -21,7 +22,7 @@ const account: Account = { id: 'only', name: 'Only', provider: 'claude', configD
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of running) s.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

@@ -20,6 +20,7 @@ import {
   wantsTitle
 } from '../shared/auto-title.mts'
 import { signedInDir, titleEnv } from '../daemon/auto-title.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 // The title call starts the CLI as one program, so its fake has to be one; this one is a sh script.
 const LINUX_ONLY = { skip: process.platform === 'win32' && 'needs a sh fake CLI' }
@@ -182,7 +183,7 @@ const sessions = new Sessions(
 before(() => sessions.load())
 after(() => {
   sessions.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(what: string, ok: () => boolean, ms = 6000): Promise<void> {

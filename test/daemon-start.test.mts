@@ -2,15 +2,16 @@
 // over HTTP and WebSocket. Linux starts it through systemd, which a test must not touch.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { existsSync, rmSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { api, ensureDaemon, socket } from '../src/main/daemon-client.ts'
+import { rmTmp } from './rm-tmp.mts'
 
 let pid: number | null = null
 after(() => {
   if (pid) process.kill(pid)
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 
 test('Windows: the app starts a detached daemon on the named pipe', { skip: process.platform !== 'win32' && 'Linux starts the daemon through systemd' }, async () => {

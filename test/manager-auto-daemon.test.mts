@@ -5,7 +5,7 @@
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
@@ -13,6 +13,7 @@ import type { DaemonEvent, PullRequest, Session } from '../shared/protocol.ts'
 import { MANAGER_DEFAULTS, PROPOSAL_ACTIONS, type ManagerAction, type ManagerConfig } from '../shared/manager.mts'
 import { askId, AUTO_DEFAULTS } from '../shared/manager-auto.mts'
 import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
@@ -72,7 +73,7 @@ const m = new Manager(a, { config: async () => cfg, save: async (patch) => void 
 after(() => {
   m.stop()
   a.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 await a.load()
 await m.load()

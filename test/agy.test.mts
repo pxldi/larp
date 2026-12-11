@@ -17,6 +17,7 @@ import { agyHook, agyOsc, agyStatus } from '../daemon/agy-cli.mts'
 import { footer, pickLine } from '../daemon/agy-line.mts'
 import { agyLastReply, agyParser, agyTranscriptPath, userText } from '../daemon/agy-transcript.mts'
 import { parseLines } from '../daemon/transcript.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 // agy has no Windows build to fake yet, and its fakes here are sh scripts.
 const LINUX_ONLY = { skip: process.platform === 'win32' && 'agy is Linux-only for now' }
@@ -236,7 +237,7 @@ const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of running) s.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {
