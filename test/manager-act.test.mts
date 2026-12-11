@@ -217,14 +217,17 @@ test('nudgeStuck on: a quiet session gets one short message; Undo is not offered
   a.update(web, {})
 })
 
-test('say unlessAsking: nothing is typed while a prompt is up', async () => {
+test('say unlessAsking: nothing is typed while a prompt is up; it waits and goes in after it', async () => {
   web.ask = { title: 'Bash command', question: 'Do you want to proceed?', detail: null }
   a.say(web, 'held back', { unlessAsking: true })
-  await sleep(300)
+  assert.deepEqual(a.outboxOf(web.id), ['held back'])
   assert.ok(!typed(web.id).includes('held back'))
   web.ask = null
   a.say(web, 'goes in', { unlessAsking: true })
   await until('typed', () => typed(web.id).includes('goes in'))
+  assert.equal(typed(web.id).split('held back').length - 1, 1, 'the held one first, once')
+  assert.ok(typed(web.id).indexOf('held back') < typed(web.id).indexOf('goes in'))
+  assert.deepEqual(a.outboxOf(web.id), [])
 })
 
 test('ticketStart on: a move into the column starts one session for the ticket, logged; Undo stops and archives it', async () => {

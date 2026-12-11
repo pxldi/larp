@@ -9,7 +9,7 @@ import { createReadStream, existsSync } from 'node:fs'
 import { chmod, open, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { STATE } from './state.mts'
-import { readScreen } from '../shared/screen.mts'
+import { modalUp, readScreen } from '../shared/screen.mts'
 import { promptText, readVoice, voiceProblem } from '../shared/voice.mts'
 
 /** Goes into a claude session's --settings. Dictation's language is the `language` setting's. */
@@ -215,7 +215,7 @@ export class Dictation {
   /** Claude Code's prompt box is up and no dialog: anywhere else Space would answer something. */
   private atPrompt(): boolean {
     const lines = this.term.screen()
-    return readVoice(lines).box && !readScreen(lines).prompt
+    return readVoice(lines).box && !modalUp(readScreen(lines))
   }
 
   /**

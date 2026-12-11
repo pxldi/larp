@@ -86,6 +86,8 @@ export function helperCard(h: Session): HelperCardState {
     case 'stopped':
       return { state, mark, label: 'stopped', line: first(h.last?.text) ?? 'Stopped before it reported', needsYou, gate }
     case 'reported':
+      // Its turn ended, but the note about it has not reached the lead yet (a dialog in the lead, or not taken).
+      if (h.noteDue && h.running) return { state, mark, label: 'report not delivered yet', line: first(h.last?.text) ?? 'Its turn ended', needsYou, gate }
       return { state, mark, label: 'reported', line: first(h.last?.text) ?? 'Its turn ended', needsYou, gate }
     default:
       return { state, mark, label: 'working', line: step ?? 'Working', needsYou, gate }

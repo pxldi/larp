@@ -168,6 +168,11 @@ export interface Session {
   project?: string | null
   /** A helper: when the last answer its lead got a note about was written (so a restart sends no note again). */
   reported?: string | null
+  /**
+   * A helper: the time of the report its lead has a note about that has not reached the lead yet (it waits for a
+   * dialog in the lead to close, or the lead did not take it). Cleared once the lead's prompt hook shows the note.
+   */
+  noteDue?: string | null
   /** The CLI it runs; missing on sessions from before agy (all Claude Code). */
   agent?: AgentKind
   /** The CLI's own conversation id when it picks it itself (agy, known after the first prompt); else `id` is it. */
