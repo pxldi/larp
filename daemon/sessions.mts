@@ -22,7 +22,9 @@ import { turnOrigin } from '../shared/turn-origin.mts'
 import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
 import { type AgentCalls, callDetail, matchCall } from '../shared/pending.mts'
-import { deadline, type Prompt, promptDetail } from '../shared/screen.mts'
+import { deadline, keysFor, type Prompt, promptDetail } from '../shared/screen.mts'
+import { promptKind } from '../shared/prompt-kind.mts'
+import { answerable, askId, choiceOf } from '../shared/manager-auto.mts'
 import { Dictation, voiceProbe } from './voice.mts'
 import {
   type Approval,
@@ -657,6 +659,7 @@ export class Sessions {
         call = matchCall(p, live.calls(), this.agentCalls(s, live, p))
         if (!call) this.agentCallsAgain(s, live)
       }
+      const kind = p ? promptKind(p) : null
       const ask = p
         ? {
             title: p.title,
@@ -665,7 +668,11 @@ export class Sessions {
             // A prompt cut at the top has lost the row that names its agent; the call's transcript still does.
             from: p.from ?? (call?.agent ? `the ${call.agent} agent` : null),
             blocks: deadline(p, s.ask?.blocks),
-            call
+            call,
+            // A prompt whose head is off screen is never taken for a question.
+            kind: p.cut ? 'permission' as const : kind!,
+            options: kind === 'question' && !p.cut ? p.choices.filter((c) => !c.submit).map((c) => c.label) : null,
+            multi: p.multi
           }
         : null
       this.signal(s, { prompt: !!p })
@@ -748,7 +755,7 @@ export class Sessions {
   }
 
   /** Set what the session tools keep on a session (daemon/session-tools.mts), then save and send it. */
-  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals' | 'stuck' | 'managerIcon' | 'awayBrief'>>): void {
+  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals' | 'stuck' | 'managerIcon' | 'awayBrief' | 'auto'>>): void {
     Object.assign(s, patch)
     this.changed(s)
   }
@@ -1663,6 +1670,81 @@ export class Sessions {
     if (why) return { show: true, reason: why }
     if (s.running && !s.voice) return { show: true, reason: 'This session started before Voice dictation was on. Restart it to dictate.' }
     return { show: true, reason: null }
+  }
+
+  /** The screen as it is now, row by row. */
+  private screenNow(live: Live): string[] {
+    const b = live.term.buffer.active
+    const lines: string[] = []
+    for (let y = 0; y < live.term.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '')
+    return lines
+  }
+
+  /**
+   * Answer a question prompt (AskUserQuestion) the way the prompt card does, for the manager's Auto level. The screen
+   * is read again now: it must still show the question the manager was told of (`ask`, shared/manager-auto.mts
+   * askId), and that must be a question with one answer from Claude Code. A permission, plan approval or folder trust
+   * is refused here, whatever asked for it. `choice` names an option; `text` goes into "Type something".
+   */
+  async answerQuestion(s: Session, o: { ask: string; choice?: string | null; text?: string | null }): Promise<{ question: string; answer: string }> {
+    const live = this.live.get(s.id)
+    if (!live) throw new Error('session is not running')
+    const p = this.cli(s).readScreen(this.screenNow(live)).prompt
+    if (!p) throw new Error('no prompt waits')
+    const kind = p.cut ? 'permission' : promptKind(p)
+    const options = p.choices.filter((c) => !c.submit).map((c) => c.label)
+    const no = answerable({ title: p.title, question: p.question, kind, multi: p.multi, options }, s.agent)
+    if (no) throw new Error(no)
+    if (askId({ title: p.title, question: p.question, options }) !== o.ask) throw new Error('that question is no longer on screen')
+    const text = o.text?.trim() ?? ''
+    const named = o.choice?.trim() ? choiceOf(p.choices, o.choice) : null
+    if (o.choice?.trim() && !named) throw new Error(`no option "${o.choice.slice(0, 60)}"; one of ${options.join(' | ')}`)
+    const other = p.choices.find((c) => c.other)
+    const c = named ?? (text && other ? other : null)
+    if (!c) throw new Error(text ? 'this question takes no typed answer: name an option' : 'choice or text missing')
+    const seq = keysFor(p, c, c.other ? text : undefined)
+    for (const [i, k] of seq.entries()) {
+      if (i) await new Promise((r) => setTimeout(r, 70))
+      if (this.live.get(s.id) !== live) throw new Error('session stopped')
+      this.input(s, k)
+    }
+    return { question: [p.title, p.question].filter(Boolean).join(' · ') || 'a question', answer: c.other ? text : c.label }
+  }
+
+  /** Stop its process and wait until it is gone (at most `ms`), so what comes next finds it stopped. */
+  async stopped(s: Session, ms = 4000): Promise<void> {
+    const live = this.live.get(s.id)
+    if (!live) return
+    const gone = new Promise<void>((ok) => {
+      live.pty.onExit(() => ok())
+      setTimeout(ok, ms).unref()
+    })
+    this.kill(s)
+    await gone
+  }
+
+  /**
+   * Switch Claude Code's permission mode by Shift+Tab until the footer shows `target`, as the composer's mode menu
+   * does; stops at once when a prompt comes up (Shift+Tab would answer it). For the manager's "auto mode" card,
+   * which only the user clicks.
+   */
+  async cycleMode(s: Session, target: string): Promise<boolean> {
+    const live = this.live.get(s.id)
+    if (!live || this.cli(s).kind !== 'claude') throw new Error('only a running Claude Code session')
+    const read = (): { mode: string | null; prompt: boolean } => {
+      const st = this.cli(s).readScreen(this.screenNow(live))
+      return { mode: st.mode, prompt: !!st.prompt }
+    }
+    let last = read().mode ?? 'manual'
+    for (let i = 0; i < 6; i++) {
+      const now = read()
+      if (now.prompt) return false
+      last = now.mode ?? last
+      if (last === target) return true
+      this.input(s, '\x1b[Z')
+      for (let t = 0; t < 9 && (read().mode ?? last) === last; t++) await new Promise((r) => setTimeout(r, 100))
+    }
+    return (read().mode ?? last) === target
   }
 
   /** A message typed in and sent, as if at the prompt (multi-line text goes in as a paste). */

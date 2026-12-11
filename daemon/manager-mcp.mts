@@ -3,6 +3,7 @@
 // every turn of the manager. The daemon checks and does everything (daemon/manager.mts, /manager routes).
 import { PREFIX as QUEST } from './quest-mcp.mts'
 import { PROPOSAL_ACTIONS } from '../shared/manager.mts'
+import { MANAGER_VERBS } from '../shared/manager-auto.mts'
 
 type Tool = { name: string; description: string; inputSchema: { type: string; required?: string[]; properties: Record<string, unknown> } }
 type Api = <T>(method: string, path: string, body?: unknown) => Promise<T>
@@ -28,7 +29,7 @@ export const MANAGER_TOOLS: Tool[] = [
   {
     name: 'propose',
     description:
-      'Put a card in front of the user; nothing happens until they click it. start: a new session (title, brief = its complete first prompt, dir or project; ticket links a board ticket and its worktree). message: text typed into a session. archive: put away a finished session. open: a session worth a look. soul: an edit of the user’s soul file (old = its exact text to replace, empty to add; text; why). Never for answering a prompt.',
+      'Put a card in front of the user; nothing happens until they click it. start: a new session (title, brief = its complete first prompt, dir or project; ticket links a board ticket and its worktree). message: text typed into a session. archive: put away a finished session. open: a session worth a look. soul: an edit of the user’s soul file (old = its exact text to replace, empty to add; text; why). automode: switch a session to Claude Code’s auto permission mode. Never for answering a prompt.',
     inputSchema: {
       type: 'object',
       required: ['action', 'title'],
@@ -43,6 +44,23 @@ export const MANAGER_TOOLS: Tool[] = [
         ticket: s('start: a ticket key like ACME-12.'),
         old: s('soul: exact text it replaces.'),
         why: s('soul: what showed the preference.')
+      }
+    }
+  },
+  {
+    name: 'act',
+    description:
+      'Auto level only, within the switches the user turned on: answer (a waiting question: session, ask = its ask id, choice or text), nudge (short text to a quiet or stuck session), pause (a session on an account that runs out soon; resumed after the reset). Always why. Anything else is refused. Unsure: propose.',
+    inputSchema: {
+      type: 'object',
+      required: ['action', 'session', 'why'],
+      properties: {
+        action: { type: 'string', enum: [...MANAGER_VERBS] },
+        session: s('Id or key.'),
+        ask: s('answer: the ask id from the update.'),
+        choice: s('answer: the option, by label or number.'),
+        text: s('answer: typed answer; nudge: the message.'),
+        why: s('What makes it clear.')
       }
     }
   },
@@ -91,6 +109,8 @@ export async function managerCall(api: Api, name: string, a: Record<string, unkn
         }))
       }
     }
+    case 'act':
+      return api('POST', '/manager/act', a)
     case 'propose': {
       const p = await api<{ id: string; action: string }>('POST', '/manager/propose', a)
       return { proposed: p.id, action: p.action, note: 'The user sees a card. Nothing happens until they click it.' }

@@ -6,6 +6,7 @@ import type { CiState, Session, TranscriptItem } from './protocol.ts'
 import { cleanReport } from './subsessions.mts'
 import { errorLine, failedExit } from './exit.mts'
 import { APP_ID } from './brand.mts'
+import { askId, AUTO_DEFAULTS, type AutoConfig, isLevel, type Level, parseAuto, patchAuto } from './manager-auto.mts'
 
 // ---- Settings (config.json `manager`)
 
@@ -34,6 +35,9 @@ export interface ManagerConfig {
   budgets: Record<string, number>
   /** The first start of the app on a day opens the Daily tab. */
   dailyOnStart: boolean
+  /** Observe, Suggest (the default) or Auto (shared/manager-auto.mts), and what Auto may do. */
+  level: Level
+  auto: AutoConfig
 }
 
 // ---- Standing rules ("act" level): each off by default, none answers a prompt, merges, pushes or deletes
@@ -75,7 +79,9 @@ export const MANAGER_DEFAULTS: ManagerConfig = {
   ticketColumn: '',
   awayMin: 20,
   budgets: {},
-  dailyOnStart: false
+  dailyOnStart: false,
+  level: 'suggest',
+  auto: AUTO_DEFAULTS
 }
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 const MODEL = /^[\w[\]-]+$/
@@ -110,7 +116,9 @@ export function parseManagerConfig(raw: unknown): ManagerConfig {
     ticketColumn: column(r.ticketColumn) ?? '',
     awayMin: int(r.awayMin, 0, 24 * 60) ?? MANAGER_DEFAULTS.awayMin,
     budgets: budgetsOf(r.budgets),
-    dailyOnStart: r.dailyOnStart === true
+    dailyOnStart: r.dailyOnStart === true,
+    level: isLevel(r.level) ? r.level : MANAGER_DEFAULTS.level,
+    auto: parseAuto(r.auto)
   }
 }
 
@@ -178,6 +186,7 @@ export function patchManagerConfig(old: ManagerConfig, patch: unknown): ManagerC
     }
     next.budgets = out
   }
+  if ('level' in p || 'auto' in p) Object.assign(next, patchAuto(next, p))
   return next
 }
 
@@ -404,8 +413,12 @@ function line(e: ManagerEvent, s: Session | undefined): string | null {
   switch (e.k) {
     case 'finished':
       return `- ${label(s)} finished its turn${s.last?.text ? `: ${quote(s.last.text, LAST_MAX)}` : '.'}`
-    case 'asks':
-      return `- ${label(s)} waits for the user: ${quote(e.text, 160)}`
+    case 'asks': {
+      // The kind decides what Auto may do: only a question has an id to answer by.
+      const a = s.ask
+      const q = a?.kind === 'question' ? `a question${a.multi ? ' (several answers)' : ''}, ask ${askId(a)}${a.options?.length ? `, options ${a.options.map((o) => quote(o, 60)).join(' | ')}` : ''}` : a?.kind ? `a ${a.kind} prompt` : null
+      return `- ${label(s)} waits for the user${q ? ` (${q})` : ''}: ${quote(e.text, 160)}`
+    }
     case 'stuck':
       return `- ${label(s)} looks stuck: ${quote(s.stuck?.text ?? e.text, 160)}`
     case 'pr':
@@ -466,21 +479,39 @@ export function awayDue(o: { since: number; now: number; awayMin: number; on: bo
 export interface ManagerAction {
   id: string
   at: string
-  rule: RuleId
+  /** The standing rule, or what Auto did (shared/manager-auto.mts). */
+  rule: RuleId | AutoRule
   /** What it did, in a few words, naming the session. */
   what: string
   why: string
   session: string | null
-  /** How it is taken back: unarchive (and resume if it ran), or stop and archive a session it started. */
-  undo: 'unarchive' | 'stop-archive' | null
+  /**
+   * How it is taken back: unarchive (and resume if it ran), stop and archive a session it started (and remove the
+   * worktree made for it when clean), unarchive and put a removed worktree back, or resume a session it stopped.
+   */
+  undo: 'unarchive' | 'stop-archive' | 'cleanup' | 'resume' | null
   /** It ran before it was archived (unarchive resumes it). */
   wasRunning?: boolean
   /** When the user took it back. */
   undone?: string | null
   /** Once-marker: the same rule never acts twice on this (a session, a stuck episode, a ticket). */
   mark: string
+  /** Done at the Auto level (counts toward its caps unless refused). */
+  auto?: boolean
+  /** Auto was asked for something it never does, or its caps held it: logged, nothing done. */
+  refused?: boolean
+  /** An answer: the question as the session asked it, and what was given. */
+  question?: string | null
+  answer?: string | null
+  /** The worktree a start made or a clean-up removed, for the Undo; `removed` once it is gone. */
+  worktree?: { path: string; branch: string; repo: string; removed: boolean } | null
+  /** What the Undo did besides (a worktree kept because it had changes). */
+  undoNote?: string | null
 }
-export const ACTIONS_MAX = 200
+/** What Auto did, by kind (start, nudge, answer, clean-up, holding a session for a limit and resuming it, refusals, the budget fallback). */
+export type AutoRule = 'autoStart' | 'autoNudge' | 'autoAnswer' | 'autoCleanup' | 'autoHold' | 'autoResume' | 'autoRefused' | 'autoFallback'
+/** Room for several days at Auto's hourly cap, so the Daily still finds yesterday's actions. */
+export const ACTIONS_MAX = 1000
 
 type RuleFacts = Pick<Session, 'id' | 'pr' | 'running' | 'status' | 'ask' | 'archived' | 'manager' | 'parent' | 'stuck'>
 
@@ -489,14 +520,15 @@ export function archiveDue(s: RuleFacts, marks: ReadonlySet<string>): string | n
   if (!watched(s) || s.parent || s.pr?.state !== 'merged') return null
   if ((s.running && s.status === 'working') || s.ask) return null
   const mark = `archiveMerged:${s.id}`
-  return marks.has(mark) ? null : mark
+  // Auto's clean-up archives too: an Undo of either must not let the other do it again.
+  return marks.has(mark) || marks.has(`autoCleanup:${s.id}`) ? null : mark
 }
 
 /** nudgeStuck: a running session marked stuck for no output, once per stuck spell, never while a prompt waits. */
 export function nudgeDue(s: RuleFacts, marks: ReadonlySet<string>): string | null {
   if (!watched(s) || !s.running || s.ask || s.stuck?.k !== 'quiet') return null
   const mark = `nudgeStuck:${s.id}:${s.stuck.since}`
-  return marks.has(mark) ? null : mark
+  return marks.has(mark) || marks.has(`autoNudge:${s.id}:${s.stuck.since}`) ? null : mark
 }
 
 export const NUDGE_TEXT = `${MANAGER_PREFIX} You have shown no output for a while. If something blocks you, say what in one line. If a command hangs, stop it and try another way.`
@@ -524,7 +556,7 @@ export function ticketStartDue(c: BoardChange, column: string, sessions: readonl
   if (c.kind !== 'moved' || !column || c.column.trim().toLowerCase() !== column.trim().toLowerCase() || !c.dir) return null
   if (sessions.some((s) => !s.archived && s.key === c.key)) return null
   const mark = `ticketStart:${c.key}`
-  return marks.has(mark) ? null : mark
+  return marks.has(mark) || marks.has(`autoStart:${c.key}`) ? null : mark
 }
 
 /** Snapshots of a board as the feed keeps them: column and assignee per ticket key. */
@@ -603,8 +635,8 @@ export function inboxOf(sessions: Session[]): InboxItem[] {
 
 // ---- Proposals: what the manager suggests, as cards the user clicks
 
-export type ProposalAction = 'start' | 'message' | 'archive' | 'open' | 'soul'
-export const PROPOSAL_ACTIONS: ProposalAction[] = ['start', 'message', 'archive', 'open', 'soul']
+export type ProposalAction = 'start' | 'message' | 'archive' | 'open' | 'soul' | 'automode'
+export const PROPOSAL_ACTIONS: ProposalAction[] = ['start', 'message', 'archive', 'open', 'soul', 'automode']
 /** Open cards the manager may have at once. */
 export const MANAGER_PROPOSALS_MAX = 8
 export const MESSAGE_MAX = 4000
@@ -615,7 +647,8 @@ export const ACTION_TEXT: Record<ProposalAction, { head: string; button: string 
   message: { head: 'Message', button: 'Send' },
   archive: { head: 'Archive', button: 'Archive' },
   open: { head: 'Look at', button: 'Open' },
-  soul: { head: 'Soul edit', button: 'Apply' }
+  soul: { head: 'Soul edit', button: 'Apply' },
+  automode: { head: 'Auto mode', button: 'Switch' }
 }
 
 /** The manager's notes file: at most this many characters. */

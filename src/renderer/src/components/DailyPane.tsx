@@ -1,7 +1,7 @@
 // The Daily tab (`@daily`): yesterday and today on one calm page (shared/daily.mts). The daemon builds the data
 // once a day and keeps it; the manager, when on, writes the plan at the top in one turn. Nothing polls, except
 // while that plan is being written.
-import { GitCommitHorizontal, GitPullRequest, RefreshCw, Sparkles } from 'lucide-react'
+import { GitCommitHorizontal, GitPullRequest, RefreshCw, Sparkles, Zap } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import type { Daily, DailyPr, DailyTicket } from '../../../../shared/daily.mts'
 import { localDay } from '../../../../shared/daily.mts'
@@ -248,7 +248,21 @@ export function DailyPane({ onOpen }: { onOpen: (id: string) => void }) {
           Yesterday <span className="text-[12px] font-normal text-fg-3">{longDay(y.day)}</span>
         </h2>
         <div data-daily-yesterday="" className="mt-3">
-          {!y.groups.length && !y.tickets.length && <p className="px-2 text-[12.5px] text-fg-3">No sessions, commits or tickets recorded.</p>}
+          {!!d.auto?.length && (
+            <Section title="Done on its own" n={d.auto.length}>
+              <div data-daily-auto={d.auto.length}>
+                {d.auto.map((a) => (
+                  <Row key={a.id} onClick={a.session ? () => onOpen(a.session!) : undefined} data={{ 'data-daily-auto-item': a.rule }}>
+                    <Zap size={12} className="shrink-0 translate-y-[2px] text-fg-3" />
+                    <span className="shrink-0 text-[11px] text-fg-3 tabular-nums">{hhmm(a.at)}</span>
+                    <span className={['max-w-[45%] shrink-0 truncate', a.undone ? 'text-fg-3 line-through' : 'text-fg'].join(' ')}>{a.what}</span>
+                    <span className="min-w-0 flex-1 truncate text-fg-2">{a.answer ? `${a.why} → ${a.answer}` : a.why}</span>
+                  </Row>
+                ))}
+              </div>
+            </Section>
+          )}
+          {!y.groups.length && !y.tickets.length && !d.auto?.length && <p className="px-2 text-[12.5px] text-fg-3">No sessions, commits or tickets recorded.</p>}
           {y.groups.map((g) => (
             <Section key={g.project ?? 'other'} title={g.name}>
               <div data-daily-group={g.project ?? 'other'}>

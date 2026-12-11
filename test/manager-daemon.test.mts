@@ -3,6 +3,7 @@
 // stuck marks come from the rules, and its proposals do what the user clicks.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -221,14 +222,27 @@ test('name and icon: the settings name its session and tell it its name; a renam
   await m.apply(cfg)
   assert.equal(mgr.name, 'Watchtower')
   assert.equal(mgr.managerIcon, 'radar')
+  // Claude Code keeps the system prompt on --resume, so the name goes to the running conversation through its
+  // prompt-submit hook, once, with no restart.
+  const state = join(tmp, 'manager', 'state.sent.md')
+  assert.match(read(state), /^\[larp manager\] You are Watchtower\./)
+  await sleep(300)
+  assert.equal(argv(mgr.id).join(' '), before)
+  // A conversation that has a transcript is not new: its hook gives the line.
+  const tp = transcriptPath(mgr.dir, mgr.id, mgr.configDir)!
+  mkdirSync(dirname(tp), { recursive: true })
+  if (!existsSync(tp)) writeFileSync(tp, '')
+  const hook = (await m.role(mgr)).hooks!.promptSubmit!
+  assert.match(execFileSync('sh', ['-c', hook], { encoding: 'utf8' }), /You are Watchtower\./)
+  assert.doesNotMatch(execFileSync('sh', ['-c', hook], { encoding: 'utf8' }), /You are Watchtower/)
+  // A new conversation has the name in its prompt.
   assert.match(read(join(STATE, `${mgr.id}.prompt.md`)), /You are Watchtower, the manager/)
-  // Its prompt is read at start: an idle manager restarts with it.
-  await until('restarted', () => argv(mgr.id).includes('--resume') && argv(mgr.id).join(' ') !== before)
-  // Renamed from its row (or rename_session): the setting follows.
+  // Renamed from its row (or rename_session): the setting follows, and so does the hook's line.
   a.rename(mgr, 'Lighthouse', undefined)
   await until('saved', () => cfg.name === 'Lighthouse')
   assert.equal(m.config().name, 'Lighthouse')
-  await until('prompt has the new name', () => /You are Lighthouse/.test(read(join(STATE, `${mgr.id}.prompt.md`))))
+  await until('hook has the new name', () => /You are Lighthouse\./.test(read(state)))
+  assert.match(execFileSync('sh', ['-c', hook], { encoding: 'utf8' }), /You are Lighthouse\./)
 })
 
 test('off again: the manager stops and is put away; events are no longer kept', async () => {

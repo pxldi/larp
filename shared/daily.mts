@@ -3,7 +3,7 @@
 // The data part needs no model. The daemon builds it once a day and keeps it (daemon/daily.mts); these are the
 // pure parts: the day window, the transcript count, grouping, ticket order, the plan's ask and its answer.
 import type { CiState, PullRequest } from './protocol.ts'
-import { MANAGER_PREFIX, SOUL_ORDER, type InboxItem } from './manager.mts'
+import { MANAGER_PREFIX, SOUL_ORDER, type InboxItem, type ManagerAction } from './manager.mts'
 
 export interface DailyRef {
   id: string
@@ -76,6 +76,8 @@ export interface Daily {
   plan: DailyPlan | null
   /** asked: the manager writes it now; off: the manager is off, so there is none. */
   planState: 'none' | 'asked' | 'off'
+  /** What the manager did on its own at the Auto level yesterday (shared/manager-auto.mts), from its log. */
+  auto?: ManagerAction[]
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0')

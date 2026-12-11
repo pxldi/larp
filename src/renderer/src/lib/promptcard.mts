@@ -3,18 +3,11 @@
 // Choice as screen.mts read it, so what reaches the CLI does not depend on anything here. Pure, tested in
 // test/promptcard.test.mts.
 import type { Choice, Prompt } from '../../../../shared/screen.mts'
+import { promptKind, type PromptKind } from '../../../../shared/prompt-kind.mts'
 
-export type Kind = 'question' | 'permission' | 'plan' | 'trust'
-
-/** What the prompt asks for, from its title and choices. Anything not recognised is a permission. */
-export function promptKind(p: Prompt): Kind {
-  const t = p.title ?? ''
-  const labels = p.choices.map((c) => c.label)
-  if (/^Accessing workspace\b/i.test(t) || labels.some((l) => /\btrust this folder\b/i.test(l))) return 'trust'
-  if (/^(Ready to code\?|Exit plan mode\?)/i.test(t) || labels.some((l) => /^Yes, manually approve edits\b/i.test(l))) return 'plan'
-  if (/^(Ask\b|Question\b)/.test(t) || p.choices.some((c) => c.other)) return 'question'
-  return 'permission'
-}
+export type Kind = PromptKind
+// Shared with the daemon, which lets the manager's Auto level answer questions only.
+export { promptKind }
 
 const KIND_LABEL: Record<Kind, string> = { question: 'Question', permission: 'Permission', plan: 'Plan', trust: 'Folder trust' }
 

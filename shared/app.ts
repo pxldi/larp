@@ -194,6 +194,8 @@ export interface AgentApi {
   managerCosts(days: number): Promise<ManagerCosts>
   /** Put the away brief's card away. */
   managerAwayDismiss(): Promise<void>
+  /** The Pause button on the manager's row: no Auto action at all until resumed (it stays paused across restarts). */
+  managerPause(paused: boolean): Promise<import('./manager-auto.mts').AutoState>
   /** Today's Daily overview: kept from earlier today, or built now (refresh builds it again). */
   managerDaily(refresh?: boolean): Promise<Daily>
   /** Ask the manager for a new plan (one turn). */

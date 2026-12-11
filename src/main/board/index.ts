@@ -90,29 +90,37 @@ function reportActivity(tracker: string, events: Activity[]): void {
 /** Each board as the manager's feed last saw it (shared/manager.mts boardDiff). */
 const fed = new Map<string, BoardSeen>()
 
+/** The folder a ticket's session would start in, when the app knows one (never guessed). */
+async function dirForKey(key: string): Promise<string | null> {
+  const epic = registry?.find(key)?.issue.parent?.key ?? null
+  return suggestDir(state.claudeDirs ?? {}, key, epic && isTicketKey(epic) ? epic : null, await repoForKey(key))
+}
+
 /**
  * The manager hears of tickets created, moved and assigned (daemon/manager.mts board). The first snapshot of a
  * board brings nothing. A move the app made itself (the board's own status menu) counts as well. While the manager is
- * off the daemon drops them. Its column rule answers with the tickets to start, which start here like any ticket.
+ * off the daemon drops them. Every snapshot also lists where each ticket is now: at the Auto level the manager starts
+ * the ones in its column (shared/manager-auto.mts). The tickets it answers with start here like any ticket.
  */
 async function feedManager(id: string, snap: Snapshot | null): Promise<void> {
   if (!snap) return
   const { seen, changes } = boardDiff(fed.get(id), { tracker: id, columns: snap.columns, issues: snap.issues })
   fed.set(id, seen)
-  if (!changes.length) return
   const withDir: BoardChange[] = []
-  for (const c of changes) {
-    if (c.kind !== 'moved') withDir.push(c)
-    else {
-      const epic = registry?.find(c.key)?.issue.parent?.key ?? null
-      withDir.push({ ...c, dir: suggestDir(state.claudeDirs ?? {}, c.key, epic && isTicketKey(epic) ? epic : null, await repoForKey(c.key)) })
+  for (const c of changes) withDir.push(c.kind === 'moved' ? { ...c, dir: await dirForKey(c.key) } : c)
+  const present = snap.issues.map((i) => ({ tracker: id, key: i.key, summary: i.summary, column: seen.get(i.key)?.column ?? i.statusName }))
+  type Start = { key: string; dir?: string; title: string; why: string; rule?: 'ticketStart' | 'autoStart' }
+  const r = await api<{ start: Start[] }>('POST', '/manager/board', { changes: withDir, present }).catch(() => ({ start: [] as Start[] }))
+  for (const x of r.start) {
+    const dir = x.dir ?? (await dirForKey(x.key))
+    if (!dir) {
+      console.log(`board: no folder known for ${x.key}; the manager does not start it`)
+      continue
     }
-  }
-  const r = await api<{ start: { key: string; dir: string; title: string; why: string }[] }>('POST', '/manager/board', { changes: withDir }).catch(() => ({ start: [] }))
-  for (const x of r.start)
-    await startTicketSession({ dir: x.dir, key: x.key, prompt: `/ticket ${x.key}`, worktree: true, title: x.title, rule: { id: 'ticketStart', why: x.why } }).catch((e: Error) =>
-      console.log(`board: the manager's rule could not start ${x.key}: ${e.message}`)
+    await startTicketSession({ dir, key: x.key, prompt: `/ticket ${x.key}`, worktree: true, title: x.title, rule: { id: x.rule ?? 'ticketStart', why: x.why } }).catch((e: Error) =>
+      console.log(`board: the manager could not start ${x.key}: ${e.message}`)
     )
+  }
 }
 
 /** Every board's tickets as the Daily overview lists them. */

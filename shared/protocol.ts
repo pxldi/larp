@@ -55,6 +55,8 @@ import type { Proposal, Result, SessionToolEvent } from './session-tools.mts'
 import type { ManagerConfig, Stuck } from './manager.mts'
 import type { Project } from './projects.mts'
 import type { Task } from './tasks.mts'
+import type { PromptKind } from './prompt-kind.mts'
+import type { AutoBadge } from './manager-auto.mts'
 
 /** working: Claude is busy. attention: it needs me (permission, question). waiting: turn done, my move. */
 export type Status = 'new' | 'working' | 'attention' | 'waiting'
@@ -102,6 +104,11 @@ export interface Session {
     blocks?: { at: number; about: boolean } | null
     /** The command the prompt is about, whole, from the transcript (the screen may hold only its end). */
     call?: { description: string | null; command: string; agent: string | null } | null
+    /** What it asks for (shared/prompt-kind.mts); only a `question` may ever be answered by the manager's Auto level. */
+    kind?: PromptKind
+    /** A question's choices as Claude Code draws them, and whether several can be ticked. */
+    options?: string[] | null
+    multi?: boolean
   } | null
   /** Put away: not in the main list (stopped when archived). */
   archived?: boolean
@@ -186,6 +193,8 @@ export interface Session {
   managerIcon?: string
   /** The manager only: its short brief for the user back from away, shown at the top of its row until dismissed. */
   awayBrief?: AwayBrief | null
+  /** The manager only, at the Auto level: whether it is paused or fell back to Suggest for today (shared/manager-auto.mts). */
+  auto?: AutoBadge | null
 }
 
 /** What the manager wrote for the user back after a while away (shared/manager.mts). */
@@ -275,7 +284,7 @@ export interface StartRequest {
   /** The manager: only the daemon's own start (daemon/manager.mts) may set it; POST /sessions drops it. */
   manager?: boolean
   /** Started by a standing rule of the manager (the app's board feed): the daemon checks the rule is on and logs it. */
-  rule?: { id: 'ticketStart'; why: string }
+  rule?: { id: 'ticketStart' | 'autoStart'; why: string }
 }
 
 /** One readable piece of a session's transcript (<config dir>/projects/<dir>/<id>.jsonl), already simplified. */

@@ -1,13 +1,13 @@
 // The manager's own side tab (shared/manager.mts): what its rules did, newest first, with Undo where an action can be
 // taken back, and one line of estimated spend per project today. The away brief's card sits on its pinned row, and a
 // toast names the manager for each action. Nothing here polls: the tab reads again when an action comes in.
-import { Archive, MessageSquare, Play, Undo2, X } from 'lucide-react'
+import { Archive, Ban, CirclePause, CirclePlay, MessageCircleQuestion, MessageSquare, Play, Undo2, Wallet, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import type { Session } from '../../../../shared/protocol'
 import type { ManagerCosts } from '../../../../shared/app'
-import type { ManagerAction, RuleId } from '../../../../shared/manager.mts'
+import type { AutoRule, ManagerAction, RuleId } from '../../../../shared/manager.mts'
 import { tokensText, usd } from '../../../../shared/costs.mts'
 import { ago } from '@/lib/session'
 import { usePref } from '@/lib/prefs'
@@ -15,7 +15,19 @@ import { layoutTransition } from '@/lib/zen.mts'
 import { Reveal, still } from './Reveal'
 
 const clean = (e: Error): string => e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '')
-const RULE_ICON: Record<RuleId, typeof Archive> = { archiveMerged: Archive, nudgeStuck: MessageSquare, ticketStart: Play }
+const RULE_ICON: Record<RuleId | AutoRule, typeof Archive> = {
+  archiveMerged: Archive,
+  nudgeStuck: MessageSquare,
+  ticketStart: Play,
+  autoStart: Play,
+  autoNudge: MessageSquare,
+  autoAnswer: MessageCircleQuestion,
+  autoCleanup: Archive,
+  autoHold: CirclePause,
+  autoResume: CirclePlay,
+  autoRefused: Ban,
+  autoFallback: Wallet
+}
 
 /** Listeners of the action log: a new action or an undo reads it again. */
 const logSubs = new Set<() => void>()
@@ -120,8 +132,8 @@ export function ManagerTab({ s }: { s: Session }) {
   return (
     <div data-manager-tab="" className="flex h-full flex-col overflow-y-auto">
       <CostLine c={costs} />
-      <div className="px-3 pt-2.5 pb-1 text-[11px] font-medium text-fg-3">What its rules did</div>
-      {log && !log.length && <p className="px-3 text-[11.5px] text-fg-3">Nothing yet. Rules are in Settings → Manager.</p>}
+      <div className="px-3 pt-2.5 pb-1 text-[11px] font-medium text-fg-3">What it did on its own</div>
+      {log && !log.length && <p className="px-3 text-[11.5px] text-fg-3">Nothing yet. Rules and the Auto level are in Settings → Manager.</p>}
       <div className="px-1.5 pb-3">
         <AnimatePresence initial={false}>
           {(log ?? []).map((a) => {
@@ -136,15 +148,23 @@ export function ManagerTab({ s }: { s: Session }) {
                 exit={calm ? undefined : { opacity: 0 }}
                 data-action={a.id}
                 data-action-rule={a.rule}
+                data-action-refused={a.refused ? '' : undefined}
                 className="flex items-start gap-2 rounded-lg px-1.5 py-1.5"
               >
                 <Icon size={12} className="mt-[3px] shrink-0 text-fg-3" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2">
-                    <span className={['min-w-0 flex-1 truncate text-[12px] font-medium', a.undone ? 'text-fg-3 line-through' : 'text-fg'].join(' ')}>{a.what}</span>
+                    <span className={['min-w-0 flex-1 truncate text-[12px] font-medium', a.undone ? 'text-fg-3 line-through' : a.refused ? 'text-fg-3' : 'text-fg'].join(' ')}>{a.what}</span>
                     <span className="shrink-0 text-[10.5px] text-fg-3 tabular-nums">{ago(a.at)}</span>
                   </div>
                   <div className="text-[11.5px] text-fg-2">{a.why}</div>
+                  {a.question && (
+                    <div data-action-qa="" className="mt-1 border-l-2 border-line pl-2 text-[11.5px] text-fg-2">
+                      <div className="text-fg-3">{a.question}</div>
+                      <div>→ {a.answer}</div>
+                    </div>
+                  )}
+                  {a.undoNote && <div className="mt-0.5 text-[10.5px] text-fg-3">{a.undoNote}</div>}
                   {a.undo && !a.undone && (
                     <button
                       data-action-undo={a.id}

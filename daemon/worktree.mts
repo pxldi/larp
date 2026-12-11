@@ -98,3 +98,31 @@ export async function remove(w: Worktree): Promise<void> {
   if (dirty) throw new Error(`${basename(w.path)} has uncommitted changes; commit or discard them first`)
   await git(w.repo, ['worktree', 'remove', w.path])
 }
+
+/** Ignored files a build makes again; anything else ignored (an .env, local data) keeps a worktree in place. */
+const REBUILT = /^(node_modules|dist|build|out|target|coverage|\.next|\.nuxt|\.turbo|\.vite|\.cache|\.parcel-cache|__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.gradle)$/
+
+/**
+ * Why a worktree may not be removed by LARP on its own (the manager's Auto clean-up and Undo), or null. Only one LARP
+ * made, with nothing uncommitted, nothing untracked and no ignored file a build would not make again.
+ */
+export async function notRemovable(w: Worktree): Promise<string | null> {
+  if (!w.created) return `${basename(w.path)} was not made by LARP`
+  if (!existsSync(w.path)) return `${basename(w.path)} is gone`
+  const dirty = await git(w.path, ['status', '--porcelain']).catch(() => null)
+  if (dirty === null) return `${basename(w.path)} could not be read`
+  if (dirty) return `${basename(w.path)} has uncommitted changes`
+  const ignored = (await git(w.path, ['status', '--porcelain', '--ignored']).catch(() => ''))
+    .split('\n')
+    .filter((l) => l.startsWith('!! '))
+    .map((l) => l.slice(3).replace(/\/$/, ''))
+    .filter((p) => !p.split('/').some((part) => REBUILT.test(part)))
+  if (ignored.length) return `${basename(w.path)} has ignored files (${ignored.slice(0, 3).join(', ')})`
+  return null
+}
+
+/** Put a removed worktree back on its branch (the branch was never deleted). */
+export async function restore(w: Worktree): Promise<void> {
+  if (existsSync(w.path)) throw new Error(`${w.path} exists`)
+  await git(w.repo, ['worktree', 'add', w.path, w.branch])
+}

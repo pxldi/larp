@@ -94,6 +94,7 @@ const api: AgentApi = {
   managerUndo: (id) => ipcRenderer.invoke('manager-undo', id),
   managerCosts: (days) => ipcRenderer.invoke('manager-costs', days),
   managerAwayDismiss: () => ipcRenderer.invoke('manager-away-dismiss'),
+  managerPause: (paused) => ipcRenderer.invoke('manager-pause', paused === true),
   managerDaily: (refresh) => ipcRenderer.invoke('manager-daily', refresh === true),
   managerDailyPlan: () => ipcRenderer.invoke('manager-daily-plan'),
   managerDailyRead: () => ipcRenderer.invoke('manager-daily-read'),
