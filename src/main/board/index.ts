@@ -27,6 +27,7 @@ import { rememberDir, suggestDir } from '../../../shared/ticket-dir.mts'
 import { boardDiff, type BoardChange, type BoardSeen } from '../../../shared/manager.mts'
 import { APP_NAME } from '../../../shared/brand.mts'
 import { appEnv } from '../../../shared/env.mts'
+import { columnFor, type TicketMove } from '../../../shared/review-queue.mts'
 
 const POLL_MS = 90_000
 const STALE_ON_FOCUS_MS = 30_000
@@ -122,6 +123,42 @@ async function feedManager(id: string, snap: Snapshot | null): Promise<void> {
     await startTicketSession({ dir, key: x.key, prompt: `/ticket ${x.key}`, worktree: true, title: x.title, rule: { id: x.rule ?? 'ticketStart', why: x.why } }).catch((e: Error) =>
       console.log(`board: the manager could not start ${x.key}: ${e.message}`)
     )
+  }
+}
+
+/**
+ * Accept in the review queue (shared/review-queue.mts): move the session's ticket into the column the user set for
+ * its board. Only a key one of LARP's boards knows counts as a ticket; anything else is left alone. The board in the
+ * window updates from a fresh snapshot.
+ */
+export async function moveTicket(key: string, columns: Record<string, string>): Promise<{ ticket?: TicketMove; ticketNote?: string }> {
+  if (!registry || !isTicketKey(key)) return {}
+  const found = registry.find(key)
+  const want = found ? columns[found.tracker] : undefined
+  if (!found || !want) return {}
+  const c = columnFor(registry.last(found.tracker)?.columns ?? [], want)
+  if (!c) return { ticketNote: `its board has no column "${want}"` }
+  if (c.column.statusIds.includes(found.issue.statusId)) return { ticketNote: `${key} is in ${c.column.name} already` }
+  if (READONLY) return { ticketNote: `${key} stays: the board is read-only in this run` }
+  try {
+    const issue = registry.update(found.tracker, await registry.get(found.tracker).transition(key, c.column.statusIds[0]))
+    void registry.refresh(found.tracker).catch(() => {})
+    return { ticket: { tracker: found.tracker, key, from: { statusId: found.issue.statusId, name: found.issue.statusName }, to: { statusId: issue.statusId, name: c.column.name } } }
+  } catch (e) {
+    return { ticketNote: `${key} stays in ${found.issue.statusName}: ${(e as Error).message}` }
+  }
+}
+
+/** Undo of an Accept: the ticket back where it was. A note when it could not be moved. */
+export async function moveTicketBack(t: TicketMove): Promise<string | null> {
+  if (!registry || !isTicketKey(t.key)) return null
+  if (READONLY) return `${t.key} stays: the board is read-only in this run`
+  try {
+    registry.update(t.tracker, await registry.get(t.tracker).transition(t.key, t.from.statusId))
+    void registry.refresh(t.tracker).catch(() => {})
+    return null
+  } catch (e) {
+    return `${t.key} stays in ${t.to.name}: ${(e as Error).message}`
   }
 }
 

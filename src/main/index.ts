@@ -51,6 +51,7 @@ import { checkRoot, repoChoices } from './repo-choices.mts'
 import { setupForge } from './forge'
 import type { HeldReview, RangePick, Review } from '../../shared/review.mts'
 import { ReviewOutbox } from '../../shared/review-outbox.mts'
+import { setupReviewQueue } from './review-queue.mts'
 
 const DATA = stateDir()
 const STATE = join(DATA, 'app.json')
@@ -349,6 +350,8 @@ ipcMain.handle('tool-drop', (_e, id: string, what: string, item: string) => {
   if (!['results', 'proposals'].includes(what)) throw new Error(`not a list: ${what}`)
   return api('DELETE', `${sid(id)}/${what}/${encodeURIComponent(item)}`)
 })
+// The review queue and the end-of-day report (src/main/review-queue.mts).
+setupReviewQueue()
 // The manager (daemon/manager.mts): the app acts for the user.
 ipcMain.handle('manager-brief', () => api('POST', '/manager/brief'))
 ipcMain.handle('manager-actions', () => api('GET', '/manager/actions'))
@@ -810,6 +813,7 @@ app.whenReady().then(async () => {
       else if (e.type === 'project-change') send('project-change', e)
       else if (e.type === 'manager-action') send('manager-action', e)
       else if (e.type === 'ticket-change') send('ticket-change', e)
+      else if (e.type === 'review-queue') send('review-queue', e)
       else if (e.type === 'session') {
         const was = known.get(e.session.id)
         // An update about a removed session (a daemon from before the fix sends one when its CLI exits late).

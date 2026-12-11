@@ -95,6 +95,8 @@ import { askBrief, ManagerPin, managerOf, StuckMark } from './components/Manager
 import { ManagerActionToasts } from './components/ManagerTab'
 import { TicketChangeToasts } from './components/TicketToasts'
 import { dailySeenToday } from './components/DailyPane'
+import { EveningTimer } from './components/ReviewEvening'
+import { followReviewQueue } from '@/lib/reviewqueue'
 import { inboxOf } from '../../../shared/manager.mts'
 import { publishSessions } from '@/lib/helpers'
 
@@ -437,6 +439,7 @@ export function App() {
 
   useEffect(() => {
     followProjects()
+    followReviewQueue()
     void Promise.all([window.larp.boot(), window.ext.list().catch(() => [])]).then(([b, ext]) => {
       setProjects(b.projects ?? [])
       // Before the panels show: a profile from before the sidebar switches keeps their entries.
@@ -1491,6 +1494,7 @@ export function App() {
 
       <ImageViewer />
       <SessionToolEffects sessions={sessions} />
+      <EveningTimer onShow={show} />
       <ManagerActionToasts />
       <TicketChangeToasts />
       <DragLayer />
