@@ -9,6 +9,7 @@ import { memo, useEffect, useMemo, useRef } from 'react'
 import { SLIDE } from '@/lib/sidedock.mts'
 import { FADE, MOVE, quiet } from '@/lib/viewmotion.mts'
 import type { AgentSession, Issue, StatusCategory } from '../../../../shared/board'
+import { Fresh } from '@/components/Grow'
 import { SortableCard } from './Card'
 import { StatusIcon, type StatusLook, statusLook } from './icons'
 import { type DragState, type Fold, type Live, useLive } from './store'
@@ -229,6 +230,7 @@ export const Column = memo(function Column({
                   animate="in"
                   exit="out"
                 >
+                <Fresh>
                 <SortableCard
                   issue={issues[k]}
                   index={i}
@@ -240,22 +242,25 @@ export const Column = memo(function Column({
                   agents={agents[k]}
                   onOpen={onOpen}
                 />
+                </Fresh>
                 </motion.div>
               ) : null
             )}
             </AnimatePresence>
+            {/* In zen a column that empties on its own shows the note at once, without its fade. */}
             <AnimatePresence>
               {keys.length === 0 && (
                 <motion.div
-                  initial={{ opacity: 0 }}
+                  initial={quiet(zen) ? false : { opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
+                  exit={quiet(zen) ? undefined : { opacity: 0 }}
                   className={[
                     'flex h-32 flex-col items-center justify-center gap-2.5 rounded-[10px] border border-dashed text-[12px] transition-colors duration-200',
                     dragging ? 'border-line-strong text-fg-2' : 'border-transparent text-fg-3/70'
                   ].join(' ')}
                 >
                   <motion.span
+                    initial={false}
                     animate={dragging ? { scale: 1.15, opacity: 1 } : { scale: 1, opacity: 0.5 }}
                     transition={{ type: 'spring', stiffness: 400, damping: 22 }}
                     className="inline-flex"

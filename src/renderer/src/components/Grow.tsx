@@ -1,7 +1,7 @@
 // Parts of a view that change height or arrive after a wait: they slide to the new height or fade in, instead of
 // jumping. Opening and closing a part is Reveal's job (Reveal.tsx).
-import { useReducedMotionConfig } from 'motion/react'
-import { type ReactNode, useLayoutEffect, useRef } from 'react'
+import { PresenceContext, useReducedMotionConfig } from 'motion/react'
+import { type ReactNode, useContext, useLayoutEffect, useMemo, useRef } from 'react'
 import { usePref } from '@/lib/prefs'
 import { EXPAND, quiet } from '@/lib/viewmotion.mts'
 
@@ -56,4 +56,15 @@ export function useArrival(here: boolean): string | undefined {
   const fade = useRef<boolean | null>(null)
   fade.current = !here ? null : (fade.current ?? !quiet(zen))
   return fade.current ? 'fade-in' : undefined
+}
+
+/**
+ * Lets the motion parts inside a child of `AnimatePresence initial={false}` play their own entrance. Motion hands
+ * that `initial: false` to everything under the child for as long as it lives, so a dot that pops in later, or a
+ * card's first-paint stagger, would just appear. Presence itself (useIsPresent, exits) is kept.
+ */
+export function Fresh({ children }: { children: ReactNode }) {
+  const ctx = useContext(PresenceContext)
+  const value = useMemo(() => (ctx && ctx.initial === false ? { ...ctx, initial: undefined } : ctx), [ctx])
+  return <PresenceContext.Provider value={value}>{children}</PresenceContext.Provider>
 }
