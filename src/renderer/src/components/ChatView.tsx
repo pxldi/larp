@@ -1,7 +1,7 @@
 import { Hint } from '@/components/ui/tooltip'
 import { getPref } from '@/lib/prefs'
 import { diffLines } from 'diff'
-import { ArrowDown, Check, ChevronRight, Circle, Clock, Copy, CornerDownRight, FileSymlink, History, ListTodo, Network, X } from 'lucide-react'
+import { ArrowDown, Check, ChevronRight, Circle, Clock, Copy, CornerDownRight, FileSymlink, History, ListTodo, Network, Square, X } from 'lucide-react'
 import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { FOLD, Reveal, useHeightTween } from './Reveal'
@@ -22,7 +22,7 @@ import { hrefRef } from '../../../../shared/files.mts'
 import { type AgentKind, AGENT_NAMES } from '../../../../shared/agent-kind.mts'
 import { keyInHref } from '../../../../shared/keys.mts'
 import type { Task } from '../../../../shared/tasks.mts'
-import { chatRows, endedTurn, endOutOfView, lineStats, statsText, summarize, type CallData, type LineStats } from '../../../../shared/chat.mts'
+import { chatRows, endedTurn, endOutOfView, lineStats, statsText, summarize, type CallData, type LineStats, type Row } from '../../../../shared/chat.mts'
 import { isHelperNote, withoutBrief } from '../../../../shared/subsessions.mts'
 import { toolPhrase } from '../../../../shared/tool-phrases.mts'
 import { useTranscript, useTranscriptLoaded } from '@/lib/transcripts'
@@ -31,6 +31,8 @@ import { FreshRows } from '@/lib/fresh.mts'
 import type { ExitInfo } from '../../../../shared/protocol'
 import { ExitReport } from './ExitReport'
 import { AgentCard } from './AgentCard'
+import { agentChildren, descendants, readAgentMessage, readAgentStop, type AgentInfo } from '../../../../shared/agent-view.mts'
+import { openAgent } from '@/lib/agents'
 import { PanelCallCard } from './PanelCard'
 import { openImage, Thumb } from './ImageViewer'
 import { ActivityLoader, MiniLoader, type ActivityKind } from './Activity'
@@ -578,6 +580,40 @@ function UserText({ text, images, all, fresh, settle, sending = false }: { text:
   )
 }
 
+const findAgent = (agents: Map<string, AgentInfo>, agentId: string): AgentInfo | undefined => {
+  for (const a of agents.values()) if (a.agentId === agentId) return a
+  return undefined
+}
+
+/**
+ * A message I sent a subagent through the session's Claude, or a stop I asked for: my bubble, with whom it is for
+ * on top. The name opens the agent.
+ */
+function ToAgent({ row, session, known, fresh }: { row: Extract<Row, { k: 'to-agent' }>; session: string; known: AgentInfo | undefined | false; fresh: boolean }) {
+  // A stop request carries the id only; the agent's own record has its name.
+  const name = row.description || (known && known.description) || `agent ${row.agentId.slice(0, 8)}`
+  return (
+    <div data-to-agent={row.agentId} className={['mt-5 ml-auto w-fit max-w-[85%] first:mt-0', fresh ? 'chat-in' : ''].join(' ')}>
+      <div className="mb-1 flex items-center justify-end gap-1 pr-1 text-[11px] text-fg-3">
+        {row.stop ? <Square size={9} fill="currentColor" aria-hidden /> : <CornerDownRight size={11} aria-hidden />}
+        <span>{row.stop ? 'Asked to stop' : 'To'}</span>
+        {known ? (
+          <button onClick={() => openAgent(session, row.agentId)} className="max-w-[240px] truncate text-fg-2 underline-offset-2 hover:text-fg hover:underline">
+            {name}
+          </button>
+        ) : (
+          <span className="max-w-[240px] truncate text-fg-2">{name}</span>
+        )}
+      </div>
+      {!row.stop && row.message && (
+        <div className="rounded-2xl rounded-br-md bg-surface-2 px-3.5 py-2.5 text-[13px] text-fg">
+          <QuotedText text={row.message} className="select-text" />
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** A helper's brief, at the top of its chat: what its lead asked of it. */
 function Brief({ text, lead, onLead }: { text: string; lead: string | null; onLead?: () => void }) {
   const long = text.length > 600 || text.split('\n').length > 8
@@ -712,9 +748,15 @@ export function ChatView({
   foldLastTurn = false,
   exit,
   endNote,
-  background = null
+  background = null,
+  agentInfos,
+  agentSession
 }: {
   id: string
+  /** A subagent's own chat: the session's agents by their Agent call, for the cards of the agents it started. */
+  agentInfos?: Map<string, AgentInfo>
+  /** The session a subagent's own chat belongs to. */
+  agentSession?: string
   /** A helper's brief from its lead, shown at the top (its own first prompt row then goes). */
   brief?: { text: string; lead: string | null; onLead?: () => void } | null
   working: boolean
@@ -745,7 +787,10 @@ export function ChatView({
   const loaded = useTranscriptLoaded(id)
   const briefText = brief?.text
   const items = useMemo(() => withoutBrief(all, briefText), [all, briefText])
-  const { rows: list, images, agents, turnStart } = useMemo(() => chatRows(items, tasks), [items, tasks])
+  const { rows: list, images, agents: own, turnStart } = useMemo(() => chatRows(items, tasks), [items, tasks])
+  const agents = useMemo(() => (agentInfos ? new Map([...own, ...agentInfos]) : own), [own, agentInfos])
+  // Agents by the agent that started them, for the rows under each card.
+  const children = useMemo(() => agentChildren(agents.values()), [agents])
   const folded = useMemo(() => (foldLastTurn ? (endedTurn(items)?.id ?? null) : null), [foldLastTurn, items])
   const box = useRef<HTMLDivElement>(null)
   // Whether the chat follows the end as it grows. The button below shows whether the end is out of view.
@@ -931,6 +976,10 @@ export function ChatView({
 
   // The rows as elements, made again only when what they show changes: the pane around the chat re-renders
   // on every terminal draw and every key typed in the composer, and must not take hundreds of rows with it.
+  // The brief's lead link is a new function each render; the rows read it through a ref.
+  const leadRef = useRef(brief)
+  leadRef.current = brief
+  const leadName = brief?.lead ?? null
   const rows = useMemo(
     () =>
       list.slice(from).map((r, j) => {
@@ -941,9 +990,36 @@ export function ChatView({
           <div key={r.id} data-row={r.id} className="rounded-md">
             <HelperNote text={r.text} fresh={fresh(r.id)} />
           </div>
+        ) : r.k === 'user' && agentSession && /^\[Request interrupted by user/.test(r.text) ? (
+          // In an agent's own transcript this is where it was stopped, not something anyone typed.
+          <div key={r.id} data-row={r.id} data-agent-stopped-here className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
+            <span className="h-px flex-1 bg-[var(--border)]" />
+            Stopped here
+            <span className="h-px flex-1 bg-[var(--border)]" />
+          </div>
         ) : r.k === 'user' ? (
           <div key={r.id} data-row={r.id} className="rounded-md">
-            <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} settle={settled.current.has(r.id)} />
+            {r.lead && (
+              // A message the agent's lead passed on: say whose it is, as the session's chat says where it went.
+              <div data-from-lead className="mt-5 mb-1 flex items-center justify-end gap-1 pr-1 text-[11px] text-fg-3">
+                <CornerDownRight size={11} aria-hidden />
+                From
+                {leadRef.current?.onLead ? (
+                  <button onClick={() => leadRef.current?.onLead?.()} className="max-w-[240px] truncate text-fg-2 underline-offset-2 hover:text-fg hover:underline">
+                    {leadName}
+                  </button>
+                ) : (
+                  <span className="max-w-[240px] truncate text-fg-2">{leadName ?? 'its lead'}</span>
+                )}
+              </div>
+            )}
+            {r.lead ? (
+              <div className="[&>div]:!mt-0">
+                <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} settle={settled.current.has(r.id)} />
+              </div>
+            ) : (
+              <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} settle={settled.current.has(r.id)} />
+            )}
           </div>
         ) : r.k === 'note' ? (
           <div key={r.id} data-zen-hide={/failed/i.test(r.text) ? undefined : ''} data-zen-meta className={['flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3', fresh(r.id) ? 'chat-in' : ''].join(' ')}>
@@ -988,22 +1064,29 @@ export function ChatView({
             <PanelCallCard session={id.split('/')[0]} call={r.call} fallback={<ToolRun calls={[r.call]} live={live} />} />
           </div>
         ) : r.k === 'agents' ? (
-          <div key={r.id} className={['grid gap-2', r.calls.length > 1 ? '@[640px]/pane:grid-cols-2' : '', fresh(r.id) ? 'chat-in' : ''].join(' ')}>
-            {r.calls.map((c) => (
-              <AgentCard
-                key={c.id}
-                sid={id.split('/')[0]}
-                desc={str(c.args.description)}
-                type={str(c.args.subagent_type) || 'general-purpose'}
-                info={agents.get(c.id)}
-                result={c.result}
-                launched={c.launched}
-                live={live}
-                at={c.at}
-                background={background && !nested ? <RunInBackground key={c.id} session={background} tool={c.tool} at={c.at} /> : null}
-                renderTranscript={(k) => <ChatView id={k} working={false} nested />}
-              />
-            ))}
+          <div key={r.id} className={['grid gap-2', r.calls.length > 1 ? '@[640px]/pane:grid-cols-2' : ''].join(' ')}>
+            {r.calls.map((c) => {
+              const info = agents.get(c.id)
+              return (
+                <AgentCard
+                  key={c.id}
+                  sid={agentSession ?? id.split('/')[0]}
+                  call={c}
+                  desc={str(c.args.description)}
+                  type={str(c.args.subagent_type) || 'general-purpose'}
+                  info={info}
+                  nested={info ? descendants(children, info.agentId) : []}
+                  live={live}
+                  at={c.at}
+                  fresh={fresh(r.id)}
+                  background={background && !nested ? <RunInBackground key={c.id} session={background} tool={c.tool} at={c.at} /> : null}
+                />
+              )
+            })}
+          </div>
+        ) : r.k === 'to-agent' ? (
+          <div key={r.id} data-row={r.id} className="rounded-md">
+            <ToAgent row={r} session={agentSession ?? id.split('/')[0]} known={findAgent(agents, r.agentId)} fresh={fresh(r.id)} />
           </div>
         ) : (
           // Zen hides a run of tool calls in the main chat unless one failed or it has images; an agent's own transcript
@@ -1015,7 +1098,7 @@ export function ChatView({
       }),
     // fresh() changes only with the session and its history loading, both in here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, from, working, turnStart, folded, images, agents, id, background, nested, loaded]
+    [list, from, working, turnStart, folded, images, agents, children, id, background, nested, loaded, agentSession, leadName]
   )
 
   return (
@@ -1059,11 +1142,19 @@ export function ChatView({
             )}
             {rows}
             {/* Wrapped like a row, so it sits where the transcript's row of it will. */}
-            {pending?.map((p) => (
-              <div key={p.id} data-pending className="rounded-md">
-                <UserText text={p.text} images={p.images} all={p.images} fresh={false} settle={false} sending />
-              </div>
-            ))}
+            {pending?.map((p) => {
+              const m = readAgentMessage(p.text)
+              const stop = m ? null : readAgentStop(p.text)
+              return m || stop ? (
+                <div key={p.id} data-pending className="rounded-md opacity-70">
+                  <ToAgent row={{ k: 'to-agent', id: p.id, agentId: m?.agentId ?? stop ?? '', description: m?.description ?? '', message: m?.message ?? '', stop: !m }} session={agentSession ?? id.split('/')[0]} known={false} fresh />
+                </div>
+              ) : (
+                <div key={p.id} data-pending className="rounded-md">
+                  <UserText text={p.text} images={p.images} all={p.images} fresh={false} settle={false} sending />
+                </div>
+              )
+            })}
             {tail}
             {/* Claude has not seen these yet, so they come after its live turn, where Claude Code's terminal shows
                 its queue too: under the spinner, above the input. */}

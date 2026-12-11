@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { TranscriptItem } from '../shared/protocol.ts'
-import { agentState, chatRows, endedTurn, endOutOfView, lineStats, statsText, summarize, summaryText, type CallData } from '../shared/chat.mts'
+import { chatRows, endedTurn, endOutOfView, lineStats, statsText, summarize, summaryText, type CallData } from '../shared/chat.mts'
+import { agentStatus as agentState } from '../shared/agent-view.mts'
 
 let n = 0
 const at = '2026-01-01T10:00:00Z'
@@ -190,21 +191,35 @@ test('a background subagent runs from its launch receipt until it reports back',
   assert.equal(started.result, undefined)
   assert.equal(started.launched, true)
   // The parent's turn is over (not live), and the subagent's meta is not there yet: still running.
-  assert.equal(agentState(started, undefined, false), 'run')
+  assert.equal(agentState(started, undefined, false), 'running')
   const info = { k: 'agent', id: 'agent:x1', at, agentId: 'x1', toolUseId: a.id, type: 'Explore', model: null, description: 'look', background: true, finished: false, tools: 2, last: null, startedAt: at, lastAt: at } as const
-  assert.equal(agentState(started, info, false), 'run')
+  assert.equal(agentState(started, info, false), 'running')
   assert.equal(agentState(started, { ...info, finished: true }, false), 'done')
   const back = card([user('go'), a, ok(a.id, 'Async agent launched successfully. agentId: x1'), turn(), note('completed')])!
-  assert.deepEqual(back.result, { ok: true, text: 'Found it.' })
+  assert.deepEqual(back.result, { ok: true, text: 'Found it.', at })
   assert.equal(agentState(back, info, false), 'done')
-  assert.equal(agentState(card([user('go'), a, ok(a.id, 'Async agent launched'), note('failed')])!, info, false), 'error')
+  assert.equal(agentState(card([user('go'), a, ok(a.id, 'Async agent launched'), note('failed')])!, info, false), 'failed')
+  assert.equal(agentState(card([user('go'), a, ok(a.id, 'Async agent launched'), note('killed')])!, info, false), 'stopped')
 })
 
 test('a foreground subagent runs while its parent works, and its result ends it', () => {
   const a = tool('Agent', { description: 'look' })
   const r = chatRows([user('go'), a]).rows.find((x) => x.k === 'agents')
   const c = r?.k === 'agents' ? r.calls[0] : call('Agent')
-  assert.equal(agentState(c, undefined, true), 'run')
+  assert.equal(agentState(c, undefined, true), 'running')
   assert.equal(agentState(c, undefined, false), 'done')
   assert.equal(agentState({ result: { ok: true, text: 'x' } }, undefined, true), 'done')
+})
+
+test("a stopped agent's notification adds no line next to its card; a finished one keeps its line", () => {
+  const a = tool('Agent', { description: 'look', run_in_background: true })
+  const note = (status: string, summary: string): TranscriptItem => ({
+    k: 'user',
+    id: `u${++n}`,
+    at,
+    text: `<task-notification>\n<task-id>x1</task-id>\n<tool-use-id>${a.id}</tool-use-id>\n<status>${status}</status>\n<summary>${summary}</summary>\n<result></result>\n</task-notification>`
+  })
+  const notes = (st: string, sum: string) => chatRows([user('go'), a, ok(a.id, 'Async agent launched'), note(st, sum)]).rows.filter((r) => r.k === 'note')
+  assert.deepEqual(notes('killed', 'Agent "look" was stopped'), [])
+  assert.equal(notes('completed', 'Agent "look" completed').length, 1)
 })
