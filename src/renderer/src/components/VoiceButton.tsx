@@ -5,6 +5,7 @@
 import { Hint } from "@/components/ui/tooltip";
 import { onDraw, screen } from "@/lib/terms";
 import { Loader2, Mic } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { VoiceCheck } from "../../../../shared/protocol";
 import { insertAt, readVoice, voiceProblem } from "../../../../shared/voice.mts";
@@ -174,6 +175,8 @@ export function VoiceButton({
   }, [error]);
 
   const on = phase === "starting" || phase === "listening";
+  // The app's own Reduce motion (Settings → Appearance), not only the desktop's: the mic keeps still.
+  const still = !!useReducedMotionConfig();
   if (!check?.show && !on) return null;
   const reason = on ? null : (check?.reason ?? null);
   const label = on
@@ -183,8 +186,14 @@ export function VoiceButton({
       : (reason ?? "Dictate");
   return (
     <div className="relative">
+      <AnimatePresence>
       {(on || error) && (
-        <div
+        <motion.div
+          key="voice"
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 4 }}
+          transition={{ duration: 0.15, ease: [0.2, 0, 0, 1] }}
           className={[
             "pointer-events-none absolute right-0 bottom-full mb-2 max-w-[420px] rounded-lg border px-2.5 py-1 text-[12px] shadow-[var(--shadow-lift)]",
             // An error is read whole; the words so far show their end on one line.
@@ -194,8 +203,9 @@ export function VoiceButton({
         >
           {/* The end of a long text is the part that moves: cut at the start. */}
           <bdi>{error ?? (phase === "starting" ? "Starting …" : words || "Listening …")}</bdi>
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
       {/* Only why the mic is unavailable: the mic itself says what it does. */}
       <Hint label={reason}>
         <button
@@ -226,9 +236,9 @@ export function VoiceButton({
           ].join(" ")}
         >
           {phase === "finishing" ? (
-            <Loader2 size={14} className="animate-spin" />
+            <Loader2 size={14} className={still ? undefined : "animate-spin"} />
           ) : (
-            <Mic size={15} className={phase === "listening" ? "animate-pulse" : undefined} />
+            <Mic size={15} className={phase === "listening" && !still ? "animate-pulse" : undefined} />
           )}
         </button>
       </Hint>

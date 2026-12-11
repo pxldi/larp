@@ -149,6 +149,7 @@ import {
 } from "./ui/dropdown-menu";
 import { toast } from "sonner";
 import { WorkingLine } from "./WorkingLine";
+import { Fold } from "./Fold";
 import { AccountTag, accountName, useAccounts } from "@/lib/accounts";
 import { useNoFolder } from "@/lib/nofolder";
 
@@ -769,6 +770,37 @@ function saveDraft(id: string, text: string): void {
 }
 
 
+/**
+ * How long a prompt card stays after the prompt left Claude Code's screen. A redraw takes the prompt away for one
+ * or two of the screen reads (onDraw is throttled to 120 ms); a prompt that is really gone leaves this much later.
+ */
+const PROMPT_HOLD_MS = 150;
+
+/**
+ * `v`, or for `ms` after it went null the last value it had, unless `now()` says to let it go at once. A new
+ * value shows at once.
+ */
+function useLinger<T>(v: T | null, ms: number, now: () => boolean): T | null {
+  const last = useRef(v);
+  if (v != null) last.current = v;
+  const gone = v == null;
+  const [over, setOver] = useState(true);
+  useEffect(() => {
+    if (!gone) {
+      setOver(false);
+      return;
+    }
+    if (now()) {
+      setOver(true);
+      return;
+    }
+    const t = setTimeout(() => setOver(true), ms);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gone, ms]);
+  return gone ? (over || now() ? null : last.current) : v;
+}
+
 /** A prompt of Claude Code's (permission, question, plan, folder trust) as a card with its choices. */
 /** A command's first lines before "Show all". */
 const COMMAND_LINES = 8;
@@ -1121,7 +1153,12 @@ function ChatPane({
     [running, items, midTurn, now, left],
   );
   const ask = running ? live.prompt : null;
-  const call = ask && s.ask?.call && fits(ask, s.ask.call) ? s.ask.call : null;
+  // What the card shows: the prompt, and for a moment after it went, the last one. Claude Code's screen drops a
+  // prompt for a draw or two while it redraws; the card stays through that instead of going and coming back. Keys
+  // and clicks go by `ask` only, so nothing reaches a CLI that no longer asks. My own answer lets it go at once.
+  const answered = useRef(0);
+  const card = useLinger(ask, PROMPT_HOLD_MS, () => performance.now() - answered.current < 1000);
+  const call = card && s.ask?.call && fits(card, s.ask.call) ? s.ask.call : null;
   // Which command the card shows whole. Kept here: the card goes while the screen redraws and comes back.
   const [unfolded, setUnfolded] = useState<string | null>(null);
   const other = ask?.choices.find((c) => c.other) ?? null;
@@ -1157,6 +1194,7 @@ function ChatPane({
 
   const answer = (c: Choice): void => {
     if (!ask) return;
+    answered.current = performance.now();
     if (c.other) {
       const t = text.trim();
       if (!t) {
@@ -1295,11 +1333,11 @@ function ChatPane({
           agent={agent}
           exit={!running && failedExit(s.exit) ? s.exit : null}
           endNote={s.archived && s.archivedBySelf ? SELF_ARCHIVED_LINE : null}
-          foldLastTurn={running && !ask}
-          background={running && !ask && can.runInBackground ? s.id : null}
+          foldLastTurn={running && !card}
+          background={running && !card && can.runInBackground ? s.id : null}
           tail={
             running &&
-            !ask && (
+            !card && (
               <WorkingLine
                 items={items}
                 word={live.working}
@@ -1315,26 +1353,38 @@ function ChatPane({
         <div className="pointer-events-none absolute inset-0 -z-10 opacity-0">
           <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={PARKED} />
         </div>
-        {dropping && (
-          <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-xl border border-dashed border-brand/70 bg-brand/[0.06] text-[12.5px] text-fg-2">
-            Drop to attach
-          </div>
-        )}
+        <AnimatePresence>
+          {dropping && (
+            <motion.div
+              key="drop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.12 }}
+              className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-xl border border-dashed border-brand/70 bg-brand/[0.06] text-[12.5px] text-fg-2"
+            >
+              Drop to attach
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       <div className="shrink-0 px-4 pb-2.5">
         <div data-composer-wrap className="mx-auto max-w-[760px]">
-          {ask && (
-            <PromptCard
-              p={ask}
-              call={call}
-              all={!!call && unfolded === call.command}
-              setAll={(on) => setUnfolded(on && call ? call.command : null)}
-              onPick={answer}
-              typed={!!text.trim()}
-            />
-          )}
-          {running && matches.length > 0 && (
+          {/* Comes and goes in height, so the chat above moves instead of jumping. */}
+          <Fold open={!!card} clip="moving" className={ask ? undefined : "pointer-events-none"}>
+            {card && (
+              <PromptCard
+                p={card}
+                call={call}
+                all={!!call && unfolded === call.command}
+                setAll={(on) => setUnfolded(on && call ? call.command : null)}
+                onPick={answer}
+                typed={!!text.trim()}
+              />
+            )}
+          </Fold>
+          <Fold open={running && matches.length > 0}>
             <div className="mb-1.5 overflow-hidden rounded-xl border border-line-strong bg-surface shadow-[var(--shadow-lift)]">
               {matches.map((c, i) => (
                 <button
@@ -1359,20 +1409,20 @@ function ChatPane({
                 </button>
               ))}
             </div>
-          )}
-          {running ? (
-            <>
+          </Fold>
+          {/* The composer and the Resume button give way to each other in height: one shrinks while the other grows. */}
+          <Fold open={running} clip="moving">
             <div
               data-composer
               className="rounded-2xl border border-line bg-surface-2/50 shadow-[0_1px_2px_rgb(0_0_0/0.06)] transition-colors focus-within:border-[var(--ring)]"
             >
-              {(ctx.length > 0 || quotes.length > 0) && (
+              <Fold open={ctx.length > 0 || quotes.length > 0} clip="moving">
                 <div className="flex flex-wrap gap-1.5 px-3 pt-3">
                   <QuoteChips session={s.id} quotes={quotes} />
                   {ctx.map((k) => (
                     <span
                       key={k}
-                      className="flex h-7 max-w-[320px] items-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[12px]"
+                      className="sm-swap flex h-7 max-w-[320px] items-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[12px]"
                     >
                       <FileText size={12} className="shrink-0 text-fg-3" />
                       <span className="shrink-0 font-mono font-medium text-fg">
@@ -1384,14 +1434,14 @@ function ChatPane({
                       <button
                         aria-label="Remove"
                         onClick={() => setCtx((c) => c.filter((x) => x !== k))}
-                        className="grid size-4 shrink-0 place-items-center rounded text-fg-3 hover:bg-surface-2 hover:text-fg"
+                        className="grid size-4 shrink-0 place-items-center rounded text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
                       >
                         <X size={10} />
                       </button>
                     </span>
                   ))}
                 </div>
-              )}
+              </Fold>
               <PictureStrip
                 files={atts}
                 onRemove={pictures.remove}
@@ -1456,15 +1506,17 @@ function ChatPane({
                     if (sendKey(e)) {
                       e.preventDefault();
                       send();
-                    } else if (e.key === "Escape" && (busy || ask))
+                    } else if (e.key === "Escape" && (busy || ask)) {
+                      if (ask) answered.current = performance.now();
                       key(s.id, "\x1b");
+                    }
                   }}
                   rows={1}
                   placeholder={
-                    ask
-                      ? other
+                    card
+                      ? card.choices.some((c) => c.other)
                         ? "Your own answer …"
-                        : ask.choices.some((c) => c.n)
+                        : card.choices.some((c) => c.n)
                           ? "Answer above (digits work too) …"
                           : "Answer above …"
                       : busy
@@ -1539,15 +1591,15 @@ function ChatPane({
                 )}
               </div>
             </div>
-            </>
-          ) : (
+          </Fold>
+          <Fold open={!running}>
             <button
               onClick={() => a.resume(s.id)}
               className="flex h-12 w-full items-center justify-center gap-1.5 rounded-2xl border border-line text-[12.5px] text-fg-3 transition-colors hover:border-line-strong hover:text-fg"
             >
               <Play size={12} /> Resume
             </button>
-          )}
+          </Fold>
         </div>
       </div>
     </div>
