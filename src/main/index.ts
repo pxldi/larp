@@ -597,6 +597,8 @@ ipcMain.handle('folders', () => recentFolders())
 ipcMain.handle('no-folder', () => noFolder())
 // Usage per account: the last numbers right away, fresh ones through 'usage' when they arrive.
 const USAGE_CACHE = join(cacheDir(), 'usage.json')
+/** The readings behind the forecasts (percentages and times only), so a restart keeps the pace. */
+const SAMPLES_CACHE = join(cacheDir(), 'usage-samples.json')
 const usage = new UsagePoller(
   {
     // A daemon from before accounts has none in its config: then there is the one on ~/.claude.
@@ -609,7 +611,12 @@ const usage = new UsagePoller(
   },
   (u) => {
     send('usage', u)
-    void mkdir(dirname(USAGE_CACHE), { recursive: true }).then(() => writeFile(USAGE_CACHE, JSON.stringify(u)))
+    void mkdir(dirname(USAGE_CACHE), { recursive: true }).then(async () => {
+      await writeFile(USAGE_CACHE, JSON.stringify(u))
+      await writeFile(SAMPLES_CACHE, JSON.stringify(usage.samples()))
+    })
+    // The daemon picks helper accounts and warns the manager from these. An older daemon has no such route.
+    void api('PUT', '/usage', { list: u }).catch(() => {})
   }
 )
 ipcMain.handle('usage', (): AccountUsage[] => {
@@ -784,6 +791,7 @@ app.whenReady().then(async () => {
   createWindow()
   if (!DEMO) {
     usage.seed(await readFile(USAGE_CACHE, 'utf8').then((t) => JSON.parse(t) as AccountUsage[]).catch(() => []))
+    usage.seedSamples(await readFile(SAMPLES_CACHE, 'utf8').then((t) => JSON.parse(t) as unknown).catch(() => null))
     usage.start()
   }
   followEvents(

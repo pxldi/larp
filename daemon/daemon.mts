@@ -21,6 +21,7 @@ import { isSessionTool } from '../shared/session-tools.mts'
 import { AUTO, findProject } from '../shared/projects.mts'
 import { Projects } from './projects.mts'
 import { Manager } from './manager.mts'
+import { UsageBoard } from './usage.mts'
 import { parseManagerConfig, patchManagerConfig } from '../shared/manager.mts'
 
 export { SOCKET }
@@ -215,6 +216,7 @@ export async function runDaemon(): Promise<void> {
   })
   await sessions.load()
   await manager.load()
+  const usage = new UsageBoard({ sessions: () => sessions.list(), manager: { on: () => manager!.config().on, tell: (t) => manager!.tell(t) } })
   /** The session a request comes from (the MCP server's x-larp-caller), for changes the apps attribute to it. */
   const byCaller = (req: IncomingMessage): Session | undefined => {
     const h = req.headers['x-larp-caller']
@@ -331,8 +333,17 @@ export async function runDaemon(): Promise<void> {
         const raw = url.searchParams.get('dir')
         const dir = raw ? resolve(raw.replace(/^~(?=\/|$)/, homedir())) : ''
         const key = url.searchParams.get('key')
-        return send(res, 200, { accounts: list, suggested: pickAccount(list, sessions.list(), { dir, key }).id })
+        const parent = url.searchParams.get('parent')
+        const suggested = pickAccount(list, sessions.list(), { dir, key, parent }).id
+        const c = await config()
+        const best = usage.best({ model: c.model ?? 'opus', effort: c.effort ?? 'medium', accounts: list }, { model: url.searchParams.get('model'), prefer: suggested })
+        return send(res, 200, { accounts: list, suggested, best })
       }
+      if (parts[0] === 'usage' && req.method === 'PUT') {
+        usage.set((await body(req)).list)
+        return send(res, 200, {})
+      }
+      if (parts[0] === 'usage' && req.method === 'GET') return send(res, 200, usage.get())
       if (parts[0] === 'search' && req.method === 'GET')
         return send(res, 200, await search(sessions.list(), url.searchParams.get('q') ?? '', (s) => sessions.cli(s)))
       if (parts[0] === 'agents' && parts[1] === 'agy' && parts[2] === 'usage' && req.method === 'GET') return send(res, 200, await agyUsage(cfg.agy))

@@ -15,7 +15,10 @@
 //        GET    /config                   -> DaemonConfig
 //        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, sharedGates?, approve?, autoTitles?, voice?, manager?} -> DaemonConfig
 //        /manager/...                      the manager session's routes, see daemon/manager.mts
-//        GET    /accounts?dir=&key=       -> AccountChoice   (the accounts, and the one a start there would get)
+//        GET    /accounts?dir=&key=&parent=&model=  -> AccountChoice   (the accounts, the one a start there would get,
+//                                         and the one with the most headroom on its plan limits)
+//        PUT    /usage                    {list: AccountUsage[]} -> {}   (the app's meters with forecasts, daemon/usage.mts)
+//        GET    /usage                    -> AccountUsage[]   (what the app sent last)
 //        POST   /sessions/:id/send        {text} -> {}   (typed in and sent, as at the prompt)
 //        GET    /sessions/:id/voice       -> VoiceCheck   (whether the chat view shows the mic, and why it is off)
 //        POST   /sessions/:id/voice       {action: start|keep|stop|cancel} -> {text}   (dictation, see daemon/voice.mts)
@@ -42,6 +45,7 @@
 // WS     /sessions/:id/agents/:agentId/transcript   the same for one subagent
 
 import type { Account } from './accounts.mts'
+import type { BestAccount } from './usage-forecast.mts'
 import type { AgentKind } from './agent-kind.mts'
 import type { NameFrom } from './auto-title.mts'
 import type { NoWorktree } from './branch.mts'
@@ -345,6 +349,8 @@ export interface AccountChoice {
   accounts: Account[]
   /** The account a session started in that folder (for that key) gets when none is named. */
   suggested: string
+  /** The account with the most headroom against its nearest limit (shared/usage-forecast.mts); null without fresh numbers. */
+  best?: BestAccount | null
 }
 
 /** A CLI sessions can run with, as the daemon finds it. */
