@@ -216,7 +216,8 @@ function AutoStrip({ manager }: { manager: Session }) {
       )
       .finally(() => setBusy(false))
   }
-  const line = a.paused ? 'Auto paused' : a.fallback ? `Suggest for today: $${a.fallback.usd.toFixed(2)} of $${a.fallback.budget.toFixed(2)}` : 'Auto'
+  // The sidebar is narrow: the toast and the log say it falls back to Suggest and the amounts; the row says why.
+  const line = a.paused ? 'Auto paused' : a.fallback ? 'Over budget' : 'Auto'
   return (
     <div data-auto-strip={a.paused ? 'paused' : a.fallback ? 'fallback' : 'on'} className="mt-1 mr-1 ml-[25px] flex items-center gap-2">
       <span className={['flex min-w-0 flex-1 items-center gap-1.5 text-[11px]', a.paused || a.fallback ? 'text-[var(--warn-text)]' : 'text-fg-3'].join(' ')}>

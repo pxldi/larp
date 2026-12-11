@@ -121,7 +121,7 @@ export class AutoPilot {
   gate(verb: AutoVerb): string | null {
     const c = this.h.cfg()
     if (!c.on) return 'the manager is off'
-    if (c.level !== 'auto') return `the level is ${c.level}, not Auto`
+    if (c.level !== 'auto') return `the level is ${c.level === 'observe' ? 'Observe' : 'Suggest'}, not Auto`
     if (this.st.paused) return 'Auto is paused'
     if (fallbackToday(this.st, this.h.now())) return "back to Suggest for today: the manager's turns reached today's budget"
     const sw = VERB_SWITCH[verb]
@@ -315,7 +315,7 @@ export class AutoPilot {
       if (out) this.refuse('answer', `the question or the answer is about ${out}; propose it as a card`, t)
       const r = await this.h.sessions.answerQuestion(t, { ask: str('ask'), choice, text })
       const e = this.h.log(
-        { rule: 'autoAnswer', what: `answered ${nameOf(t)}'s question`, why, session: t.id, undo: null, mark: `autoAnswer:${t.id}:${str('ask')}:${this.h.now()}`, auto: true, question: cut(r.question, 300), answer: r.answer },
+        { rule: 'autoAnswer', what: `answered a question in ${nameOf(t)}`, why, session: t.id, undo: null, mark: `autoAnswer:${t.id}:${str('ask')}:${this.h.now()}`, auto: true, question: cut(r.question, 300), answer: r.answer },
         { quiet: true }
       )
       return { done: e.id, answered: r.answer }
@@ -330,7 +330,7 @@ export class AutoPilot {
     if (out) this.refuse('answer', `the question or the answer is about ${out}; propose it as a card`, t)
     this.h.sessions.cancelSelfArchive(t)
     this.h.sessions.say(t, `${MANAGER_PREFIX} ${text}`, { unlessAsking: true })
-    const e = this.h.log({ rule: 'autoAnswer', what: `answered ${nameOf(t)}'s question`, why, session: t.id, undo: null, mark: `autoAnswer:${t.id}:${this.h.now()}`, auto: true, question: tail, answer: text }, { quiet: true })
+    const e = this.h.log({ rule: 'autoAnswer', what: `answered a question in ${nameOf(t)}`, why, session: t.id, undo: null, mark: `autoAnswer:${t.id}:${this.h.now()}`, auto: true, question: tail, answer: text }, { quiet: true })
     return { done: e.id, answered: text }
   }
 
@@ -378,6 +378,9 @@ export class AutoPilot {
     this.st = { ...this.st, held: this.st.held.filter((x) => !due.includes(x)) }
     this.save()
     for (const x of due) {
+      // The hold is over either way: its Undo would resume a session that is no longer held.
+      const hold = this.h.actions().find((a) => a.id === x.action)
+      if (hold) hold.undo = null
       const s = this.h.sessions.find(x.session)
       // The user resumed or archived it meanwhile: theirs now.
       if (!s || s.archived || s.running) continue
@@ -386,6 +389,7 @@ export class AutoPilot {
         (e: Error) => console.error(`larp: manager: resume of ${nameOf(s)}: ${e.message}`)
       )
     }
+    if (due.length) this.h.saveLog()
     this.schedule()
   }
 

@@ -143,7 +143,7 @@ test('a permission prompt or plan approval is never answered; a plain question i
   assert.equal(e.rule, 'autoAnswer')
   assert.equal(e.question, '☐ Rounding · Round each line or only the total?')
   assert.equal(e.answer, 'Only the total')
-  assert.match(told.find((x) => x.rule === 'autoAnswer')!.what, /answered Two's question/)
+  assert.match(told.find((x) => x.rule === 'autoAnswer')!.what, /answered a question in Two/)
 
   // A question about pushing is refused, whatever the answer.
   show(two.id, PUSH_Q)
