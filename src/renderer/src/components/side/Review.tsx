@@ -1,7 +1,8 @@
 // The review parts of the Changes tab: the comment editor under the lines it is about, a comment as it shows in
 // the diff, and the list of all comments with "Send review". After the session answered, each comment gets an
 // outcome (done, discuss further, resolved), and Review fixes shows where it sits on the code now.
-import { ArrowLeft, Ban, Bot, Check, CheckCheck, ChevronRight, Copy, CornerDownRight, Ellipsis, FileSymlink, ListChecks, MessageSquareCode, MessagesSquare, Pencil, Reply, RotateCcw, Send, Trash2 } from 'lucide-react'
+import { ArrowLeft, Ban, Bot, Check, CheckCheck, ChevronRight, Copy, CornerDownRight, Ellipsis, FileSymlink, Hourglass, ListChecks, MessageSquareCode, MessagesSquare, NotebookPen, Pencil, Reply, RotateCcw, Send, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -18,6 +19,7 @@ import {
   type ReviewReply,
   reviewHeader,
   reviewMessage,
+  reviewText,
   STATUS_LABEL,
   where
 } from '../../../../../shared/review.mts'
@@ -25,7 +27,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Hint } from '@/components/ui/tooltip'
 import { ago } from '@/lib/session'
 import { addQuote } from '@/lib/quotes'
-import { openChanges, saveReview } from '@/lib/reviews'
+import { cancelSend, openChanges, saveReview, sendReview, useHeld } from '@/lib/reviews'
 import { openFile } from '@/lib/sidepanel'
 import { ReaderButton } from './Reader'
 import { Reveal } from '../Reveal'
@@ -46,6 +48,7 @@ export function CommentEditor({
   kind: initialKind,
   label,
   onSave,
+  onSend,
   onCancel,
   reply
 }: {
@@ -54,6 +57,11 @@ export function CommentEditor({
   /** Where it goes: `src/a.ts:12–14`. */
   label: string
   onSave: (body: string, kind: CommentKind) => void
+  /**
+   * A new comment with nothing else waiting to be sent: it can go into the session at once, as a review of one.
+   * Ctrl+Enter then sends it; without this, Ctrl+Enter adds it to the review.
+   */
+  onSend?: (body: string, kind: CommentKind) => void
   onCancel: () => void
   /** A reply under a comment: no kind to pick. */
   reply?: boolean
@@ -67,6 +75,9 @@ export function CommentEditor({
   }, [])
   const save = (): void => {
     if (body.trim()) onSave(body.trim(), kind)
+  }
+  const sendNow = (): void => {
+    if (body.trim()) onSend?.(body.trim(), kind)
   }
   return (
     <div data-comment-editor className="review-card my-1.5 rounded-lg border border-[var(--ring)] bg-surface p-2 font-sans shadow-[var(--shadow-card)]">
@@ -98,7 +109,8 @@ export function CommentEditor({
           e.stopPropagation()
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
             e.preventDefault()
-            save()
+            if (onSend) sendNow()
+            else save()
           } else if (e.key === 'Escape') {
             e.preventDefault()
             onCancel()
@@ -110,18 +122,33 @@ export function CommentEditor({
         className="block max-h-[240px] min-h-[64px] w-full resize-y rounded-md border border-line bg-surface-2/50 px-2 py-1.5 text-[12.5px] leading-[1.5] whitespace-pre-wrap text-fg outline-none placeholder:text-fg-3 focus:border-[var(--ring)]"
       />
       <div className="mt-1.5 flex items-center justify-end gap-1.5">
-        <span className="mr-auto text-[11px] text-fg-3">Ctrl+Enter</span>
-        <button onClick={onCancel} className="h-7 rounded-md px-2.5 text-[12px] text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg">
+        <span data-editor-keys className="mr-auto truncate text-[11px] text-fg-3">
+          {onSend ? 'Ctrl+Enter sends it now · Esc cancels' : reply || initial ? 'Ctrl+Enter · Esc cancels' : 'Ctrl+Enter adds it to the review · Esc cancels'}
+        </span>
+        <button onClick={onCancel} className="h-7 shrink-0 rounded-md px-2.5 text-[12px] text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg">
           Cancel
         </button>
         <button
           data-comment-save
           disabled={!body.trim()}
           onClick={save}
-          className="h-7 rounded-md bg-brand px-2.5 text-[12px] font-medium text-on-brand transition-opacity disabled:opacity-40"
+          className={[
+            'h-7 shrink-0 rounded-md px-2.5 text-[12px] font-medium transition-opacity disabled:opacity-40',
+            onSend ? 'border border-line text-fg-2 hover:bg-surface-2 hover:text-fg' : 'bg-brand text-on-brand'
+          ].join(' ')}
         >
-          {reply ? 'Reply' : initial ? 'Save' : 'Comment'}
+          {reply ? 'Reply' : initial ? 'Save' : onSend ? 'Start a review' : 'Add to review'}
         </button>
+        {onSend && (
+          <button
+            data-comment-send
+            disabled={!body.trim()}
+            onClick={sendNow}
+            className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-brand px-2.5 text-[12px] font-medium text-on-brand transition-opacity disabled:opacity-40"
+          >
+            <Send size={12} /> Send now
+          </button>
+        )}
       </div>
     </div>
   )
@@ -136,6 +163,9 @@ export const STATUS_STYLE: Record<CommentStatus, string> = {
   done: 'text-[var(--ok-text)]',
   resolved: 'text-fg-3'
 }
+
+/** Comments folded to their header line (session|review|R number); kept while the app runs, so a tab switch keeps them. */
+const FOLDED = new Set<string>()
 
 /** How a comment sits on the code now, in a few words. */
 export function stateLabel(a: Pick<Anchored, 'state' | 'start' | 'end'>, c: Pick<ReviewComment, 'start' | 'end'>): string {
@@ -254,9 +284,17 @@ export function CommentCard({
 }) {
   const [editing, setEditing] = useState(false)
   const [replying, setReplying] = useState(false)
+  const foldKey = `${review.session}|${review.id}|${c.n}`
+  const [folded, setFoldedState] = useState(() => FOLDED.has(foldKey))
+  const setFolded = (on: boolean): void => {
+    if (on) FOLDED.add(foldKey)
+    else FOLDED.delete(foldKey)
+    setFoldedState(on)
+  }
   const el = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!flash || Date.now() - flash > 10_000) return
+    setFolded(false)
     requestAnimationFrame(() => el.current?.scrollIntoView({ block: 'center' }))
     el.current?.animate([{ boxShadow: '0 0 0 2px var(--ring)' }, { boxShadow: '0 0 0 2px transparent' }], { duration: 1400, easing: 'ease-out' })
   }, [flash])
@@ -289,8 +327,22 @@ export function CommentCard({
       className={['review-card group/cm my-1.5 rounded-lg border border-line bg-surface px-2.5 py-2 font-sans shadow-[var(--shadow-card)]', settled ? 'opacity-70' : ''].join(' ')}
     >
       <div className="flex h-5 items-center gap-1.5 text-[11px]">
+        <button
+          data-comment-fold
+          aria-expanded={!folded}
+          aria-label={folded ? 'Show the comment' : 'Fold the comment'}
+          onClick={() => setFolded(!folded)}
+          className="-ml-1 grid size-5 shrink-0 place-items-center rounded text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
+        >
+          <ChevronRight size={12} className={['motion-app transition-transform', folded ? '' : 'rotate-90'].join(' ')} />
+        </button>
         <RBadge n={c.n} />
         <span className={['font-medium', KIND_STYLE[c.kind].cls].join(' ')}>{KIND_STYLE[c.kind].label}</span>
+        {folded && (
+          <button onClick={() => setFolded(false)} className="min-w-0 flex-1 truncate text-left text-fg-2">
+            {c.body.replace(/\s+/g, ' ')}
+          </button>
+        )}
         {c.by === 'agent' && (
           <span data-comment-by="agent" className="flex items-center gap-0.5 text-fg-3">
             · <Bot size={11} className="text-brand" /> Agent
@@ -316,28 +368,31 @@ export function CommentCard({
           </ReaderButton>
         </span>
       </div>
-      {(quote || state?.state === 'changed' || state?.state === 'gone') && (
-        <>
-          {state?.state === 'changed' && <div className="mt-1 text-[11px] text-fg-3">It was made on these lines:</div>}
-          <Quote c={c} />
-        </>
-      )}
-      <div className="chat-md review-md mt-1">
-        <Markdown remarkPlugins={[remarkGfm]}>{c.body}</Markdown>
-      </div>
-      <Replies review={review} replies={replies} />
-      {replying && (
-        <CommentEditor
-          reply
-          label={`Reply to R${c.n}`}
-          onCancel={() => setReplying(false)}
-          onSave={(text) => {
-            put((x) => ({ replies: [...(x.replies ?? []), { by: 'user', at: Date.now(), text }] }))
-            setReplying(false)
-          }}
-        />
-      )}
-      {answered && <Outcomes c={c} put={(status) => put(() => ({ status }))} />}
+      <Reveal show={!folded}>
+        {(quote || state?.state === 'changed' || state?.state === 'gone') && (
+          <>
+            {state?.state === 'changed' && <div className="mt-1 text-[11px] text-fg-3">It was made on these lines:</div>}
+            {state?.state === 'gone' && !quote && <div className="mt-1 text-[11px] text-fg-3">Its lines are gone from the file. It was made on these:</div>}
+            <Quote c={c} />
+          </>
+        )}
+        <div className="chat-md review-md mt-1">
+          <Markdown remarkPlugins={[remarkGfm]}>{c.body}</Markdown>
+        </div>
+        <Replies review={review} replies={replies} />
+        {replying && (
+          <CommentEditor
+            reply
+            label={`Reply to R${c.n}`}
+            onCancel={() => setReplying(false)}
+            onSave={(text) => {
+              put((x) => ({ replies: [...(x.replies ?? []), { by: 'user', at: Date.now(), text }] }))
+              setReplying(false)
+            }}
+          />
+        )}
+        {answered && <Outcomes c={c} put={(status) => put(() => ({ status }))} />}
+      </Reveal>
     </div>
   )
 }
@@ -406,18 +461,40 @@ export function CommentList({
   const isOn = (c: ReviewComment): boolean => byDefault(c) !== flipped.has(c.n)
   const off = new Set(openOnes.filter((c) => !isOn(c)).map((c) => c.n))
   const ticked = openOnes.filter(isOn)
+  const heldHere = useHeld(review.session).find((h) => h.review === review.id) ?? null
+  const [sending, setSending] = useState(false)
+  /** Where the comments sit now, when known: a comment whose lines moved names its new lines. */
+  const placesNow = (): Record<number, Pick<Anchored, 'start' | 'end' | 'state'>> | undefined =>
+    anchors?.size ? Object.fromEntries([...anchors].map(([n, a]) => [n, { start: a.start, end: a.end, state: a.state }])) : undefined
+  // Send review: one message into the session (main holds it while a prompt waits there). Discuss further was
+  // the outcome of the last round; once sent again, the comment waits for an answer.
   const send = (): void => {
+    if (!ticked.length || sending || heldHere) return
+    setSending(true)
+    sendReview(review, ticked.map((c) => c.n), { followUp, now: placesNow(), note: review.note })
+      .then(
+        (r) => {
+          setFlipped(new Set())
+          if (r.state === 'sent') toast(followUp ? 'Follow-up sent to the session' : 'Review sent to the session')
+        },
+        (e: Error) => toast.error('Could not send the review', { description: e.message })
+      )
+      .finally(() => setSending(false))
+  }
+  /** The old way: the message waits as a chip in the composer, for text of my own before it goes. */
+  const toComposer = (): void => {
     if (!ticked.length) return
     const now = Date.now()
     const ns = ticked.map((c) => `R${c.n}`).join(', ')
-    addQuote(review.session, reviewMessage(review, ticked, followUp ? { followUp, now: anchors ?? undefined } : {}), {
+    const text = reviewText(review, ticked.map((c) => c.n), { followUp, now: placesNow(), note: review.note }) ?? ''
+    addQuote(review.session, text, {
       raw: true,
       label: followUp ? `Follow-up to ${review.id} · ${ns}` : `Review ${review.id} · ${ns}`,
       replace: (q) => !!q.raw && reviewHeader(q.text.split('\n')[0])?.id === review.id
     })
-    // Discuss further was the outcome of the last round; once sent again, the comment waits for an answer.
     saveReview({
       ...review,
+      note: '',
       comments: review.comments.map((c) => (ticked.some((t) => t.n === c.n) ? { ...c, sent: now, status: 'open' as const } : c))
     })
     setFlipped(new Set())
@@ -474,29 +551,39 @@ export function CommentList({
                 <Copy /> Copy as Markdown
                 <span className="ml-auto pl-3 text-[11px] text-fg-3 tabular-nums">{(shown.length ? shown : review.comments).length}</span>
               </DropdownMenuItem>
+              <DropdownMenuItem data-to-composer disabled={!ticked.length || !!heldHere} onSelect={toComposer}>
+                <MessageSquareCode /> Put into the composer instead
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Hint
-            label={
-              ticked.length
-                ? followUp
-                  ? 'Put the ticked comments into the composer as a follow-up to this review'
-                  : 'Put the ticked comments into the chat’s composer as one message'
-                : 'No open comment is ticked'
-            }
-          >
+          <Hint label={ticked.length ? null : 'No open comment is ticked'}>
             <button
               data-send-review
               onClick={send}
-              aria-disabled={!ticked.length}
+              aria-disabled={!ticked.length || sending || !!heldHere}
               className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-brand px-2.5 text-[12px] font-medium text-on-brand transition-opacity aria-disabled:opacity-40"
             >
-              <Send size={12} /> {followUp ? 'Send follow-up' : 'Send review'}
-              {ticked.length ? ` (${ticked.length})` : ''}
+              <Send size={12} /> {heldHere ? 'Waiting' : followUp ? 'Send follow-up' : 'Send review'}
+              {!heldHere && ticked.length ? ` (${ticked.length})` : ''}
             </button>
           </Hint>
         </span>
       </div>
+      <Reveal show={!!heldHere}>
+        <div data-review-held className="flex items-center gap-2 border-t border-line bg-[color-mix(in_oklab,var(--warn)_10%,transparent)] px-3 py-1.5 text-[11.5px] text-fg-2">
+          <Hourglass size={12} className="shrink-0 text-[var(--warn-text)]" />
+          <span className="min-w-0 flex-1">
+            {heldHere?.ns.length === 1 ? 'One comment waits' : `${heldHere?.ns.length ?? 0} comments wait`} for the prompt in the session. They go in as soon as it is answered.
+          </span>
+          <button
+            data-review-held-cancel
+            onClick={() => void cancelSend(review.session, review.id)}
+            className="h-6 shrink-0 rounded-md px-2 text-[11.5px] text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg"
+          >
+            Cancel
+          </button>
+        </div>
+      </Reveal>
       {/* The filter and the list open as one, and the list keeps its own scroll inside the panel's cap. */}
       <Reveal show={open} className="flex min-h-0 flex-col">
         <div className="flex shrink-0 px-2 pb-1.5">
@@ -587,7 +674,76 @@ export function CommentList({
             )
           })}
         </div>
+        <NoteBox review={review} onSend={send} />
       </Reveal>
+    </div>
+  )
+}
+
+/**
+ * My note for the whole review: it goes after the comments with the next Send review. Kept with the review, so it
+ * survives a tab switch and a restart; Ctrl+Enter sends the review.
+ */
+function NoteBox({ review, onSend }: { review: Review; onSend: () => void }) {
+  const [text, setText] = useState(review.note ?? '')
+  const [open, setOpen] = useState(!!review.note)
+  const latest = useRef(review)
+  latest.current = review
+  // The stored note changes under me when it went out with a review, or came back after a cancel.
+  useEffect(() => {
+    setText(review.note ?? '')
+    if (review.note) setOpen(true)
+  }, [review.note])
+  const timer = useRef<number | undefined>(undefined)
+  const store = (t: string): void => {
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => {
+      if ((latest.current.note ?? '') !== t) saveReview({ ...latest.current, note: t })
+    }, 400)
+  }
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  if (!open)
+    return (
+      <button
+        data-review-note-open
+        onClick={() => setOpen(true)}
+        className="mx-2 mb-1.5 flex h-6 shrink-0 items-center gap-1.5 self-start rounded-md px-1.5 text-[11.5px] text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg-2"
+      >
+        <NotebookPen size={12} /> Add a note to the review
+      </button>
+    )
+  return (
+    <div className="shrink-0 px-2 pb-2">
+      <textarea
+        data-review-note
+        autoFocus={!review.note}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value)
+          store(e.target.value)
+        }}
+        onBlur={() => {
+          window.clearTimeout(timer.current)
+          if ((latest.current.note ?? '') !== text) saveReview({ ...latest.current, note: text })
+          if (!text.trim()) setOpen(false)
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation()
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault()
+            window.clearTimeout(timer.current)
+            // The note goes with the send: store it first, so the send takes it.
+            saveReview({ ...latest.current, note: text })
+            requestAnimationFrame(onSend)
+          } else if (e.key === 'Escape') {
+            e.preventDefault()
+            e.currentTarget.blur()
+          }
+        }}
+        rows={2}
+        placeholder="A note for the whole review, sent after the comments. Markdown works."
+        className="block max-h-[140px] min-h-[44px] w-full resize-y rounded-md border border-line bg-surface-2/50 px-2 py-1.5 text-[12.5px] leading-[1.5] text-fg outline-none placeholder:text-fg-3 focus:border-[var(--ring)]"
+      />
     </div>
   )
 }

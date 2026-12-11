@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, FileSymlink, MessageSquareCode, RotateCw, SquareCheck, Square } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FileSymlink, MessageSquareCode, Plus, RotateCw, SquareCheck, Square } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { Changes as ChangesData, DiffFile, DiffStatus, RepoText, Revisions } from '../../../../../shared/files.mts'
 import type { Session } from '../../../../../shared/protocol'
@@ -12,7 +12,9 @@ import {
   diffHash,
   locate,
   openCount as countOpen,
+  pendingOf,
   placeComment,
+  placeInView,
   rangeKey,
   type Review,
   type ReviewComment,
@@ -23,7 +25,8 @@ import {
   where
 } from '../../../../../shared/review.mts'
 import { Hint } from '@/components/ui/tooltip'
-import { makeReview, saveReview, useReviews, withComment } from '@/lib/reviews'
+import { makeReview, saveReview, sendReview, useReviews, withComment } from '@/lib/reviews'
+import { toast } from 'sonner'
 import { openFile, setSide, type SideState, useSessionRefresh } from '@/lib/sidepanel'
 import { RangePicker } from './RangePicker'
 import { RepoSwitch } from './RepoSwitch'
@@ -130,6 +133,8 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
   const ensure = (): Review | null =>
     review ??
     (cur && !fixes && revs?.vcs && shown ? makeReview(s.id, { vcs: revs.vcs, root: shown.root ?? here, range: cur, head: cur.to ?? revs.revs[0]?.node ?? cur.from }) : null)
+  /** Comments can be made here: a repository, and a diff to make them on. */
+  const canReview = !!revs?.vcs && !!at && !fixes
   // The toggle counts this view's review, or every review of the session when this view has none.
   const openCount = countOpen(review ? [review] : reviews)
   /** The commit the working copy is on now: a review made against an older one has fixes to look at. */
@@ -157,14 +162,17 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
   // The last map stays until the next one arrives (a save or a refresh tick must not unplace the comments);
   // it goes only when the view shows another review or repository.
   const nowFor = useRef('')
+  // A diff that ends at the working copy can change under a comment: there each comment is looked up in its
+  // file as it is now too, so one whose lines changed shows where they went, or as outdated when they are gone.
+  const live = fixes || at?.to === null
   useEffect(() => {
-    const id = fixes && review ? `${review.id}|${root ?? ''}` : ''
+    const id = live && review ? `${review.id}|${root ?? ''}` : ''
     if (id !== nowFor.current) {
       nowFor.current = id
       setNow(null)
     }
-    if (!fixes || !review || !shown?.root) return
-    let live = true
+    if (!live || !review?.comments.length || !shown?.root) return
+    let on = true
     const pathOf = (c: ReviewComment): string => shown.files.find((f) => f.status === 'renamed' && f.oldPath === c.path)?.path ?? c.path
     const paths = [...new Set(review.comments.map(pathOf))]
     const textOf = (v: RepoText): string | null | undefined => (v.kind === 'text' ? v.text : v.kind === 'missing' ? null : undefined)
@@ -173,7 +181,7 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
       // The comments' files at the review's head: where its lines were when the review was made.
       Promise.all([...new Set(review.comments.map((c) => c.path))].map((p) => window.files.show(s.id, review.head, p, root).then((t) => [p, t] as const)))
     ]).then(([got, then]) => {
-      if (!live) return
+      if (!on) return
       const texts = new Map(got)
       const heads = new Map(then)
       const out = new Map<number, Anchored & { path: string }>()
@@ -184,22 +192,40 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
       }
       setNow(out)
     })
-    return () => void (live = false)
-  }, [fixes, review, shown, root])
+    return () => void (on = false)
+  }, [live, review, shown, root])
   const placedAll = useMemo(() => {
     const out = new Map<number, { path: string; first: number; last: number; state: AnchorState }>()
     if (!review || !at) return out
     for (const c of review.comments)
       for (const f of files) {
-        // The current text only says where a comment is on a diff that ends at the working copy.
-        const p = placeComment(c, f, at, at.to === null ? now?.get(c.n) : null)
+        const p = placeInView(c, f, at, now?.get(c.n), fixes)
         if (p) {
           out.set(c.n, { path: f.path, ...p })
           break
         }
       }
     return out
-  }, [review, files, at?.from, at?.to, now])
+  }, [review, files, at?.from, at?.to, now, fixes])
+  /** Outside Review fixes: comments whose lines are gone from the working copy, by the file they sit in. */
+  const outdated = useMemo(() => {
+    const out = new Map<string, ReviewComment[]>()
+    if (!review || fixes || at?.to !== null || !now) return out
+    for (const c of review.comments) {
+      const a = now.get(c.n)
+      if (placedAll.has(c.n) || a?.state !== 'gone') continue
+      const f = files.find((x) => x.path === a.path || x.path === c.path)
+      if (f) out.set(f.path, [...(out.get(f.path) ?? []), c])
+    }
+    return out
+  }, [review, fixes, at?.to, now, placedAll, files])
+  /** What the comment list says about where comments sit: everything in Review fixes, else only what moved or went. */
+  const listAnchors = useMemo(() => {
+    if (!now || fixes) return now
+    const out = new Map<number, Anchored & { path: string }>()
+    for (const [n, a] of now) if (a.state !== 'here' && !(placedAll.get(n)?.state === 'here')) out.set(n, a)
+    return out
+  }, [now, fixes, placedAll])
   const jumpTo = (c: ReviewComment): void => {
     const now = Date.now()
     setFlash({ n: c.n, at: now })
@@ -255,6 +281,13 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
           e.preventDefault()
           move(e.key === 'ArrowLeft' ? -1 : 1)
+        } else if (e.key === 'ArrowDown' && t === e.currentTarget && canReview) {
+          // From the panel itself onto its first line, where C comments.
+          const row = e.currentTarget.querySelector<HTMLElement>('.side-diff [data-row]')
+          if (row) {
+            e.preventDefault()
+            row.focus()
+          }
         }
       }}
     >
@@ -327,7 +360,7 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
       )}
       {reviewing && !review?.comments.length && shown && files.length > 0 && (
         <div className="shrink-0 border-b border-line bg-brand-soft/60 px-3 py-1.5 text-[11.5px] text-fg-2">
-          Click a line number to comment on it, or drag over several. Tick files as viewed as you go.
+          Click a line number or its + to comment on that line; drag or Shift+click for several. On a line: ↑ ↓ to move, C to comment, Esc to cancel.
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-auto">
@@ -346,11 +379,14 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
                 root={shown?.root ?? null}
                 open={files.length <= 20}
                 focusAt={state.diff?.path === f.path ? state.diff.at : undefined}
+                onStart={canReview && !reviewing ? () => setSide(s.id, () => ({ reviewing: true })) : null}
                 rv={
                   reviewing && at
                     ? {
                         review,
                         at,
+                        alone: !review || !pendingOf(review).length,
+                        outdated: outdated.get(f.path) ?? [],
                         comments: mine.map((c) => ({ c, ...placedAll.get(c.n)!, now: (at.to === null && now?.get(c.n)) || null })),
                         // Ticks belong to the review's own range, not to the fixes on it.
                         viewed: step == null && !fixes ? (review?.viewed[f.path] === diffHash(f) ? true : false) : null,
@@ -363,9 +399,17 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
                           else viewed[f.path] = diffHash(f)
                           saveReview({ ...r, viewed })
                         },
-                        onComment: (anchor, body, kind) => {
+                        onComment: (anchor, body, kind, now) => {
                           const r = ensure()
-                          if (r) saveReview(withComment(r, { ...anchor, body, kind, at }))
+                          if (!r) return
+                          const next = withComment(r, { ...anchor, body, kind, at })
+                          saveReview(next)
+                          // Ctrl+Enter with nothing else pending: this one comment goes in as a review of its own.
+                          if (now)
+                            sendReview(next, [r.next], { followUp: r.comments.some((c) => c.sent != null) }).then(
+                              (x) => x.state === 'sent' && toast('Comment sent to the session'),
+                              (e: Error) => toast.error('Could not send the comment', { description: e.message })
+                            )
                         }
                       }
                     : null
@@ -380,7 +424,7 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
         <CommentList
           review={review}
           placed={new Set(placedAll.keys())}
-          anchors={fixes ? now : null}
+          anchors={listAnchors}
           root={shown?.root ?? null}
           onJump={jumpTo}
           flash={flash}
@@ -404,11 +448,33 @@ interface ReviewProps {
   /** Ticked as viewed; null where ticks do not apply (one step of a range). */
   viewed: boolean | null
   flash: { n: number; at: number } | null
+  /** Nothing else waits to be sent: a new comment may go in at once (Ctrl+Enter), as a review of one. */
+  alone: boolean
+  /** This file's comments whose lines are gone from the working copy. */
+  outdated: ReviewComment[]
   onViewed: () => void
-  onComment: (a: Anchor, body: string, kind: CommentKind) => void
+  /** `now`: send it into the session at once, as a review of one. */
+  onComment: (a: Anchor, body: string, kind: CommentKind, now: boolean) => void
 }
 
-function FileDiff({ s, f, root, open: initial, focusAt, rv }: { s: Session; f: DiffFile; root: string | null; open: boolean; focusAt?: number; rv: ReviewProps | null }) {
+function FileDiff({
+  s,
+  f,
+  root,
+  open: initial,
+  focusAt,
+  rv,
+  onStart
+}: {
+  s: Session
+  f: DiffFile
+  root: string | null
+  open: boolean
+  focusAt?: number
+  rv: ReviewProps | null
+  /** Not in review mode yet: starting a comment switches it on. */
+  onStart: (() => void) | null
+}) {
   const [open, setOpen] = useState(initial && rv?.viewed !== true)
   const [all, setAll] = useState(false)
   const head = useRef<HTMLDivElement>(null)
@@ -436,7 +502,7 @@ function FileDiff({ s, f, root, open: initial, focusAt, rv }: { s: Session; f: D
   const firstChange = f.hunks.flatMap((h) => h.lines).find((l) => l.kind === 'add')?.new ?? f.hunks[0]?.lines[0]?.new ?? null
   const abs = root ? `${root}/${f.path}` : f.path
 
-  // ---- Review: picking lines in the gutter, the editor, the comments under their lines
+  // ---- Review: picking lines in the gutter (or the + on a line, or the keys), the editor, the comments under their lines
   const [sel, setSelState] = useState<{ a: number; b: number; hunk: number } | null>(null)
   const selRef = useRef(sel)
   const setSel = (x: typeof sel): void => {
@@ -445,6 +511,9 @@ function FileDiff({ s, f, root, open: initial, focusAt, rv }: { s: Session; f: D
   }
   const [draft, setDraft] = useState<Anchor | null>(null)
   const dragging = useRef(false)
+  const body = useRef<HTMLDivElement>(null)
+  const can = !!rv || !!onStart
+  const rowEl = (i: number): HTMLElement | null => body.current?.querySelector<HTMLElement>(`[data-row="${i}"]`) ?? null
   useEffect(() => {
     if (!sel) return
     const up = (): void => {
@@ -456,6 +525,19 @@ function FileDiff({ s, f, root, open: initial, focusAt, rv }: { s: Session; f: D
     addEventListener('pointerup', up)
     return () => removeEventListener('pointerup', up)
   }, [sel, f, rows])
+  /** Opens the editor on rows a..b (one hunk), switching review mode on first when it is off. */
+  const startOn = (a: number, b: number, hunk: number): void => {
+    if (!rv) onStart?.()
+    setSel({ a, b, hunk })
+    setDraft(anchorOf(f, rows, Math.min(a, b), Math.max(a, b)))
+  }
+  /** Back on the last line of what was commented, so the keys go on from there. */
+  const done = (): void => {
+    const last = draftPlace?.last ?? hi
+    setDraft(null)
+    setSel(null)
+    if (last >= 0) requestAnimationFrame(() => rowEl(last)?.focus({ preventScroll: true }))
+  }
   useEffect(() => {
     if (rv?.flash) {
       setOpen(true)
@@ -475,22 +557,65 @@ function FileDiff({ s, f, root, open: initial, focusAt, rv }: { s: Session; f: D
     const at = x.now ?? { state: x.state, start: no(x.first) ?? x.c.start, end: no(x.last) ?? x.c.end }
     after.set(x.last, [...(after.get(x.last) ?? []), { c: x.c, at }])
   }
+  // A press picks the line and a drag over the gutter more of its hunk; Shift with a line already picked in the
+  // same hunk picks everything between. The editor opens on release.
+  const press = (l: AnchorLine & { i: number; hunk: number }) => (e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    rowEl(l.i)?.focus({ preventScroll: true })
+    if (!rv) onStart?.()
+    const x = selRef.current
+    dragging.current = true
+    setDraft(null)
+    if (e.shiftKey && x && x.hunk === l.hunk) setSel({ a: x.a, b: l.i, hunk: l.hunk })
+    else setSel({ a: l.i, b: l.i, hunk: l.hunk })
+  }
   const gutter = (l: AnchorLine & { i: number; hunk: number }) =>
-    rv
+    can
       ? {
-          onPointerDown: (e: React.PointerEvent) => {
-            if (e.button !== 0) return
-            e.preventDefault()
-            dragging.current = true
-            setDraft(null)
-            setSel({ a: l.i, b: l.i, hunk: l.hunk })
-          },
+          onPointerDown: press(l),
           onPointerEnter: () => {
             const x = selRef.current
             if (dragging.current && x && x.hunk === l.hunk) setSel({ ...x, b: l.i })
           }
         }
       : {}
+  /** The rows of the whole panel in order, for ↑ and ↓ across files. */
+  const panelRows = (from: HTMLElement): HTMLElement[] => [...(from.closest('[data-changes]')?.querySelectorAll<HTMLElement>('.side-diff [data-row]') ?? [])]
+  const onRowKey = (l: AnchorLine & { i: number; hunk: number }) => (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget || e.ctrlKey || e.altKey || e.metaKey) return
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      e.stopPropagation()
+      const d = e.key === 'ArrowDown' ? 1 : -1
+      if (e.shiftKey) {
+        // Shift: the pick grows or shrinks by a line, inside the hunk.
+        const x = selRef.current && selRef.current.hunk === l.hunk ? selRef.current : { a: l.i, b: l.i, hunk: l.hunk }
+        const next = lines.find((r) => r.kind !== 'hunk' && r.i === x.b + d && r.hunk === l.hunk) as (AnchorLine & { i: number }) | undefined
+        if (!next) return
+        setDraft(null)
+        setSel({ ...x, b: next.i })
+        rowEl(next.i)?.focus()
+        return
+      }
+      setSel(null)
+      const list = panelRows(e.currentTarget)
+      list[list.indexOf(e.currentTarget) + d]?.focus()
+      list[list.indexOf(e.currentTarget) + d]?.scrollIntoView({ block: 'nearest' })
+    } else if ((e.key === 'c' || e.key === 'C') && !e.shiftKey) {
+      e.preventDefault()
+      e.stopPropagation()
+      const x = selRef.current
+      if (x && x.hunk === l.hunk && l.i >= Math.min(x.a, x.b) && l.i <= Math.max(x.a, x.b)) startOn(x.a, x.b, x.hunk)
+      else startOn(l.i, l.i, l.hunk)
+    } else if (e.key === 'Escape' && (selRef.current || draft)) {
+      e.preventDefault()
+      e.stopPropagation()
+      setDraft(null)
+      setSel(null)
+    }
+  }
 
   return (
     <div className="border-b border-line">
@@ -549,7 +674,15 @@ function FileDiff({ s, f, root, open: initial, focusAt, rv }: { s: Session; f: D
         ) : !lines.length ? (
           <div className="px-8 pb-2 text-[11.5px] text-fg-3">{f.status === 'renamed' ? 'Renamed, same content' : 'Empty file'}</div>
         ) : (
-          <div className={['side-diff', rv ? 'reviewing' : ''].join(' ')}>
+          <div ref={body} className={['side-diff', rv ? 'reviewing' : '', can ? 'commentable' : ''].join(' ')}>
+            {rv && rv.outdated.length > 0 && (
+              <div data-outdated={f.path} className="sd-note">
+                <div className="mt-1.5 text-[11px] font-medium text-fg-3">Outdated: the lines these were made on are gone</div>
+                {rv.outdated.map((c) => (
+                  <CommentCard key={c.n} review={rv.review!} c={c} state={{ state: 'gone', start: c.start, end: c.end }} flash={rv.flash?.n === c.n ? rv.flash.at : undefined} />
+                ))}
+              </div>
+            )}
             {shown.map((l, k) =>
               l.kind === 'hunk' ? (
                 <div key={k} className="sd sd-hunk">
@@ -561,6 +694,8 @@ function FileDiff({ s, f, root, open: initial, focusAt, rv }: { s: Session; f: D
                 <Fragment key={k}>
                   <div
                     data-row={l.i}
+                    tabIndex={can ? -1 : undefined}
+                    onKeyDown={can ? onRowKey(l) : undefined}
                     className={['sd', `sd-${l.kind}`, l.i >= lo && l.i <= hi ? 'sd-sel' : '', commented.has(l.i) ? 'sd-cm' : ''].join(' ')}
                   >
                     <span className="sd-n" {...gutter(l)}>
@@ -570,6 +705,11 @@ function FileDiff({ s, f, root, open: initial, focusAt, rv }: { s: Session; f: D
                       {l.new ?? ''}
                     </span>
                     <span className="sd-t">
+                      {can && (
+                        <button data-line-comment tabIndex={-1} aria-label="Comment on this line" className="sd-plus" onPointerDown={press(l)}>
+                          <Plus size={11} strokeWidth={2.6} />
+                        </button>
+                      )}
                       <span className="sd-sign">{l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}</span>
                       {l.text}
                     </span>
@@ -584,15 +724,19 @@ function FileDiff({ s, f, root, open: initial, focusAt, rv }: { s: Session; f: D
                     <div className="sd-note">
                       <CommentEditor
                         label={where(draft) + (draft.side === 'old' ? ' (before the change)' : '')}
-                        onCancel={() => {
-                          setDraft(null)
-                          setSel(null)
-                        }}
+                        onCancel={done}
                         onSave={(body, kind) => {
-                          rv.onComment(draft, body, kind)
-                          setDraft(null)
-                          setSel(null)
+                          rv.onComment(draft, body, kind, false)
+                          done()
                         }}
+                        onSend={
+                          rv.alone
+                            ? (body, kind) => {
+                                rv.onComment(draft, body, kind, true)
+                                done()
+                              }
+                            : undefined
+                        }
                       />
                     </div>
                   )}
