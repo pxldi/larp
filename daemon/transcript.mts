@@ -3,6 +3,7 @@ import { createReadStream, existsSync, statSync, watch, type FSWatcher } from 'n
 import { open } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { blockedCategory } from '../shared/blocked.mts'
 import type { TranscriptItem } from '../shared/protocol.ts'
 
 /** The folder name Claude Code files a project's transcripts under: every character that is not a letter or a digit
@@ -55,6 +56,9 @@ type Rec = {
   isCompactSummary?: boolean
   /** Claude Code's structured tool result, next to the text the model saw. */
   toolUseResult?: unknown
+  /** Why a call did not run: `automode-blocked` when auto mode blocked it (shared/blocked.mts). */
+  toolDenialKind?: string
+  permissionDecision?: { classifierCategory?: string } | null
   /** What an `attachment` record carries; a `queued_command` is a message handed over in the middle of a turn. */
   attachment?: {
     type?: string
@@ -295,12 +299,17 @@ export function parse(r: Rec, opts: { sidechain?: boolean } = {}): TranscriptIte
       })
     } else if (b.type === 'tool_result' && b.tool_use_id) {
       const imgs = Array.isArray(b.content) ? (b.content as Block[]).map(image).filter((x): x is string => !!x) : []
+      const text = resultText(b.content)
+      // The record's denial fields name its one result only; with several, the text alone tells.
+      const one = c?.filter((x) => x.type === 'tool_result').length === 1
+      const blocked = b.is_error ? blockedCategory(text, one ? r : undefined) : null
       out.push({
         k: 'result',
         id: b.tool_use_id,
         at,
         ok: !b.is_error,
-        text: clip(resultText(b.content), MAX_RESULT),
+        text: clip(text, MAX_RESULT),
+        ...(blocked ? { blocked } : {}),
         ...(imgs.length ? { images: imgs } : {}),
         // toolUseResult belongs to the record, so it only names this result when the record has just one.
         ...(taskId && c?.filter((x) => x.type === 'tool_result').length === 1 ? { taskId } : {}),

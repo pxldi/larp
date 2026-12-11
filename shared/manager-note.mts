@@ -7,9 +7,9 @@
 // Keep it out of daemon/sessions.mts: imported there (through shared/session-order.mts), it made
 // orchestrator-hardening.test.mts cancel its daemon tests, as chat code did once (see the held-status note).
 import type { EventKind } from './manager.mts'
-import { AWAY_ASK, AWAY_MORE, BATCH_GUARD, BRIEF_ASK, BRIEF_MORE, DAILY_ASK, FALLBACK_HEAD, LIMIT_HEAD, MANAGER_PREFIX } from './manager-text.mts'
+import { AWAY_ASK, AWAY_MORE, BATCH_GUARD, BRIEF_ASK, BRIEF_MORE, DAILY_ASK, EVENING_ASK, FALLBACK_HEAD, LIMIT_HEAD, MANAGER_PREFIX, REVIEW_END, REVIEW_QUEUED } from './manager-text.mts'
 
-export type NoteKind = 'batch' | 'brief' | 'away' | 'daily' | 'limit' | 'budget'
+export type NoteKind = 'batch' | 'brief' | 'away' | 'daily' | 'evening' | 'limit' | 'budget'
 /** An event's kind as the batch line says it; `usage` is an account's plan limit, `other` a line it cannot read. */
 export type NoteEventKind = EventKind | 'usage' | 'other'
 
@@ -97,9 +97,11 @@ export function noteEvent(line: string): NoteEvent {
     if ((r = rest.match(new RegExp(`^ waits for the user(?: \\((.*)\\))?: ${Q}$`))))
       return { k: 'asks', ...base, what: r[1]?.startsWith('a question') ? 'asks you a question' : 'waits for you', quote: unbox(r[2]) }
     if ((r = rest.match(new RegExp(`^ looks stuck: ${Q}$`)))) return { k: 'stuck', ...base, what: 'looks stuck', quote: r[1] }
+    if ((r = rest.match(new RegExp(`^ was blocked by auto mode: ${Q}$`)))) return { k: 'blocked', ...base, what: 'was blocked by auto mode', quote: r[1] }
     if ((r = rest.match(new RegExp(`^ stopped: ${Q}$`)))) return { k: 'exited', ...base, what: 'stopped', quote: r[1] }
     if ((r = rest.match(/^: (CI (?:failed|green).*)$/))) return { k: 'ci', ...base, what: r[1], green: /CI green$/.test(r[1]) }
     if ((r = rest.match(/^: (PR #\d+ \w+)$/))) return { k: 'pr', ...base, what: r[1] }
+    if ((r = rest.match(new RegExp(`^ ${esc(REVIEW_QUEUED)} (.*)\\. ${esc(REVIEW_END)}$`)))) return { k: 'review', ...base, what: 'waits for your review', detail: r[1] }
     return { k: 'other', ...base, what: rest.replace(/^:\s*/, '').trim() }
   }
   return { k: 'other', name: '', what: line.replace(/^- /, '').replace(IDS, '') }
@@ -120,6 +122,7 @@ function part(block: string): NotePart | null {
   if (opens(head, BRIEF_ASK)) return { kind: 'brief', events: after(lines, BRIEF_MORE) }
   if ((m = head.match(AWAY_HEAD))) return { kind: 'away', min: Number(m[1]), events: after(lines, AWAY_MORE) }
   if (opens(head, DAILY_ASK)) return { kind: 'daily', events: [] }
+  if (opens(head, EVENING_ASK)) return { kind: 'evening', events: [] }
   if (opens(head, LIMIT_HEAD)) return { kind: 'limit', events: eventsOf(lines.slice(1)) }
   if ((m = head.match(FALLBACK))) return { kind: 'budget', usd: m[1], budget: m[2], events: [] }
   return null
@@ -156,6 +159,8 @@ export function noteTitle(note: LarpNote): string {
           return `Back after ${p.min} min, asked for a brief${more}`
         case 'daily':
           return "Asked for today's plan"
+        case 'evening':
+          return 'Asked for the end-of-day summary'
         case 'limit':
           return 'A plan limit runs out soon'
         case 'budget':

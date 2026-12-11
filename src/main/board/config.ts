@@ -18,6 +18,7 @@ import {
   sprintJqlFor,
   type TrackerConfig,
   withoutTracker,
+  withSessions,
   withTracker
 } from '../../../shared/trackers-config.mts'
 import { DEMO, DEMO_MAIN, DEMO_SIDE, DemoTracker } from '../jira/demo'
@@ -363,6 +364,37 @@ export async function loadSetup(): Promise<Setup> {
   }
   const trackers = await Promise.all(file.trackers.map((c) => make(c, p)))
   return { ...base, trackers, extensions: file.extensions, projectsDir: file.projectsDir, error: null }
+}
+
+/** The demo has no trackers.json: its switches live in memory. */
+const demoOff = new Set<string>()
+
+/**
+ * The trackers whose board sessions may not use (trackers.json `sessions: false`), read fresh each time so the
+ * app and the daemon's tool list go by the same file. A file that does not parse shuts every board.
+ */
+export async function sessionsOff(): Promise<{ all: boolean; ids: Set<string> }> {
+  if (DEMO) return { all: false, ids: new Set(demoOff) }
+  const file = trackersPath(paths())
+  if (!existsSync(file)) return { all: false, ids: new Set() }
+  try {
+    return { all: false, ids: new Set(parseTrackersFile(JSON.parse(await readFile(file, 'utf8'))).trackers.filter((t) => t.sessions === false).map((t) => t.id)) }
+  } catch {
+    return { all: true, ids: new Set() }
+  }
+}
+
+/** Set a tracker's "Sessions may use this board" switch in trackers.json. */
+export async function setSessions(id: string, on: boolean): Promise<void> {
+  if (DEMO) {
+    if (on) demoOff.delete(id)
+    else demoOff.add(id)
+    return
+  }
+  const file = trackersPath(paths())
+  const next = withSessions(JSON.parse(await readFile(file, 'utf8')), id, on)
+  await writeFile(`${file}.tmp`, `${JSON.stringify(next, null, 2)}\n`)
+  await rename(`${file}.tmp`, file)
 }
 
 /**

@@ -1,7 +1,7 @@
 // The manager's own side tab (shared/manager.mts): what its rules did, newest first, with Undo where an action can be
 // taken back, and one line of estimated spend per project today. The away brief's card sits on its pinned row, and a
 // toast names the manager for each action. Nothing here polls: the tab reads again when an action comes in.
-import { Archive, Ban, CirclePause, CirclePlay, Gauge, MessageCircleQuestion, MessageSquare, Play, Undo2, Wallet, X } from 'lucide-react'
+import { Archive, Ban, CircleHelp, CirclePause, CirclePlay, Gauge, Layers, MessageCircleQuestion, MessageSquare, Play, Undo2, Wallet, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
@@ -27,7 +27,9 @@ const RULE_ICON: Record<RuleId | AutoRule, typeof Archive> = {
   autoResume: CirclePlay,
   autoRefused: Ban,
   autoFallback: Wallet,
-  autoModel: Gauge
+  autoModel: Gauge,
+  autoGroup: Layers,
+  clarify: CircleHelp
 }
 
 /** Listeners of the action log: a new action or an undo reads it again. */

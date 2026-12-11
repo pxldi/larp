@@ -1,4 +1,4 @@
-import { toAdf } from './adf'
+import { toAdf } from './adf.ts'
 import { bodyHtml } from './adf-html.mts'
 import type {
   Activity,
@@ -7,13 +7,20 @@ import type {
   Column,
   Comment,
   Issue,
+  NewTicket,
   Person,
   Sprint,
   StatusCategory,
+  TicketDetails,
+  TicketPatch,
+  TicketQuery,
   Tracker,
+  Upload,
+  Uploaded,
   TrackerCapabilities
 } from '../../../shared/board'
 import type { ConfluencePage } from '../../../shared/jira'
+import { htmlText } from '../../../shared/html-text.mts'
 import type { JiraTrackerConfig } from '../../../shared/trackers-config.mts'
 
 const POINTS = 'customfield_10016'
@@ -47,10 +54,13 @@ export class JiraTracker implements Tracker {
   /** Sprint or backlog, per key from the last board: a ticket keeps its place when its status changes. */
   private inSprint = new Map<string, boolean>()
 
-  constructor(
-    private cfg: JiraTrackerConfig,
-    private token: string
-  ) {
+  private cfg: JiraTrackerConfig
+  private token: string
+
+  // Plain fields instead of parameter properties, so node --test can load this file (type stripping only).
+  constructor(cfg: JiraTrackerConfig, token: string) {
+    this.cfg = cfg
+    this.token = token
     this.id = cfg.id
     this.name = cfg.name
     this.site = cfg.site
@@ -103,7 +113,7 @@ export class JiraTracker implements Tracker {
     return this.accountId
   }
 
-  private async search(jql: string, inSprint: boolean): Promise<Issue[]> {
+  private async jql(jql: string, inSprint: boolean): Promise<Issue[]> {
     const me = await this.me()
     const issues: Issue[] = []
     let next: string | undefined
@@ -129,11 +139,11 @@ export class JiraTracker implements Tracker {
     if (!this.columns) await this.loadBoard()
     const [sprint, current, backlog, mySubs] = await Promise.all([
       this.activeSprint(),
-      this.search(this.cfg.jql, true),
-      this.cfg.backlogJql ? this.search(this.cfg.backlogJql, false) : Promise.resolve([]),
+      this.jql(this.cfg.jql, true),
+      this.cfg.backlogJql ? this.jql(this.cfg.backlogJql, false) : Promise.resolve([]),
       // Jira leaves sub-tasks out of sprint queries, so mine are fetched on their own.
       this.project()
-        ? this.search(
+        ? this.jql(
             `project = ${this.project()} AND issuetype in subTaskIssueTypes() AND assignee = currentUser() AND (statusCategory != Done OR updated >= -30d) ORDER BY Rank ASC`,
             false
           )
@@ -147,9 +157,9 @@ export class JiraTracker implements Tracker {
     const orphans = mySubs.filter((i) => i.parent && !onBoard.has(i.parent.key))
     const orphanParents = [...new Set(orphans.map((i) => i.parent!.key))]
     const [subtasks, parentsInSprint] = await Promise.all([
-      onBoard.size ? this.search(`parent in (${[...onBoard].join(',')}) ORDER BY Rank ASC`, true) : Promise.resolve([]),
+      onBoard.size ? this.jql(`parent in (${[...onBoard].join(',')}) ORDER BY Rank ASC`, true) : Promise.resolve([]),
       orphanParents.length
-        ? this.search(`key in (${orphanParents.join(',')}) AND sprint in openSprints()`, true)
+        ? this.jql(`key in (${orphanParents.join(',')}) AND sprint in openSprints()`, true)
         : Promise.resolve([])
     ])
     const sprintParents = new Set(parentsInSprint.map((i) => i.key))
@@ -374,8 +384,7 @@ export class JiraTracker implements Tracker {
   private subtaskType = new Map<string, string>()
 
   /** New sub-task under `parentKey`, assigned to me. */
-  async createSubtask(parentKey: string, summary: string): Promise<Issue> {
-    const project = parentKey.split('-')[0]
+  private async subtaskTypeOf(project: string): Promise<string> {
     let type = this.subtaskType.get(project)
     if (!type) {
       type R = { issueTypes?: { id: string; subtask: boolean }[]; values?: { id: string; subtask: boolean }[] }
@@ -384,6 +393,12 @@ export class JiraTracker implements Tracker {
       if (!type) throw new Error(`Project ${project} has no sub-task type`)
       this.subtaskType.set(project, type)
     }
+    return type
+  }
+
+  async createSubtask(parentKey: string, summary: string): Promise<Issue> {
+    const project = parentKey.split('-')[0]
+    const type = await this.subtaskTypeOf(project)
     const me = await this.me()
     const created = await this.req<{ key: string }>('/rest/api/3/issue', {
       method: 'POST',
@@ -519,6 +534,99 @@ export class JiraTracker implements Tracker {
     })
     const raw = await this.req<RawIssue>(`/rest/api/3/issue/${key}?expand=renderedFields&fields=${FIELDS.join(',')}`)
     return toIssue(raw, inSprint, await this.me(), this.cfg.site)
+  }
+
+  async details(key: string): Promise<TicketDetails> {
+    type Ref = { key: string; fields?: { summary?: string; status?: { name?: string } } }
+    type R = {
+      fields: {
+        description?: unknown
+        attachment?: { filename: string; mimeType: string; size: number; content?: string }[]
+        issuelinks?: { type?: { inward?: string; outward?: string }; inwardIssue?: Ref; outwardIssue?: Ref }[]
+        subtasks?: Ref[]
+      }
+      renderedFields?: { description?: string | null }
+    }
+    const r = await this.req<R>(`/rest/api/3/issue/${key}?fields=description,attachment,issuelinks,subtasks&expand=renderedFields`)
+    const f = r.fields
+    const browse = (k: string): string => `${this.cfg.site}/browse/${k}`
+    return {
+      description: htmlText(bodyHtml(f.description, r.renderedFields?.description, this.cfg.site)),
+      links: (f.issuelinks ?? []).flatMap((l) => {
+        const other = l.outwardIssue ?? l.inwardIssue
+        if (!other) return []
+        const kind = (l.outwardIssue ? l.type?.outward : l.type?.inward) ?? 'relates to'
+        return [{ kind, title: `${other.key} ${other.fields?.summary ?? ''}`.trim(), url: browse(other.key) }]
+      }),
+      attachments: (f.attachment ?? []).map((a) => ({ name: a.filename, type: a.mimeType, size: a.size, url: a.content ?? null })),
+      subtasks: (f.subtasks ?? []).map((s) => ({ key: s.key, summary: s.fields?.summary ?? s.key, status: s.fields?.status?.name ?? '' }))
+    }
+  }
+
+  /** Any ticket of the board's project, not only mine: JQL with the words, the column's statuses and the assignee. */
+  async search(q: TicketQuery): Promise<Issue[] | null> {
+    const project = this.project()
+    const esc = (s: string): string => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+    const parts = [
+      project ? `project = ${project}` : null,
+      q.text?.trim() ? `text ~ "${esc(q.text.trim())}"` : null,
+      q.statusIds?.length ? `status in (${q.statusIds.map((s) => (/^\d+$/.test(s) ? s : `"${esc(s)}"`)).join(',')})` : null,
+      q.mine ? 'assignee = currentUser()' : null
+    ].filter(Boolean)
+    type R = { issues: RawIssue[] }
+    const r = await this.req<R>('/rest/api/3/search/jql', {
+      method: 'POST',
+      body: JSON.stringify({ jql: `${parts.join(' AND ')} ORDER BY updated DESC`, fields: FIELDS.filter((f) => f !== 'description'), maxResults: q.limit })
+    })
+    const me = await this.me()
+    return r.issues.map((x) => toIssue(x, this.inSprint.get(x.key) ?? false, me, this.cfg.site))
+  }
+
+  /** A new ticket in the board's project; type by name (default Task, or the project's sub-task type under a parent). */
+  async create(t: NewTicket): Promise<Issue> {
+    const project = t.parent?.split('-')[0] ?? this.project()
+    if (!project) throw new Error(`${this.name}: no project to create the ticket in`)
+    const issuetype = t.type ? { name: t.type } : t.parent ? { id: await this.subtaskTypeOf(project) } : { name: 'Task' }
+    const created = await this.req<{ key: string }>('/rest/api/3/issue', {
+      method: 'POST',
+      body: JSON.stringify({
+        fields: {
+          project: { key: project },
+          summary: t.title,
+          issuetype,
+          ...(t.parent ? { parent: { key: t.parent } } : {}),
+          ...(t.description ? { description: toAdf(t.description, this.cfg.site) } : {})
+        }
+      })
+    })
+    if (t.statusId) return this.transition(created.key, t.statusId)
+    return (await this.issue(created.key)).issue
+  }
+
+  /** Jira's attachments endpoint: multipart with the file under "file", and its XSRF check turned off. */
+  async upload(key: string, f: Upload): Promise<Uploaded> {
+    const form = new FormData()
+    form.append('file', new Blob([f.data as unknown as BlobPart], { type: f.type }), f.name)
+    const res = await fetch(`${this.cfg.site}/rest/api/3/issue/${key}/attachments`, {
+      method: 'POST',
+      headers: { Authorization: this.auth(), Accept: 'application/json', 'X-Atlassian-Token': 'no-check' },
+      body: form,
+      signal: AbortSignal.timeout(120_000)
+    })
+    if (!res.ok) throw new Error(`Jira ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`)
+    const [a] = (await res.json()) as { filename: string; mimeType: string; content?: string }[]
+    // A comment from LARP is plain ADF without media nodes, so it links the file; Jira shows it on the ticket.
+    return { name: a?.filename ?? f.name, url: a?.content ?? null, image: /^image\//.test(a?.mimeType ?? f.type), embed: null }
+  }
+
+  async edit(key: string, p: TicketPatch): Promise<Issue> {
+    const fields: Record<string, unknown> = {}
+    if (p.title !== undefined) fields.summary = p.title
+    if (p.description !== undefined) fields.description = p.description ? toAdf(p.description, this.cfg.site) : null
+    if (p.labels !== undefined) fields.labels = p.labels
+    if (p.priority !== undefined) fields.priority = p.priority ? { name: p.priority } : null
+    await this.req(`/rest/api/3/issue/${key}`, { method: 'PUT', body: JSON.stringify({ fields }) })
+    return (await this.issue(key)).issue
   }
 }
 

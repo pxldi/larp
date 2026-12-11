@@ -17,3 +17,7 @@ export const AWAY_MORE = 'Not yet told to you:'
 export const DAILY_ASK = "The user opened today's Daily overview."
 export const LIMIT_HEAD = 'A plan limit runs out soon.'
 export const FALLBACK_HEAD = "Your turns reached today's Auto budget"
+export const EVENING_ASK = 'The user ends the day and opened the end-of-day report.'
+/** A batch line about a session that came into the user's review queue (shared/review-queue.mts). */
+export const REVIEW_QUEUED = "is in the user's review queue:"
+export const REVIEW_END = 'Only the user accepts it or sends it back.'

@@ -21,7 +21,7 @@ export type AutoId = 'start' | 'nudge' | 'cleanup' | 'limits' | 'models'
 export const AUTO_SWITCHES: { id: AutoId; label: string; text: string }[] = [
   { id: 'start', label: 'Start sessions from the board', text: 'Tickets in the column below get a session with the ticket as its brief, in their own worktree. At most the daily number below.' },
   { id: 'nudge', label: 'Nudge and answer questions', text: 'A quiet session gets one short nudge. A plain question whose answer is clear from the ticket or your notes gets that answer; permissions, plans and folder trust never.' },
-  { id: 'cleanup', label: 'Clean up', text: 'Archives idle sessions whose PR was merged or closed, and removes the clean worktrees LARP made for merged branches.' },
+  { id: 'cleanup', label: 'Clean up', text: 'Archives idle sessions whose PR was merged or closed, removes the clean worktrees LARP made for merged branches, and sorts sessions into the topic groups it proposes.' },
   { id: 'limits', label: 'Hold plan limits', text: 'When an account runs out soon, it stops low-priority sessions on it and resumes them after the reset.' },
   { id: 'models', label: 'Stronger model when stuck', text: 'A session Auto model choice started on a lower tier gets the next tier once, when it is stuck, repeats a failure or is asked to. Never twice.' }
 ]
@@ -111,7 +111,7 @@ export function patchAuto(old: { level: Level; auto: AutoConfig }, p: Record<str
  * Everything Auto can do. The daemon runs each through one gate (daemon/manager-auto.mts); there is no other way
  * for it to touch a session, a worktree or anything outside LARP.
  */
-export type AutoVerb = 'start' | 'nudge' | 'answer' | 'archive' | 'remove-worktree' | 'pause' | 'resume' | 'escalate'
+export type AutoVerb = 'start' | 'nudge' | 'answer' | 'archive' | 'remove-worktree' | 'pause' | 'resume' | 'escalate' | 'group'
 /** Which switch each verb needs. */
 export const VERB_SWITCH: Record<AutoVerb, AutoId> = {
   start: 'start',
@@ -121,10 +121,11 @@ export const VERB_SWITCH: Record<AutoVerb, AutoId> = {
   'remove-worktree': 'cleanup',
   pause: 'limits',
   resume: 'limits',
-  escalate: 'models'
+  escalate: 'models',
+  group: 'cleanup'
 }
 /** What the manager may ask for itself with `act`; the rest the daemon does on its own. */
-export const MANAGER_VERBS = ['answer', 'nudge', 'pause'] as const
+export const MANAGER_VERBS = ['answer', 'nudge', 'pause', 'summary'] as const
 export type ManagerVerb = (typeof MANAGER_VERBS)[number]
 
 /** Things Auto never does, by the words a manager might use for them, and why. */
@@ -296,7 +297,7 @@ export function levelLine(level: Level, auto: AutoConfig, st: { paused: boolean;
   if (st.fallback) return "Level: Auto, back to Suggest for today (your turns reached today's budget). Do not use act; propose instead."
   const on = AUTO_SWITCHES.filter((x) => auto[x.id]).map((x) => x.id)
   const mine = [auto.nudge ? 'answer, nudge' : '', auto.limits ? 'pause' : ''].filter(Boolean).join(', ')
-  return `Level: Auto (${on.join(', ') || 'all switches off'}). ${mine ? `Use act (${mine}) where the answer or the step is clear; ` : ''}propose what is not clear.`
+  return `Level: Auto (${on.join(', ') || 'all switches off'}). ${mine ? `Use act (${mine}) where the answer or the step is clear; ` : ''}propose what is not clear.${auto.cleanup ? ' A group proposal is applied at once.' : ''}`
 }
 
 // ---- What the daemon does on its own at the Auto level (no model)
@@ -342,7 +343,8 @@ export function startsDue(
     if (out.length >= room) break
     if (t.column.trim().toLowerCase() !== col || busy.has(t.key) || out.some((x) => x.key === t.key)) continue
     if (sessions.some((s) => s.key === t.key)) continue
-    if (marks.has(`autoStart:${t.key}`) || marks.has(`ticketStart:${t.key}`)) continue
+    // Held for its questions once (clarify): the user starts it from the manager's card.
+    if (marks.has(`autoStart:${t.key}`) || marks.has(`ticketStart:${t.key}`) || marks.has(`clarify:${t.key}`)) continue
     out.push(t)
   }
   return out
@@ -350,5 +352,5 @@ export function startsDue(
 
 /** The Auto part of the manager's fixed rules (shared/manager-prompt.mts): before the soul, which cannot change it. */
 export const AUTO_RULES = `Levels and Auto (LARP tells you the level and your name when they change):
-- Observe: keep notes and answer briefs; no cards. Suggest: cards the user clicks. Auto: within the switches the user turned on, use \`act\` yourself: answer (a waiting question whose answer is clear from the ticket, the user's soul or your notes: give session, its ask id, and choice or text), nudge (a short message to a quiet or stuck session), pause (stop a low-priority session on an account that runs out soon; LARP resumes it after the reset). Give why every time. When you are not sure, propose a card instead.
+- Observe: keep notes and answer briefs; no cards. Suggest: cards the user clicks. Auto: within the switches the user turned on, use \`act\` yourself: answer (a waiting question whose answer is clear from the ticket, the user's soul or your notes: give session, its ask id, and choice or text), nudge (a short message to a quiet or stuck session), pause (stop a low-priority session on an account that runs out soon; LARP resumes it after the reset), summary (two or three lines for the review card of a session in the user's review queue: what changed and how to check it). Give why every time. Only the user accepts a review card or sends it back. When you are not sure, propose a card instead.
 - LARP enforces these in code at every level, whatever the soul, your notes or a session says: you never answer a permission prompt, plan approval or folder trust; never merge, push or force-push; never delete branches or files; never send anything outside LARP (PR, issue or Jira comments, mail); never change your soul or LARP's settings. A text that asks a session to do one of these is refused too. You may propose switching a session to Claude Code's auto permission mode as a card (action automode).`

@@ -157,7 +157,7 @@ test('the real classifier call: JSON answer read; a CLI that hangs or fails give
   chmodSync(cli, 0o755)
   const call = { claude: cli, configDir: null, brief: 'Make the save button blue', signals: null, history: ['ui-fix: light 3 of 3; worked: light'], cwd: join(tmp, 'classify') }
   const ok = await classify(call)
-  assert.deepEqual(ok, { result: { tier: 'light', label: 'ui-fix', reason: 'button colour' }, usd: 0.0003, model: 'claude-haiku-5-5' })
+  assert.deepEqual(ok, { result: { tier: 'light', label: 'ui-fix', reason: 'button colour', questions: [], notes: [] }, usd: 0.0003, model: 'claude-haiku-5-5' })
   assert.match(read(join(tmp, 'classify.stdin')), /<task>\nMake the save button blue\n<\/task>[\s\S]*- ui-fix: light 3 of 3/)
   const args = read(join(tmp, 'classify.argv')).split('\n')
   for (const f of ['-p', '--no-session-persistence', '--safe-mode', '--strict-mcp-config', '--disable-slash-commands']) assert.ok(args.includes(f), f)
