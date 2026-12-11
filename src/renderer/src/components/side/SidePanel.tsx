@@ -19,6 +19,7 @@ import { KEYS } from '@/lib/shortcuts'
 import { closeTab, setSide, showLauncher, type SideState, type SideTab, useSide } from '@/lib/sidepanel'
 import { dockWidth, HANDLE, SIDE_MIN, SLIDE } from '@/lib/sidedock.mts'
 import { usePref } from '@/lib/prefs'
+import { isMiddle } from '@/lib/firstprompt.mts'
 import { layoutTransition } from '@/lib/zen.mts'
 import { FADE, MOVE, quiet } from '@/lib/viewmotion.mts'
 import { BrowserTab } from './Browser'
@@ -143,6 +144,16 @@ export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx
                 animate="in"
                 exit="out"
                 data-side-tab={id}
+                // As on the pane's tabs, the middle button closes on auxclick, once it is up: X11 pastes the primary
+                // selection on release into whatever text field ends up under the pointer.
+                onMouseDown={(e) => {
+                  if (isMiddle(e)) e.preventDefault()
+                }}
+                onAuxClick={(e) => {
+                  if (!isMiddle(e)) return
+                  e.preventDefault()
+                  closeTab(s.id, id)
+                }}
                 className={[
                   // Tabs shrink before they scroll: a strip that scrolled hid the last tab and the + behind its edge.
                   // Every tab has the same basis and the same content, active or not, so switching moves nothing.
