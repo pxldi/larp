@@ -293,3 +293,45 @@ function Inline({ placeholder, value, onChange, onSubmit, action }: { placeholde
     </div>
   )
 }
+
+/**
+ * Gates the lead's helpers wait on, over the lead's composer. A helper's card can sit far up a long chat, out of
+ * the rows it shows, and a gate only the user opens must stay in reach.
+ */
+export function HelperGates({ lead, sessions }: { lead: string; sessions: Record<string, Session> }) {
+  const asks = Object.values(sessions).filter((h) => h.parent === lead && !h.archived && h.asking?.gate && !h.asking.answer)
+  const [err, setErr] = useState<string | null>(null)
+  const run = (p: Promise<unknown>): void => {
+    setErr(null)
+    p.catch((e: Error) => setErr(errText(e)))
+  }
+  return (
+    <Reveal show={asks.length > 0}>
+      <div data-helper-gates className="mb-1.5 space-y-1">
+        {asks.map((h) => (
+          <div key={h.id} className="flex min-w-0 items-center gap-2 rounded-xl border border-[var(--warn)]/50 bg-[var(--warn)]/[0.06] px-3 py-1.5 text-[12px]">
+            <ShieldAlert size={12} className="shrink-0 text-[var(--warn-text)]" />
+            <button onClick={() => showTab(h.id)} className="min-w-0 truncate text-left text-fg-2 hover:text-fg">
+              <span className="font-medium text-fg">{h.key ?? h.name}</span> asks to run the gated step “{h.asking!.gate}”
+            </button>
+            <span className="ml-auto flex shrink-0 items-center gap-1">
+              <button
+                onClick={() => run(window.larp.openGate(h.id, h.asking!.gate!, 'Go'))}
+                className="flex h-6 items-center gap-1 rounded-md bg-fg px-2 text-[11.5px] font-medium text-[var(--bg)] hover:opacity-90"
+              >
+                <Check size={11} /> Go
+              </button>
+              <button
+                onClick={() => run(window.larp.holdGate(h.id, h.asking!.gate!, 'Hold'))}
+                className="flex h-6 items-center gap-1 rounded-md border border-line px-2 text-[11.5px] text-fg-2 hover:bg-surface-2"
+              >
+                <Hand size={11} /> Hold
+              </button>
+            </span>
+          </div>
+        ))}
+        {err && <p className="px-1 text-[11.5px] text-[var(--bad-text)]">{err}</p>}
+      </div>
+    </Reveal>
+  )
+}

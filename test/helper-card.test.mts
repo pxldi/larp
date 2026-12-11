@@ -38,6 +38,12 @@ test('a start_helper call is its own row; two in a row share one, like subagents
   assert.ok(isStartHelperCall({ tool: 'call_mcp_tool', args: { ServerName: 'larp', ToolName: 'start_helper', Arguments: '{}' } }), 'agy')
   assert.equal(startedHelper({ ok: false, text: 'a helper cannot start helpers of its own' }), null)
   assert.equal(startedHelper(undefined), null)
+  const id = '3f2a9c1e-0b4d-4e8f-9a21-6c7d8e9f0a1b'
+  const json = JSON.stringify({ id, name: 'API', status: 'working' }, null, 2)
+  assert.equal(startedHelper({ ok: true, text: json }), id, 'Claude Code: the result text as the server sent it')
+  assert.equal(startedHelper({ ok: true, text: `Tool output:\n${json}` }), id, 'agy: lines around it')
+  assert.equal(startedHelper({ ok: true, text: JSON.stringify(json) }), id, 'agy: quoted once more')
+  assert.equal(startedHelper({ ok: true, text: json.slice(0, 80) }), id, 'cut off after the id')
 })
 
 test('the card says what the helper does now and when it needs the user', () => {

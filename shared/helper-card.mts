@@ -19,11 +19,12 @@ export const isStartHelperCall = (c: { tool: string; args: Args }): boolean => m
 export function startedHelper(result: { ok: boolean; text: string } | undefined): string | null {
   if (!result?.ok) return null
   try {
-    const r = JSON.parse(result.text) as { id?: unknown }
-    return typeof r.id === 'string' && r.id ? r.id : null
+    const r = JSON.parse(result.text) as { id?: unknown } | null
+    if (r && typeof r.id === 'string' && r.id) return r.id
   } catch {
-    return result.text.match(/"id":\s*"([0-9a-f-]{8,})"/)?.[1] ?? null
+    // Not JSON alone: agy puts lines of its own around a result, and may quote it once more.
   }
+  return result.text.match(/\\?"id\\?"\s*:\s*\\?"([0-9a-f]{8}-[0-9a-f-]{27})/)?.[1] ?? null
 }
 
 /** The card's mark, as a subagent's: running, done, stopped or failed. */
