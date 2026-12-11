@@ -61,7 +61,7 @@ const api: AgentApi = {
   onTranscript: on<[string, TranscriptItem[]]>('transcript'),
   search: (q) => ipcRenderer.invoke('search', q),
   repos: () => ipcRenderer.invoke('repos'),
-  folders: () => ipcRenderer.invoke('folders'),
+  otherFolders: (seen, check) => ipcRenderer.invoke('folders:other', seen, check),
   noFolder: () => ipcRenderer.invoke('no-folder'),
   usage: () => ipcRenderer.invoke('usage'),
   onUsage: on<[AccountUsage[]]>('usage'),

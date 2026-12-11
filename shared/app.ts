@@ -1,7 +1,7 @@
 // Between the LARP app's main process and its window.
 import type { Daily } from './daily.mts'
 import type { AccountUsage } from './accounts.mts'
-import type { Folder, NoFolder } from './setup.ts'
+import type { NoFolder } from './setup.ts'
 import type { AccountChoice, AgentInfo, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
 import type { Project, ProjectColor, ProjectPatch } from './projects.mts'
 import type { Result } from './session-tools.mts'
@@ -157,8 +157,12 @@ export interface AgentApi {
   /** Path of a file dropped from the file manager. */
   pathFor(file: File): string
   repos(): Promise<string[]>
-  /** The folders the New session dialog offers, most recently touched first, worktrees with their repo. */
-  folders(): Promise<Folder[]>
+  /**
+   * Folders in no project for the start forms' "Other folder …": checkouts in the project roots and the folders of
+   * recent sessions (`seen`, `at` in ms), newest first. Gone folders, linked worktrees and temp or state folders left out.
+   * `missing`: the paths of `check` (the projects' folders) that are not folders any more.
+   */
+  otherFolders(seen: { dir: string; at: number }[], check: string[]): Promise<{ other: { dir: string; at: number }[]; missing: string[] }>
   /** Where a session with "No folder" runs. */
   noFolder(): Promise<NoFolder>
   /** Plan usage per account, the last known numbers (fetched in the background every few minutes). */

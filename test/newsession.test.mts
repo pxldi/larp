@@ -1,7 +1,7 @@
 // The New session dialog's start request, its shown name, and the choices it remembers.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { agentFrom, agyModelFrom, autoName, foldersFrom, groupFolders, lastOf, modelFrom, parseLast, promptFor, startRequest, type Form } from '../src/renderer/src/lib/newsession.mts'
+import { agentFrom, agyModelFrom, autoName, lastOf, modelFrom, parseLast, promptFor, startRequest, type Form } from '../src/renderer/src/lib/newsession.mts'
 import { projectOf, rememberDir, suggestDir } from '../shared/ticket-dir.mts'
 
 const form = (over: Partial<Form> = {}): Form => ({
@@ -112,48 +112,14 @@ test("the last Antigravity model wins until the config's agyModel changes", () =
   assert.equal(agyModelFrom({ agyModel: null }, null), null)
 })
 
-test('the last folder is offered even when the scan missed it, but not picked', () => {
-  const a = { dir: '/r/a', repo: null }
-  const b = { dir: '/r/b', repo: null }
-  assert.deepEqual(foldersFrom({ dir: '/r/b' }, [a, b]), [a, b])
-  assert.deepEqual(foldersFrom({ dir: '/x/old' }, [a]), [{ dir: '/x/old', repo: null }, a])
-  assert.deepEqual(foldersFrom({}, [a]), [a])
-  assert.deepEqual(foldersFrom({}, []), [])
-})
-
 test('"No folder" starts in the projects folder, without a worktree even for a ticket', () => {
   assert.deepEqual(startRequest(form({ dir: null })).req, { dir: '/h/projects', agent: 'claude', model: 'opus', effort: 'medium', account: 'work' })
   const t = startRequest(form({ dir: null, key: 'PROJ-7', title: 'Login' })).req
   assert.equal(t.dir, '/h/projects')
   assert.equal(t.worktree, false)
   assert.equal(startRequest(form({ key: 'PROJ-7' })).req.worktree, true)
-  // Nothing to remember: the next start begins with "No folder" again, and the folder picked before stays listed.
+  // Nothing to remember here: the place of a start is kept apart (lib/place.mts).
   assert.equal(lastOf(form({ dir: null }), { model: 'opus', effort: 'medium' }, null).dir, undefined)
-})
-
-test('worktrees sit under their repo, the group where its most recent member is', () => {
-  const rows = groupFolders([
-    { dir: '/p/api-wt-b', repo: '/p/api' },
-    { dir: '/p/web', repo: null },
-    { dir: '/p/api', repo: null },
-    { dir: '/p/api-wt-a', repo: '/p/api' },
-    { dir: '/p/lone-wt', repo: '/elsewhere/gone' },
-    { dir: '/p/notes', repo: null }
-  ])
-  assert.deepEqual(rows, [
-    { dir: '/p/api', depth: 0 },
-    { dir: '/p/api-wt-b', depth: 1 },
-    { dir: '/p/api-wt-a', depth: 1 },
-    { dir: '/p/web', depth: 0 },
-    // Its repo is not in the list: it stands on its own.
-    { dir: '/p/lone-wt', depth: 0 },
-    { dir: '/p/notes', depth: 0 }
-  ])
-  // The limit counts groups, so a repo never loses its worktrees to it.
-  assert.deepEqual(
-    groupFolders([{ dir: '/p/api', repo: null }, { dir: '/p/web', repo: null }, { dir: '/p/api-wt', repo: '/p/api' }], 1),
-    [{ dir: '/p/api', depth: 0 }, { dir: '/p/api-wt', depth: 1 }]
-  )
 })
 
 test('the last agent comes back only while it is installed', () => {
