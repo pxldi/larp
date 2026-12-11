@@ -259,7 +259,7 @@ export function diffHash(f: DiffFile): string {
   return (h >>> 0).toString(16).padStart(8, '0')
 }
 
-// ---- The message "Send review" puts in the composer
+// ---- The message "Send review" types into the session
 
 /** A code fence longer than any run of backticks in the code, so a fence inside the quoted lines stays code. */
 export function fenceFor(code: string): string {

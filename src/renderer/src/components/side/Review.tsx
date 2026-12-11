@@ -410,8 +410,9 @@ const FILTERS: { f: Filter; label: string; has: (s: CommentStatus) => boolean }[
 
 /**
  * Every comment of the review, with a status filter; a click jumps to the comment, or opens it in the list when
- * it is not in the diff shown. "Send review" puts the ticked comments into the composer as one message; once the
- * review went out, a follow-up: the comments marked Discuss further and the new ones.
+ * it is not in the diff shown. "Send review" types the ticked comments into the session as one message, my note
+ * after them (main holds it while a prompt waits there); once the review went out, a follow-up: the comments
+ * marked Discuss further and the new ones.
  */
 export function CommentList({
   review,
@@ -421,9 +422,12 @@ export function CommentList({
   flash,
   onJump,
   onFixes,
-  onBack
+  onBack,
+  stopped
 }: {
   review: Review
+  /** The session is not running: a held review waits for it to run again, not for a prompt. */
+  stopped: boolean
   /** The comments shown in the diff. */
   placed: Set<number>
   /** Review fixes: where each comment sits on the code now. */
@@ -556,7 +560,8 @@ export function CommentList({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Hint label={ticked.length ? null : 'No open comment is ticked'}>
+          {/* The label stays set (a Hint whose label comes and goes remounts its button); `cut` keeps it shut while comments are ticked. */}
+          <Hint label="No open comment is ticked" cut={ticked.length > 0}>
             <button
               data-send-review
               onClick={send}
@@ -573,7 +578,8 @@ export function CommentList({
         <div data-review-held className="flex items-center gap-2 border-t border-line bg-[color-mix(in_oklab,var(--warn)_10%,transparent)] px-3 py-1.5 text-[11.5px] text-fg-2">
           <Hourglass size={12} className="shrink-0 text-[var(--warn-text)]" />
           <span className="min-w-0 flex-1">
-            {heldHere?.ns.length === 1 ? 'One comment waits' : `${heldHere?.ns.length ?? 0} comments wait`} for the prompt in the session. They go in as soon as it is answered.
+            {heldHere?.ns.length === 1 ? 'One comment waits' : `${heldHere?.ns.length ?? 0} comments wait`}{' '}
+            {stopped ? 'for the session to run again. They go in once it is resumed.' : 'for the prompt in the session. They go in as soon as it is answered.'}
           </span>
           <button
             data-review-held-cancel

@@ -78,7 +78,8 @@ export function useHeld(session: string): HeldReview[] {
  * prompt waits in the session.
  */
 export async function sendReview(r: Review, ns: number[], opts: Pick<HeldReview, 'followUp' | 'now' | 'note'>): Promise<SendResult> {
-  if (r.note) saveReview({ ...r, note: '' })
+  // Only a send that carries the note takes it out of the panel (a review of one from the editor does not).
+  if (opts.note?.trim() && r.note) saveReview({ ...r, note: '' })
   await writes.get(r.session)
   try {
     const out = await window.reviews.send({ session: r.session, review: r.id, ns, followUp: opts.followUp, ...(opts.now ? { now: opts.now } : {}), ...(opts.note?.trim() ? { note: opts.note } : {}) })

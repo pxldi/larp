@@ -164,7 +164,7 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
   const nowFor = useRef('')
   // A diff that ends at the working copy can change under a comment: there each comment is looked up in its
   // file as it is now too, so one whose lines changed shows where they went, or as outdated when they are gone.
-  const live = fixes || at?.to === null
+  const live = reviewing && (fixes || at?.to === null)
   useEffect(() => {
     const id = live && review ? `${review.id}|${root ?? ''}` : ''
     if (id !== nowFor.current) {
@@ -430,6 +430,7 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
           flash={flash}
           onFixes={!fixes && hasFixes(review) ? () => showFixes(review) : null}
           onBack={fixes ? () => setSide(s.id, () => ({ range: review.range.kind === 'worktree' ? null : review.range, step: null })) : null}
+          stopped={!s.running || !!s.archived}
         />
       )}
     </div>
