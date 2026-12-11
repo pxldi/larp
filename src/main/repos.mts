@@ -3,9 +3,9 @@
 // Also where a session started with "No folder" runs: config.json `noFolderDir`, else the folder they share.
 import { statSync } from 'node:fs'
 import { readFile, readdir, realpath, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
-import type { Folder, NoFolder } from '../../shared/setup.ts'
+import { homedir, tmpdir } from 'node:os'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import type { NoFolder } from '../../shared/setup.ts'
 import { APP_ID } from '../../shared/brand.mts'
 
 export const DEFAULT_ROOTS = ['projects', 'work/projects', 'code', 'src', 'dev', 'git', 'repos', 'Projects']
@@ -22,6 +22,11 @@ export async function projectRoots(home = homedir(), config = process.env.XDG_CO
 export const expandHome = (r: string, home: string): string => (r === '~' ? home : r.startsWith('~/') ? join(home, r.slice(2)) : resolve(home, r))
 
 export async function recentRepos(roots?: string[], limit = 14): Promise<string[]> {
+  return (await scanRepos(roots)).slice(0, limit).map((r) => r.dir)
+}
+
+/** The git folders in the roots with when they were last touched (their index), newest first. */
+async function scanRepos(roots?: string[]): Promise<{ dir: string; at: number }[]> {
   const found = await Promise.all(
     (roots ?? (await projectRoots())).map(async (root) => {
       const names = await readdir(root).catch(() => [] as string[])
@@ -39,27 +44,12 @@ export async function recentRepos(roots?: string[], limit = 14): Promise<string[
     .flat()
     .filter((r): r is { dir: string; at: number } => r != null && !seen.has(r.dir) && !!seen.add(r.dir))
     .sort((a, b) => b.at - a.at)
-    .slice(0, limit)
-    .map((r) => r.dir)
 }
 
 /** Where a folder picker opens: the first project root that exists, else home. */
 export async function pickerStart(home = homedir()): Promise<string> {
   for (const r of await projectRoots(home)) if (await stat(r).then((s) => s.isDirectory(), () => false)) return r
   return home
-}
-
-/** Every git folder in the roots, most recently touched first. A linked worktree names its main checkout. */
-export async function recentFolders(roots?: string[]): Promise<Folder[]> {
-  const dirs = await recentRepos(roots, Infinity)
-  const real = await Promise.all(dirs.map((d) => realpath(d).catch(() => d)))
-  const byReal = new Map(real.map((r, i) => [r, dirs[i]]))
-  return Promise.all(
-    dirs.map(async (dir) => {
-      const main = await worktreeRepo(dir)
-      return { dir, repo: main ? (byReal.get(main) ?? main) : null }
-    })
-  )
 }
 
 /**
@@ -114,4 +104,70 @@ export async function noFolder(home = homedir(), config = process.env.XDG_CONFIG
   const auto = defaultNoFolder(repos, home, (p) => statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false)
   const there = custom ? await stat(custom).then((s) => s.isDirectory(), () => false) : false
   return { path: custom && there ? custom : auto, custom, auto, missing: !!custom && !there }
+}
+
+/**
+ * Whether `dir` lies in a linked worktree of another checkout (an agent's or a ticket's), found by the nearest `.git`
+ * up from it: a file there whose gitdir has a `commondir` is a worktree, a `.git` folder is a main checkout.
+ */
+export async function inWorktree(dir: string): Promise<boolean> {
+  for (let d = resolve(dir); ; d = dirname(d)) {
+    const s = await stat(join(d, '.git')).catch(() => null)
+    if (s) return s.isFile() && (await worktreeRepo(d)) != null
+    if (dirname(d) === d) return false
+  }
+}
+
+/**
+ * Folders no project holds, for "Other folder …": the folders recent sessions ran in (`seen`) and the git checkouts in
+ * the roots that have a remote, newest first. Only ones that exist, no linked worktrees, nothing in a temp, cache,
+ * config or state folder (LARP's own manager runs in its state folder; rigs and agents use temp folders). A checkout
+ * without a remote is mostly a probe or a rig an agent made, so the scan alone does not offer it.
+ */
+export async function otherFolders(
+  seen: { dir: string; at: number }[],
+  o: { roots?: string[]; home?: string; skip?: string[]; temp?: string[] } = {}
+): Promise<{ dir: string; at: number }[]> {
+  const home = o.home ?? homedir()
+  const skip = [
+    ...(o.skip ?? []),
+    ...(o.temp ?? [tmpdir(), '/tmp', '/var/tmp', '/dev/shm']),
+    process.env.XDG_RUNTIME_DIR,
+    join(home, '.cache'),
+    join(home, '.config'),
+    join(home, '.local'),
+    process.env.XDG_STATE_HOME,
+    process.env.XDG_CONFIG_HOME,
+    process.env.XDG_CACHE_HOME
+  ].filter((x): x is string => !!x)
+  const under = (d: string, root: string): boolean => d === root || d.startsWith(root.endsWith(sep) ? root : root + sep)
+  const best = new Map<string, number>()
+  const scanned = await scanRepos(o.roots ?? (await projectRoots(home)))
+  const remote = await Promise.all(scanned.map((r) => hasRemote(r.dir)))
+  for (const r of [...scanned.filter((_, i) => remote[i]), ...seen]) {
+    if (typeof r?.dir !== 'string' || !isAbsolute(r.dir)) continue
+    const d = resolve(r.dir)
+    best.set(d, Math.max(best.get(d) ?? 0, Number(r.at) || 0))
+  }
+  const kept = await Promise.all(
+    [...best].map(async ([dir, at]) => {
+      if (dir === home || skip.some((s) => under(dir, s))) return null
+      if (dir.split(sep).some((p) => p === '.claude' || p === 'node_modules' || p === '.git')) return null
+      if (!(await stat(dir).then((s) => s.isDirectory(), () => false))) return null
+      return (await inWorktree(dir)) ? null : { dir, at }
+    })
+  )
+  return kept.filter((x): x is { dir: string; at: number } => !!x).sort((a, b) => b.at - a.at).slice(0, 24)
+}
+
+/** The paths among `dirs` that are not folders (any more). */
+export async function missingDirs(dirs: string[]): Promise<string[]> {
+  const gone = await Promise.all(dirs.map(async (d) => ((await stat(d).then((s) => s.isDirectory(), () => false)) ? null : d)))
+  return gone.filter((d): d is string => d != null)
+}
+
+/** Whether a main checkout's git config names a remote. */
+export async function hasRemote(dir: string): Promise<boolean> {
+  const cfg = await readFile(join(dir, '.git', 'config'), 'utf8').catch(() => '')
+  return /^\s*\[remote "/m.test(cfg)
 }

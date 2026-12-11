@@ -78,7 +78,9 @@ import {
 } from '@/components/ui/context-menu'
 import { FocusChips, ProjectMark, ProjectSidebar, type Row, type SectionFns, SuggestProjects } from './components/ProjectSections'
 import { followProjects, moveToGroup, noteSessions, setProjects, setSessionProject, useProjects } from '@/lib/projects'
-import { AUTO, membership, ownProject, type Project } from '../../../shared/projects.mts'
+import { AUTO, membership } from '../../../shared/projects.mts'
+import { type Place, placeOfTicket, settle } from '@/lib/place.mts'
+import { landIn, noteSplit } from './components/Place'
 import { groupMembership, lingers, nextExpiry, rootOf } from '../../../shared/groups.mts'
 import * as L from '@/lib/layout'
 import { Hint } from '@/components/ui/tooltip'
@@ -327,13 +329,12 @@ export function App() {
   /** The ticket the New session dialog opened for (its session button); null for a plain new session. */
   const [startFor, setStartFor] = useState<{ key: string; epic: string | null } | null>(null)
   const proposal = useProposalDraft(() => setCreating(true))
-  /** The project whose "+" opened the New session dialog. */
-  const [startIn, setStartIn] = useState<Project | null>(null)
+  /** Where the dialog's session goes when it opens from a project's or a group's "+". */
+  const [startIn, setStartIn] = useState<Partial<Place> | null>(null)
   const [palette, setPalette] = useState(false)
   const [renaming, setRenaming] = useState<Session | null>(null)
   const [showArchived, setShowArchived] = useState(false)
   const [collapsed, setCollapsed] = useState(loadCollapsed)
-  const [repos, setRepos] = useState<string[]>([])
   const [tickets, setTickets] = useState<TicketInfo>({ links: {}, tickets: {} })
   /** Extensions main started (src/main/extensions.ts). */
   const [extIds, setExtIds] = useState<string[]>([])
@@ -506,10 +507,6 @@ export function App() {
       else if (wasDown) location.reload()
     })
     const offF = window.larp.onFocus((id) => show(id))
-    void window.larp.repos().then(setRepos)
-    // The settings changed the project folders.
-    const onRoots = (): void => void window.larp.repos().then(setRepos)
-    addEventListener('larp:roots', onRoots)
     // A board removed in the settings takes its tab along.
     const offB = window.board.onTrackers((l) => {
       const ids = new Set(l.trackers.slice(1).map((t) => t.id))
@@ -528,7 +525,6 @@ export function App() {
       offF()
       offT()
       offB()
-      removeEventListener('larp:roots', onRoots)
       clearInterval(t)
     }
   }, [show])
@@ -607,7 +603,6 @@ export function App() {
     online,
     title,
     ticketTitle: (k) => tickets.tickets[k]?.summary ?? null,
-    repos,
     only: layout.t === 'pane' && !layout.session,
     startIn: async (paneId, req, draft) => {
       try {
@@ -717,7 +712,7 @@ export function App() {
     .join()
   const paneStamp = useMemo(
     () => ({}),
-    [sessions, online, focused, actions.maximized, repos, actions.only, tickets, popped]
+    [sessions, online, focused, actions.maximized, actions.only, tickets, popped]
   )
 
   // Every key here is listed in lib/shortcuts.ts (Settings → Keyboard shortcuts).
@@ -822,6 +817,7 @@ export function App() {
       } else if (e.ctrlKey && (e.key === '\\' || e.code === 'Backslash') && focusedRef.current) {
         e.preventDefault()
         const r = L.split(layoutRef.current, focusedRef.current, e.shiftKey ? 'bottom' : 'right', null)
+        noteSplit(r.pane.id, L.findPane(layoutRef.current, focusedRef.current)?.session)
         setLayout(r.root)
         setFocused(r.pane.id)
       } else if (e.ctrlKey && e.key === 'Enter' && focusedRef.current && !(getPref('composer.send') === 'ctrl-enter' && (e.target as HTMLElement | null)?.tagName === 'TEXTAREA')) {
@@ -1178,8 +1174,8 @@ export function App() {
       />,
       !rail && !!r.s.proposals?.length && <ProposalCards key={`proposals:${r.s.id}`} s={r.s} />
     ],
-    newIn: (p) => {
-      setStartIn(p)
+    newIn: (pid, group) => {
+      setStartIn({ project: pid, group: group ?? null })
       setCreating(true)
     },
     editFolders: () => openSettings('projects')
@@ -1257,7 +1253,15 @@ export function App() {
           .then((d) => {
             const dir = d.suggested ?? d.recent[0]
             if (!dir) throw new Error('No repo for this ticket yet; start it from the dialog')
-            return actions.startIn(paneId, { dir, key, prompt: `/ticket ${key}`, worktree: true, title: tickets.tickets[key]?.summary }, draft)
+            return actions
+              .startIn(paneId, { dir, key, prompt: `/ticket ${key}`, worktree: true, title: tickets.tickets[key]?.summary }, draft)
+              .then((s) => {
+                // Into the ticket's project and group (lib/place.mts) when its folder alone does not put it there.
+                const want = placeOfTicket(key, { sessions: list, of: projectOf, groups: inGroup, projects, suggested: dir })
+                const p = s && want?.project ? settle({ ...want, dir }, projects) : null
+                if (s && p) landIn(s, p)
+                return s
+              })
           })
           .catch((e: Error) => toast.error(`${key}: no session started`, { description: clean(e) }))
       }}
@@ -1410,6 +1414,7 @@ export function App() {
         onSplit={(side) => {
           if (!focused) return
           const r = L.split(layoutRef.current, focused, side, null)
+          noteSplit(r.pane.id, L.findPane(layoutRef.current, focused)?.session)
           setLayout(r.root)
           setFocused(r.pane.id)
         }}
@@ -1467,11 +1472,11 @@ export function App() {
           }
         }}
         ticket={startFor ?? (proposal.draft?.key ? { key: proposal.draft.key, epic: null } : null)}
-        folder={proposal.draft?.dir ?? startIn?.folders[0] ?? null}
+        place={proposal.draft ? { dir: proposal.draft.dir, project: proposal.draft.project } : startIn}
         draft={proposal.draft}
         ticketTitle={(k) => tickets.tickets[k]?.summary ?? null}
         prefix={projectPrefix(tickets.tickets)}
-        onStart={async (req) => {
+        onStart={async (req, place) => {
           try {
             const s = await window.larp.start(req)
             if (s.noWorktree) toast(noWorktreeLine(s.noWorktree))
@@ -1479,11 +1484,10 @@ export function App() {
             setCreating(false)
             setStartFor(null)
             setStartIn(null)
-            // From a project's "+": the session stays in that project, also when its folder puts it in another.
-            if (startIn && ownProject(s, projects) !== startIn.id) setSessionProject(s.id, startIn.id)
-            // From a session's proposal: the proposal goes, and a project it named gets the session.
-            const proposed = proposal.started()
-            if (proposed && proposed !== ownProject(s, projects)) setSessionProject(s.id, proposed)
+            // The project and group picked: the session stays there, also when its folder puts it in another.
+            // A session's proposal goes once started (its project came in as the place).
+            proposal.started()
+            landIn(s, place)
             // From a ticket's button the session starts in the background: it shows in the sidebar and on the
             // ticket, and the board or ticket stays in front.
             if (!startFor) show(s.id)

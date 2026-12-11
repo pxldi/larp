@@ -5,15 +5,14 @@
 // them as one card in the same frame, a clear one starts at once.
 import { Hint } from '@/components/ui/tooltip'
 import { sendKey, usePref } from '@/lib/prefs'
-import { Check, ChevronDown, CircleHelp, Folder, FolderGit2, FolderOpen, Gauge, GitBranch, ImagePlus, Play, Ticket, UserRound, X } from 'lucide-react'
+import { Check, ChevronDown, CircleHelp, Folder, FolderGit2, FolderOpen, Gauge, ImagePlus, Layers, Play, Ticket, UserRound, X } from 'lucide-react'
 import { Popover } from 'radix-ui'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import type { Session, StartRequest } from '../../../../shared/protocol'
 import { PictureStrip, pastedFiles, sendWhenReady, usePictureFiles } from './Pictures'
 import { type Account, startDefaults } from '../../../../shared/accounts.mts'
 import type { AccountChoice, DaemonConfig } from '../../../../shared/protocol'
-import type { Folder as FolderEntry, NoFolder } from '../../../../shared/setup'
 import { base, branchFor, home } from '@/lib/session'
 import { ModelMenu } from './ComposerMenus'
 import { AgyModelMenu, Unsupported, useAgents } from './AgentBits'
@@ -21,9 +20,13 @@ import { AGENT_NAMES, type AgentKind } from '../../../../shared/agent-kind.mts'
 import { useBoards } from '../board/store'
 import { KEY } from '../../../../shared/keys.mts'
 import { AUTO_MODEL } from '../../../../shared/model-choice.mts'
-import { LAST_KEY, agentFrom, agyModelFrom, autoName, autoPrompt, foldersFrom, groupFolders, lastOf, modelFrom, parseLast, promptFor, startRequest, type Form } from '@/lib/newsession.mts'
+import { LAST_KEY, agentFrom, agyModelFrom, autoName, autoPrompt, lastOf, modelFrom, parseLast, promptFor, startRequest, type Form } from '@/lib/newsession.mts'
 import { clarifiedLines, type Question, withClarified } from '../../../../shared/clarify.mts'
 import { ClarifyCard } from './ClarifyCard'
+import { firstPlace, mainFolder, NOWHERE, type Place, placeOfTicket, settle } from '@/lib/place.mts'
+import { getSessions } from '@/lib/projects'
+import { lastPlace, rememberPlace, usePlaces } from './Place'
+import { ProjectMark } from './ProjectSections'
 
 const panel = 'ad-pop z-50 origin-(--radix-popover-content-transform-origin) outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95'
 const chipClass =
@@ -43,21 +46,21 @@ export function NewSession({
   ticketTitle,
   prefix,
   ticket: forTicket = null,
-  folder = null,
+  place: given = null,
   draft = null
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
-  /** The session, or null when it did not start (the user was told). */
-  onStart: (req: StartRequest) => Promise<Session | null>
+  /** The session, or null when it did not start (the user was told). `place`: the project and group it goes in. */
+  onStart: (req: StartRequest, place: Place) => Promise<Session | null>
   ticketTitle: (key: string) => string | null
   /** The project prefix most tickets have ("PROJ-"), typed in already when a ticket is linked. */
   prefix: string
-  /** Opened from a ticket's session button: the ticket comes linked and its folder preselected. Otherwise "No folder" is. */
+  /** Opened from a ticket's session button: the ticket comes linked, its project, group and folder preselected. */
   ticket?: { key: string; epic: string | null } | null
-  /** Opened from a project's "+": its first folder comes preselected. */
-  folder?: string | null
-  /** Opened from a session's proposal (propose_session): its brief and title come filled in (its folder as `folder`).
+  /** Opened from a project's or a group's "+", or from a proposal: that project, group or folder comes preselected. */
+  place?: Partial<Place> | null
+  /** Opened from a session's proposal (propose_session): its brief and title come filled in (its folder as `place`).
    * A board start the manager held brings its questions: the dialog opens on them. */
   draft?: { prompt: string; name: string; questions?: Question[] } | null
 }) {
@@ -80,12 +83,17 @@ export function NewSession({
   /** Model or effort picked by hand in this dialog: switching the account then keeps them. */
   const [modelByHand, setModelByHand] = useState(false)
   const [agyByHand, setAgyByHand] = useState(false)
-  const [folders, setFolders] = useState<FolderEntry[]>([])
-  /** The folder picked; null: "No folder", the session runs in `noFolder.path`. */
-  const [dir, setDir] = useState<string | null>(null)
-  const [noFolder, setNoFolder] = useState<NoFolder | null>(null)
-  /** A folder picked by hand or suggested for a ticket goes on top of the list if the scan did not find it. */
-  const offer = (d: string): void => setFolders((r) => (r.some((f) => f.dir === d) ? r : [{ dir: d, repo: null }, ...r]))
+  // The sessions as the sidebar last showed them, read when the dialog opens.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const sessions = useMemo(() => getSessions(), [open])
+  const places = usePlaces(open, sessions)
+  /** Project, group and folder; folder null: "No folder", the session runs in `places.noFolder`. */
+  const [place, setPlace] = useState<Place>(NOWHERE)
+  /** Picked by hand in this dialog: a ticket linked later does not change it. */
+  const [placeByHand, setPlaceByHand] = useState(false)
+  const pick = (p: Place): void => (setPlace(p), setPlaceByHand(true))
+  const dir = place.dir
+  const inProject = place.project ? places.projects.find((p) => p.id === place.project) : undefined
   const [busy, setBusy] = useState(false)
   const pictures = usePictureFiles()
   const addFiles = async (files: File[]): Promise<void> => {
@@ -122,24 +130,24 @@ export function NewSession({
     setAgent(last.agent ?? 'claude')
     setModelByHand(false)
     setAgyByHand(false)
+    setPlaceByHand(false)
     const held = draft?.questions?.length ? draft.questions : null
     setCheck(held ? { id: null, questions: held } : null)
     setAnswers(held ? held.map(() => '') : [])
     setPhase(held ? 'questions' : 'form')
-    // "No folder" unless a project's or a ticket's folder comes in (below) or one is picked.
-    setDir(folder)
-    if (folder) offer(folder)
-    void window.larp.folders().then((r) => {
-      const f = foldersFrom(readLast(), r)
-      // A ticket's folder may have come in first; it stays in the list.
-      setFolders((prev) => [...prev.filter((x) => !f.some((y) => y.dir === x.dir)), ...f])
-    })
-    void window.larp.noFolder().then(setNoFolder)
     void window.larp.config().then((c) => {
       setCfg(c)
       setAskFirst(c.modelChoice?.ask?.newSession ?? true)
     })
   }, [open])
+  // The place it opened with (a project's or group's "+", a proposal), else the last start's; a ticket's comes below.
+  // Again once the folder checks are back, so a remembered folder that is gone is not kept.
+  useEffect(() => {
+    if (!open || placeByHand) return
+    // A proposal names its folder: it stays, also outside the project's folders.
+    if (draft && given?.dir) setPlace({ project: given.project ?? null, group: null, dir: given.dir })
+    else setPlace(firstPlace([given, lastPlace()], places.projects, places.missing))
+  }, [open, places.checked, places.projects.map((p) => p.id).join()])
 
   // An agent that is no longer installed falls back to Claude Code.
   useEffect(() => {
@@ -150,26 +158,27 @@ export function NewSession({
   const raw = ticket.trim().toUpperCase()
   const key = KEY.test(raw) ? raw : ''
   const title = key ? ticketTitle(key) : null
-  // A linked ticket: the repo it was last started in, else one named after it, else its epic's or its project's.
-  // None known: the folder stays as it is ("No folder" unless one was picked).
+  // A linked ticket: the project and group its sessions or its board work in (lib/place.mts), with the repo it was
+  // last started in. None known: the place stays as it is. A place picked by hand stays too.
   useEffect(() => {
-    // A proposal names its folder: the ticket's remembered one does not replace it.
-    if (!open || !key || (draft && folder)) return
+    // A proposal names its folder and a project's or group's "+" its place: the ticket's does not replace them.
+    if (!open || !key || (draft && given?.dir) || given?.project || placeByHand || !places.checked) return
     let alive = true
     void window.board
       .claudeDirs(boards.boardFor(key)?.tracker.id ?? '', key, forTicket?.key === key ? forTicket.epic : null)
       .then((d) => {
-        if (!alive || !d.suggested) return
-        offer(d.suggested)
-        setDir(d.suggested)
+        if (!alive) return
+        const t = placeOfTicket(key, { sessions, of: places.of, groups: places.groups, projects: places.projects, suggested: d.suggested })
+        const next = settle(t, places.projects, places.missing) ?? (d.suggested ? { project: null, group: null, dir: d.suggested } : null)
+        if (next) setPlace(next)
       })
       .catch(() => {})
     return () => {
       alive = false
     }
-  }, [open, key])
+  }, [open, key, places.checked])
   // The account a start here gets by default: the one last used in this repo (or for this project's tickets).
-  const where = dir ?? noFolder?.path ?? null
+  const where = dir ?? places.noFolder
   useEffect(() => {
     if (!open) return
     let alive = true
@@ -220,8 +229,9 @@ export function NewSession({
   const begin = async (f: Form, checked: string | null): Promise<void> => {
     const { req, send } = startRequest(f)
     if (checked) req.checked = checked
-    const s = await onStart(req)
+    const s = await onStart(req, place)
     if (s) {
+      rememberPlace(place)
       try {
         localStorage.setItem(LAST_KEY, JSON.stringify(lastOf(f, defaults ?? { model: f.model, effort: f.effort }, cfg?.agyModel ?? null)))
       } catch {
@@ -240,13 +250,13 @@ export function NewSession({
     if (phase === 'reading') {
       reading.current++
       setPhase('form')
-      await begin(form(noFolder?.path ?? where), null)
+      await begin(form(places.noFolder ?? where), null)
       setBusy(false)
       return
     }
     if (busy) return
     setBusy(true)
-    const f = form(noFolder?.path ?? where)
+    const f = form(places.noFolder ?? where)
     const brief = promptFor(f.agent, f.key, f.prompt)
     if (askFirst && brief) {
       const token = ++reading.current
@@ -270,7 +280,7 @@ export function NewSession({
   const answer = async (withAnswers: boolean): Promise<void> => {
     if (!where || busy || !check) return
     setBusy(true)
-    const f = form(noFolder?.path ?? where)
+    const f = form(places.noFolder ?? where)
     const lines = withAnswers ? clarifiedLines(check.questions, answers) : ''
     await begin(lines ? { ...f, prompt: withClarified(f.prompt, lines) } : f, check.id)
     setBusy(false)
@@ -369,32 +379,57 @@ export function NewSession({
 
           <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_128px_116px_144px] gap-1.5">
             <Menu
-              label="Folder"
-              icon={dir ? <FolderGit2 size={13} className="shrink-0 text-fg-3" /> : <Folder size={13} className="shrink-0 text-fg-3" />}
-              value={dir ? base(dir) : 'No folder'}
+              label="Project"
+              icon={inProject ? <ProjectMark color={inProject.color} /> : dir ? <FolderGit2 size={13} className="shrink-0 text-fg-3" /> : <Folder size={13} className="shrink-0 text-fg-3" />}
+              value={inProject ? (inProject.folders.length > 1 && dir ? `${inProject.name} · ${base(dir)}` : inProject.name) : dir ? base(dir) : 'No folder'}
               onClosed={refocus}
-              width={360}
+              width={380}
             >
               {(close) => (
                 <div data-folder-menu className="p-1.5">
-                  <Item on={dir === null} onClick={() => (setDir(null), close())}>
-                    <Folder size={14} className={dir === null ? 'text-brand' : 'text-fg-3'} />
+                  <Item on={!place.project && dir === null} onClick={() => (pick({ ...NOWHERE }), close())}>
+                    <Folder size={14} className={!place.project && dir === null ? 'text-brand' : 'text-fg-3'} />
                     <span className="min-w-0 flex-1">
                       <span className="block font-medium">No folder</span>
                       <span data-no-folder-path className="block truncate font-mono text-[11px] text-fg-3">
-                        {noFolder ? `Runs in ${home(noFolder.path)}` : 'Runs in your projects folder'}
+                        {places.noFolder ? `Runs in ${home(places.noFolder)}` : 'Runs in your projects folder'}
                       </span>
                     </span>
                   </Item>
-                  <div className="mx-1 my-1 border-t border-line" />
-                  <div className="max-h-[224px] overflow-y-auto">
-                    {groupFolders(folders).map(({ dir: r, depth }) => (
-                      <Item key={r} on={r === dir} onClick={() => (setDir(r), close())}>
-                        {depth ? (
-                          <GitBranch size={13} data-worktree className={['ml-4', r === dir ? 'text-brand' : 'text-fg-3'].join(' ')} />
-                        ) : (
-                          <FolderGit2 size={14} className={r === dir ? 'text-brand' : 'text-fg-3'} />
-                        )}
+                  <div className="max-h-[248px] overflow-y-auto">
+                    {places.projects.length > 0 && <div className="mx-1 my-1 border-t border-line" />}
+                    {places.projects.map((p) => {
+                      const fs = p.folders.filter((f) => !places.missing.has(f))
+                      return (
+                        <div key={p.id} data-place-project={p.id}>
+                          <Item on={place.project === p.id && fs.length < 2} onClick={() => (pick({ project: p.id, group: null, dir: mainFolder(p, places.missing) }), close())}>
+                            <span className="grid w-3.5 shrink-0 place-items-center">
+                              <ProjectMark color={p.color} />
+                            </span>
+                            <span className="shrink-0 font-medium">{p.name}</span>
+                            <span className="min-w-0 flex-1 truncate text-right font-mono text-[11px] text-fg-3">{fs.length === 1 ? home(fs[0]) : fs.length ? `${fs.length} folders` : p.folders.length ? 'folder gone' : 'no folder'}</span>
+                          </Item>
+                          {/* Several folders: each is a choice of its own, one step in. */}
+                          {fs.length > 1 &&
+                            fs.map((f) => (
+                              <Item key={f} on={place.project === p.id && dir === f} onClick={() => (pick({ project: p.id, group: place.project === p.id ? place.group : null, dir: f }), close())}>
+                                <FolderGit2 size={13} className={['ml-4', place.project === p.id && dir === f ? 'text-brand' : 'text-fg-3'].join(' ')} />
+                                <span className="shrink-0">{base(f)}</span>
+                                <span className="min-w-0 flex-1 truncate text-right font-mono text-[11px] text-fg-3">{home(f)}</span>
+                              </Item>
+                            ))}
+                        </div>
+                      )
+                    })}
+                    {(places.other.length > 0 || (!place.project && dir && !places.other.includes(dir))) && (
+                      <>
+                        <div className="mx-1 my-1 border-t border-line" />
+                        <div className="px-2.5 pt-0.5 pb-1 text-[11px] text-fg-3">Other folders</div>
+                      </>
+                    )}
+                    {[...(!place.project && dir && !places.other.includes(dir) ? [dir] : []), ...places.other].map((r) => (
+                      <Item key={r} on={!place.project && r === dir} onClick={() => (pick({ project: null, group: null, dir: r }), close())}>
+                        <FolderGit2 size={14} className={!place.project && r === dir ? 'text-brand' : 'text-fg-3'} />
                         <span className="shrink-0 font-medium">{base(r)}</span>
                         <span className="min-w-0 flex-1 truncate text-right font-mono text-[11px] text-fg-3">{home(r)}</span>
                       </Item>
@@ -404,7 +439,7 @@ export function NewSession({
                   <Item
                     onClick={() => {
                       close()
-                      void window.larp.pickDir().then((d) => d && (offer(d), setDir(d)))
+                      void window.larp.pickDir().then((d) => d && pick(settle({ dir: d }, places.projects) ?? { project: null, group: null, dir: d }))
                     }}
                   >
                     <FolderOpen size={14} className="text-fg-3" />
@@ -519,6 +554,32 @@ export function NewSession({
                   </button>
               )}
             </label>
+            <div className="w-[160px] shrink-0">
+              <Menu
+                label="Group"
+                icon={<Layers size={13} className={['shrink-0', place.group ? 'text-brand' : 'text-fg-3'].join(' ')} />}
+                value={inProject?.groups?.find((g) => g.id === place.group)?.name ?? 'No group'}
+                disabled={!inProject ? 'Groups belong to a project: pick one first' : !inProject.groups?.length ? `${inProject.name} has no groups` : null}
+                onClosed={refocus}
+                width={240}
+              >
+                {(close) => (
+                  <div data-group-menu className="p-1.5">
+                    <Item on={!place.group} onClick={() => (pick({ ...place, group: null }), close())}>
+                      <Folder size={14} className="text-fg-3" />
+                      <span className="text-fg-2">No group</span>
+                    </Item>
+                    <div className="mx-1 my-1 border-t border-line" />
+                    {(inProject?.groups ?? []).map((g) => (
+                      <Item key={g.id} on={g.id === place.group} onClick={() => (pick({ ...place, group: g.id }), close())}>
+                        <Layers size={13} className={g.id === place.group ? 'text-brand' : 'text-fg-3'} />
+                        <span className="min-w-0 truncate">{g.name}</span>
+                      </Item>
+                    ))}
+                  </div>
+                )}
+              </Menu>
+            </div>
             <div className="w-[200px] shrink-0">
               <TicketMenu
                 ticket={ticket}

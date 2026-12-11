@@ -22,7 +22,6 @@ import {
   X,
   XCircle,
   Bot,
-  FolderOpen,
   PanelRight,
   PanelLeft,
   Plus,
@@ -99,7 +98,7 @@ import {
   TICKET_TAB,
 } from "@/lib/layout";
 import { AnimatePresence, motion } from "motion/react";
-import { base, COLOR, groupOf, home, labelOf, stepOf } from "@/lib/session";
+import { base, COLOR, groupOf, labelOf, stepOf } from "@/lib/session";
 import {
   type Choice,
   keysFor,
@@ -161,7 +160,8 @@ import { toast } from "sonner";
 import { WorkingLine } from "./WorkingLine";
 import { Fade, Reveal, still } from "./Reveal";
 import { AccountTag, accountName, useAccounts } from "@/lib/accounts";
-import { useNoFolder } from "@/lib/nofolder";
+import { landIn, lastPlace, PlaceChips, rememberPlace, splitOrigin, usePlaces } from "./Place";
+import { firstPlace, NOWHERE, type Place, placeOfSession, placeOfTicket, settle } from "@/lib/place.mts";
 
 export interface PaneActions {
   sessions: Record<string, Session>;
@@ -182,7 +182,6 @@ export interface PaneActions {
    * it was started from, which it replaces.
    */
   startIn: (paneId: string, req: StartRequest, draft?: string | null) => Promise<Session | null>;
-  repos: string[];
   /** Only one, empty pane: the quick start becomes the welcome screen. */
   only: boolean;
   closeTab: (paneId: string, session: string) => void;
@@ -1728,17 +1727,49 @@ function QuickStart({
   a: PaneActions;
 }) {
   const [text, setText] = useState("");
-  // As in the New session dialog: "No folder" (null) until a folder is picked.
-  const [dir, setDir] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pictures = usePictureFiles();
   const earlyPaste = useEarlyPasteGuard();
   const boards = useBoards();
-  const noFolder = useNoFolder();
-  const repo = dir ?? noFolder?.path ?? null;
-  const shown = a.repos.slice(0, big ? 6 : 4);
-  // A folder picked with "Choose folder …" shows as a chip of its own.
-  const chips = dir && !shown.includes(dir) ? [dir, ...shown] : shown;
+  const all = useMemo(() => Object.values(a.sessions), [a.sessions]);
+  const places = usePlaces(true, all);
+  const [place, setPlace] = useState<Place>(NOWHERE);
+  /** Picked by hand here: a ticket key typed later does not change it. */
+  const [byHand, setByHand] = useState(false);
+  // The session this pane was split from, else the last start's place. Again once the folder checks are back, so a
+  // remembered folder that is gone is not kept.
+  useEffect(() => {
+    if (byHand) return;
+    const from = splitOrigin(paneId);
+    const s = from ? a.sessions[from] : undefined;
+    // Only a session in a project lends its place: a loose one may run in the "No folder" folder, a worktree or
+    // LARP's own state folder, which the folder lists leave out.
+    setPlace(
+      firstPlace(
+        [s && places.of.get(s.id) ? placeOfSession(s, places.of, places.groups) : null, lastPlace()],
+        places.projects,
+        places.missing,
+      ),
+    );
+  }, [places.checked, places.projects.map((p) => p.id).join()]);
+  const repo = place.dir ?? places.noFolder;
+  const typedKey = TICKET_KEY.test(text.trim().toUpperCase()) ? text.trim().toUpperCase() : "";
+  // A ticket key typed in: the project (and group) its ticket or its board works in, unless one was picked by hand.
+  useEffect(() => {
+    if (!typedKey || byHand) return;
+    let alive = true;
+    void window.board
+      .claudeDirs(boards.boardFor(typedKey)?.tracker.id ?? "", typedKey, null)
+      .then((d) => d.suggested, () => null)
+      .then((suggested) => {
+        const t = placeOfTicket(typedKey, { sessions: all, of: places.of, groups: places.groups, projects: places.projects, suggested });
+        const next = t && settle(t, places.projects, places.missing);
+        if (alive && next) setPlace(next);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [typedKey]);
   const addFiles = async (files: File[]): Promise<void> => {
     const plain = await pictures.add(files);
     if (plain.length)
@@ -1755,12 +1786,12 @@ function QuickStart({
     const key = TICKET_KEY.test(t.toUpperCase()) ? t.toUpperCase() : undefined;
     // With "No folder" a ticket goes to the folder it was last started in, if there is one.
     const suggested =
-      key && !dir
+      key && !place.dir
         ? await window.board
             .claudeDirs(boards.boardFor(key)?.tracker.id ?? "", key, null)
             .then((d) => d.suggested, () => null)
         : null;
-    const where = dir ?? suggested ?? null;
+    const where = place.dir ?? suggested ?? null;
     const first = firstPrompt(key ? `/ticket ${key}` : t, pictures.files);
     const s = await a.startIn(paneId, {
       dir: where ?? repo,
@@ -1773,6 +1804,10 @@ function QuickStart({
       worktree: !!key && !!where,
       title: key ? (a.ticketTitle(key) ?? undefined) : undefined,
     }, draft);
+    if (s) {
+      landIn(s, place);
+      rememberPlace(place);
+    }
     if (s && first.send) void sendWhenReady(s, first.send.text, first.send.images);
     setBusy(false);
   };
@@ -1840,51 +1875,16 @@ function QuickStart({
           />
           {/* Too narrow for the chips beside Start: Start moves under them, to the right. */}
           <div className="flex flex-wrap items-center gap-1.5 pt-1 pb-0.5">
-            <div className="flex min-w-0 flex-1 basis-[180px] flex-wrap gap-1">
-              <Hint
-                label={
-                  noFolder
-                    ? `Runs in ${home(noFolder.path)}`
-                    : "Runs in your projects folder"
-                }
-              >
-                <button
-                  data-no-folder
-                  onClick={() => setDir(null)}
-                  className={[
-                    "max-w-full truncate rounded-full border px-2 py-0.5 text-[11.5px] transition-colors",
-                    dir === null
-                      ? "border-brand/60 bg-brand-soft text-fg"
-                      : "border-line text-fg-3 hover:text-fg-2",
-                  ].join(" ")}
-                >
-                  No folder
-                </button>
-              </Hint>
-              {chips.map((r) => (
-                <Hint key={r} label={r} cut>
-                <button
-                  key={r}
-                  onClick={() => setDir(r)}
-                  className={[
-                    "max-w-full truncate rounded-full border px-2 py-0.5 text-[11.5px] transition-colors",
-                    r === dir
-                      ? "border-brand/60 bg-brand-soft text-fg"
-                      : "border-line text-fg-3 hover:text-fg-2",
-                  ].join(" ")}
-                >
-                  {base(r)}
-                </button>
-                </Hint>
-              ))}
-              <button
-                onClick={() =>
-                  void window.larp.pickDir().then((d) => d && setDir(d))
-                }
-                className="flex max-w-full min-w-0 items-center gap-1 rounded-full border border-dashed border-line px-2 py-0.5 text-[11.5px] text-fg-3 transition-colors hover:border-line-strong hover:text-fg-2"
-              >
-                <FolderOpen size={11} className="shrink-0" /> <span className="truncate">Choose folder …</span>
-              </button>
+            <div className="min-w-0 flex-1 basis-[180px]">
+              <PlaceChips
+                place={place}
+                pick={(p) => {
+                  setPlace(p);
+                  setByHand(true);
+                }}
+                data={places}
+                max={big ? 6 : 4}
+              />
             </div>
             <button
               onClick={() => void go()}

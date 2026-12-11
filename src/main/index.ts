@@ -30,7 +30,7 @@ import type { UndoStep } from '../../shared/protocol'
 import { type AccountUsage, DEFAULT_ACCOUNTS } from '../../shared/accounts.mts'
 import { api, ensureDaemon, followEvents, SOCKET, socket } from './daemon-client'
 import { listAgyCommands, listCommands } from './commands'
-import { noFolder, pickerStart, recentFolders, recentRepos } from './repos.mts'
+import { missingDirs, noFolder, otherFolders, pickerStart } from './repos.mts'
 import { demoUsage, UsagePoller } from './usage.mts'
 import { DEMO } from './jira/demo'
 import { boardTickets, checkTicketBrief, dailyTickets, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
@@ -615,8 +615,10 @@ ipcMain.handle('files:open-editor', async (_e, id: string, ref: string, line: nu
 })
 setupForge(known)
 ipcMain.handle('search', (_e, q: string) => api('GET', `/search?q=${encodeURIComponent(String(q))}`))
-ipcMain.handle('repos', () => recentRepos())
-ipcMain.handle('folders', () => recentFolders())
+ipcMain.handle('folders:other', async (_e, seen: unknown, check: unknown) => ({
+  other: await otherFolders(Array.isArray(seen) ? seen.slice(0, 200) : [], { skip: [app.getPath('userData')] }),
+  missing: await missingDirs(Array.isArray(check) ? check.filter((d): d is string => typeof d === 'string').slice(0, 200) : [])
+}))
 ipcMain.handle('no-folder', () => noFolder())
 // Usage per account: the last numbers right away, fresh ones through 'usage' when they arrive.
 const USAGE_CACHE = join(cacheDir(), 'usage.json')
