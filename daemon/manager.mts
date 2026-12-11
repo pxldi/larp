@@ -73,6 +73,8 @@ const WINDOW = 200_000
 const STUCK_EVERY = 30_000
 /** A failed result older than this when it reaches the daemon (a resumed session's history) does not count. */
 const ERROR_FRESH_MS = 10 * 60_000
+/** How long a one-off ask (the end-of-day summary) waits for its reply before the away and Daily asks may go again. */
+const ONCE_MS = 10 * 60_000
 
 export interface ManagerOptions {
   /** config.json's `manager`, read again on every start of the manager. */
@@ -99,8 +101,8 @@ export interface ManagerOptions {
   budgetEveryMs?: number
   /** The user's soul file (shared/soul.mts); default soul.md in the config folder, next to config.json. */
   soulFile?: string
-  /** The priorities the end-of-day report set on a day (daemon/review-queue.mts), for the next day's plan. */
-  carried?: (day: string) => Promise<DailyPlanItem[]>
+  /** The priorities the last end-of-day report before that day set (daemon/review-queue.mts), for its plan. */
+  carried?: (today: string) => Promise<DailyPlanItem[]>
   /** The card summary the manager writes at the Auto level (act summary; daemon/review-queue.mts). */
   reviewNote?: (s: Session, text: string) => void
 }
@@ -689,7 +691,7 @@ export class Manager {
 
   private deliverAway(): boolean {
     const m = this.session()
-    if (!this.awayAsk || !m || !canDeliver(m, m.running) || this.dailyTyped || this.onceTyped) return false
+    if (!this.awayAsk || !m || !canDeliver(m, m.running) || this.dailyTyped || this.onceBusy()) return false
     const ask = this.awayAsk
     this.awayAsk = null
     const events = this.batch.take((x) => stillTrue(x, this.sessions.find(x.id)), this.now())
@@ -743,7 +745,7 @@ export class Manager {
       this.dailyNow = { ...data, plan: had?.plan ?? null, planState: had?.planState ?? 'none' }
     } else this.dailyNow = { ...had, today: this.dailyData.today(tickets.length ? tickets : had.today.tickets) }
     // The priorities last evening's report set (daemon/review-queue.mts) go into the plan's ask.
-    this.dailyNow!.carried = (await this.opts.carried?.(this.dailyNow!.yesterday.day).catch(() => [])) ?? []
+    this.dailyNow!.carried = (await this.opts.carried?.(this.dailyNow!.day).catch(() => [])) ?? []
     this.askPlan(false)
     // What Auto did on its own yesterday, from the log as it is now (an Undo since shows).
     this.dailyNow!.auto = this.auto.doneOn(this.dailyNow!.yesterday.day)
@@ -777,7 +779,7 @@ export class Manager {
   private deliverDaily(): boolean {
     const m = this.session()
     const d = this.dailyNow
-    if (!this.dailyAsk || !d || !m || !canDeliver(m, m.running) || this.awayTyped || this.dailyTyped || this.onceTyped) return false
+    if (!this.dailyAsk || !d || !m || !canDeliver(m, m.running) || this.awayTyped || this.dailyTyped || this.onceBusy()) return false
     this.dailyAsk = false
     this.dailyTyped = { day: d.day, at: this.now() }
     this.sent.push({ at: this.now(), events: 0, brief: true, daily: true })
@@ -817,9 +819,15 @@ export class Manager {
     return !!this.soulNow
   }
 
+  /** The one-off ask is typed and its reply not in yet; after ONCE_MS without one (stopped, interrupted) it is given up. */
+  private onceBusy(): boolean {
+    if (this.onceTyped && this.now() - this.onceTyped.at > ONCE_MS) this.onceTyped = null
+    return !!this.onceTyped
+  }
+
   private deliverOnce(): boolean {
     const m = this.session()
-    if (!this.once || !m || !canDeliver(m, m.running) || this.awayTyped || this.dailyTyped || this.onceTyped) return false
+    if (!this.once || !m || !canDeliver(m, m.running) || this.awayTyped || this.dailyTyped || this.onceBusy()) return false
     const o = this.once
     this.once = null
     this.onceTyped = { at: this.now(), done: o.done }

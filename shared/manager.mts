@@ -5,7 +5,7 @@
 import type { CiState, Session, TranscriptItem } from './protocol.ts'
 import { cleanReport } from './subsessions.mts'
 import { errorLine, failedExit } from './exit.mts'
-import { AWAY_ASK, AWAY_MORE, BATCH_END, BATCH_GUARD, BRIEF_ASK, BRIEF_MORE, FALLBACK_HEAD, MANAGER_PREFIX } from './manager-text.mts'
+import { AWAY_ASK, AWAY_MORE, BATCH_END, BATCH_GUARD, BRIEF_ASK, BRIEF_MORE, FALLBACK_HEAD, MANAGER_PREFIX, REVIEW_END, REVIEW_QUEUED } from './manager-text.mts'
 import { askId, AUTO_DEFAULTS, type AutoConfig, isLevel, type Level, parseAuto, patchAuto } from './manager-auto.mts'
 
 // ---- Settings (config.json `manager`)
@@ -432,7 +432,7 @@ function line(e: ManagerEvent, s: Session | undefined): string | null {
     case 'acted':
       return `- LARP acted on ${label(s)} by a rule the user set: ${e.text}`
     case 'review':
-      return `- ${label(s)} is in the user's review queue: ${e.text}. Only the user accepts it or sends it back.`
+      return `- ${label(s)} ${REVIEW_QUEUED} ${e.text}. ${REVIEW_END}`
     default:
       return `- ${label(s)}: ${e.text}`
   }

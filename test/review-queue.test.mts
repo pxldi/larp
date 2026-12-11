@@ -30,7 +30,8 @@ import {
 } from '../shared/review-queue.mts'
 import { batchText, stillTrue } from '../shared/manager.mts'
 import { managerVerb } from '../shared/manager-auto.mts'
-import { type Daily, planAsk } from '../shared/daily.mts'
+import { type Daily, localDay, planAsk } from '../shared/daily.mts'
+import { larpNote, noteTitle } from '../shared/manager-note.mts'
 
 const { footprint, numstat, ReviewQueue } = await import('../daemon/review-queue.mts')
 
@@ -52,11 +53,21 @@ test('entry: a settled session with work enters; one that only chatted does not'
   // A PR or an attached result counts as work without a diff.
   assert.equal(entryOf({ s, foot: foot({ stats: { files: 0, added: 0, removed: 0 }, pr: '12:open' }), base: null, worked: true, queued: false }), 'work')
   assert.equal(entryOf({ s, foot: foot({ stats: null, result: 'r1' }), base: null, worked: true, queued: false }), 'work')
+  // A new result or PR enters without a changing tool (it only read, then attached a result); a known one does not.
+  const before = footKey(foot({ stats: null }))
+  assert.equal(entryOf({ s, foot: foot({ stats: null, result: 'r1' }), base: before, worked: false, queued: false }), 'work')
+  assert.equal(entryOf({ s, foot: foot({ stats: null, pr: '7:open' }), base: before, worked: false, queued: false }), 'work')
+  assert.equal(entryOf({ s, foot: foot({ stats: null, pr: '7:merged' }), base: footKey(foot({ stats: null, pr: '7:open' })), worked: false, queued: false }), null)
+  // Without a baseline (a session from before the queue), an old PR does not flood the queue.
+  assert.equal(entryOf({ s, foot: foot({ stats: null, pr: '7:open' }), base: null, worked: false, queued: false }), null)
   // Outside a repository: its edits count.
   assert.ok(hasWork(foot({ stats: null, edits: 2 })))
   assert.ok(!hasWork(foot({ stats: null, edits: 0 })))
   // It said it is done (archive_self after working).
   assert.equal(entryOf({ s: sess({ archiveAfterTurn: true } as Partial<Session>), foot: foot(), base: footKey(foot()), worked: true, queued: false }), 'done')
+  // The archive can land before the queue looks.
+  assert.equal(entryOf({ s: sess({ archived: true, running: false, archivedBySelf: 'x' } as Partial<Session>), foot: foot(), base: footKey(foot()), worked: true, queued: false }), 'done')
+  assert.equal(entryOf({ s: sess({ archived: true, running: false }), foot: foot(), base: null, worked: true, queued: false }), null)
   // Not settled: working, a prompt, helpers to wait for, the manager, a helper.
   for (const o of [{ status: 'working' }, { ask: { kind: 'question' } }, { waitsOn: { helpers: 1 } }, { agents: 1 }, { manager: true }, { parent: 'lead' }, { running: false }] as Partial<Session>[])
     assert.equal(entryOf({ s: sess(o), foot: foot(), base: null, worked: true, queued: false }), null, JSON.stringify(o))
@@ -367,7 +378,10 @@ test('evening report: one manager turn with it on, none off; priorities feed the
   // Regenerate asks once more.
   await r.q.eveningSummary()
   assert.equal(r.asks.length, 2)
-  const pri = await r.q.priorities(got.day)
+  assert.deepEqual(await r.q.priorities(got.day), [])
+  // The newest earlier report counts (Friday's on Monday).
+  const later = localDay(Date.parse(`${got.day}T12:00:00`) + 3 * 86_400_000)
+  const pri = await r.q.priorities(later)
   assert.deepEqual(pri.map((p) => p.text), ['Ship it', 'Write docs', 'Rest'])
   const daily: Daily = { day: '2026-12-12', builtAt: '', yesterday: { day: got.day, groups: [], tickets: [] }, today: { inbox: [], waiting: [], prs: [], stuck: [], tickets: [] }, plan: null, planState: 'none', carried: pri }
   assert.match(planAsk(daily), /Priorities the user set for today last evening:\n1\. Ship it: ready/)
@@ -381,4 +395,66 @@ test('manager: the review line in a batch, the summary verb, and a card back at 
   assert.ok(!stillTrue(e, sess({ id: 'a', status: 'working' })))
   assert.deepEqual(managerVerb('summary'), { verb: 'summary' })
   assert.ok('refused' in managerVerb('accept'))
+})
+
+test('footprint: a session committing on the base branch is diffed against where it started', async () => {
+  const repo = join(tmp, 'onmain')
+  mkdirSync(repo, { recursive: true })
+  const git = (...a: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { cwd: repo, encoding: 'utf8' }).trim()
+  git('init', '-q', '-b', 'main')
+  writeFileSync(join(repo, 'a.txt'), 'one\n')
+  git('add', '.')
+  git('commit', '-qm', 'base')
+  const start = git('rev-parse', 'HEAD')
+  writeFileSync(join(repo, 'a.txt'), 'one\ntwo\n')
+  git('commit', '-qam', 'more')
+  const s = sess({ cwd: repo, dir: repo })
+  assert.equal((await footprint(s, 0)).stats!.files, 0)
+  assert.deepEqual((await footprint(s, 0, start)).stats, { files: 1, added: 1, removed: 0 })
+})
+
+test('queue: a helper comes in when its lead verifies it, and stays when the lead archives it', async () => {
+  const r = rig()
+  const h = r.add({ id: 'h', parent: 'lead' } as Partial<Session>)
+  r.q.observe({ type: 'session', session: h })
+  await new Promise((res) => setTimeout(res, 5))
+  assert.equal(r.q.items().length, 0)
+  Object.assign(h, { verified: { at: new Date(T0).toISOString(), evidence: 'PR #12 merged, CI green' } })
+  r.q.observe({ type: 'session', session: h })
+  await new Promise((res) => setTimeout(res, 5))
+  assert.equal(r.q.items()[0].why, 'verified')
+  assert.equal(r.q.items()[0].summary, 'PR #12 merged, CI green')
+  Object.assign(h, { archived: true, running: false })
+  r.q.observe({ type: 'session', session: h })
+  assert.equal(r.q.items().length, 1)
+  r.q.observe({ type: 'session', session: h })
+  await new Promise((res) => setTimeout(res, 5))
+  assert.equal(r.q.items().length, 1)
+})
+
+test('queue: archive_self after work enters even when the archive landed first', async () => {
+  const r = rig()
+  const s = r.add({ id: 'a' })
+  r.setFoot(empty)
+  await r.turn(s, ['Bash'], empty)
+  assert.equal(r.q.items().length, 0)
+  Object.assign(s, { archived: true, running: false, archivedBySelf: new Date(T0).toISOString() })
+  await r.q.check('a')
+  assert.equal(r.q.items()[0]?.why, 'done')
+})
+
+test('manager chat: the review line and the evening ask read back as LARP notes', () => {
+  const id = '0f3c9a52-1d2e-4b7a-9c11-5e6f7a8b9c0d'
+  const s = sess({ id, name: 'Fix login', key: 'ACME-7' })
+  const batch = batchText([{ id, k: 'review', at: T0, text: 'finished work (2 files +10 −3)' }], () => s, null)
+  const note = larpNote(batch)
+  assert.ok(note, batch)
+  const ev = note!.parts[0].events[0]
+  assert.equal(ev.k, 'review')
+  assert.equal(ev.detail, 'finished work (2 files +10 −3)')
+  assert.equal(ev.session, id)
+  const e = eveningData({ now: T0, sessions: [], queue: [], decisions: [], tickets: [] })
+  const ask = larpNote(eveningAsk({ ...e, cost: null, summary: null, summaryState: 'none' }))
+  assert.ok(ask)
+  assert.equal(noteTitle(ask!), 'Asked for the end-of-day summary')
 })

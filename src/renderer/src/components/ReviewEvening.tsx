@@ -15,7 +15,7 @@ import { still } from './Reveal'
 const clean = (e: Error): string => e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '')
 const hhmm = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const longDay = (day: string): string => new Date(`${day}T12:00:00`).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })
-const SUMMARY_WAIT_MS = 5 * 60_000
+const SUMMARY_WAIT_MS = 10 * 60_000
 /** Opened today (by hand or on its own): the timer does not open it again. */
 export const EVENING_SEEN = 'evening.seen'
 const tokensText = (n: number): string => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))

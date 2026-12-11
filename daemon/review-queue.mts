@@ -5,7 +5,7 @@
 // Only the app decides on a card: every route that changes something answers 403 to a session (the manager too).
 import { existsSync } from 'node:fs'
 import { execFile } from 'node:child_process'
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DaemonEvent, Session, TranscriptItem } from '../shared/protocol.ts'
 import type { ManagerEvent } from '../shared/manager.mts'
@@ -21,6 +21,7 @@ import {
   entryOf,
   type Footprint,
   footKey,
+  headOf,
   leaves,
   NOTE_MAX,
   parseEvening,
@@ -49,6 +50,8 @@ export const REVIEW_DIR = join(STATE, 'review')
 const CHECK_MS = 1500
 /** A comment longer than this is not typed into a session. */
 export const AGAIN_MAX = 4000
+/** How long the end-of-day summary may take before the report stops waiting for it. */
+const ASK_MS = 10 * 60_000
 
 /** What the queue needs of the manager; all of it optional, so the queue works with the manager off. */
 export interface ReviewManager {
@@ -67,7 +70,7 @@ export interface ReviewOptions {
   settings: () => Promise<ReviewSettings>
   saveSettings: (s: ReviewSettings) => Promise<void>
   /** How a session's work looks now (tests give their own). */
-  footprint?: (s: Session, edits: number) => Promise<Footprint>
+  footprint?: (s: Session, edits: number, since: string | null) => Promise<Footprint>
   manager?: ReviewManager
   /** Today's spend from the transcripts (an estimate at API prices). */
   costsToday?: () => Promise<{ usd: number; tokens: number } | null>
@@ -82,6 +85,8 @@ interface Track {
   worked: boolean
   edits: number
   checked: string | null
+  /** A helper: when its lead's mark_verified was last seen. */
+  verified?: string | null
 }
 interface State {
   items: ReviewItem[]
@@ -120,8 +125,12 @@ export function numstat(out: string): ReviewStats {
   return st
 }
 
-/** The diff of the session's folder against the point its branch left the base branch, untracked files as added. */
-export async function footprint(s: Session, edits: number): Promise<Footprint> {
+/**
+ * The diff of the session's folder against the point its branch left the base branch, untracked files as added. A
+ * session that works on the base branch itself (no remote to compare with) is diffed against `since`, the commit it
+ * was on when LARP last took its measure, so its own commits count.
+ */
+export async function footprint(s: Session, edits: number, since: string | null = null): Promise<Footprint> {
   const dir = s.cwd && existsSync(s.cwd) ? s.cwd : s.dir
   const rest = { pr: prKey(s.pr), result: s.results?.at(-1)?.id ?? null, edits }
   const r = existsSync(dir) ? await findRepo(dir).catch(() => null) : null
@@ -129,7 +138,8 @@ export async function footprint(s: Session, edits: number): Promise<Footprint> {
   const a = adapterOf(r)
   const head = await a.head(r).catch(() => null)
   const base = await a.base(r).catch(() => null)
-  const from = base?.node ?? head ?? rootParent(r.vcs)
+  const onBase = !!head && base?.node === head && !!since && since !== head
+  const from = onBase ? since : (base?.node ?? head ?? rootParent(r.vcs))
   if (r.vcs === 'hg') {
     const d = await a.diff(r, from, null).catch(() => null)
     if (!d) return { stats: null, head, ...rest }
@@ -164,7 +174,8 @@ export class ReviewQueue {
   private saving: Promise<void> = Promise.resolve()
   private saveQueued = false
   private evening: Evening | null = null
-  private eveningAsked = false
+  /** When the summary was asked; a reply that never comes is given up after ASK_MS. */
+  private eveningAskedAt = 0
 
   constructor(host: Host, emit: (e: DaemonEvent) => void, opts: ReviewOptions) {
     this.host = host
@@ -259,6 +270,7 @@ export class ReviewQueue {
     }
     if (e.type !== 'session') return
     const s = e.session
+    if (s.parent && !s.manager) return this.helper(s)
     if (!reviewable(s)) return
     const queued = this.st.items.some((i) => i.session === s.id)
     if (queued && leaves(s)) {
@@ -275,6 +287,32 @@ export class ReviewQueue {
     }
     if (this.st.held[s.id]) this.deliver(s)
     if (settled(s)) this.soon(s)
+  }
+
+  /**
+   * A helper comes in only when its lead marks it done (mark_verified), with the lead's evidence as its summary. Its
+   * lead archiving it afterwards keeps the card; the user archiving it, or its next turn, takes it away.
+   */
+  private helper(s: Session): void {
+    const item = this.st.items.find((i) => i.session === s.id)
+    if (item) {
+      if (!s.archived && leaves(s)) {
+        this.st.items = this.st.items.filter((i) => i !== item)
+        this.changed()
+      }
+      return
+    }
+    const at = s.verified?.at
+    if (!at || this.st.track[s.id]?.verified === at) return
+    this.track(s.id).verified = at
+    void this.foot(s).then((f) => {
+      if (this.st.items.some((i) => i.session === s.id) || !this.host.find(s.id)) return
+      const entry: ReviewItem = { session: s.id, at: new Date(this.now()).toISOString(), why: 'verified', stats: f?.stats ?? null, summary: trimSummary(s.verified?.evidence), note: null, foot: f ? footKey(f) : at }
+      this.st.items.push(entry)
+      this.changed()
+      const m = this.opts.manager
+      if (m?.on()) m.hear([{ id: s.id, k: 'review', at: this.now(), text: reviewEventText(entry, s) }])
+    })
   }
 
   /** New transcript items of a running session: did it run a tool that may change things, how many edits. */
@@ -295,7 +333,8 @@ export class ReviewQueue {
   }
 
   private foot(s: Session): Promise<Footprint | null> {
-    return (this.opts.footprint ?? footprint)(s, this.track(s.id).edits).catch(() => null)
+    const t = this.track(s.id)
+    return (this.opts.footprint ?? footprint)(s, t.edits, headOf(t.base)).catch(() => null)
   }
 
   /** One look per session a moment after its turn ended; more events in the meantime share it. */
@@ -326,7 +365,8 @@ export class ReviewQueue {
       }
       return
     }
-    if (t.checked === key && !s.archiveAfterTurn) return
+    // archive_self comes last in a turn, after the look at its work: that look must not stop this one.
+    if (t.checked === key && !s.archiveAfterTurn && !s.archivedBySelf) return
     t.checked = key
     const why = entryOf({ s, foot: f, base: t.base, worked: t.worked, queued: false })
     if (!why) return this.save()
@@ -492,8 +532,8 @@ export class ReviewQueue {
     const day = localDay(this.now())
     if (this.evening?.day !== day) {
       this.evening = await readFile(this.eveningFile(day), 'utf8').then((x) => JSON.parse(x) as Evening, () => null)
-      if (this.evening?.summaryState === 'asked' && !this.eveningAsked) this.evening.summaryState = 'none'
     }
+    if (this.evening?.summaryState === 'asked' && !this.asking()) this.evening.summaryState = 'none'
     const live = this.host.list().filter((s) => !s.manager && !s.archived && (s.pr?.state === 'open' || s.pr?.state === 'draft'))
     // gh is slow: at most a few seconds for all of them; what did not answer by then shows as it was.
     await Promise.race([Promise.all(live.map((s) => this.host.refreshGit(s).catch(() => {}))), new Promise((ok) => setTimeout(ok, refresh ? 15_000 : 6_000).unref())])
@@ -506,7 +546,12 @@ export class ReviewQueue {
     return this.evening
   }
 
+  private asking(): boolean {
+    return !!this.eveningAskedAt && this.now() - this.eveningAskedAt < ASK_MS
+  }
+
   eveningNow(): Evening | null {
+    if (this.evening?.summaryState === 'asked' && !this.asking()) this.evening.summaryState = 'none'
     return this.evening
   }
 
@@ -528,10 +573,10 @@ export class ReviewQueue {
       return
     }
     if (e.summaryState === 'off') e.summaryState = 'none'
-    if (!summaryDue({ on, summary: e.summary, asked: this.eveningAsked, force })) return
+    if (!summaryDue({ on, summary: e.summary, asked: this.asking(), force })) return
     const day = e.day
     const asked = m!.ask(eveningAsk(e, m!.soul()), (reply, at) => {
-      this.eveningAsked = false
+      this.eveningAskedAt = 0
       const cur = this.evening
       if (!cur || cur.day !== day) return
       cur.summary = parseEvening(reply, at)
@@ -539,14 +584,26 @@ export class ReviewQueue {
       void this.saveEvening(cur).catch((err: Error) => console.error(`larp: review queue: evening: ${err.message}`))
     })
     if (!asked) return
-    this.eveningAsked = true
+    this.eveningAskedAt = this.now()
     e.summaryState = 'asked'
   }
 
-  /** The priorities the manager set on that day's report, for the next Daily plan. */
-  async priorities(day: string): Promise<DailyPlanItem[]> {
-    const e = await readFile(this.eveningFile(day), 'utf8').then((x) => JSON.parse(x) as Evening, () => null)
-    return e?.summary?.priorities ?? []
+  /**
+   * The priorities of the last report before `today` that has them (Friday's on Monday), at most a week back, for
+   * the Daily plan.
+   */
+  async priorities(today: string): Promise<DailyPlanItem[]> {
+    const week = localDay(Date.parse(`${today}T12:00:00`) - 7 * 86_400_000)
+    const days = (await readdir(join(this.dir, 'evening')).catch(() => [] as string[]))
+      .map((f) => f.match(/^(\d{4}-\d\d-\d\d)\.json$/)?.[1])
+      .filter((d): d is string => !!d && d < today && d >= week)
+      .sort()
+      .reverse()
+    for (const d of days) {
+      const e = await readFile(this.eveningFile(d), 'utf8').then((x) => JSON.parse(x) as Evening, () => null)
+      if (e?.summary?.priorities.length) return e.summary.priorities
+    }
+    return []
   }
 
   // ---- Routes under /review
@@ -567,7 +624,7 @@ export class ReviewQueue {
       }
     }
     if (what === 'evening') {
-      if (!id && method === 'GET') return { code: 200, data: this.evening }
+      if (!id && method === 'GET') return { code: 200, data: this.eveningNow() }
       if (!id && method === 'POST') {
         const b = await body()
         const tickets = Array.isArray(b.tickets) ? (b.tickets as Parameters<typeof eveningData>[0]['tickets']).filter((t) => t && typeof t.key === 'string' && typeof t.summary === 'string') : []

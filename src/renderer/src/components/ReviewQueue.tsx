@@ -159,7 +159,7 @@ function Card({
           </button>
         )}
         <Ci s={s} />
-        {item.why === 'done' && <span className="text-[11px] text-fg-3">says it is done</span>}
+        {item.why !== 'work' && <span className="text-[11px] text-fg-3">{item.why === 'done' ? 'says it is done' : 'verified by its lead'}</span>}
         {s.archived && <span className="text-[11px] text-fg-3">archived</span>}
       </div>
       <Thumbs results={s.results ?? []} />
