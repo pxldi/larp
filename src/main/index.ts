@@ -23,6 +23,8 @@ import type { AppInfo, Boot, NotifyPrefs, ThemeMode, WindowPrefs, WindowState } 
 import { ringFor } from '../../shared/held.mts'
 import { notifyPrefs, setNotifyPrefs } from './notify-prefs'
 import type { AccountChoice, AgentInfo, DaemonConfig, Session, StartRequest } from '../../shared/protocol'
+import type { Project } from '../../shared/projects.mts'
+import type { UndoStep } from '../../shared/protocol'
 import { type AccountUsage, DEFAULT_ACCOUNTS } from '../../shared/accounts.mts'
 import { api, ensureDaemon, followEvents, SOCKET, socket } from './daemon-client'
 import { listAgyCommands, listCommands } from './commands'
@@ -254,7 +256,9 @@ ipcMain.handle('boot', async (): Promise<Boot> => {
   }
   const focus = pendingFocus
   pendingFocus = null
-  return { theme: state.theme, sessions, error: sessions.length ? null : daemonError, focus, up }
+  // A daemon from before projects has no list: none then.
+  const projects = up ? await api<Project[]>('GET', '/projects').catch(() => []) : []
+  return { theme: state.theme, sessions, projects, error: sessions.length ? null : daemonError, focus, up }
 })
 ipcMain.handle('start', (_e, req: StartRequest) => startTicketSession(req))
 ipcMain.handle('resume', (_e, id: string, cols: number, rows: number) =>
@@ -291,6 +295,25 @@ ipcMain.handle('archive-helper', (_e, id: string, force: boolean, reason: string
 ipcMain.handle('say', (_e, id: string, text: string) => api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text }))
 ipcMain.handle('voice', (_e, id: string, action: string) => api('POST', `${sid(id)}/voice`, { action }))
 ipcMain.handle('voice-check', (_e, id: string) => api('GET', `${sid(id)}/voice`))
+// Projects (shared/projects.mts): the daemon keeps the list; changes come back to every window as a `projects` event.
+ipcMain.handle('projects', () => api<Project[]>('GET', '/projects'))
+ipcMain.handle('add-project', (_e, p: Record<string, unknown>) => api<Project>('POST', '/projects', p))
+ipcMain.handle('update-project', (_e, id: string, patch: Record<string, unknown>) => api<Project>('PATCH', `/projects/${encodeURIComponent(id)}`, patch))
+ipcMain.handle('order-projects', (_e, ids: string[]) => api<Project[]>('POST', '/projects/order', { ids }))
+ipcMain.handle('remove-project', (_e, id: string) => api('DELETE', `/projects/${encodeURIComponent(id)}`))
+// The undo of a change a session made (project-change): only project calls and a session's project.
+ipcMain.handle('undo-project-change', async (_e, steps: UndoStep[]) => {
+  for (const st of steps) {
+    const ok =
+      (st.path.startsWith('/projects') && ['POST', 'PATCH', 'DELETE'].includes(st.method)) ||
+      (/^\/sessions\/[^/]+$/.test(st.path) && st.method === 'PATCH' && Object.keys(st.body ?? {}).join() === 'project')
+    if (!ok) throw new Error(`not an undo step: ${st.method} ${st.path}`)
+    await api(st.method, st.path, st.body)
+  }
+})
+ipcMain.handle('set-project', (_e, id: string, project: string | null) =>
+  onSession(id, () => api<Session>('PATCH', `/sessions/${encodeURIComponent(id)}`, { project }), () => null)
+)
 ipcMain.handle('rename', (_e, id: string, name: string, key: string | null) =>
   onSession(id, () => api<Session>('PATCH', `/sessions/${encodeURIComponent(id)}`, { name, key }), goneError)
 )
@@ -713,7 +736,9 @@ app.whenReady().then(async () => {
   }
   followEvents(
     (e) => {
-      if (e.type === 'session') {
+      if (e.type === 'projects') send('projects', e.projects)
+      else if (e.type === 'project-change') send('project-change', e)
+      else if (e.type === 'session') {
         const was = known.get(e.session.id)
         // An update about a removed session (a daemon from before the fix sends one when its CLI exits late).
         if (!mirror.apply(e)) return
@@ -723,8 +748,11 @@ app.whenReady().then(async () => {
     },
     (up) => {
       send('daemon', up)
-      // Back in touch: what the daemon removed meanwhile goes now.
-      if (up) void resync().catch(() => {})
+      // Back in touch: what the daemon removed meanwhile goes now, and the projects come (again).
+      if (up) {
+        void resync().catch(() => {})
+        void api<Project[]>('GET', '/projects').then((l) => send('projects', l), () => {})
+      }
     }
   )
 })

@@ -1,6 +1,7 @@
 // The branch a session's folder is on and that branch's pull request, for the sidebar. Both fail quietly:
 // a folder outside git, a repo that is not on GitHub or a missing `gh` just show nothing.
 import { execFile } from 'node:child_process'
+import { basename, dirname } from 'node:path'
 import type { HelperFacts, PullRequest } from '../shared/protocol.ts'
 
 export type { HelperFacts }
@@ -44,6 +45,15 @@ export async function pullRequest(dir: string, branch: string): Promise<PullRequ
 export async function commonDir(dir: string): Promise<string | null> {
   const out = await run('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], dir, 3000)
   return out || null
+}
+
+/**
+ * The main checkout of the repo a folder is in: the folder that holds its git common dir, so every worktree of one
+ * repo gives the same answer. Null outside git, and for a bare repo.
+ */
+export async function mainCheckout(dir: string): Promise<string | null> {
+  const c = await commonDir(dir)
+  return c && basename(c) === '.git' ? dirname(c) : null
 }
 
 /** What LARP observes of a helper's work, as facts an orchestrator checks a report against. */

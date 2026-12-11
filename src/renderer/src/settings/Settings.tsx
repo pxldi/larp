@@ -27,6 +27,7 @@ import { Shortcuts } from './keys'
 import { ForgeSettings } from './forge'
 import { WebApps } from './webapps'
 import { VaultSettings } from './vault'
+import { ProjectList } from './projects'
 import { BrandIcon, Wordmark } from '@/components/Brand'
 import { TAGLINE } from '../../../../shared/brand.mts'
 
@@ -65,7 +66,13 @@ const SETUP: Section[] = [
     title: 'Claude Code accounts',
     text: 'Each login lives in its own config dir. Name the ones sessions may run on; LARP picks the one last used in a repo.'
   },
-  { id: 'projects', label: 'Projects', Icon: FolderGit2, title: 'Projects', text: 'New sessions offer the git repos in these folders, most recently used first.' },
+  {
+    id: 'projects',
+    label: 'Projects',
+    Icon: FolderGit2,
+    title: 'Projects',
+    text: 'Projects group the sidebar by folder: a session belongs to the project with the longest folder that holds it. New sessions offer the git repos found in the folders further down.'
+  },
   { id: 'boards', label: 'Boards', Icon: KanbanSquare, title: 'Boards', text: 'The QUEST and Jira boards LARP shows next to the sessions.' },
   {
     id: 'sessions',
@@ -184,7 +191,14 @@ export function Settings(p: SettingsProps) {
             {section === 'agents' && <Agents />}
             {section === 'orchestrator' && <Orchestrator />}
             {section === 'accounts' && <Accounts />}
-            {section === 'projects' && <ProjectsBody all />}
+            {section === 'projects' && (
+              <>
+                <h3 className="mb-1.5 text-[11.5px] font-medium text-fg-3">In the sidebar</h3>
+                <ProjectList />
+                <h3 className="mt-6 mb-1.5 text-[11.5px] font-medium text-fg-3">Where new sessions look for repos</h3>
+                <ProjectsBody all />
+              </>
+            )}
             {section === 'boards' && <Boards />}
             {section === 'sessions' && <SessionsBody />}
             {section === 'forge' && <ForgeSettings />}

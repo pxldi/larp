@@ -42,6 +42,12 @@ export const DEFAULTS = {
   'sidebar.dimStopped': true,
   /** The session list: by the latest activity (my message or a finished turn; a row moves at most once a round), newest first, or by state, then the latest change. */
   'sidebar.sort': 'latest' as 'latest' | 'new' | 'status',
+  /** The project the sidebar shows alone (a project id), or '' for all of them. */
+  'projects.focus': '',
+  /** The sidebar offers once to group the sessions into projects by repo; false after it was used or dismissed. */
+  'projects.suggest': true,
+  /** The "Other" section of the sidebar is folded. Projects keep theirs in projects.json. */
+  'projects.otherFolded': false,
   // Sessions
   'pane.view': 'chat' as 'chat' | 'terminal',
   'chat.toolsOpen': false,
