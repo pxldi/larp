@@ -1528,10 +1528,12 @@ export class Sessions {
   }
 
   private setArchived(s: Session, on: boolean): void {
+    if (on && !s.archived) s.archivedAt = new Date().toISOString()
     s.archived = on
     s.archiveAfterTurn = null
     if (!on) {
       s.archivedBySelf = null
+      s.archivedAt = null
       return
     }
     this.kill(s)

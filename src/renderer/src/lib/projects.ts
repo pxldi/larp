@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import type { Session } from '../../../../shared/protocol'
-import { type Project, type ProjectPatch, sortProjects } from '../../../../shared/projects.mts'
+import { type Project, type ProjectPatch, sortProjects, type TopicGroup } from '../../../../shared/projects.mts'
 import { getPref, setPref } from './prefs'
 
 let list: Project[] = []
@@ -88,4 +88,61 @@ export function removeProject(id: string): void {
 /** Put a session in a project by hand: an id, null for none, 'auto' for its folders' one. */
 export function setSessionProject(sessionId: string, project: string | null): void {
   void window.larp.setProject(sessionId, project).catch(failed('Session not moved'))
+}
+
+// ---- Topic groups (shared/groups.mts)
+
+const groupsPath = (pid: string, gid?: string): string => `/projects/${encodeURIComponent(pid)}/groups${gid ? `/${encodeURIComponent(gid)}` : ''}`
+const groupsOf = (pid: string): TopicGroup[] => list.find((p) => p.id === pid)?.groups ?? []
+const withGroups = (pid: string, groups: TopicGroup[]): void => setProjects(list.map((p) => (p.id === pid ? { ...p, groups } : p)))
+
+export async function addGroup(pid: string, name: string, sessions?: string[]): Promise<TopicGroup | null> {
+  try {
+    return (await window.larp.groupCall('POST', groupsPath(pid), { name, ...(sessions?.length ? { sessions } : {}) })) as TopicGroup
+  } catch (e) {
+    failed('Group not made')(e as Error)
+    return null
+  }
+}
+
+/** Shown at once, then saved. `collapsed: null` gives the fold back to the group (folded while all is done). */
+export function patchGroup(pid: string, gid: string, patch: { name?: string; collapsed?: boolean | null }): void {
+  withGroups(
+    pid,
+    groupsOf(pid).map((g) => {
+      if (g.id !== gid) return g
+      const next = { ...g, ...(patch.name ? { name: patch.name } : {}) }
+      if ('collapsed' in patch) {
+        if (typeof patch.collapsed === 'boolean') next.collapsed = patch.collapsed
+        else delete next.collapsed
+      }
+      return next
+    })
+  )
+  void window.larp.groupCall('PATCH', groupsPath(pid, gid), patch).catch(failed('Group not changed'))
+}
+
+/** The groups as they were before a change made here, for its Undo. */
+function undoTo(pid: string, before: TopicGroup[]): () => void {
+  return () => void window.larp.groupCall('PUT', groupsPath(pid), { groups: before }).catch(failed('Not undone'))
+}
+
+/** A group goes, its sessions stay in the project. A toast offers it back. */
+export function removeGroup(pid: string, gid: string): void {
+  const before = groupsOf(pid)
+  const g = before.find((x) => x.id === gid)
+  if (!g) return
+  withGroups(
+    pid,
+    before.filter((x) => x.id !== gid)
+  )
+  void window.larp.groupCall('DELETE', groupsPath(pid, gid)).then(
+    () => toast(`Group ${g.name} deleted`, { description: 'Its sessions stay in the project.', duration: 6000, action: { label: 'Undo', onClick: undoTo(pid, before) } }),
+    failed('Group not deleted')
+  )
+}
+
+/** Sessions into a group of a project (or out of their group: `gid` null). Into another project's group moves them there too. */
+export function moveToGroup(ids: string[], pid: string, gid: string | null): void {
+  void window.larp.groupCall('POST', `/projects/${encodeURIComponent(pid)}/move`, { sessions: ids, group: gid }).catch(failed('Session not moved'))
 }

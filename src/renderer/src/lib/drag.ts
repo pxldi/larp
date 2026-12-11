@@ -29,6 +29,8 @@ export type Target =
   | { pane: string; kind: 'tab'; index: number; x: number; box: Box }
   /** Onto a project's header in the sidebar: the session goes in that project (null: in none, "Other"). */
   | { pane?: undefined; kind: 'project'; project: string | null; box: Box }
+  /** Onto a topic group's header in a project: the session goes in that group (and that project). */
+  | { pane?: undefined; kind: 'group'; project: string; group: string; box: Box }
 
 export interface DragState {
   item: DragItem
@@ -115,6 +117,12 @@ export const OTHER_DROP = 'other'
 /** What is under the pointer: a project's header (for a session row), a pane's tab bar (with the slot), or one of its five zones. */
 function hit(x: number, y: number, item: DragItem): Target | null {
   const el = document.elementFromPoint(x, y)
+  const group = item.row ? el?.closest<HTMLElement>('[data-drop-group]') : null
+  if (group) {
+    const r = group.getBoundingClientRect()
+    const [project, g] = group.dataset.dropGroup!.split(':')
+    return { kind: 'group', project, group: g, box: { left: r.left, top: r.top, width: r.width, height: r.height } }
+  }
   const head = item.row ? el?.closest<HTMLElement>('[data-drop-project]') : null
   if (head) {
     const r = head.getBoundingClientRect()

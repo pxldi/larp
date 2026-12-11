@@ -21,7 +21,7 @@ export type AutoId = 'start' | 'nudge' | 'cleanup' | 'limits'
 export const AUTO_SWITCHES: { id: AutoId; label: string; text: string }[] = [
   { id: 'start', label: 'Start sessions from the board', text: 'Tickets in the column below get a session with the ticket as its brief, in their own worktree. At most the daily number below.' },
   { id: 'nudge', label: 'Nudge and answer questions', text: 'A quiet session gets one short nudge. A plain question whose answer is clear from the ticket or your notes gets that answer; permissions, plans and folder trust never.' },
-  { id: 'cleanup', label: 'Clean up', text: 'Archives idle sessions whose PR was merged or closed, and removes the clean worktrees LARP made for merged branches.' },
+  { id: 'cleanup', label: 'Clean up', text: 'Archives idle sessions whose PR was merged or closed, removes the clean worktrees LARP made for merged branches, and sorts sessions into the topic groups it proposes.' },
   { id: 'limits', label: 'Hold plan limits', text: 'When an account runs out soon, it stops low-priority sessions on it and resumes them after the reset.' }
 ]
 const AUTO_IDS = AUTO_SWITCHES.map((x) => x.id)
@@ -108,7 +108,7 @@ export function patchAuto(old: { level: Level; auto: AutoConfig }, p: Record<str
  * Everything Auto can do. The daemon runs each through one gate (daemon/manager-auto.mts); there is no other way
  * for it to touch a session, a worktree or anything outside LARP.
  */
-export type AutoVerb = 'start' | 'nudge' | 'answer' | 'archive' | 'remove-worktree' | 'pause' | 'resume'
+export type AutoVerb = 'start' | 'nudge' | 'answer' | 'archive' | 'remove-worktree' | 'pause' | 'resume' | 'group'
 /** Which switch each verb needs. */
 export const VERB_SWITCH: Record<AutoVerb, AutoId> = {
   start: 'start',
@@ -117,7 +117,8 @@ export const VERB_SWITCH: Record<AutoVerb, AutoId> = {
   archive: 'cleanup',
   'remove-worktree': 'cleanup',
   pause: 'limits',
-  resume: 'limits'
+  resume: 'limits',
+  group: 'cleanup'
 }
 /** What the manager may ask for itself with `act`; the rest the daemon does on its own. */
 export const MANAGER_VERBS = ['answer', 'nudge', 'pause'] as const
@@ -292,7 +293,7 @@ export function levelLine(level: Level, auto: AutoConfig, st: { paused: boolean;
   if (st.fallback) return "Level: Auto, back to Suggest for today (your turns reached today's budget). Do not use act; propose instead."
   const on = AUTO_SWITCHES.filter((x) => auto[x.id]).map((x) => x.id)
   const mine = [auto.nudge ? 'answer, nudge' : '', auto.limits ? 'pause' : ''].filter(Boolean).join(', ')
-  return `Level: Auto (${on.join(', ') || 'all switches off'}). ${mine ? `Use act (${mine}) where the answer or the step is clear; ` : ''}propose what is not clear.`
+  return `Level: Auto (${on.join(', ') || 'all switches off'}). ${mine ? `Use act (${mine}) where the answer or the step is clear; ` : ''}propose what is not clear.${auto.cleanup ? ' A group proposal is applied at once.' : ''}`
 }
 
 // ---- What the daemon does on its own at the Auto level (no model)

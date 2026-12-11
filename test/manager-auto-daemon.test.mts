@@ -208,12 +208,14 @@ test('every proposal stays a card at the Auto level: nothing happens before the 
     soul: { text: 'I like short answers.', why: 'said so twice' },
     automode: { session: one.id }
   }
-  for (const action of PROPOSAL_ACTIONS) {
+  // A grouping only sorts the sidebar: Auto applies it with an Undo (test/groups-manager.test.mts).
+  const cards = PROPOSAL_ACTIONS.filter((a) => a !== 'group')
+  for (const action of cards) {
     assert.ok(args[action], `a test case for ${action}`)
     await m.propose(mgr, { action, title: `A ${action}`, ...args[action] })
   }
   await sleep(300)
-  assert.equal(mgr.proposals!.length, PROPOSAL_ACTIONS.length)
+  assert.equal(mgr.proposals!.length, cards.length)
   assert.deepEqual({ one: typed(one.id), two: typed(two.id) }, before)
   assert.ok(!two.archived)
   a.update(mgr, { proposals: [] })

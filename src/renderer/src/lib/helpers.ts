@@ -21,3 +21,6 @@ const subscribe = (l: () => void): (() => void) => {
 export function useSession(id: string | null): Session | undefined {
   return useSyncExternalStore(subscribe, () => (id ? all[id] : undefined))
 }
+
+/** One session as last published, outside render hooks (a card that lists names once). */
+export const sessionNow = (id: string): Session | undefined => all[id]

@@ -78,7 +78,7 @@ export function DragLayer() {
             </motion.span>
           </motion.div>
         )}
-        {t && t.kind === 'project' && (
+        {t && (t.kind === 'project' || t.kind === 'group') && (
           <motion.div
             key="project"
             data-overlay
@@ -125,7 +125,7 @@ export function DragLayer() {
 /** The tab a drop made: in the target pane if it has one, else in a shown pane other than the one it left. */
 function landingTab(item: DragItem, t: Target): HTMLElement | null {
   // Onto a project's header: the row moves in the sidebar, no tab to land on.
-  if (t.kind === 'project') return null
+  if (t.kind === 'project' || t.kind === 'group') return null
   const all = [...document.querySelectorAll<HTMLElement>(`[data-pane]:not([data-pane-hidden]) [data-tab="${CSS.escape(item.id)}"]`)].filter(
     (el) => getComputedStyle(el).pointerEvents !== 'none'
   )

@@ -48,6 +48,8 @@ export const DEFAULTS = {
   'projects.suggest': true,
   /** The "Other" section of the sidebar is folded. Projects keep theirs in projects.json. */
   'projects.otherFolded': false,
+  /** How long an archived session stays in its topic group, marked done, before it goes to Archived (shared/groups.mts). */
+  'groups.doneKeep': 'nextday' as 'off' | 'day' | 'nextday' | 'week',
   // Sessions
   'pane.view': 'chat' as 'chat' | 'terminal',
   'chat.toolsOpen': false,

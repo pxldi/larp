@@ -1,7 +1,7 @@
 // What a session's own LARP tools show (shared/session-tools.mts): the results it handed over, the sessions it
 // proposes, and the toasts that say what a tool changed, with an Undo where that is cheap. A session's open_view
 // changes only its own side panel and never moves a pane or the focus.
-import { Archive, Check, Eye, ExternalLink, FileText, Link2, MessageSquare, Paperclip, Play, ScrollText, Send, Sparkles, X, Zap } from 'lucide-react'
+import { Archive, Check, Eye, ExternalLink, FileText, Layers, Link2, MessageSquare, Paperclip, Play, ScrollText, Send, Sparkles, X, Zap } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { Popover } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
@@ -10,6 +10,8 @@ import type { Session } from '../../../../shared/protocol'
 import type { OpenView, Proposal, Result } from '../../../../shared/session-tools.mts'
 import type { SessionToolEventOf } from '../../../../shared/app'
 import { showTab } from '@/lib/agents'
+import { sessionNow } from '@/lib/helpers'
+import { getProjects } from '@/lib/projects'
 import { ACTION_TEXT, type ProposalAction } from '../../../../shared/manager.mts'
 import { getPref, usePref } from '@/lib/prefs'
 import { closePage, openLink, ownPage } from '@/lib/browser'
@@ -161,6 +163,8 @@ export function ProposalCards({ s }: { s: Session }) {
                     </div>
                     {action === 'soul' ? (
                       <SoulDiff p={p} />
+                    ) : action === 'group' ? (
+                      <GroupPlanList p={p} />
                     ) : (
                       (p.text || p.brief) && <div className="mt-0.5 line-clamp-2 text-[11.5px] text-fg-2">{p.text || p.brief}</div>
                     )}
@@ -187,8 +191,38 @@ export function ProposalCards({ s }: { s: Session }) {
   )
 }
 
-const HEAD_ICON = { start: Sparkles, message: MessageSquare, archive: Archive, open: Eye, soul: ScrollText, automode: Zap }
-const BUTTON_ICON = { start: Play, message: Send, archive: Archive, open: Eye, soul: Check, automode: Zap }
+const HEAD_ICON = { start: Sparkles, message: MessageSquare, archive: Archive, open: Eye, soul: ScrollText, automode: Zap, group: Layers }
+const BUTTON_ICON = { start: Play, message: Send, archive: Archive, open: Eye, soul: Check, automode: Zap, group: Check }
+
+/** A proposed grouping: why, then each group with the sessions that go in it, all of them, so Apply holds no surprise. */
+function GroupPlanList({ p }: { p: Proposal }) {
+  const project = getProjects().find((x) => x.id === p.project)
+  const name = (id: string): string => {
+    const s = sessionNow(id)
+    return s ? (s.key && s.key !== s.name ? `${s.key} ${s.name}` : s.name) : 'a session that is gone'
+  }
+  return (
+    <>
+      {p.why && <div className="mt-0.5 text-[11.5px] text-fg-2">{p.why}</div>}
+      <div data-group-plan="" className="mt-1.5 max-h-56 space-y-1 overflow-y-auto">
+        {(p.groups ?? []).map((g) => {
+          const fills = project?.groups?.some((x) => x.name.toLowerCase() === g.name.toLowerCase())
+          return (
+            <div key={g.name} data-plan-group={g.name} className="text-[11.5px] leading-[1.45]">
+              <span className="font-medium text-fg">{g.name}</span>
+              <span className="text-fg-3">
+                {' '}
+                · {fills ? 'adds ' : ''}
+                {g.sessions.length}
+              </span>
+              <div className="text-fg-2">{g.sessions.map(name).join(', ')}</div>
+            </div>
+          )
+        })}
+      </div>
+    </>
+  )
+}
 
 /**
  * A proposed soul edit: why, then every line it takes out and puts in. All of it shows (scrolling when long), so the
@@ -229,13 +263,15 @@ function runProposal(p: Proposal): void {
         ? toast('Message sent', { description: p.title, duration: 4000 })
         : p.action === 'soul'
           ? toast('Soul updated', { description: 'The manager’s next turn has it.', duration: 4000 })
-          : p.action === 'automode' && toast('Switched to auto mode', { description: p.title, duration: 4000 }),
+          : p.action === 'automode'
+            ? toast('Switched to auto mode', { description: p.title, duration: 4000 })
+            : null,
     (e: Error) => toast.error('Not done', { description: e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '') })
   )
 }
 
 /** The toast's words when a proposal comes. */
-const PROPOSES: Record<ProposalAction, string> = { start: 'a session', message: 'a message', archive: 'archiving a session', open: 'a look at a session', soul: 'a soul edit', automode: 'auto mode for a session' }
+const PROPOSES: Record<ProposalAction, string> = { start: 'a session', message: 'a message', archive: 'archiving a session', open: 'a look at a session', soul: 'a soul edit', automode: 'auto mode for a session', group: 'topic groups' }
 
 /** What New session opens with when a proposal's Start was clicked. */
 export interface ProposalDraft {

@@ -2,12 +2,13 @@
 // for the sessions in none, and the focus chips above them. App.tsx keeps the rows (SessionRow) and the list
 // without projects; this file only groups them.
 // Each section is a memo that compares its rows, so a session's update renders its own section and no other.
-import { AnimatePresence, motion } from 'motion/react'
-import { Check, ChevronDown, ChevronRight, ChevronUp, FolderCog, FolderTree, Palette, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
+import { Check, ChevronDown, ChevronRight, ChevronUp, FolderCog, FolderTree, Layers, Palette, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Session } from '../../../../shared/protocol'
-import { COLORS, type Project, type ProjectColor, suggestProjects } from '../../../../shared/projects.mts'
+import { COLORS, type Project, type ProjectColor, suggestProjects, type TopicGroup } from '../../../../shared/projects.mts'
+import { foldedGroup } from '../../../../shared/groups.mts'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -23,11 +24,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { OTHER_DROP } from '@/lib/drag'
 import { setPref, usePref } from '@/lib/prefs'
 import { COLOR_NAME, PROJECT_COLOR } from '@/lib/projectcolors.mts'
-import { addProject, moveProject, patchProject, removeProject } from '@/lib/projects'
+import { addGroup, addProject, moveProject, patchGroup, patchProject, removeGroup, removeProject } from '@/lib/projects'
 import { type Group, groupOf } from '@/lib/session'
 import { Hint } from '@/components/ui/tooltip'
 import { Later } from './Panes'
-import { Reveal } from './Reveal'
+import { FOLD, Reveal, still } from './Reveal'
 import { StatusIcon } from './StatusIcon'
 
 const RANK: Record<Group, number> = { attention: 0, waiting: 1, held: 2, working: 3, stopped: 4 }
@@ -41,7 +42,14 @@ export type Row = {
   name: string | null
   active: boolean
   inPane: boolean
+  /** Its topic group in its project (shared/groups.mts); null: none. */
+  group: string | null
+  /** Archived, and still shown in its group as done. */
+  done: boolean
 }
+
+/** What a topic group's header shows: its sessions not archived (helpers too), the done ones, the most urgent state, the fold. */
+type GroupView = { g: TopicGroup; count: number; done: number; urgent: Group | null; folded: boolean }
 
 export type SectionFns = {
   /** The row's SessionRow; `order` is its section's order, so only that section's rows render when it changes. */
@@ -81,12 +89,15 @@ const sameRow = (a: Row, b: Row): boolean =>
   a.name === b.name &&
   a.active === b.active &&
   a.inPane === b.inPane &&
+  a.group === b.group &&
+  a.done === b.done &&
   a.helpers.length === b.helpers.length &&
   a.helpers.every((x, i) => x === b.helpers[i])
 
 export function ProjectSidebar({
   projects,
   rows,
+  done,
   live,
   of,
   focus,
@@ -97,6 +108,8 @@ export function ProjectSidebar({
   projects: Project[]
   /** The list's rows, not archived, in the sidebar's order. */
   rows: Row[]
+  /** Archived rows still shown in their topic group as done. */
+  done: Row[]
   /** Every session not archived, folded helpers too: the counts and the folded sections' state. */
   live: Session[]
   of: Map<string, string | null>
@@ -110,7 +123,7 @@ export function ProjectSidebar({
   const otherFolded = usePref('projects.otherFolded')
   const shown = focus ? projects.filter((p) => p.id === focus) : projects
   const byProject = new Map<string | null, Row[]>()
-  for (const r of rows) {
+  for (const r of [...rows, ...done]) {
     const p = of.get(r.s.id) ?? null
     const l = byProject.get(p)
     if (l) l.push(r)
@@ -124,15 +137,29 @@ export function ProjectSidebar({
     else all.set(p, [s])
   }
   const other = byProject.get(null) ?? []
+  // Each topic group's header: counted from every session not archived in it (folded helpers too) and its done rows.
+  const groupViews = (p: Project, mine: Session[], list: Row[]): GroupView[] => {
+    if (!p.groups?.length) return []
+    const groupOfRow = new Map(list.map((r) => [r.s.id, r.group]))
+    return p.groups.map((g) => {
+      const members = mine.filter((s) => (groupOfRow.get(s.id) ?? groupOfRow.get(s.parent ?? '')) === g.id)
+      const doneN = list.filter((r) => r.done && r.depth === 0 && r.group === g.id).length
+      return { g, count: members.length, done: doneN, urgent: urgentOf(members), folded: !rail && foldedGroup(g, members.length, doneN) }
+    })
+  }
   const section = (p: Project | null, i: number): ReactNode => {
     const mine = all.get(p?.id ?? null) ?? []
     // The rail has no folds: a session that needs me cannot hide in a folded section.
     const folded = !rail && (p ? !!p.collapsed : otherFolded)
+    const list = byProject.get(p?.id ?? null) ?? []
+    const groups = p ? groupViews(p, mine, list) : []
     return (
       <ProjectSection
         key={p?.id ?? OTHER_DROP}
         p={p}
-        rows={byProject.get(p?.id ?? null) ?? []}
+        rows={list}
+        groups={groups}
+        gkey={groups.map((v) => `${v.g.id}:${v.g.name}:${v.count}:${v.done}:${v.urgent}:${v.folded}`).join('|')}
         count={mine.length}
         urgent={folded ? urgentOf(mine) : null}
         folded={folded}
@@ -159,6 +186,7 @@ const ProjectSection = memo(
   function ProjectSection({
     p,
     rows,
+    groups,
     count,
     urgent,
     folded,
@@ -171,6 +199,10 @@ const ProjectSection = memo(
     /** null: "Other". */
     p: Project | null
     rows: Row[]
+    /** Its topic groups, in order; none: the section is as it was before groups. */
+    groups: GroupView[]
+    /** The groups' views as one string, for the memo. */
+    gkey: string
     count: number
     /** Folded: the most urgent state in it. */
     urgent: Group | null
@@ -183,27 +215,158 @@ const ProjectSection = memo(
     flags: string
     fns: SectionFns
   }) {
-    const order = rows.map((r) => r.s.id).join()
-    const list = <AnimatePresence initial={false}>{rows.map((r) => fns.render(r, order))}</AnimatePresence>
+    const [naming, setNaming] = useState(false)
+    // No groups: the rows as they were. With groups: the rows in none first, then each group.
+    const loose = groups.length ? rows.filter((r) => !r.group || !groups.some((v) => v.g.id === r.group)) : rows
+    const order = loose.map((r) => r.s.id).join()
+    const list = <AnimatePresence initial={false}>{loose.map((r) => fns.render(r, order))}</AnimatePresence>
+    const rowsOf = (gid: string): Row[] => rows.filter((r) => r.group === gid)
     if (rail)
       return (
-        // The rail: no headers, the sections in their order, each with a thin bar in its colour at the edge.
+        // The rail: no headers, the sections in their order, each with a thin bar in its colour at the edge. Groups
+        // follow in their order, without their done rows.
         <div data-project-section={p?.id ?? OTHER_DROP} className="relative mt-1 first:mt-0">
           {p && <span aria-hidden className="pc-mark absolute top-1 bottom-1 left-[2px] w-[2px] rounded-full opacity-80" style={{ background: PROJECT_COLOR[p.color] }} />}
           {list}
+          {groups.map((v) => {
+            const gr = rowsOf(v.g.id).filter((r) => !r.done)
+            const o = gr.map((r) => r.s.id).join()
+            return <AnimatePresence key={v.g.id} initial={false}>{gr.map((r) => fns.render(r, o))}</AnimatePresence>
+          })}
         </div>
       )
+    const newGroup = (): void => {
+      if (p && folded) patchProject(p.id, { collapsed: false })
+      setNaming(true)
+    }
     return (
       <div data-project-section={p?.id ?? OTHER_DROP} className="mt-2 first:mt-1">
-        <Header p={p} count={count} urgent={urgent} folded={folded && !alone} first={first} last={last} alone={alone} fns={fns} />
-        <Reveal show={!folded || alone}>{list}</Reveal>
+        <Header p={p} count={count} urgent={urgent} folded={folded && !alone} first={first} last={last} alone={alone} fns={fns} newGroup={newGroup} />
+        <Reveal show={!folded || alone}>
+          {list}
+          {p && (
+            <AnimatePresence initial={false}>
+              {groups.map((v) => (
+                <Shell key={v.g.id}>
+                  <GroupBlock pid={p.id} v={v} rows={rowsOf(v.g.id)} vkey={`${v.g.id}:${v.g.name}:${v.count}:${v.done}:${v.urgent}:${v.folded}`} fns={fns} />
+                </Shell>
+              ))}
+            </AnimatePresence>
+          )}
+          {p && (
+            <Reveal show={naming}>
+              <div className="flex h-7 items-center gap-2 pr-[9px] pl-[13px]">
+                <span className="grid w-3 shrink-0 place-items-center text-fg-3">
+                  <Layers size={11} />
+                </span>
+                <NameInput
+                  value="New group"
+                  label="Group name"
+                  done={(name) => {
+                    setNaming(false)
+                    if (name) void addGroup(p.id, name)
+                  }}
+                />
+              </div>
+            </Reveal>
+          )}
+        </Reveal>
       </div>
     )
   },
   (a, b) => {
-    for (const k of Object.keys(b) as (keyof typeof b)[]) if (k !== 'rows' && a[k] !== b[k]) return false
+    for (const k of Object.keys(b) as (keyof typeof b)[]) if (k !== 'rows' && k !== 'groups' && a[k] !== b[k]) return false
     return a.rows.length === b.rows.length && a.rows.every((r, i) => sameRow(r, b.rows[i]))
   }
+)
+
+/** A group that comes or goes grows or shrinks to its height (zen: only right after my own press). */
+function Shell({ children }: { children: ReactNode }) {
+  const flat = !!useReducedMotionConfig()
+  const shut = flat ? { opacity: 0 } : { opacity: 0, height: 0 }
+  const quiet = still()
+  return (
+    <motion.div initial={quiet ? false : shut} animate={{ opacity: 1, height: 'auto' }} exit={quiet ? undefined : shut} transition={FOLD} className="overflow-hidden">
+      {children}
+    </motion.div>
+  )
+}
+
+/**
+ * One topic group: its header (fold, name, count, the most urgent state, "done" once every session in it is) and its
+ * rows. Its own memo, so a session's update renders its group and no other.
+ */
+const GroupBlock = memo(
+  function GroupBlock({ pid, v, rows, fns }: { pid: string; v: GroupView; rows: Row[]; vkey: string; fns: SectionFns }) {
+    const [renaming, setRenaming] = useState(false)
+    const order = rows.map((r) => r.s.id).join()
+    const allDone = v.count === 0 && v.done > 0
+    const toggle = (): void => patchGroup(pid, v.g.id, { collapsed: !v.folded })
+    // The state that needs me most; while open only what asks for me, since the rows below show the rest.
+    const dot = v.urgent && v.urgent !== 'stopped' && (v.folded || v.urgent === 'attention' || v.urgent === 'waiting') ? v.urgent : null
+    const head = (
+      <div
+        data-drop-group={`${pid}:${v.g.id}`}
+        data-group-name={v.g.name}
+        className="group/gh flex h-6 items-center gap-1 rounded-lg pr-[9px] pl-[13px] text-fg-3 transition-colors hover:bg-surface-2/60"
+      >
+        {renaming ? (
+          <span className="flex min-w-0 flex-1 items-center gap-2">
+            <span className="w-3 shrink-0" />
+            <NameInput
+              value={v.g.name}
+              label="Group name"
+              done={(name) => {
+                setRenaming(false)
+                if (name && name !== v.g.name) patchGroup(pid, v.g.id, { name })
+              }}
+            />
+          </span>
+        ) : (
+          <button onClick={toggle} aria-expanded={!v.folded} className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:text-fg">
+            <span className="grid w-3 shrink-0 place-items-center">
+              <ChevronRight size={11} aria-hidden className={['transition-transform', v.folded ? '' : 'rotate-90'].join(' ')} />
+            </span>
+            <span className={['min-w-0 truncate text-[11.5px]', allDone ? 'text-fg-3' : 'text-fg-2'].join(' ')}>{v.g.name}</span>
+            {allDone ? (
+              <span data-group-done="" className="flex shrink-0 items-center gap-0.5 text-[11px] text-fg-3/80">
+                <Check size={10} strokeWidth={2.5} />
+                done
+              </span>
+            ) : (
+              <span className="shrink-0 text-[11px] text-fg-3/70 tabular-nums">{v.count}</span>
+            )}
+            {dot && <StatusIcon group={dot} size={10} />}
+          </button>
+        )}
+      </div>
+    )
+    return (
+      <div data-group={v.g.id}>
+        <ContextMenu modal={false}>
+          <ContextMenuTrigger asChild>{head}</ContextMenuTrigger>
+          <ContextMenuContent>
+            <Later
+              render={() => (
+                <>
+                  <ContextMenuItem onSelect={() => setTimeout(() => setRenaming(true), 0)}>
+                    <Pencil /> Rename group
+                  </ContextMenuItem>
+                  <ContextMenuItem variant="destructive" onSelect={() => removeGroup(pid, v.g.id)}>
+                    <Trash2 /> Delete group
+                  </ContextMenuItem>
+                </>
+              )}
+            />
+          </ContextMenuContent>
+        </ContextMenu>
+        <Reveal show={!v.folded}>
+          <AnimatePresence initial={false}>{rows.map((r) => fns.render(r, order))}</AnimatePresence>
+        </Reveal>
+      </div>
+    )
+  },
+  (a, b) => a.pid === b.pid && a.vkey === b.vkey && a.fns === b.fns && a.rows.length === b.rows.length && a.rows.every((r, i) => sameRow(r, b.rows[i]))
 )
 
 function Header({
@@ -214,7 +377,8 @@ function Header({
   first,
   last,
   alone,
-  fns
+  fns,
+  newGroup
 }: {
   p: Project | null
   count: number
@@ -224,6 +388,7 @@ function Header({
   last: boolean
   alone: boolean
   fns: SectionFns
+  newGroup: () => void
 }) {
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -293,6 +458,10 @@ function Header({
                 <ContextMenuItem onSelect={() => fns.newIn(p)}>
                   <Plus /> New session here
                 </ContextMenuItem>
+                {/* After the menu has closed, or it takes the input's focus with it. */}
+                <ContextMenuItem onSelect={() => setTimeout(newGroup, 0)}>
+                  <Layers /> New group
+                </ContextMenuItem>
                 <ContextMenuSeparator />
                 {/* After the menu has closed, or it takes the input's focus with it. */}
                 <ContextMenuItem onSelect={() => setTimeout(() => setRenaming(true), 0)}>
@@ -339,7 +508,7 @@ function Header({
   )
 }
 
-function NameInput({ value, done }: { value: string; done: (name: string | null) => void }) {
+function NameInput({ value, done, label = 'Project name' }: { value: string; done: (name: string | null) => void; label?: string }) {
   const [v, setV] = useState(value)
   const ended = useRef(false)
   const end = (name: string | null): void => {
@@ -351,7 +520,7 @@ function NameInput({ value, done }: { value: string; done: (name: string | null)
     <input
       autoFocus
       value={v}
-      aria-label="Project name"
+      aria-label={label}
       onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => setV(e.target.value)}
       onBlur={() => end(v.trim() || null)}
