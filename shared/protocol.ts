@@ -361,6 +361,8 @@ export interface SearchHit {
   at: string
   k: 'user' | 'assistant'
   snippet: string
+  /** A message LARP typed into the manager (shared/manager-note.mts), not one of mine. */
+  larp?: true
 }
 
 /** What the daemon starts claude with (~/.config/larp/config.json). */
