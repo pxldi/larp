@@ -6,12 +6,12 @@ import { useEffect, useRef, useState } from 'react'
 import type { Session } from '../../../../shared/protocol'
 import type { ReviewRange } from '../../../../shared/review.mts'
 import { getPref, onPrefs, usePref } from './prefs'
-import { storedWidth } from './sidedock.mts'
+import { storedTabs, storedWidth } from './sidedock.mts'
 import { useShownStore } from './shown'
 
 /** What the panel can show, one tab each. */
-export type SideTab = 'changes' | 'browser' | 'files' | 'terminal' | 'tasks' | 'forge' | 'vault' | 'agent'
-const TABS: SideTab[] = ['changes', 'browser', 'files', 'terminal', 'tasks', 'forge', 'vault', 'agent']
+export type SideTab = 'changes' | 'browser' | 'files' | 'terminal' | 'tasks' | 'forge' | 'agent'
+const TABS: SideTab[] = ['changes', 'browser', 'files', 'terminal', 'tasks', 'forge', 'agent']
 
 export interface OpenFile {
   path: string
@@ -66,8 +66,6 @@ export interface SideState {
   jump: { review: string; n: number; at: number } | null
   /** The task Tasks marks, from a show_in_panel card: a background task's, subagent's or helper's id. */
   task?: { id: string; at: number } | null
-  /** The vault tab's open note, as a vault path; `heading` scrolls to it, `edit` opens the editor. Null shows the tree. */
-  note?: { path: string; heading?: string | null; at: number; edit?: boolean } | null
   /** The subagent the agent tab shows, by its agent id. */
   agent?: { id: string; at: number } | null
 }
@@ -93,19 +91,16 @@ export function useSideDefaults(): SideDefaults {
 
 /**
  * The shown tab is always one of the open tabs: setting `tab` alone opens it too. A state stored before the
- * panel had tabs (a `tab`, no `tabs`) opens on that tab; one this build does not know is dropped.
+ * panel had tabs (a `tab`, no `tabs`) opens on that tab; tabs this build does not know drop out (storedTabs).
  */
 function normal(s: SideState): SideState {
-  const known = (t: unknown): t is SideTab => TABS.includes(t as SideTab)
-  let tabs = Array.isArray(s.tabs) ? s.tabs.filter(known) : []
-  const tab = known(s.tab) && (s.tab !== 'agent' || !!s.agent?.id) ? s.tab : null
-  if (tab && !tabs.includes(tab)) tabs = [...tabs, tab]
   // The agent tab shows one agent; without one it has nothing to show.
-  if (!s.agent?.id) tabs = tabs.filter((t) => t !== 'agent')
+  const { tab, tabs } = storedTabs(s.tab, s.tabs, TABS, (t) => t !== 'agent' || !!s.agent?.id)
   const b = s.browser
   const pages = b && Array.isArray(b.pages) ? b.pages.filter((p) => p && typeof p.id === 'string' && typeof p.url === 'string') : []
   const active = b && pages.some((p) => p.id === b.active) ? b.active : (pages[0]?.id ?? null)
-  return { ...s, tab, tabs, width: storedWidth(s.width), browser: { pages, active } }
+  const { note: _note, ...rest } = s as SideState & { note?: unknown }
+  return { ...rest, tab, tabs, width: storedWidth(s.width), browser: { pages, active } }
 }
 
 export function getSide(id: string): SideState {
@@ -175,11 +170,6 @@ export function openFile(session: string, path: string, line: number | null, end
     recent: [path, ...s.recent.filter((p) => p !== path)].slice(0, 12)
   }))
   dispatchEvent(new CustomEvent('larp:side-show', { detail: session }))
-}
-
-/** Show a vault file in the session's vault tab. */
-export function openNote(session: string, path: string, heading: string | null = null): void {
-  setSide(session, () => ({ open: true, tab: 'vault', note: { path, heading, at: Date.now() } }))
 }
 
 /** Open the panel on a tab, or close it when that tab is already showing (the shortcuts). */

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-const { dockInstant, dockWidth, HANDLE, keptSide, SIDE_DEFAULT, SIDE_MIN, storedWidth } = await import('../src/renderer/src/lib/sidedock.mts')
+const { dockInstant, dockWidth, HANDLE, keptSide, SIDE_DEFAULT, SIDE_MIN, storedTabs, storedWidth } = await import('../src/renderer/src/lib/sidedock.mts')
 
 test('a dragged width is kept, the old default and junk give the default', () => {
   assert.equal(storedWidth(372), 372)
@@ -52,8 +52,28 @@ test('a side view stays mounted once it has shown, until its tab closes', () => 
   assert.deepEqual(kept, ['changes'])
   kept = keptSide(kept, 'files', ['files'])
   assert.deepEqual(kept, ['files'])
-  // A view no longer offered (the vault without its folder) is not in the open list and drops out too.
-  assert.deepEqual(keptSide(['files', 'vault'], 'vault', ['files']), ['files'])
+  // A view no longer in the open list drops out too.
+  assert.deepEqual(keptSide(['files', 'terminal'], 'terminal', ['files']), ['files'])
   // A tab opened again later mounts again.
   assert.deepEqual(keptSide(['files'], 'changes', ['files', 'changes']), ['files', 'changes'])
+})
+
+// What sidepanel.ts reads from a session's stored state. The vault tab was removed on 2026-12-11.
+test('a stored panel drops tabs this build does not know and shows another open one', () => {
+  const known = ['changes', 'files', 'terminal', 'agent'] as const
+  const all = (): boolean => true
+  // The vault was shown: the last open tab left shows instead.
+  assert.deepEqual(storedTabs('vault', ['files', 'vault', 'changes'], known, all), { tab: 'changes', tabs: ['files', 'changes'] })
+  // The vault was the only tab: the launcher.
+  assert.deepEqual(storedTabs('vault', ['vault'], known, all), { tab: null, tabs: [] })
+  // Another tab shown, the vault open beside it: it just drops out.
+  assert.deepEqual(storedTabs('files', ['vault', 'files'], known, all), { tab: 'files', tabs: ['files'] })
+  // The launcher stays the launcher.
+  assert.deepEqual(storedTabs(null, ['files', 'vault'], known, all), { tab: null, tabs: ['files'] })
+  // From before the panel had tabs: the one tab opens; junk gives an empty strip.
+  assert.deepEqual(storedTabs('terminal', undefined, known, all), { tab: 'terminal', tabs: ['terminal'] })
+  assert.deepEqual(storedTabs(undefined, 'x', known, all), { tab: null, tabs: [] })
+  // A tab that cannot show now (the agent tab without its agent) shows the launcher, as before.
+  const noAgent = (t: string): boolean => t !== 'agent'
+  assert.deepEqual(storedTabs('agent', ['files', 'agent'], known, noAgent), { tab: null, tabs: ['files'] })
 })

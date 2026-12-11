@@ -18,6 +18,19 @@ export const HANDLE = 7
  */
 const OLD_DEFAULT = 480
 
+/**
+ * The open tabs and the shown one of a stored panel state. Tabs this build does not know (the vault, removed
+ * 2026-12-11) or that cannot show now (`usable`) drop out. A shown tab that cannot show is null (the launcher);
+ * a shown tab this build does not know gives way to the last open tab left. The shown tab is always open.
+ */
+export function storedTabs<T extends string>(tab: unknown, tabs: unknown, known: readonly T[], usable: (t: T) => boolean): { tab: T | null; tabs: T[] } {
+  const ok = (t: unknown): t is T => known.includes(t as T)
+  let open = Array.isArray(tabs) ? tabs.filter(ok).filter(usable) : []
+  const shown = ok(tab) ? (usable(tab) ? tab : null) : tab != null ? (open.at(-1) ?? null) : null
+  if (shown && !open.includes(shown)) open = [...open, shown]
+  return { tab: shown, tabs: open }
+}
+
 /** A width the user dragged the panel to, or null for the default. */
 export function storedWidth(w: unknown): number | null {
   return typeof w === 'number' && Number.isFinite(w) && w > 0 && w !== OLD_DEFAULT ? Math.max(SIDE_MIN, Math.round(w)) : null
@@ -45,7 +58,7 @@ export function dockInstant(o: { was: string | undefined; now: string | undefine
 
 /**
  * The side panel views that stay mounted: every tab open in the strip that has shown since the panel mounted.
- * The shown one joins; a tab closed or no longer offered (the vault without its folder) drops out, and its view
+ * The shown one joins; a tab closed drops out, and its view
  * goes with it. Returns `prev` itself when nothing changed. There are at most as many as there are kinds of view.
  */
 export function keptSide<T extends string>(prev: readonly T[], shown: T | null, open: readonly T[]): T[] {

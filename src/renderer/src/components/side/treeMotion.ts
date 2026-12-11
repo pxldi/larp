@@ -1,5 +1,5 @@
-// Opening and closing folders in the side panel's trees (Files and Vault). Both draw only the rows in view at a
-// fixed height, so a folder's entries cannot unfold by height; the rows in view move by a Web Animation instead.
+// Opening and closing folders in the side panel's Files tree. It draws only the rows in view at a fixed height,
+// so a folder's entries cannot unfold by height; the rows in view move by a Web Animation instead.
 import { type RefObject, useCallback, useLayoutEffect, useRef } from 'react'
 import { reducedMotion } from '@/lib/prefs'
 import { EXPAND, rowMoves } from '@/lib/viewmotion.mts'

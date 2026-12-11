@@ -124,11 +124,6 @@
   --ring: color-mix(in srgb, var(--accent) 50%, transparent);
   --glow: color-mix(in srgb, var(--accent) 8%, transparent);
 }
-/* The office window's sky, from the scheme's blue. */
-html:root[data-scheme] .office {
-  --o-sky: var(--s-sky);
-  --o-sky-flat: var(--s-sky-flat);
-}
 @theme inline {
   --color-on-brand: var(--on-accent);
 }
@@ -458,35 +453,6 @@ body {
 }
 .chat-md strong {
   font-weight: 600;
-}
-/* The vault panel's notes: wikilinks, links to notes that do not exist, embeds and task lists. */
-.vault-md .vault-unresolved {
-  color: var(--muted);
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-  cursor: default;
-}
-.vault-md .vault-embed {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 1px 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  font-size: 12.5px;
-}
-.vault-md ul.contains-task-list {
-  list-style: none;
-  padding-left: 0.2em;
-}
-.vault-md li.task-list-item input {
-  margin: 0 0.5em 0 0;
-  vertical-align: -1px;
-  accent-color: var(--accent);
-}
-.vault-md hr {
-  border: 0;
-  border-top: 1px solid var(--border-strong);
 }
 .chat-pre {
   max-height: 280px;
@@ -1726,10 +1692,6 @@ body.dragging-tab * {
 }
 :root[data-zen] [class~='bg-[var(--ok)]'].text-white {
   color: var(--bg);
-}
-/* The office is a drawing of the sessions, not content: grey like the rest of the chrome. */
-:root[data-zen] .office {
-  filter: grayscale(1);
 }
 /* Tooltips sit in a portal outside the chrome's containers; their icons and marks go grey with it. */
 :root[data-zen] [data-slot='tooltip-content'] {

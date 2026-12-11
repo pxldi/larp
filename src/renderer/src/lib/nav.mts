@@ -1,22 +1,20 @@
-// The entries at the top of the sidebar, under "New session": the boards, the ticket, the office, the vault, the
+// The entries at the top of the sidebar, under "New session": the boards, the ticket, the Forge, the
 // extension panels and the pinned web apps. Each one can be switched off (Settings → Sidebar, and a step of the setup); "New session"
 // cannot. A choice is kept in localStorage as `pref:nav.<id>` ("true" or "false"), like the prefs in prefs.ts,
 // but outside its DEFAULTS: extension ids are not known in advance, and the board's default depends on whether
 // a board is set up. No stored value means the entry's default.
-import { Armchair, Columns3, FileText, NotebookText, Workflow } from 'lucide-react'
+import { Columns3, FileText, Workflow } from 'lucide-react'
 import { type ComponentType, useSyncExternalStore } from 'react'
-import { BOARD, boardTab, FORGE, OFFICE, TICKET, VAULT } from './layout.ts'
+import { BOARD, boardTab, FORGE, TICKET } from './layout.ts'
 
 /** What a default can depend on. */
 export interface NavFacts {
   /** How many boards are set up. */
   boards: number
-  /** A vault folder is set (Settings → Vault). Without one the vault's entry does not exist, whatever its switch says. */
-  vault?: boolean
 }
 
 export interface NavItem {
-  /** `board`, `ticket`, `office`, `forge`, `vault`, or an extension's id. */
+  /** `board`, `ticket`, `forge`, or an extension's id. */
   id: string
   label: string
   /** One line for its switch in Settings and in the setup. */
@@ -45,27 +43,11 @@ export const BUILTIN: NavItem[] = [
     on: false
   },
   {
-    id: 'office',
-    label: 'Office',
-    text: 'Your sessions at their desks: who works and who waits for you.',
-    Icon: Armchair,
-    on: true
-  },
-  {
     id: 'forge',
     label: 'Forge',
     text: 'Your open pull and merge requests on GitHub and GitLab, and the reviews asked of you.',
     Icon: Workflow,
     on: false,
-    late: true
-  },
-  {
-    id: 'vault',
-    label: 'Vault',
-    text: 'Your notes folder in a tab of its own: the tree beside the note. Only there once a vault folder is set.',
-    Icon: NotebookText,
-    // Whoever sets a vault folder wants to see it; the entry does not exist before that (navExists).
-    on: true,
     late: true
   }
 ]
@@ -91,9 +73,6 @@ export const navItems = (panels: NavPanel[], apps: NavPanel[] = []): NavItem[] =
   ...apps.map((p) => ({ id: p.id, label: p.label, text: p.text ?? p.label, Icon: p.Icon, on: p.nav ?? false }))
 ]
 
-/** Whether an entry can show at all: the vault's needs a vault folder. The switch only matters after that. */
-export const navExists = (item: Pick<NavItem, 'id'>, f: Pick<NavFacts, 'vault'>): boolean => item.id !== 'vault' || !!f.vault
-
 /** Whether an entry is a web app's (`app:<id>`); its tab is `@app:<id>`. */
 export const isAppNav = (id: string): boolean => id.startsWith('app:')
 
@@ -102,9 +81,7 @@ export function navTabs(item: NavItem, trackers: { id: string; name: string }[])
   if (item.id === 'board')
     return trackers.length > 1 ? trackers.map((t, i) => ({ tab: boardTab(t.id, i === 0), label: t.name })) : [{ tab: BOARD, label: 'Board' }]
   if (item.id === 'ticket') return [{ tab: TICKET, label: item.label }]
-  if (item.id === 'office') return [{ tab: OFFICE, label: item.label }]
   if (item.id === 'forge') return [{ tab: FORGE, label: item.label }]
-  if (item.id === 'vault') return [{ tab: VAULT, label: item.label }]
   return [{ tab: `@${item.id}`, label: item.label }]
 }
 
@@ -131,7 +108,6 @@ export function chosen(id: string, s: Store | null = storage()): boolean | undef
 
 /** Whether the sidebar shows this entry. */
 export function navOn(item: NavItem, f: NavFacts, s: Store | null = storage()): boolean {
-  if (!navExists(item, f)) return false
   return chosen(item.id, s) ?? (typeof item.on === 'function' ? item.on(f) : item.on)
 }
 

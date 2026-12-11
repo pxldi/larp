@@ -10,7 +10,6 @@ import type { ReviewsApi } from '../../shared/review.mts'
 import type { PagesApi } from '../../shared/browser.mts'
 import type { ForgeApi } from '../../shared/forge.mts'
 import type { WebAppsApi } from '../../shared/webapps.mts'
-import type { VaultApi } from '../../shared/vault.mts'
 import type { Session, TranscriptItem } from '../../shared/protocol'
 import type { Project } from '../../shared/projects.mts'
 import type { ProjectChange } from '../../shared/app'
@@ -247,23 +246,6 @@ const webapps: WebAppsApi = {
   onShow: on('webapps:show')
 }
 contextBridge.exposeInMainWorld('webapps', webapps)
-
-// The vault panel's files: main checks every path against the vault folder (src/main/vault.mts).
-const vault: VaultApi = {
-  root: () => ipcRenderer.invoke('vault:root'),
-  setRoot: (path) => ipcRenderer.invoke('vault:set-root', path),
-  pickRoot: () => ipcRenderer.invoke('vault:pick-root'),
-  list: () => ipcRenderer.invoke('vault:list'),
-  read: (path) => ipcRenderer.invoke('vault:read', path),
-  write: (path, text, base) => ipcRenderer.invoke('vault:write', path, text, base),
-  create: (dir, name, kind) => ipcRenderer.invoke('vault:create', dir, name, kind),
-  backlinks: (path) => ipcRenderer.invoke('vault:backlinks', path),
-  search: (q) => ipcRenderer.invoke('vault:search', q),
-  obsidian: (path) => ipcRenderer.invoke('vault:obsidian', path),
-  onRoot: on('vault:root'),
-  onChanged: on('vault:changed')
-}
-contextBridge.exposeInMainWorld('vault', vault)
 
 // Extensions reach only their own `ext:<id>:<channel>` channels, never the app's.
 const extChannel = (id: string, channel: string): string => {

@@ -319,7 +319,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'rename_session',
-    description: "Rename this session in LARP, or one of this session's helpers. The name shows in the sidebar, tabs and office.",
+    description: "Rename this session in LARP, or one of this session's helpers. The name shows in the sidebar and tabs.",
     inputSchema: {
       type: 'object',
       required: ['name'],

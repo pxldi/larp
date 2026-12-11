@@ -1,10 +1,10 @@
 // The pane layout: which saved tabs belong to an extension, and the tab operations the keys and opens use.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dropNew, fillDraft, findPane, isDraftTab, isExtTab, isTool, keptTabs, type Node, open, openNext, type Pane, panes, prune, setSession, shiftTab, stepTab, tabToPane, VAULT } from '../src/renderer/src/lib/layout.ts'
+import { dropNew, FORGE, fillDraft, findPane, isDraftTab, isExtTab, isTool, keptTabs, type Node, open, openNext, type Pane, panes, parseLayout, prune, setSession, shiftTab, stepTab, tabToPane } from '../src/renderer/src/lib/layout.ts'
 
-test('the office and the other built-in tabs are not extension tabs', () => {
-  for (const tab of ['@board', '@board:jira', '@ticket', '@office', '@forge', '@vault', '@cf:https://wiki.example.com/x', '@t:PROJ-123', '@side:abc'])
+test('the built-in tabs are not extension tabs', () => {
+  for (const tab of ['@board', '@board:jira', '@ticket', '@forge', '@cf:https://wiki.example.com/x', '@t:PROJ-123', '@side:abc'])
     assert.equal(isExtTab(tab), false, tab)
   assert.equal(isExtTab('@chat'), true)
   assert.equal(isExtTab('a1b2c3'), false)
@@ -187,27 +187,46 @@ test('a pane with a new-session tab still takes sessions, and the tab is no exte
   assert.equal(isExtTab(d), false)
 })
 
-test('the Vault tab: one per window, opens where I am, survives the boot prune, leaves with the vault folder', () => {
-  assert.equal(VAULT, '@vault')
-  assert.ok(isTool(VAULT))
-  const root = row(pane('a', ['s1', 's2'], 's1'), pane('b', ['@office']))
+test('the Forge tab: one per window, opens where I am, survives the boot prune', () => {
+  assert.ok(isTool(FORGE))
+  const root = row(pane('a', ['s1', 's2'], 's1'), pane('b', ['@board']))
   // A tool tab opens in the focused pane, next to the tab it was asked from.
-  const r = open(root, VAULT, 'a', 'a')
+  const r = open(root, FORGE, 'a', 'a')
   assert.equal(r.pane, 'a')
-  assert.deepEqual(tabsOf(r.root, 'a'), { tabs: ['s1', VAULT, 's2'], session: VAULT })
+  assert.deepEqual(tabsOf(r.root, 'a'), { tabs: ['s1', FORGE, 's2'], session: FORGE })
   // Asked for again from elsewhere: the tab it has comes to the front, no second one.
-  const again = open(setSession(r.root, 'a', 's2'), VAULT, 'b')
+  const again = open(setSession(r.root, 'a', 's2'), FORGE, 'b')
   assert.equal(again.pane, 'a')
-  assert.equal(panes(again.root).flatMap((p) => p.tabs).filter((t) => t === VAULT).length, 1)
-  assert.equal(findPane(again.root, 'a')!.session, VAULT)
+  assert.equal(panes(again.root).flatMap((p) => p.tabs).filter((t) => t === FORGE).length, 1)
+  assert.equal(findPane(again.root, 'a')!.session, FORGE)
   // The boot keeps tool tabs that belong to no extension (App.tsx: isTool && keepTab).
   const kept = prune(r.root, (id) => (isTool(id) && !isExtTab(id)) || id.startsWith('s'))
-  assert.deepEqual(tabsOf(kept, 'a').tabs, ['s1', VAULT, 's2'])
-  // Without a vault folder App takes it out; the session tabs stay.
-  assert.deepEqual(tabsOf(prune(r.root, (id) => id !== VAULT), 'a').tabs, ['s1', 's2'])
-  // Alone in its pane, the pane goes with it.
-  const solo = row(pane('a', ['s1']), pane('v', [VAULT]))
-  assert.deepEqual(panes(prune(solo, (id) => id !== VAULT)).map((p) => p.id), ['a'])
+  assert.deepEqual(tabsOf(kept, 'a').tabs, ['s1', FORGE, 's2'])
+})
+
+// The office and the vault were removed on 2026-12-11; layouts saved before still name their tabs.
+test('a saved layout with office and vault tabs loads without them', () => {
+  // The vault tab was the shown one: its neighbour shows.
+  const shown = parseLayout(JSON.stringify(row(pane('a', ['s1', '@vault', 's2'], '@vault'), pane('b', ['@board']))))!
+  assert.deepEqual(tabsOf(shown, 'a'), { tabs: ['s1', 's2'], session: 's2' })
+  assert.deepEqual(tabsOf(shown, 'b'), { tabs: ['@board'], session: '@board' })
+  // A pane with nothing but the office closes; the split goes with it.
+  const solo = parseLayout(JSON.stringify(row(pane('a', ['s1', '@vault:note']), pane('o', ['@office']))))!
+  assert.deepEqual(panes(solo).map((p) => p.id), ['a'])
+  assert.deepEqual(tabsOf(solo, 'a'), { tabs: ['s1'], session: 's1' })
+  // The last pane stays, empty.
+  const last = parseLayout(JSON.stringify(pane('o', ['@office', '@vault'], '@office')))!
+  assert.deepEqual(last, { t: 'pane', id: 'o', tabs: [], session: null })
+  // A pane from before tabs, whose one session was the office.
+  const old = parseLayout(JSON.stringify({ t: 'split', id: 'r', dir: 'row', sizes: [0.5, 0.5], kids: [{ t: 'pane', id: 'a', session: 's1' }, { t: 'pane', id: 'o', session: '@office' }] }))!
+  assert.deepEqual(panes(old).map((p) => [p.id, p.tabs]), [['a', ['s1']]])
+  // Other tool tabs and an extension's own tab stay for the boot to decide.
+  const rest = parseLayout(JSON.stringify(pane('a', ['@forge', '@board:jira', '@chat', '@officer', 's1'], '@forge')))!
+  assert.deepEqual(tabsOf(rest, 'a').tabs, ['@forge', '@board:jira', '@chat', '@officer', 's1'])
+  // Nothing stored, or something broken: no layout.
+  assert.equal(parseLayout(null), null)
+  assert.equal(parseLayout('{not json'), null)
+  assert.equal(parseLayout('"x"'), null)
 })
 
 // The tabs a pane keeps mounted while hidden: the shown one first, then the ones shown before it.
@@ -227,17 +246,17 @@ test('a pane keeps the tabs shown last, the shown one first, up to the cap', () 
   assert.equal(keptTabs(kept, 'd', tabs, 3, all), kept)
 })
 
-test('boards, the vault, drafts and pages count against the cap like sessions', () => {
-  const tabs = ['a', 'b', '@board', VAULT, '@draft:x', '@cf:https://wiki.example.com/p']
+test('boards, the Forge, drafts and pages count against the cap like sessions', () => {
+  const tabs = ['a', 'b', '@board', FORGE, '@draft:x', '@cf:https://wiki.example.com/p']
   const all = (): boolean => true
   let kept: string[] = []
-  for (const shown of ['a', '@board', VAULT, 'b']) kept = keptTabs(kept, shown, tabs, 4, all)
-  assert.deepEqual(kept, ['b', VAULT, '@board', 'a'])
+  for (const shown of ['a', '@board', FORGE, 'b']) kept = keptTabs(kept, shown, tabs, 4, all)
+  assert.deepEqual(kept, ['b', FORGE, '@board', 'a'])
   // A fifth kind pushes out the one shown longest ago, a session here.
   kept = keptTabs(kept, '@draft:x', tabs, 4, all)
-  assert.deepEqual(kept, ['@draft:x', 'b', VAULT, '@board'])
+  assert.deepEqual(kept, ['@draft:x', 'b', FORGE, '@board'])
   kept = keptTabs(kept, '@cf:https://wiki.example.com/p', tabs, 4, all)
-  assert.deepEqual(kept, ['@cf:https://wiki.example.com/p', '@draft:x', 'b', VAULT])
+  assert.deepEqual(kept, ['@cf:https://wiki.example.com/p', '@draft:x', 'b', FORGE])
 })
 
 test('a status or name update of a session does not drop its kept view', () => {

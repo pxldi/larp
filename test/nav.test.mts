@@ -24,7 +24,7 @@ Object.assign(globalThis, {
   removeEventListener: events.removeEventListener.bind(events),
   dispatchEvent: events.dispatchEvent.bind(events)
 })
-const { adoptPanels, BUILTIN, chosen, migrateNav, NAV_MARK, navExists, navItems, navOn, navTabs, resetNav, setNav } = await import('../src/renderer/src/lib/nav.mts')
+const { adoptPanels, BUILTIN, chosen, migrateNav, NAV_MARK, navItems, navOn, navTabs, resetNav, setNav } = await import('../src/renderer/src/lib/nav.mts')
 
 const Icon = () => null
 const funk = { id: 'funk', label: 'Funk', Icon }
@@ -35,13 +35,13 @@ const shown = (s: ReturnType<typeof fakeStore>, boards: number, panels: Paramete
     .filter((n) => navOn(n, { boards }, s))
     .map((n) => n.id)
 
-test('a fresh profile: board only with a board set up, ticket off, office on, extensions as they declare', () => {
+test('a fresh profile: board only with a board set up, ticket off, extensions as they declare', () => {
   const s = fakeStore()
   migrateNav(s)
   assert.equal(s.getItem(NAV_MARK), 'done')
-  assert.deepEqual(shown(s, 0), ['office'])
-  assert.deepEqual(shown(s, 1), ['board', 'office'])
-  assert.deepEqual(shown(s, 2, [funk, quiet]), ['board', 'office', 'funk'])
+  assert.deepEqual(shown(s, 0), [])
+  assert.deepEqual(shown(s, 1), ['board'])
+  assert.deepEqual(shown(s, 2, [funk, quiet]), ['board', 'funk'])
   // Nothing stored: the board follows the boards until the person chooses.
   assert.equal(s.m.size, 1)
   // Adopting panels does nothing on a fresh profile.
@@ -57,7 +57,7 @@ test('an older profile keeps every entry it showed, extension panels included', 
   // Main lists the running extensions at boot; a panel that declares itself off for fresh installs still stays.
   adoptPanels(['funk', 'quiet'], s)
   assert.equal(s.getItem(NAV_MARK), 'done')
-  assert.deepEqual(shown(s, 0, [funk, quiet]), ['board', 'ticket', 'office', 'funk', 'quiet'])
+  assert.deepEqual(shown(s, 0, [funk, quiet]), ['board', 'ticket', 'funk', 'quiet'])
   // A panel that arrives later gets its declared default.
   const later = { id: 'later', label: 'Later', Icon, nav: false }
   adoptPanels(['later'], s)
@@ -72,10 +72,10 @@ test('the migration runs once: a fresh profile stays fresh after its first boot 
   assert.equal(s.getItem(NAV_MARK), 'done')
   assert.equal(chosen('ticket', s), undefined)
   // A choice made before is not overwritten by a later migration either.
-  const t = fakeStore({ 'board-added': '1', 'pref:nav.office': 'false' })
+  const t = fakeStore({ 'board-added': '1', 'pref:nav.ticket': 'false' })
   migrateNav(t)
-  assert.equal(chosen('office', t), false)
-  assert.equal(chosen('ticket', t), true)
+  assert.equal(chosen('ticket', t), false)
+  assert.equal(chosen('board', t), true)
 })
 
 test('a choice is stored, announced, and wins over the default; reset clears every entry', () => {
@@ -84,7 +84,7 @@ test('a choice is stored, announced, and wins over the default; reset clears eve
   const h = () => heard++
   addEventListener('larp:nav', h)
   setNav('board', false)
-  setNav('office', false)
+  setNav('forge', false)
   setNav('funk', false)
   assert.equal(heard, 3)
   assert.equal(s.getItem('pref:nav.board'), 'false')
@@ -94,7 +94,7 @@ test('a choice is stored, announced, and wins over the default; reset clears eve
   s.setItem('pref:card.cover', 'false')
   resetNav()
   assert.equal(heard, 5)
-  assert.deepEqual(shown(s, 1, [funk]), ['board', 'office', 'funk'])
+  assert.deepEqual(shown(s, 1, [funk]), ['board', 'funk'])
   // Only the sidebar's entries are reset.
   assert.equal(s.getItem('pref:card.cover'), 'false')
   removeEventListener('larp:nav', h)
@@ -109,7 +109,6 @@ test('an entry brings its tabs: one per board when there are several', () => {
     { tab: '@board:b', label: 'Ops' }
   ])
   assert.deepEqual(navTabs(n.ticket, []), [{ tab: '@ticket', label: 'Ticket' }])
-  assert.deepEqual(navTabs(n.office, []), [{ tab: '@office', label: 'Office' }])
   assert.deepEqual(navTabs(n.funk, []), [{ tab: '@funk', label: 'Funk' }])
   // An extension without its own line gets a plain one.
   assert.equal(n.funk.text, 'The Funk panel.')
@@ -136,7 +135,7 @@ test('web apps: an entry each after the panels, off until switched on, also on a
   const apps = appNav([...PRESETS, { ...PRESETS[0], id: 'cal', name: 'Calendar', url: 'https://calendar.example.com/', preset: false, group: null }])
   assert.deepEqual(
     navItems([funk], apps).map((n) => n.id),
-    ['board', 'ticket', 'office', 'forge', 'vault', 'funk', 'app:outlook-mail', 'app:outlook-calendar', 'app:teams', 'app:cal']
+    ['board', 'ticket', 'forge', 'funk', 'app:outlook-mail', 'app:outlook-calendar', 'app:teams', 'app:cal']
   )
   const n = Object.fromEntries(navItems([], apps).map((x) => [x.id, x]))
   assert.equal(n['app:teams'].label, 'Teams')
@@ -145,7 +144,7 @@ test('web apps: an entry each after the panels, off until switched on, also on a
   // Fresh profile and an older one alike: no web app shows until chosen.
   const fresh = fakeStore()
   migrateNav(fresh)
-  assert.deepEqual(shown(fresh, 1, []).length, 2)
+  assert.deepEqual(shown(fresh, 1, []).length, 1)
   assert.ok(navItems([], apps).every((x) => !x.id.startsWith('app:') || !navOn(x, { boards: 1 }, fresh)))
   const old = fakeStore({ 'board-added': '1' })
   migrateNav(old)
@@ -161,27 +160,13 @@ test('web apps: an entry each after the panels, off until switched on, also on a
   assert.ok(isExtTab('@funk'))
 })
 
-test('the vault entry exists only with a vault folder; then it is on until switched off', () => {
-  const fresh = fakeStore()
-  migrateNav(fresh)
-  const old = fakeStore({ 'board-added': '1' })
-  migrateNav(old)
-  const v = byId().vault
-  for (const s of [fresh, old]) {
-    assert.equal(navOn(v, { boards: 1 }, s), false)
-    assert.equal(navOn(v, { boards: 1, vault: false }, s), false)
-    assert.equal(navOn(v, { boards: 0, vault: true }, s), true)
-    // The migration of an older profile stores nothing for it.
-    assert.equal(chosen('vault', s), undefined)
-  }
-  // A stored "on" does not bring the entry back without a vault.
-  setNav('vault', true, fresh)
-  assert.equal(navOn(v, { boards: 0 }, fresh), false)
-  setNav('vault', false, fresh)
-  assert.equal(navOn(v, { boards: 0, vault: true }, fresh), false)
-  // The palette and the switches in Settings ask navExists alone.
-  assert.equal(navExists(v, {}), false)
-  assert.equal(navExists(v, { vault: true }), true)
-  assert.ok(navItems([funk]).filter((n) => n.id !== 'vault').every((n) => navExists(n, {})))
-  assert.deepEqual(navTabs(v, []), [{ tab: '@vault', label: 'Vault' }])
+// The office and the vault were removed on 2026-12-11; a profile from before still has their switches stored.
+test('stored switches of the office and the vault are ignored', () => {
+  const s = fakeStore({ 'board-added': '1', [NAV_MARK]: 'done', 'pref:nav.office': 'true', 'pref:nav.vault': 'true', 'pref:nav.board': 'true' })
+  assert.deepEqual(shown(s, 1, [funk]), ['board', 'funk'])
+  assert.ok(navItems([funk]).every((n) => n.id !== 'office' && n.id !== 'vault'))
+  // Reset clears them along with the rest.
+  resetNav(s)
+  assert.equal(s.getItem('pref:nav.office'), null)
+  assert.equal(s.getItem('pref:nav.vault'), null)
 })

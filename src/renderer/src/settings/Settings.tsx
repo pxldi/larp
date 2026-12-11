@@ -2,7 +2,7 @@
 // sections are in look.tsx; the setup ones reuse the setup steps' bodies, without the blobs and the step
 // buttons. Everything saves as soon as it changes (accounts have a Save, as names are typed). A dialog keeps the sessions in view and closes with Escape, as the
 // palette and New session do.
-import { AppWindow, Bell, Bot, Compass, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, NotebookText, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, Workflow, X } from 'lucide-react'
+import { AppWindow, Bell, Bot, Compass, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, Workflow, X } from 'lucide-react'
 import { type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AppInfo } from '../../../../shared/app'
 import type { DaemonConfig } from '../../../../shared/protocol'
@@ -28,7 +28,6 @@ import { ManagerSettings } from './manager'
 import { Shortcuts } from './keys'
 import { ForgeSettings } from './forge'
 import { WebApps } from './webapps'
-import { VaultSettings } from './vault'
 import { ProjectList } from './projects'
 import { BrandIcon, Wordmark } from '@/components/Brand'
 import { TAGLINE } from '../../../../shared/brand.mts'
@@ -89,13 +88,6 @@ const SETUP: Section[] = [
     Icon: Workflow,
     title: 'Forge',
     text: 'Pull and merge requests and their pipelines from GitHub and GitLab, in the Forge tab of a session’s side panel.'
-  },
-  {
-    id: 'vault',
-    label: 'Vault',
-    Icon: NotebookText,
-    title: 'Vault',
-    text: 'A folder of notes and drawings, read and edited in the Vault tab of a session’s side panel.'
   }
 ]
 const ABOUT: Section = { id: 'about', label: 'About', Icon: Info, title: 'About LARP', text: 'This app, the daemon that runs the sessions, and where their files are.' }
@@ -204,7 +196,6 @@ export function Settings(p: SettingsProps) {
             {section === 'boards' && <Boards />}
             {section === 'sessions' && <SessionsBody />}
             {section === 'forge' && <ForgeSettings />}
-            {section === 'vault' && <VaultSettings />}
             {section === 'about' && <About />}
           </div>
         </div>
