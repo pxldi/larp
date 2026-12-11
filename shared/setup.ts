@@ -33,13 +33,6 @@ export interface RootsInfo {
   defaults: string[]
 }
 
-/** A folder the New session dialog offers. */
-export interface Folder {
-  dir: string
-  /** For a linked git worktree: its main checkout (the listed folder when that is in the list too). */
-  repo: string | null
-}
-
 /** Where a session started with "No folder" runs. */
 export interface NoFolder {
   /** The folder it runs in: the one set in Settings if it exists, else `auto`. */

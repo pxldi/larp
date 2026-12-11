@@ -1,8 +1,6 @@
 // What the New session dialog sends and what it starts with: the start request from the form, the name it
-// shows before anyone types one, the choices it remembers from the last start, and the folder list with each
-// worktree under its repo. Pure, so node --test runs it.
+// shows before anyone types one, and the choices it remembers from the last start. Pure, so node --test runs it.
 import type { StartRequest } from '../../../../shared/protocol'
-import type { Folder } from '../../../../shared/setup'
 import type { AgentKind } from '../../../../shared/agent-kind.mts'
 import { firstPrompt, shortTitle } from './firstprompt.mts'
 import { AUTO_MODEL } from '../../../../shared/model-choice.mts'
@@ -137,36 +135,6 @@ export function modelFrom(last: Last, base: { model: string; effort: string }, a
 /** The Antigravity model for a start: the last one, unless the config's agyModel changed since it was picked. */
 export function agyModelFrom(last: Last, agyModel: string | null): string | null {
   return last.agyModel !== undefined && (last.agyBase ?? null) === agyModel ? last.agyModel : agyModel
-}
-
-/** The folders to offer: the last used one first if the scan did not find it (a plain folder picked by hand). */
-export function foldersFrom(last: Last, found: Folder[]): Folder[] {
-  return last.dir && !found.some((f) => f.dir === last.dir) ? [{ dir: last.dir, repo: null }, ...found] : found
-}
-
-/** A row of the folder menu: a worktree sits one level in, under its repo. */
-export interface FolderRow {
-  dir: string
-  depth: 0 | 1
-}
-
-/**
- * The folder menu's rows. Each repo comes with its worktrees right below it, the group where its most recent
- * member is. A worktree whose repo is not listed stands on its own. At most `limit` groups.
- */
-export function groupFolders(list: Folder[], limit = 14): FolderRow[] {
-  const listed = new Set(list.map((f) => f.dir))
-  const heads: string[] = []
-  const kids = new Map<string, string[]>()
-  for (const f of list) {
-    const head = f.repo && f.repo !== f.dir && listed.has(f.repo) ? f.repo : f.dir
-    if (!kids.has(head)) {
-      heads.push(head)
-      kids.set(head, [])
-    }
-    if (head !== f.dir && !kids.get(head)!.includes(f.dir)) kids.get(head)!.push(f.dir)
-  }
-  return heads.slice(0, limit).flatMap((h) => [{ dir: h, depth: 0 as const }, ...kids.get(h)!.map((dir) => ({ dir, depth: 1 as const }))])
 }
 
 /** The last agent if it is still installed, else Claude Code. */
