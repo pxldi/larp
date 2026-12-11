@@ -86,6 +86,58 @@ export interface Activity {
   at: string
 }
 
+/** What the ticket tools read beyond the Issue: plain text a session can work with, no HTML. */
+export interface TicketDetails {
+  /** As the tracker keeps it: Markdown on QUEST, text from the document format on Jira. */
+  description: string
+  links: { kind: string; title: string | null; url: string | null }[]
+  /** `url` needs the board's login to load; the session gets the address only. */
+  attachments: { name: string; type: string; size: number; url: string | null }[]
+  subtasks: { key: string; summary: string; status: string }[]
+}
+
+/** A search of the ticket tools. `statusIds`: a column's statuses. */
+export interface TicketQuery {
+  text?: string
+  statusIds?: string[]
+  mine?: boolean
+  limit: number
+}
+
+/** A ticket the ticket tools create. `statusId`: the column it goes to (else the tracker's first). */
+export interface NewTicket {
+  title: string
+  description?: string
+  type?: string
+  parent?: string
+  statusId?: string
+}
+
+/** Fields the ticket tools change; only the ones present. */
+export interface TicketPatch {
+  title?: string
+  description?: string
+  priority?: string | null
+  labels?: string[]
+}
+
+/** A local file the ticket tools upload. */
+export interface Upload {
+  name: string
+  /** MIME type. */
+  type: string
+  data: Uint8Array
+}
+
+/** A file the ticket tools uploaded: `url` loads it with the board's login, `embed` shows it inline in a comment. */
+export interface Uploaded {
+  name: string
+  url: string | null
+  image: boolean
+  /** Comment text that shows the file (Markdown image on QUEST); null: the tracker shows it on the ticket only. */
+  embed: string | null
+}
+
 /** A Claude Code session (LARP's own Session). */
 export type { Session as AgentSession } from './protocol.ts'
 
@@ -211,6 +263,16 @@ export interface Tracker {
   linkSession?(key: string, session: SessionLink): Promise<void>
   /** What a session started from the ticket is asked first; without it, `/ticket KEY`. */
   sessionPrompt?(key: string): Promise<string>
+  /** The ticket's text, links, files and sub-tasks (the sessions' ticket tools). */
+  details?(key: string): Promise<TicketDetails>
+  /** Tickets of the board's project that match; null when the board itself answers that query. */
+  search?(q: TicketQuery): Promise<Issue[] | null>
+  /** A new ticket on this board. */
+  create?(t: NewTicket): Promise<Issue>
+  /** Change the ticket's fields; returns it updated. */
+  edit?(key: string, patch: TicketPatch): Promise<Issue>
+  /** Attach a file to the ticket. */
+  upload?(key: string, file: Upload): Promise<Uploaded>
   /** The others' pointers on the board, and mine to them (capabilities.cursors). */
   readonly cursors?: TrackerCursors
 }
@@ -224,6 +286,8 @@ export interface TrackerInfo {
   prefixes: string[]
   issueUrl: string
   capabilities: TrackerCapabilities
+  /** Sessions LARP starts may use this board through LARP's ticket tools (trackers.json `sessions`, default on). */
+  sessions?: boolean
 }
 
 export interface TrackerList {
@@ -295,6 +359,8 @@ export interface BoardApi {
   jiraAdd(req: JiraAddRequest): Promise<TrackerList>
   /** Take a tracker out of trackers.json (the settings) and stop it. */
   remove(tracker: string): Promise<TrackerList>
+  /** Whether sessions may use the board through LARP's ticket tools. */
+  setSessions(tracker: string, on: boolean): Promise<TrackerList>
   /** This window shows the tracker's board (live cursors), or stopped showing it. */
   cursorShow(tracker: string, on: boolean): void
   /** This window's pointer on the board. */

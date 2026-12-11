@@ -495,6 +495,7 @@ function BoardRow({ t }: { t: TrackerInfo }) {
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [switching, setSwitching] = useState(false)
   const jira = t.kind === 'jira'
   const where = jira ? 'Jira' : t.kind === 'quest' ? 'QUEST' : null
   return (
@@ -546,6 +547,32 @@ function BoardRow({ t }: { t: TrackerInfo }) {
           Its tab closes and LARP forgets its login. The board itself stays in {where}.
         </p>
       </Reveal>
+      <div data-board-sessions={t.id} className="mt-3 flex items-center gap-4 border-t border-line pt-3 pl-11">
+        <div className="min-w-0 flex-1">
+          <div className="text-[12.5px] font-medium text-fg">Sessions may use this board</div>
+          <div className="mt-0.5 text-[11.5px] leading-relaxed text-fg-3">
+            {t.sessions === false
+              ? 'Only you see it. Sessions LARP starts get no ticket tools for it.'
+              : 'Sessions LARP starts can read, create, change, comment on and attach files to its tickets through LARP, on any account. The login stays in LARP.'}
+          </div>
+        </div>
+        <Switch
+          label="Sessions may use this board"
+          on={t.sessions !== false}
+          disabled={switching}
+          onChange={async (on) => {
+            setSwitching(true)
+            setError(null)
+            try {
+              await window.board.setSessions(t.id, on)
+            } catch (e) {
+              setError(errText(e))
+            } finally {
+              setSwitching(false)
+            }
+          }}
+        />
+      </div>
       <Reveal show={!!error}>
         <div className="pt-2 pl-11">
           <ErrorText>{error}</ErrorText>

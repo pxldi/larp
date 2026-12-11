@@ -812,6 +812,7 @@ app.whenReady().then(async () => {
       else if (e.type === 'projects') send('projects', e.projects)
       else if (e.type === 'project-change') send('project-change', e)
       else if (e.type === 'manager-action') send('manager-action', e)
+      else if (e.type === 'ticket-change') send('ticket-change', e)
       else if (e.type === 'review-queue') send('review-queue', e)
       else if (e.type === 'session') {
         const was = known.get(e.session.id)

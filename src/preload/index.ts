@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { AccountUsage, AgentApi, ManagerActionEvent, SessionToolEventOf, WindowState } from '../../shared/app'
+import type { AccountUsage, AgentApi, ManagerActionEvent, SessionToolEventOf, TicketChange, WindowState } from '../../shared/app'
 import type { Activity, BoardApi, Snapshot, TrackerList } from '../../shared/board'
 import type { CursorMessage } from '../../shared/cursors.mts'
 import { EXT_NAME, type ExtApi } from '../../shared/extensions.mts'
@@ -106,6 +106,7 @@ const api: AgentApi = {
   managerSoulSave: (text) => ipcRenderer.invoke('manager-soul-save', text),
   managerSoulOpen: () => ipcRenderer.invoke('manager-soul-open'),
   onManagerAction: on<[ManagerActionEvent]>('manager-action'),
+  onTicketChange: on<[TicketChange]>('ticket-change'),
   onRemoved: on<[string]>('removed'),
   onDaemon: on<[boolean]>('daemon'),
   onFocus: on<[string]>('focus'),
@@ -173,6 +174,7 @@ const board: BoardApi = {
   jiraProbe: (site, email, token) => ipcRenderer.invoke('board:jira-probe', site, email, token),
   jiraAdd: (req) => ipcRenderer.invoke('board:jira-add', req),
   remove: (tracker) => ipcRenderer.invoke('board:remove', tracker),
+  setSessions: (tracker, on) => ipcRenderer.invoke('board:sessions', tracker, on),
   // Fire and forget: a pointer goes out about 20 times a second and needs no answer.
   cursorShow: (tracker, on) => ipcRenderer.send('board:cursor-show', tracker, on),
   cursorSend: (tracker, frame) => ipcRenderer.send('board:cursor-send', tracker, frame),
