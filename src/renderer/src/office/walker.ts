@@ -24,9 +24,19 @@ export class Walker {
     else this.desks.delete(id)
   }
 
+  /** Forgets a desk, if `el` is still the one kept for it. */
+  undesk(id: string, el: HTMLElement): void {
+    if (this.desks.get(id) === el) this.desks.delete(id)
+  }
+
   blob(id: string, el: HTMLElement | null): void {
     if (el) this.blobs.set(id, el)
     else this.blobs.delete(id)
+  }
+
+  /** Forgets a blob, if `el` is still the one kept for it. */
+  unblob(id: string, el: HTMLElement): void {
+    if (this.blobs.get(id) === el) this.blobs.delete(id)
   }
 
   setStill(still: boolean): void {

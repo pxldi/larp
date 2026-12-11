@@ -78,7 +78,15 @@ export function BlobFigure({ kind, walker, id }: { kind: BlobKind; walker: Walke
       </svg>
 
       {/* The blob and the bubbles over its head. It is the part that walks. */}
-      <span ref={(el) => walker.blob(id, el)} className="o-blob">
+      <span
+        // A desk on its way out still holds its blob a moment; it must not drop the new desk's.
+        ref={(el) => {
+          if (!el) return
+          walker.blob(id, el)
+          return () => walker.unblob(id, el)
+        }}
+        className="o-blob"
+      >
         <svg viewBox="50 0 100 130">
           <g className="o-mover">
             <g className="o-breathe">
