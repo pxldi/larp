@@ -205,8 +205,8 @@ started when its brief leaves questions open: `start_helper` returns them to the
 or asks you and calls again with `answers`. A ticket the manager would start from the board stays put
 instead, with one line in its log and a card that opens New session on the questions. When a folder has
 notes under `research/` or a "Research" section in its README, the same call may name up to two of them,
-and LARP adds "Relevant notes: <paths>" to the brief. Measured with Haiku on 10 briefs: US$0.00019 per call
-before, US$0.00032 with the questions, US$0.00037 with a research index.
+and LARP adds "Relevant notes: <paths>" to the brief. Measured with Haiku on 10 briefs, two runs: US$0.00019 per
+call before, US$0.00030 to 0.00032 with the questions, US$0.00035 to 0.00037 with a research index.
 
 The board lists its trackers in `~/.config/larp/trackers.json`. Each tracker gets its own board,
 which opens as a pane or tab. Ticket keys are routed by prefix, so two trackers must not share one.

@@ -195,3 +195,20 @@ test('a board start the manager would make: held once, one line in its log, a ca
   assert.equal(ok.data.key, 'ACME-8')
   assert.equal(classified(), before + 1)
 })
+
+test("Auto's own board start reads the ticket first too: held with the questions, a clear one starts", async () => {
+  await api('PATCH', '/config', { manager: { level: 'auto', auto: { start: true, column: 'Ready' } } })
+  const start = { dir: plain, key: 'ACME-9', prompt: '/ticket ACME-9', title: 'Shop, unclear scope', worktree: false, rule: { id: 'autoStart', why: 'ACME-9 is in Ready' } }
+  const r = await api<HeldStart>('POST', '/sessions', start)
+  assert.equal(r.code, 202)
+  assert.equal(r.data.questions.length, 1)
+  const log = (await api<ManagerAction[]>('GET', '/manager/actions')).data
+  assert.ok(log.some((a) => a.rule === 'clarify' && a.mark === 'clarify:ACME-9'))
+  assert.ok(!log.some((a) => a.rule === 'autoStart' && a.what.includes('ACME-9')), 'no Auto start logged')
+  const before = classified()
+  const ok = await api<Session>('POST', '/sessions', { ...start, key: 'ACME-10', prompt: '/ticket ACME-10', title: 'Fix the shop label typo', rule: { id: 'autoStart', why: 'ACME-10 is in Ready' } })
+  assert.equal(ok.code, 201)
+  assert.equal(ok.data.key, 'ACME-10')
+  assert.equal(classified(), before + 1)
+  await api('PATCH', '/config', { manager: { level: 'suggest' } })
+})

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { ASK_DEFAULTS, clarifiedLines, isHeld, notesLine, parseAsk, parseNotes, parseQuestions, withClarified } from '../shared/clarify.mts'
+import { ASK_DEFAULTS, clarifiedLines, isHeld, notesLine, parseAsk, parseNotes, parseQuestions, ticketWords, withClarified } from '../shared/clarify.mts'
 import { classifyInput, MODEL_CHOICE_DEFAULTS, parseClassified, parseModelChoice, patchModelChoice } from '../shared/model-choice.mts'
 import { heldHelper, startedHelper } from '../shared/helper-card.mts'
 import { startsDue } from '../shared/manager-auto.mts'
@@ -120,4 +120,12 @@ test('research notes: files under a research folder and the links of a README re
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('a ticket start keeps what follows /ticket KEY, such as a Clarified block, under the ticket text', () => {
+  assert.equal(ticketWords('/ticket ACME-21', 'ACME-21'), '')
+  assert.equal(ticketWords('/ticket ACME-21\n\nClarified:\n- Grid or list? Grid', 'ACME-21'), 'Clarified:\n- Grid or list? Grid')
+  assert.equal(ticketWords('/ticket ACME-210 more', 'ACME-21'), null)
+  assert.equal(ticketWords('Fix the label', 'ACME-21'), null)
+  assert.equal(ticketWords('/ticket ACME-21', undefined), null)
 })

@@ -94,3 +94,13 @@ export const HELD_HELPER =
 /** The manager's card and log line for a board start it held. */
 export const heldTitle = (key: string): string => `${key} needs clarification`
 export const heldWhy = (n: number): string => `the ticket leaves ${n === 1 ? 'one question' : `${n} questions`} open, so it was not started`
+
+/** What follows `/ticket KEY` in a prompt (empty when nothing does), or null when the prompt does not start so. */
+export function ticketWords(prompt: string | undefined, key: string | undefined): string | null {
+  const head = key ? `/ticket ${key}` : null
+  const p = prompt?.trim() ?? ''
+  if (!head || !p.startsWith(head)) return null
+  const rest = p.slice(head.length)
+  // `/ticket ACME-21` is not a start of `/ticket ACME-2`.
+  return rest && !/^\s/.test(rest) ? null : rest.trim()
+}
