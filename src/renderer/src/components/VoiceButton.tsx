@@ -5,7 +5,7 @@
 import { Hint } from "@/components/ui/tooltip";
 import { onDraw, screen } from "@/lib/terms";
 import { Loader2, Mic } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { VoiceCheck } from "../../../../shared/protocol";
 import { insertAt, readVoice, voiceProblem } from "../../../../shared/voice.mts";
@@ -175,8 +175,6 @@ export function VoiceButton({
   }, [error]);
 
   const on = phase === "starting" || phase === "listening";
-  // The app's own Reduce motion (Settings → Appearance), not only the desktop's: the mic keeps still.
-  const still = !!useReducedMotionConfig();
   if (!check?.show && !on) return null;
   const reason = on ? null : (check?.reason ?? null);
   const label = on
@@ -236,9 +234,9 @@ export function VoiceButton({
           ].join(" ")}
         >
           {phase === "finishing" ? (
-            <Loader2 size={14} className={still ? undefined : "animate-spin"} />
+            <Loader2 size={14} className="animate-spin motion-app" />
           ) : (
-            <Mic size={15} className={phase === "listening" && !still ? "animate-pulse" : undefined} />
+            <Mic size={15} className={phase === "listening" ? "animate-pulse motion-app" : undefined} />
           )}
         </button>
       </Hint>

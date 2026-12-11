@@ -7,7 +7,7 @@ import type { Session } from '../../../../shared/protocol'
 import { isReady, pasteTooSoon } from '@/lib/firstprompt.mts'
 import { submit } from '@/lib/terms'
 import { Thumb } from './ImageViewer'
-import { Fold } from './Fold'
+import { Reveal } from './Reveal'
 
 export const IMG = /\.(png|jpe?g|gif|webp|bmp|avif)$/i
 export const fileUrl = (p: string): string => `adfile://${encodeURI(p)}`
@@ -55,7 +55,7 @@ export function useEarlyPasteGuard(): (e: React.ClipboardEvent) => boolean {
 /** The pictures as small thumbnails, each with a remove button. */
 export function PictureStrip({ files, onRemove, className }: { files: string[]; onRemove: (p: string) => void; className?: string }) {
   return (
-    <Fold open={files.length > 0} clip="moving">
+    <Reveal show={files.length > 0} clip="moving">
     <div className={['flex flex-wrap gap-1.5', className ?? ''].join(' ')}>
       {files.map((p) => (
         <div key={p} className="sm-swap group/att relative">
@@ -70,7 +70,7 @@ export function PictureStrip({ files, onRemove, className }: { files: string[]; 
         </div>
       ))}
     </div>
-    </Fold>
+    </Reveal>
   )
 }
 

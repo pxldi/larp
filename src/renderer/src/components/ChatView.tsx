@@ -4,7 +4,7 @@ import { diffLines } from 'diff'
 import { ArrowDown, Check, ChevronRight, Circle, Clock, Copy, CornerDownRight, FileSymlink, History, ListTodo, Network, X } from 'lucide-react'
 import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
-import { Fold, FOLD, useHeightTween } from './Fold'
+import { FOLD, Reveal, useHeightTween } from './Reveal'
 import Markdown from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
@@ -298,11 +298,11 @@ function Call({ c, live }: { c: CallData; live: boolean }) {
           ))}
         </div>
       )}
-      <Fold open={open}>
+      <Reveal show={open}>
         <div className="mt-1 mb-2 ml-5 space-y-1.5">
           <Detail c={c} />
         </div>
-      </Fold>
+      </Reveal>
     </div>
   )
 }
@@ -395,13 +395,13 @@ function ToolRun({ calls, live }: { calls: CallData[]; live: boolean }) {
           <ChevronRight size={13} className={['transition-transform', open ? 'rotate-90' : ''].join(' ')} />
         </button>
       </div>
-      <Fold open={open}>
+      <Reveal show={open}>
         <div className="mt-0.5 mb-1.5 ml-1 border-l border-line pl-3">
           {calls.map((c) => (
             <Call key={c.id} c={c} live={live} />
           ))}
         </div>
-      </Fold>
+      </Reveal>
     </div>
   )
 }
@@ -464,9 +464,9 @@ function Turn({ ms, at, fresh, grow }: { ms: number; at: string; fresh: boolean;
   // Back from the working line (the next turn began): it opens its room, so what is below moves down instead of
   // jumping. The gap under it (space-y-3) is padding inside the fold, so it grows too; zen hides the whole fold.
   return grow ? (
-    <Fold open initial className="mb-0" data-zen-hide="">
+    <Reveal show appear className="mb-0" data-zen-hide="">
       <div className="pb-3">{line}</div>
-    </Fold>
+    </Reveal>
   ) : (
     line
   )
@@ -512,11 +512,11 @@ function Compacted({ text, at, fresh }: { text: string; at: string; fresh: boole
         </button>
         <span className="h-px flex-1 bg-[var(--border)]" />
       </div>
-      <Fold open={open}>
+      <Reveal show={open}>
         <div data-zen-card className="chat-compact mt-2 max-h-[420px] overflow-y-auto rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5">
           <Text text={text} />
         </div>
-      </Fold>
+      </Reveal>
     </div>
   )
 }
@@ -834,7 +834,7 @@ export function ChatView({
       // Scroll anchoring would otherwise keep a row below the opened part in place and push the clicked line up.
       const el = box.current
       if (!el) return
-      // Off for as long as the part grows (Fold), and a frame more.
+      // Off for as long as the part grows (Reveal), and a frame more.
       el.style.overflowAnchor = 'none'
       clearTimeout(anchorOff.current)
       anchorOff.current = window.setTimeout(() => (el.style.overflowAnchor = ''), FOLD.duration * 1000 + 50)

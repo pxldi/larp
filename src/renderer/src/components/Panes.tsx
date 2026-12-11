@@ -150,7 +150,7 @@ import {
 } from "./ui/dropdown-menu";
 import { toast } from "sonner";
 import { WorkingLine } from "./WorkingLine";
-import { Fold, still } from "./Fold";
+import { Fade, Reveal, still } from "./Reveal";
 import { AccountTag, accountName, useAccounts } from "@/lib/accounts";
 import { useNoFolder } from "@/lib/nofolder";
 
@@ -1462,26 +1462,18 @@ function ChatPane({
         <div className="pointer-events-none absolute inset-0 -z-10 opacity-0">
           <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={PARKED} />
         </div>
-        <AnimatePresence>
-          {dropping && (
-            <motion.div
-              key="drop"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.12 }}
-              className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-xl border border-dashed border-brand/70 bg-brand/[0.06] text-[12.5px] text-fg-2"
-            >
-              Drop to attach
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <Fade
+          show={dropping}
+          className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-xl border border-dashed border-brand/70 bg-brand/[0.06] text-[12.5px] text-fg-2"
+        >
+          Drop to attach
+        </Fade>
       </div>
 
       <div className="shrink-0 px-4 pb-2.5">
         <div data-composer-wrap className="mx-auto max-w-[760px]">
           {/* Comes and goes in height, so the chat above moves instead of jumping. */}
-          <Fold open={!!card} clip="moving" className={ask ? undefined : "pointer-events-none"}>
+          <Reveal show={!!card} clip="moving" className={ask ? undefined : "pointer-events-none"}>
             {card && (
               <PromptCard
                 p={card}
@@ -1492,8 +1484,8 @@ function ChatPane({
                 typed={!!text.trim()}
               />
             )}
-          </Fold>
-          <Fold open={running && matches.length > 0}>
+          </Reveal>
+          <Reveal show={running && matches.length > 0}>
             <div className="mb-1.5 overflow-hidden rounded-xl border border-line-strong bg-surface shadow-[var(--shadow-lift)]">
               {matches.map((c, i) => (
                 <button
@@ -1518,14 +1510,14 @@ function ChatPane({
                 </button>
               ))}
             </div>
-          </Fold>
+          </Reveal>
           {/* The composer and the Resume button give way to each other in height: one shrinks while the other grows. */}
-          <Fold open={running} clip="moving">
+          <Reveal show={running} clip="moving">
             <div
               data-composer
               className="rounded-2xl border border-line bg-surface-2/50 shadow-[0_1px_2px_rgb(0_0_0/0.06)] transition-colors focus-within:border-[var(--ring)]"
             >
-              <Fold open={ctx.length > 0 || quotes.length > 0} clip="moving">
+              <Reveal show={ctx.length > 0 || quotes.length > 0} clip="moving">
                 <div className="flex flex-wrap gap-1.5 px-3 pt-3">
                   <QuoteChips session={s.id} quotes={quotes} />
                   {ctx.map((k) => (
@@ -1550,7 +1542,7 @@ function ChatPane({
                     </span>
                   ))}
                 </div>
-              </Fold>
+              </Reveal>
               <PictureStrip
                 files={atts}
                 onRemove={pictures.remove}
@@ -1700,15 +1692,15 @@ function ChatPane({
                 )}
               </div>
             </div>
-          </Fold>
-          <Fold open={!running}>
+          </Reveal>
+          <Reveal show={!running}>
             <button
               onClick={() => a.resume(s.id)}
               className="flex h-12 w-full items-center justify-center gap-1.5 rounded-2xl border border-line text-[12.5px] text-fg-3 transition-colors hover:border-line-strong hover:text-fg"
             >
               <Play size={12} /> Resume
             </button>
-          </Fold>
+          </Reveal>
         </div>
       </div>
     </div>
