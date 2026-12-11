@@ -22,7 +22,7 @@ import type WebSocket from 'ws'
 import type { AppInfo, Boot, NotifyPrefs, ThemeMode, WindowPrefs, WindowState } from '../../shared/app'
 import { ringFor } from '../../shared/held.mts'
 import { notifyPrefs, setNotifyPrefs } from './notify-prefs'
-import type { AccountChoice, AgentInfo, DaemonConfig, Session, StartRequest } from '../../shared/protocol'
+import type { AccountChoice, AgentInfo, DaemonConfig, DaemonEvent, Session, StartRequest } from '../../shared/protocol'
 import { type AccountUsage, DEFAULT_ACCOUNTS } from '../../shared/accounts.mts'
 import { api, ensureDaemon, followEvents, SOCKET, socket } from './daemon-client'
 import { listAgyCommands, listCommands } from './commands'
@@ -101,9 +101,11 @@ app.on('second-instance', (_e, argv) => {
   if (id) win.webContents.send('focus', id)
 })
 
-// Local pictures (paths in Claude's answers) load through adfile:///abs/path.png; only image files.
+// Local pictures (paths in Claude's answers) load through adfile:///abs/path.png; only image and video files.
 protocol.registerSchemesAsPrivileged([{ scheme: 'adfile', privileges: { secure: true, supportFetchAPI: true, stream: true } }])
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.avif'])
+/** Videos a session attached as a result (attach_result) play through adfile too. */
+const VIDEO_EXT = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogv'])
 const IMAGES = join(DATA, 'images')
 
 if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform-hint', 'auto')
@@ -138,6 +140,29 @@ function notify(prev: Session | undefined, s: Session): void {
     win?.show()
     win?.focus()
     send('focus', s.id)
+  })
+  n.show()
+}
+
+/**
+ * What a session's tool did (open_view, notify), for the window. An important notification also goes to the desktop
+ * when I am not looking at the app; info stays in the app (shared/session-tools.mts).
+ */
+function toolEvent(e: Extract<DaemonEvent, { type: 'session-tool' }>): void {
+  send('session-tool', e)
+  const ev = e.event
+  if (ev.tool !== 'notify' || ev.level !== 'important' || win?.isFocused() || !Notification.isSupported()) return
+  const s = known.get(e.session)
+  const n = new Notification({
+    silent: !notifyPrefs().sound,
+    title: s ? s.key ?? s.name : APP_NAME,
+    body: ev.text,
+    icon: join(__dirname, '../../build/larp.png')
+  })
+  n.on('click', () => {
+    win?.show()
+    win?.focus()
+    send('focus', e.session)
   })
   n.show()
 }
@@ -288,6 +313,13 @@ ipcMain.handle('message-helper', (_e, id: string, text: string) => api('POST', `
 ipcMain.handle('archive-helper', (_e, id: string, force: boolean, reason: string) =>
   api('POST', `${sid(id)}/archive-helper`, { force: !!force, reason: String(reason ?? '') })
 )
+// The session tools' lists (shared/session-tools.mts): results with whether their files are still there; the user's
+// dismiss and cancel.
+ipcMain.handle('tool-results', (_e, id: string) => api('GET', `${sid(id)}/results`))
+ipcMain.handle('tool-drop', (_e, id: string, what: string, item: string) => {
+  if (!['results', 'wakes', 'proposals'].includes(what)) throw new Error(`not a list: ${what}`)
+  return api('DELETE', `${sid(id)}/${what}/${encodeURIComponent(item)}`)
+})
 ipcMain.handle('say', (_e, id: string, text: string) => api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text }))
 ipcMain.handle('voice', (_e, id: string, action: string) => api('POST', `${sid(id)}/voice`, { action }))
 ipcMain.handle('voice-check', (_e, id: string) => api('GET', `${sid(id)}/voice`))
@@ -697,7 +729,8 @@ app.whenReady().then(async () => {
   await loadVaultRoot().catch(() => {})
   protocol.handle('adfile', (req) => {
     const path = decodeURIComponent(new URL(req.url).pathname)
-    if (!isAbsolute(path) || !IMAGE_EXT.has(extname(path).toLowerCase())) return new Response(null, { status: 404 })
+    const ext = extname(path).toLowerCase()
+    if (!isAbsolute(path) || !(IMAGE_EXT.has(ext) || VIDEO_EXT.has(ext))) return new Response(null, { status: 404 })
     return net.fetch(pathToFileURL(path).toString())
   })
   try {
@@ -713,6 +746,7 @@ app.whenReady().then(async () => {
   }
   followEvents(
     (e) => {
+      if (e.type === 'session-tool') return toolEvent(e)
       if (e.type === 'session') {
         const was = known.get(e.session.id)
         // An update about a removed session (a daemon from before the fix sends one when its CLI exits late).

@@ -53,7 +53,8 @@ export function NewSession({
   onStart,
   ticketTitle,
   prefix,
-  ticket: forTicket = null
+  ticket: forTicket = null,
+  draft = null
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
@@ -64,6 +65,8 @@ export function NewSession({
   prefix: string
   /** Opened from a ticket's session button: the ticket comes linked and its folder preselected. Otherwise "No folder" is. */
   ticket?: { key: string; epic: string | null } | null
+  /** Opened from a session's proposal (propose_session): its brief, folder and title come filled in. */
+  draft?: { prompt: string; dir: string; name: string } | null
 }) {
   const boards = useBoards()
   const agents = useAgents(open)
@@ -108,8 +111,8 @@ export function NewSession({
   useEffect(() => {
     if (!open) return
     const last = readLast()
-    setPrompt('')
-    setName(null)
+    setPrompt(draft?.prompt ?? '')
+    setName(draft?.name ?? null)
     setTicket(forTicket?.key ?? '')
     setOwn(true)
     pictures.clear()
@@ -121,8 +124,9 @@ export function NewSession({
     setOrchestrator(!!last.orchestrator)
     setMaxHelpers(last.maxHelpers ?? DEFAULT_MAX)
     setDelegation(last.delegation ?? null)
-    // "No folder" unless a ticket's folder comes in (below) or one is picked.
-    setDir(null)
+    // "No folder" unless a ticket's folder comes in (below), a proposal brings one, or one is picked.
+    if (draft) offer(draft.dir)
+    setDir(draft?.dir ?? null)
     void window.larp.folders().then((r) => {
       const f = foldersFrom(readLast(), r)
       // A ticket's folder may have come in first; it stays in the list.
