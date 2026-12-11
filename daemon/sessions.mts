@@ -181,6 +181,10 @@ interface Live {
   /** The same screen the user would see, to tell what the session waits for. */
   term: InstanceType<typeof headless.Terminal>
   check?: NodeJS.Timeout
+  /** When the pending screen check was first asked for, so output that never settles still gets read. */
+  checkFrom?: number
+  /** The last read found no prompt where there was one; the next read decides. */
+  promptGone?: boolean
   /** Stops following the task list. */
   unfollow: () => void
   /** Reads new lines of the task hook's file. */
@@ -202,6 +206,8 @@ interface Live {
 }
 
 const SETTLE_MS = 4000
+/** The longest a screen check waits for output to settle. */
+const SCREEN_MAX_WAIT_MS = 750
 /**
  * A background agent's report can start a turn (older Claude Code), and the transcript may show it before the
  * prompt hook marks the session working: one that reported back stops counting only this much later.
@@ -645,20 +651,36 @@ export class Sessions {
     // An OSC 9 note holds until what it was about is over: the agent moved on, or the prompt left the screen.
     const moved = (patch.state !== undefined && patch.state !== live.sig.state) || (patch.prompt === false && live.sig.prompt)
     if (moved && !patch.osc) live.sig.osc = null
+    // The agent moved on while a prompt was up: it was answered, so look at the screen now.
+    if (patch.state !== undefined && patch.state !== live.sig.state && live.sig.prompt) this.checkScreen(s, live)
     Object.assign(live.sig, patch)
     const st = cli.status(live.sig, s.status)
     if (!st || st === s.status) return
     void writeFile(join(STATE, `${s.id}.status`), st).then(() => this.refreshStatus(s))
   }
 
-  /** Read the session's screen (a moment after output settles) for a prompt that waits for me. */
+  /**
+   * Read the session's screen (a moment after output settles) for a prompt that waits for me. Output that never
+   * settles is still read every SCREEN_MAX_WAIT_MS: agy's spinner redraws several times a second while it works, and
+   * an answered prompt stayed on the session (attention, its card, the Inbox) until the turn ended.
+   */
   private checkScreen(s: Session, live: Live): void {
+    const now = Date.now()
+    live.checkFrom ??= now
+    if (live.check && now - live.checkFrom >= SCREEN_MAX_WAIT_MS) return
     clearTimeout(live.check)
     live.check = setTimeout(() => {
-      const b = live.term.buffer.active
-      const lines: string[] = []
-      for (let y = 0; y < live.term.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '')
-      const p = this.cli(s).readScreen(lines).prompt
+      live.check = undefined
+      live.checkFrom = undefined
+      if (this.live.get(s.id) !== live) return
+      const p =this.cli(s).readScreen(this.screenNow(live)).prompt
+      // A frame read mid-redraw can lack a prompt that is still up: it counts as gone when a second read agrees.
+      if (!p && (s.ask || live.sig.prompt) && !live.promptGone) {
+        live.promptGone = true
+        this.checkScreen(s, live)
+        return
+      }
+      live.promptGone = false
       let call = p ? matchCall(p, live.calls()) : null
       // An agent's call is in its own transcript; a prompt cut at the top no longer says it is from an agent.
       if (p && (p.title === 'Bash command' || p.title === 'Permission') && (p.from || !call)) {
