@@ -1,5 +1,6 @@
 import { Archive, ArrowUpRight, Check, CircleAlert, Hand, KeyRound, Layers, MessageSquare, Play, ShieldAlert, ShieldCheck, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { LayoutGroup, motion } from 'motion/react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import type { HelperFacts, Session } from '../../../../shared/protocol'
 import { claimsMerge, clampMax, crewState, holdsSlot, openerText } from '../../../../shared/orchestrator.mts'
 import { agentOf } from '../../../../shared/agent-kind.mts'
@@ -10,6 +11,9 @@ import { PrIcon } from './PrIcon'
 import { StatusIcon } from './StatusIcon'
 import { Hint } from '@/components/ui/tooltip'
 import type { PaneActions } from './Panes'
+import { usePref } from '@/lib/prefs'
+import { layoutTransition } from '@/lib/zen.mts'
+import { MOVE } from '@/lib/viewmotion.mts'
 
 /** The design's groups. A helper asking its lead without a gate is the lead's business, so it counts as working. */
 type Section = 'needs' | 'queued' | 'working' | 'reported' | 'verified' | 'archived'
@@ -65,8 +69,17 @@ export function CrewView({ lead, a }: { lead: Session; a: PaneActions }) {
     !!limit &&
     context > limit / 2
 
+  // A helper that changes state moves to its new section instead of vanishing from one and popping up in the
+  // other. Its own rows, so a crew shown twice (two panes) does not fly between them. Zen: rows jump, as these
+  // moves are the helpers' doing, not the user's.
+  const group = useId()
+  const zen = usePref('zen')
+  const move = layoutTransition(zen, MOVE)
+  // Measured when a helper changes section or place, not on every update of a helper's line.
+  const order = SECTIONS.map(({ id }) => `${id}:${(by.get(id) ?? []).map((h) => h.id).join(',')}`).join('|')
   return (
-    <div className="absolute inset-0 overflow-y-auto px-4 pt-3 pb-6">
+    <LayoutGroup id={group}>
+    <motion.div layoutScroll className="absolute inset-0 overflow-y-auto px-4 pt-3 pb-6">
       <div className="mb-3 flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-semibold">Crew</div>
@@ -95,20 +108,21 @@ export function CrewView({ lead, a }: { lead: Session; a: PaneActions }) {
         const list = by.get(id) ?? []
         if (!list.length) return null
         return (
-          <section key={id} className="mb-4" data-crew-section={id}>
+          <motion.section key={id} layout="position" layoutDependency={order} transition={move} className="mb-4" data-crew-section={id}>
             <h3 className="mb-1.5 flex items-baseline gap-2 text-[11.5px] font-medium text-fg-2">
               {label} <span className="text-fg-3 tabular-nums">{list.length}</span>
               {hint && <span className="truncate font-normal text-fg-3">{hint}</span>}
             </h3>
             <div className="space-y-1.5">
               {list.map((h) => (
-                <HelperRow key={h.id} h={h} section={id} a={a} />
+                <HelperRow key={h.id} h={h} section={id} a={a} order={order} move={move} />
               ))}
             </div>
-          </section>
+          </motion.section>
         )
       })}
-    </div>
+    </motion.div>
+    </LayoutGroup>
   )
 }
 
@@ -129,7 +143,7 @@ function useFacts(h: Session, on: boolean): HelperFacts | null {
   return facts
 }
 
-function HelperRow({ h, section, a }: { h: Session; section: Section; a: PaneActions }) {
+function HelperRow({ h, section, a, order, move }: { h: Session; section: Section; a: PaneActions; order: string; move: ReturnType<typeof layoutTransition> }) {
   const facts = useFacts(h, section !== 'queued' && section !== 'archived')
   const [writing, setWriting] = useState(false)
   const [text, setText] = useState('')
@@ -147,7 +161,11 @@ function HelperRow({ h, section, a }: { h: Session; section: Section; a: PaneAct
   }
 
   return (
-    <div
+    <motion.div
+      layoutId={h.id}
+      layout="position"
+      layoutDependency={order}
+      transition={move}
       data-crew-row={h.id}
       className={[
         'rounded-lg border bg-surface px-3 py-2 transition-colors',
@@ -273,7 +291,7 @@ function HelperRow({ h, section, a }: { h: Session; section: Section; a: PaneAct
           action="Archive anyway"
         />
       )}
-    </div>
+    </motion.div>
   )
 }
 
