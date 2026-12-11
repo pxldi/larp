@@ -343,6 +343,7 @@ export async function runDaemon(): Promise<void> {
         usage.set((await body(req)).list)
         return send(res, 200, {})
       }
+      if (parts[0] === 'usage' && req.method === 'GET') return send(res, 200, usage.get())
       if (parts[0] === 'search' && req.method === 'GET')
         return send(res, 200, await search(sessions.list(), url.searchParams.get('q') ?? '', (s) => sessions.cli(s)))
       if (parts[0] === 'agents' && parts[1] === 'agy' && parts[2] === 'usage' && req.method === 'GET') return send(res, 200, await agyUsage(cfg.agy))
