@@ -204,7 +204,7 @@ export function UsageMeter({ rail }: { rail: boolean }) {
           const w = tightest(u.windows)
           return (
             <UsagePop key={u.account.id} u={u} now={now}>
-              <div tabIndex={0} aria-label={label(u, now)} className="flex rounded-md p-1">
+              <div tabIndex={0} aria-label={label(u, now)} className="relative flex rounded-md p-1">
                 {rowState(u) === 'loading' ? (
                   <span className="skeleton block h-8 w-1.5 rounded-full" />
                 ) : w ? (
@@ -218,7 +218,7 @@ export function UsageMeter({ rail }: { rail: boolean }) {
                 ) : (
                   <span className={['h-8 w-1.5 rounded-full border border-dashed border-[var(--border-strong)]', fade].join(' ')} />
                 )}
-                {runsOut(u) && <span data-usage-mark="" aria-hidden className={['ml-0.5 size-1 self-start rounded-full', zen ? 'bg-fg-3' : 'bg-[var(--warn-text)]'].join(' ')} />}
+                {runsOut(u) && <span data-usage-mark="" aria-hidden className={['absolute top-0.5 -right-0.5 size-1 rounded-full', zen ? 'bg-fg-3' : 'bg-[var(--warn-text)]'].join(' ')} />}
               </div>
             </UsagePop>
           )

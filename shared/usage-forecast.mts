@@ -209,7 +209,7 @@ export function bestAccount(
 export const ALERT_WITHIN_MS = 30 * 60_000
 
 export interface PlanAlert {
-  /** Once per account, limit and period. */
+  /** Once per account and limit (`account|label`) and period (`resetsAt`, within a few minutes). */
   key: string
   account: { id: string; name: string }
   label: string
@@ -219,17 +219,28 @@ export interface PlanAlert {
   resetsAt: string | null
 }
 
-/** The limits that run out within ALERT_WITHIN_MS at this pace, or are used up, and were not told yet (`told`). */
-export function planAlerts(list: readonly AccountUsage[], now: number, told: ReadonlySet<string>): PlanAlert[] {
+/** Whether the period with `reset` was told already: `told` keeps the reset each account and limit was told for. */
+export function toldFor(told: ReadonlyMap<string, string | null>, key: string, reset: string | null): boolean {
+  if (!told.has(key)) return false
+  const was = resetAt(told.get(key) ?? null)
+  const now = resetAt(reset)
+  return was == null || now == null ? was === now : Math.abs(was - now) <= SAME_RESET_MS
+}
+
+/**
+ * The limits that run out within ALERT_WITHIN_MS at this pace, or are used up, and were not told for this period.
+ * Claude Code accounts only: agy's meter is one login that no session's `account` names.
+ */
+export function planAlerts(list: readonly AccountUsage[], now: number, told: ReadonlyMap<string, string | null>): PlanAlert[] {
   const out: PlanAlert[] = []
   for (const u of list) {
-    if (u.problem) continue
+    if (u.problem || u.account.provider !== 'claude') continue
     for (const w of u.windows) {
       const f = w.forecast
       const soon = f?.k === 'out' && Date.parse(f.at) - now <= ALERT_WITHIN_MS
       if (!soon && f?.k !== 'full') continue
-      const key = `${u.account.id}|${w.label}|${w.resetsAt ?? ''}`
-      if (told.has(key)) continue
+      const key = `${u.account.id}|${w.label}`
+      if (toldFor(told, key, w.resetsAt)) continue
       out.push({ key, account: { id: u.account.id, name: u.account.name }, label: w.label, at: f?.k === 'out' ? f.at : null, pct: w.pct, resetsAt: w.resetsAt })
     }
   }

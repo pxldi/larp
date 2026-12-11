@@ -42,6 +42,8 @@ export class UsagePoller {
   private agyAt = -Infinity
   /** Readings per limit (seriesKey), oldest first. */
   private series = new Map<string, UsageSample[]>()
+  /** What onChange got last: a forecast can turn stale with no new answer, so a run compares with this. */
+  private emitted = ''
 
   constructor(deps: UsageDeps, onChange: (u: AccountUsage[]) => void) {
     this.deps = deps
@@ -110,7 +112,6 @@ export class UsagePoller {
     } catch {
       /* the daemon is away: keep the accounts we had */
     }
-    const before = JSON.stringify(this.list())
     const now = this.now()
     await Promise.all(
       this.known.map(async (a) => {
@@ -128,7 +129,11 @@ export class UsagePoller {
     }
     for (const u of [...this.byId.values(), ...(this.agy ? [this.agy] : [])]) this.record(u)
     const after = this.list()
-    if (JSON.stringify(after) !== before) this.onChange(after)
+    const json = JSON.stringify(after)
+    if (json !== this.emitted) {
+      this.emitted = json
+      this.onChange(after)
+    }
     return after
   }
 

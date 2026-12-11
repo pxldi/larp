@@ -253,7 +253,6 @@ export class Manager {
       }
       // Its turn is free again: what waited for it goes in now.
       this.deliverBrief()
-      this.deliverNotices()
       this.flush()
       return
     }
@@ -305,6 +304,8 @@ export class Manager {
   /** Type the batch into the manager when it is due and the manager sits at its prompt; else its next free turn does. */
   private flush(): void {
     if (!this.cfg.on) return
+    // A notice takes this free turn; the batch goes at the next.
+    if (this.deliverNotices()) return
     const due = this.batch.dueAt()
     if (due == null) return
     if (due > this.now()) return this.schedule()
@@ -322,6 +323,25 @@ export class Manager {
     this.sessions.say(m, text)
   }
 
+  /**
+   * Messages about no one session (daemon/usage.mts: a plan limit runs out soon), typed in at its next free turn.
+   * One that waited half an hour (the manager was busy or off) is old news and goes unsent.
+   */
+  private notices: { at: number; text: string }[] = []
+  tell(text: string): void {
+    if (!this.cfg.on) return
+    this.notices.push({ at: this.now(), text })
+    this.deliverNotices()
+  }
+
+  private deliverNotices(): boolean {
+    this.notices = this.notices.filter((n) => this.now() - n.at < 30 * 60_000)
+    const m = this.session()
+    if (!this.cfg.on || !this.notices.length || !m || !canDeliver(m, m.running)) return false
+    this.say(m, this.notices.splice(0).map((n) => n.text).join('\n\n'), [], false)
+    return true
+  }
+
   /** The Brief button: a status report as a normal turn, at its next free turn. Waiting events go along. */
   async brief(): Promise<{ queued: boolean }> {
     if (!this.cfg.on) throw new Error('the manager is off; turn it on in Settings → Manager')
@@ -337,20 +357,6 @@ export class Manager {
     const events = this.batch.take((x) => stillTrue(x, this.sessions.find(x.id)), this.now())
     this.say(m, briefText(events, (id) => this.sessions.find(id)), events, true)
     return true
-  }
-
-  /** Messages about no one session (daemon/usage.mts: a plan limit runs out soon), each typed in at its next free turn. */
-  private notices: string[] = []
-  tell(text: string): void {
-    if (!this.cfg.on) return
-    this.notices.push(text)
-    this.deliverNotices()
-  }
-
-  private deliverNotices(): void {
-    const m = this.session()
-    if (!this.cfg.on || !this.notices.length || !m || !canDeliver(m, m.running)) return
-    this.say(m, this.notices.splice(0).join('\n\n'), [], false)
   }
 
   // ---- Proposals

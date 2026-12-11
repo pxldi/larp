@@ -186,20 +186,26 @@ test('alerts: a limit that runs out within 30 minutes, or is used up, once per a
   soon.windows[0] = { ...soon.windows[0], resetsAt: iso(T0 + 2 * H), forecast: { k: 'out', at: iso(T0 + 20 * MIN) } }
   const later = meter(PERSONAL, [['5h', 50]])
   later.windows[0] = { ...later.windows[0], resetsAt: iso(T0 + 4 * H), forecast: { k: 'out', at: iso(T0 + 90 * MIN) } }
-  const told = new Set<string>()
+  const told = new Map<string, string | null>()
   const a = planAlerts([soon, later], T0, told)
   assert.deepEqual(
     a.map((x) => [x.account.id, x.label]),
     [['team', '5h']]
   )
-  told.add(a[0].key)
+  told.set(a[0].key, a[0].resetsAt)
   assert.deepEqual(planAlerts([soon, later], T0 + 5 * MIN, told), [])
+  // The endpoint reports the same reset two seconds off: still the same period.
+  const drift = { ...soon, windows: [{ ...soon.windows[0], resetsAt: iso(T0 + 2 * H + 2_000) }] }
+  assert.deepEqual(planAlerts([drift], T0 + 10 * MIN, told), [])
   // The next period is news again.
   const next = { ...soon, windows: [{ ...soon.windows[0], resetsAt: iso(T0 + 7 * H) }] }
   assert.equal(planAlerts([next], T0 + 5 * H, told).length, 1)
   const full = meter(PERSONAL, [['Week', 100]])
   full.windows[0] = { ...full.windows[0], forecast: { k: 'full' } }
   assert.equal(planAlerts([full], T0, told).length, 1)
+  // agy's meter is no account a session names: the manager would read that nothing runs on it.
+  const agy: AccountUsage = { ...soon, account: { id: 'agy', name: 'Antigravity', provider: 'agy' } }
+  assert.deepEqual(planAlerts([agy], T0, new Map()), [])
   const line = planAlertLine(a[0], T0, ['"ACME-12 Checkout" (s1)'])
   assert.match(line, /^- Account "Team": its 5h limit runs out at \d\d:\d\d at this pace \(92% used, resets \d\d:\d\d\)\. Sessions on it: "ACME-12 Checkout" \(s1\)\.$/)
 })
@@ -222,7 +228,7 @@ test('usage board: the manager hears once, only while it is on, with the session
   on = true
   board.set([soon])
   now += 5 * MIN
-  board.set([soon])
+  board.set([{ ...soon, windows: [{ ...soon.windows[0], resetsAt: iso(T0 + 2 * H + 2_000) }] }])
   assert.equal(told.length, 1)
   assert.match(told[0], /^\[larp manager\] A plan limit runs out soon\./)
   assert.match(told[0], /Account "Team": its 5h limit/)
@@ -264,6 +270,34 @@ test('poller: each answer is a reading; after enough of them the limit carries a
   q.seedSamples(JSON.parse(JSON.stringify(p.samples())))
   assert.deepEqual(q.list()[0].windows[0].forecast, w.forecast)
   assert.equal(JSON.stringify(p.samples()).includes('test-not-a-token'), false)
+})
+
+test('poller: a forecast that turns stale is sent again, without a new answer', async () => {
+  let now = T0
+  let pct = 40
+  let up = true
+  const reset = iso(T0 + 3 * H)
+  const seen: AccountUsage[][] = []
+  const p = new UsagePoller(
+    {
+      accounts: async () => [TEAM],
+      readText: async () => JSON.stringify({ claudeAiOauth: { accessToken: 'test-not-a-token', expiresAt: T0 + 100 * H } }),
+      fetch: async () =>
+        up
+          ? { ok: true, status: 200, json: async () => ({ limits: [{ kind: 'session', group: 'session', percent_precise: pct, resets_at: reset }] }) }
+          : { ok: false, status: 503, json: async () => ({}) },
+      home: '/home/someone',
+      now: () => now
+    },
+    (u) => seen.push(u)
+  )
+  for (let i = 0; i <= 12; i++, now += 5 * MIN, pct += 2) await p.poll()
+  assert.equal(seen.at(-1)![0].windows[0].forecast?.k, 'out')
+  // The endpoint stops answering: the last numbers stay, the forecast goes once they are 20 minutes old.
+  up = false
+  for (let i = 0; i < 5; i++, now += 5 * MIN) await p.poll()
+  assert.equal(seen.at(-1)![0].windows[0].pct, 64, 'the last numbers stay')
+  assert.deepEqual(seen.at(-1)![0].windows[0].forecast, { k: 'sparse' })
 })
 
 test('withForecasts: an account without limits is left as it is', () => {

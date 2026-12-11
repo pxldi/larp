@@ -17,8 +17,8 @@ export class UsageBoard {
   private list: AccountUsage[] = []
   private readonly opts: UsageOptions
   private readonly now: () => number
-  /** Alerts already sent: account, limit and reset (planAlerts' key). */
-  private told = new Set<string>()
+  /** Alerts already sent: the reset each account and limit (planAlerts' key) was told for. */
+  private told = new Map<string, string | null>()
 
   constructor(opts: UsageOptions) {
     this.opts = opts
@@ -50,7 +50,7 @@ export class UsageBoard {
     const now = this.now()
     const alerts = planAlerts(this.list, now, this.told)
     if (!alerts.length) return
-    for (const a of alerts) this.told.add(a.key)
+    for (const a of alerts) this.told.set(a.key, a.resetsAt)
     const live = this.opts.sessions().filter((s) => s.running && !s.archived && !s.manager)
     const lines = alerts.map((a) =>
       planAlertLine(
