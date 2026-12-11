@@ -1,8 +1,9 @@
-import { Columns2, Compass, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, PanelRight, Play, Plus, Power, Rows2, Settings, Smartphone, SquareArrowOutDownLeft, SquareArrowOutUpRight, SquareTerminal, Sun, Sunrise, Trash2, X } from 'lucide-react'
+import { Columns2, Compass, Inbox, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, PanelRight, Play, Plus, Power, Rows2, Settings, Smartphone, SquareArrowOutDownLeft, SquareArrowOutUpRight, SquareTerminal, Sun, Sunrise, Trash2, X } from 'lucide-react'
 import { DAILY } from '@/lib/layout'
 import { KEYS, keyText } from '@/lib/shortcuts'
 import { useEffect, useState } from 'react'
 import { agentOf, AGENT_SHORT } from '../../../../shared/agent-kind.mts'
+import { APP_NAME } from '../../../../shared/brand.mts'
 import type { SearchHit, Session } from '../../../../shared/protocol'
 import type { InboxItem } from '../../../../shared/manager.mts'
 import { StatusIcon } from './StatusIcon'
@@ -176,11 +177,11 @@ export function Palette(p: PaletteProps) {
                   onSelect={run(() => p.onReveal(h.session, h.item))}
                   className="items-start"
                 >
-                  <MessageSquareText className="mt-0.5" />
+                  {h.larp ? <Inbox className="mt-0.5" /> : <MessageSquareText className="mt-0.5" />}
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2 text-[11.5px] text-fg-3">
                       <span className="font-medium text-fg-2">{s.key ?? s.name}</span>
-                      {h.k === 'user' ? 'you' : AGENT_SHORT[agentOf(s)]}
+                      {h.larp ? APP_NAME : h.k === 'user' ? 'you' : AGENT_SHORT[agentOf(s)]}
                     </span>
                     <span className="line-clamp-2 text-[12.5px] leading-[1.45] text-fg">
                       <Mark text={h.snippet} q={q.trim()} />

@@ -24,3 +24,8 @@ export function useSession(id: string | null): Session | undefined {
 
 /** One session as last published, outside render hooks (a card that lists names once). */
 export const sessionNow = (id: string): Session | undefined => all[id]
+
+/** Whether a session is the manager: a chat reads this alone, so other changes to the session do not re-render it. */
+export function useIsManager(id: string | null): boolean {
+  return useSyncExternalStore(subscribe, () => (id ? all[id]?.manager === true : false))
+}
