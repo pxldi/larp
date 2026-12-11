@@ -115,6 +115,15 @@ app draws it inline). `scripts/icons.sh` renders the icon into `build/larp.png` 
 `build/icons/<size>.png` (what install.sh puts into the icon theme), and writes the wordmark in the two theme
 colours for this README.
 
+### Windows (work in progress)
+
+The native Windows port has started. CI runs the tests on `windows-latest`, but nobody has run the app on
+Windows yet. What is there so far: the daemon listens on the named pipe `\\.\pipe\larp-<user>`, keeps its config in
+`%APPDATA%\larp` and its state in `%LOCALAPPDATA%\larp`, and the app starts it as a detached `node` process (no
+installer, no autostart yet). Sessions run the native `claude.exe` from `%USERPROFILE%\.local\bin`, and its status
+hooks run without Git Bash. Voice dictation and agy are off. From a checkout with Node ≥ 23.6: `npm ci`,
+`npm run build`, `npm start`.
+
 ### Try it without Jira
 
 ```
