@@ -53,7 +53,8 @@ function Ci({ pr }: { pr: DailyPr }) {
   return <span className={`shrink-0 text-[11px] ${color}`}>{state === 'passed' ? 'CI green' : state === 'failed' ? `CI failed${failing.length ? `: ${failing.slice(0, 2).join(', ')}` : ''}` : 'CI running'}</span>
 }
 
-function PrRow({ pr, show }: { pr: DailyPr; show: (id: string) => void }) {
+// Yesterday's rows leave CI out: it is read once a day and would contradict Today's live state.
+function PrRow({ pr, show, ci = true }: { pr: DailyPr; show: (id: string) => void; ci?: boolean }) {
   return (
     <Row onClick={() => window.larp.openExternal(pr.url)} data={{ 'data-daily-pr': String(pr.number) }}>
       <GitPullRequest size={12} className="shrink-0 translate-y-[2px] text-fg-3" />
@@ -61,7 +62,7 @@ function PrRow({ pr, show }: { pr: DailyPr; show: (id: string) => void }) {
       <span className="min-w-0 flex-1 truncate text-fg">{pr.title ?? pr.sessionName}</span>
       {pr.did && <span className="shrink-0 text-[11px] text-fg-3">{pr.did}</span>}
       {pr.state === 'draft' && <span className="shrink-0 text-[11px] text-fg-3">draft</span>}
-      <Ci pr={pr} />
+      {ci && <Ci pr={pr} />}
       <span
         role="link"
         tabIndex={-1}
@@ -268,7 +269,7 @@ export function DailyPane({ onOpen }: { onOpen: (id: string) => void }) {
                   </Row>
                 )}
                 {g.prs.map((p) => (
-                  <PrRow key={`${p.session}-${p.number}`} pr={p} show={onOpen} />
+                  <PrRow key={`${p.session}-${p.number}`} pr={p} show={onOpen} ci={false} />
                 ))}
                 {g.commits.length > 0 && (
                   <div data-daily-commits={g.commits.length} className="px-2 pt-1">
