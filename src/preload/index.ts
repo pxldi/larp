@@ -62,7 +62,6 @@ const api: AgentApi = {
   unfollow: (id) => ipcRenderer.invoke('unfollow', id),
   onTranscript: on<[string, TranscriptItem[]]>('transcript'),
   search: (q) => ipcRenderer.invoke('search', q),
-  repos: () => ipcRenderer.invoke('repos'),
   otherFolders: (seen, check) => ipcRenderer.invoke('folders:other', seen, check),
   noFolder: () => ipcRenderer.invoke('no-folder'),
   usage: () => ipcRenderer.invoke('usage'),

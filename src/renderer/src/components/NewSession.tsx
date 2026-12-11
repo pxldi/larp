@@ -139,8 +139,8 @@ export function NewSession({
   // A linked ticket: the project and group its sessions or its board work in (lib/place.mts), with the repo it was
   // last started in. None known: the place stays as it is. A place picked by hand stays too.
   useEffect(() => {
-    // A proposal names its folder: the ticket's remembered one does not replace it.
-    if (!open || !key || (draft && given?.dir) || placeByHand || !places.checked) return
+    // A proposal names its folder and a project's or group's "+" its place: the ticket's does not replace them.
+    if (!open || !key || (draft && given?.dir) || given?.project || placeByHand || !places.checked) return
     let alive = true
     void window.board
       .claudeDirs(boards.boardFor(key)?.tracker.id ?? '', key, forTicket?.key === key ? forTicket.epic : null)

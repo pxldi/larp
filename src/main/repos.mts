@@ -119,9 +119,10 @@ export async function inWorktree(dir: string): Promise<boolean> {
 }
 
 /**
- * Folders no project holds, for "Other folder …": the git checkouts in the roots and the folders recent sessions ran
- * in (`seen`), newest first. Only ones that exist, no linked worktrees, nothing in a temp, cache, config or state
- * folder (LARP's own manager runs in its state folder; rigs and agents use temp folders).
+ * Folders no project holds, for "Other folder …": the folders recent sessions ran in (`seen`) and the git checkouts in
+ * the roots that have a remote, newest first. Only ones that exist, no linked worktrees, nothing in a temp, cache,
+ * config or state folder (LARP's own manager runs in its state folder; rigs and agents use temp folders). A checkout
+ * without a remote is mostly a probe or a rig an agent made, so the scan alone does not offer it.
  */
 export async function otherFolders(
   seen: { dir: string; at: number }[],
@@ -141,7 +142,9 @@ export async function otherFolders(
   ].filter((x): x is string => !!x)
   const under = (d: string, root: string): boolean => d === root || d.startsWith(root.endsWith(sep) ? root : root + sep)
   const best = new Map<string, number>()
-  for (const r of [...(await scanRepos(o.roots ?? (await projectRoots(home)))), ...seen]) {
+  const scanned = await scanRepos(o.roots ?? (await projectRoots(home)))
+  const remote = await Promise.all(scanned.map((r) => hasRemote(r.dir)))
+  for (const r of [...scanned.filter((_, i) => remote[i]), ...seen]) {
     if (typeof r?.dir !== 'string' || !isAbsolute(r.dir)) continue
     const d = resolve(r.dir)
     best.set(d, Math.max(best.get(d) ?? 0, Number(r.at) || 0))
@@ -161,4 +164,10 @@ export async function otherFolders(
 export async function missingDirs(dirs: string[]): Promise<string[]> {
   const gone = await Promise.all(dirs.map(async (d) => ((await stat(d).then((s) => s.isDirectory(), () => false)) ? null : d)))
   return gone.filter((d): d is string => d != null)
+}
+
+/** Whether a main checkout's git config names a remote. */
+export async function hasRemote(dir: string): Promise<boolean> {
+  const cfg = await readFile(join(dir, '.git', 'config'), 'utf8').catch(() => '')
+  return /^\s*\[remote "/m.test(cfg)
 }

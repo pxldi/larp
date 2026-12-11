@@ -159,7 +159,6 @@ export interface AgentApi {
   saveImage(bytes: Uint8Array, mime: string): Promise<string>
   /** Path of a file dropped from the file manager. */
   pathFor(file: File): string
-  repos(): Promise<string[]>
   /**
    * Folders in no project for the start forms' "Other folder …": checkouts in the project roots and the folders of
    * recent sessions (`seen`, `at` in ms), newest first. Gone folders, linked worktrees and temp or state folders left out.

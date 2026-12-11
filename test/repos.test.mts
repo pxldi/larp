@@ -115,9 +115,11 @@ test('"Other folder …" offers checkouts and session folders, never worktrees, 
   try {
     const p = join(h, 'projects')
     mkdirSync(p)
-    for (const n of ['acme-api', 'acme-web']) {
+    for (const n of ['acme-api', 'acme-web', 'probe']) {
       execFileSync('git', ['init', '-q', '-b', 'main', join(p, n)])
       git(join(p, n), 'commit', '-q', '--allow-empty', '-m', 'init')
+      // A probe an agent made has no remote: the scan alone does not offer it.
+      if (n !== 'probe') git(join(p, n), 'remote', 'add', 'origin', `https://example.com/acme/${n}.git`)
     }
     utimesSync(join(p, 'acme-api/.git/index'), 1000, 1000)
     utimesSync(join(p, 'acme-web/.git/index'), 2000, 2000)

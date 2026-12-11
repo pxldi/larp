@@ -1742,9 +1742,11 @@ function QuickStart({
     if (byHand) return;
     const from = splitOrigin(paneId);
     const s = from ? a.sessions[from] : undefined;
+    // Only a session in a project lends its place: a loose one may run in the "No folder" folder, a worktree or
+    // LARP's own state folder, which the folder lists leave out.
     setPlace(
       firstPlace(
-        [s ? placeOfSession(s, places.of, places.groups) : null, lastPlace()],
+        [s && places.of.get(s.id) ? placeOfSession(s, places.of, places.groups) : null, lastPlace()],
         places.projects,
         places.missing,
       ),
