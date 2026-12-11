@@ -6,12 +6,13 @@ import { fakeCli } from './fake-cli.mts'
 import { isPipe } from '../shared/paths.mts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { AccountChoice, Session } from '../shared/protocol.ts'
 import type { AccountUsage } from '../shared/accounts.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 const fake = fakeCli(tmp, {})
 mkdirSync(join(tmp, 'config', 'larp'), { recursive: true })
@@ -30,7 +31,7 @@ assert.ok(STATE.startsWith(tmp) && (SOCKET.startsWith(tmp) || isPipe(SOCKET)), '
 const children: ReturnType<typeof spawn>[] = []
 after(() => {
   for (const c of children) c.kill()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

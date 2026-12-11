@@ -31,6 +31,7 @@ import { capItems, toolsFor } from '../daemon/mcp.mts'
 import { REVIEW_TOOL_NAMES } from '../daemon/review-mcp.mts'
 import { SESSION_TOOL_NAMES } from '../shared/session-tools.mts'
 import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 const at = '2026-01-01T10:00:00Z'
 const mk = (id: string, p: Partial<Session> = {}): Session => ({
@@ -226,7 +227,7 @@ const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of running) s.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {

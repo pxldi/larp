@@ -2,13 +2,14 @@
 // usage poller (fake files and fetch, no network) and sessions that start and resume on their account (a fake
 // claude that only records how it was started).
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { type Account, type AccountUse, DEFAULT_ACCOUNTS, mapUsage, parseAccounts, pickAccount, startDefaults } from '../shared/accounts.mts'
 import { POLL_MS, USAGE_URL, UsagePoller } from '../src/main/usage.mts'
 import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 const HOME = '/home/someone'
 const PERSONAL: Account = { id: 'personal', name: 'Personal', provider: 'claude', configDir: '~/.claude' }
@@ -246,7 +247,7 @@ const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
 const started: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of started) s.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 
 async function lines(n: number): Promise<string[]> {

@@ -4,7 +4,7 @@
 // and the history of archived sessions.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
@@ -13,6 +13,7 @@ import { MANAGER_DEFAULTS, type ManagerAction, type ManagerConfig } from '../sha
 import { AUTO_DEFAULTS } from '../shared/manager-auto.mts'
 import { type Classified, MODEL_CHOICE_DEFAULTS, type ModelChoiceConfig, parseModelChoice } from '../shared/model-choice.mts'
 import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
@@ -104,7 +105,7 @@ after(() => {
   m.stop()
   models.stop()
   a.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 
 /** The fake claude writes its argv once node has started it, a moment after start() returns (agy is no fake). */
@@ -170,7 +171,7 @@ test('the real classifier call: JSON answer read; a CLI that hangs or fails give
   delete process.env.CLASSIFY_MODE
 })
 
-test('helpers get Auto when they name no model, unless it is off; a missing agy falls back to Claude Code', async () => {
+test('helpers get Auto when they name no model, unless it is off; a missing agy falls back to Claude Code', { skip: process.platform === 'win32' && 'agy is Linux-only for now' }, async () => {
   const lead = await a.start({ dir: repo, prompt: 'Lead the docs work', model: 'opus', account: 'only' })
   const h = await started(await a.start({ dir: repo, prompt: 'Fix the typo in the README intro', parent: lead.id }))
   assert.equal(h.pick?.tier, 'light')

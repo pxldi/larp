@@ -3,7 +3,7 @@
 // whole reports for the lead, and helper worktrees with and without a ticket.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
@@ -27,6 +27,7 @@ import { projectDirName } from '../daemon/transcript.mts'
 import { roleArgs } from '../daemon/claude-cli.mts'
 import { toolsFor } from '../daemon/mcp.mts'
 import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 const gate = (cmd: string, shared = false) => gateFor(cmd, DEFAULT_GATES, shared)?.name ?? null
 
@@ -206,7 +207,7 @@ const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of running) s.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {

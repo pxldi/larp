@@ -2,7 +2,7 @@
 // its worktree, hg and the plain folder start in the folder itself (the repo untouched) and keep the ticket.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync, execFileSync } from 'node:child_process'
 import { after, test } from 'node:test'
@@ -10,6 +10,7 @@ import type { Account } from '../shared/accounts.mts'
 import { noWorktreeLine } from '../shared/branch.mts'
 import { findVcsRoot } from '../shared/vcs-root.mts'
 import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 // The daemon is set up before the first test: under --test-force-exit a file that awaits after one can be cut off.
 process.env.FAKE_DIR = join(tmp, 'fake')
@@ -37,7 +38,7 @@ const daemon = new Sessions(
 await daemon.load()
 after(() => {
   daemon.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 
 const root = realpathSync(tmp)

@@ -4,7 +4,7 @@
 // notification from the session updates the daemon sends.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
@@ -13,6 +13,7 @@ import { ringFor } from '../shared/held.mts'
 import { groupOf } from '../src/renderer/src/lib/session.ts'
 import { transcriptPath } from '../daemon/transcript.mts'
 import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
@@ -34,7 +35,7 @@ const account: Account = { id: 'only', name: 'Only', provider: 'claude', configD
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of running) s.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(what: string, ok: () => boolean, ms = 6000): Promise<void> {

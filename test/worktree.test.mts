@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { after, test } from 'node:test'
 import { branchName, prepare, remove, worktreePath } from '../daemon/worktree.mts'
 
@@ -31,7 +31,7 @@ test('a main checkout gets the ticket worktree next to it, and reuses it', async
   const r = repo('api')
   const w = await prepare(r, 'PROJ-123', 'Login redirect')
   assert.equal(w.path, worktreePath(r, 'PROJ-123'))
-  assert.ok(w.path.endsWith('/api-proj123-wt'))
+  assert.ok(w.path.endsWith(`${sep}api-proj123-wt`))
   assert.equal(w.branch, 'feat/proj-123-login-redirect')
   assert.ok(w.created)
   assert.equal(git(w.path, 'branch', '--show-current'), w.branch)
@@ -49,8 +49,8 @@ test('any tracker prefix works for worktrees and branches, and tickets of two tr
   const r = repo('game')
   const a = await prepare(r, 'DD-12', 'Reroll')
   const b = await prepare(r, 'PROJ-12', 'Reroll')
-  assert.ok(a.path.endsWith('/game-dd12-wt'))
-  assert.ok(b.path.endsWith('/game-proj12-wt'))
+  assert.ok(a.path.endsWith(`${sep}game-dd12-wt`))
+  assert.ok(b.path.endsWith(`${sep}game-proj12-wt`))
   assert.equal(a.branch, 'feat/dd-12-reroll')
   assert.equal(b.branch, 'feat/proj-12-reroll')
   // A branch of the other tracker's ticket with the same number is not picked up.

@@ -283,7 +283,8 @@ test("daemon: a name the user gave, a ticket key and the setting off ask for no 
   assert.equal(pic.nameFrom, 'fallback')
 })
 
-test('daemon: rename_session renames the session itself and keeps it from an automatic title', () => {
+// Renames a session the skipped daemon tests above started.
+test('daemon: rename_session renames the session itself and keeps it from an automatic title', LINUX_ONLY, () => {
   const s = sessions.list().find((x) => x.nameFrom === 'fallback' && !x.titleAsked) as Session
   assert.ok(s)
   sessions.renameBy(s, '  Header redesign  ')

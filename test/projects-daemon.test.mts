@@ -3,13 +3,14 @@
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import type { DaemonEvent } from '../shared/protocol.ts'
 import { mainCheckout } from '../daemon/git.mts'
 import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 const { Sessions } = await import('../daemon/sessions.mts')
 const fake = fakeCli(tmp, { stay: true })
@@ -17,7 +18,7 @@ const account: Account = { id: 'only', name: 'Only', provider: 'claude', configD
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of running) s.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 
 const git = (cwd: string, ...args: string[]): string =>

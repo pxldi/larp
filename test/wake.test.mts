@@ -4,7 +4,7 @@
 // Messages API, throwaway config, paths and ids replaced). The daemon tests run LARP's own hook commands on them.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -14,6 +14,7 @@ import { RingGap, ringFor } from '../shared/held.mts'
 import { turnOrigin } from '../shared/turn-origin.mts'
 import { eventsOf, snapOf } from '../shared/manager.mts'
 import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 type Rec = { run: string; event: 'UserPromptSubmit' | 'Stop' | 'Notification'; payload: Record<string, unknown> & { prompt?: string; prompt_id?: string } }
 const recs = readFileSync(new URL('./fixtures/cc345-wake-hooks.jsonl', import.meta.url), 'utf8')
@@ -134,7 +135,7 @@ const account: Account = { id: 'only', name: 'Only', provider: 'claude', configD
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of running) s.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(what: string, ok: () => boolean, ms = 6000): Promise<void> {
@@ -168,8 +169,12 @@ async function daemon(): Promise<{ a: InstanceType<typeof Sessions>; sent: (id: 
 
 /** Runs the session's hook for `event` as Claude Code does: the command from its --settings file, the payload on stdin. */
 function hook(s: Session, event: string, payload: unknown): void {
-  const settings = JSON.parse(readFileSync(join(STATE, `${s.id}.settings.json`), 'utf8')) as { hooks: Record<string, { hooks: { command: string }[] }[]> }
-  for (const h of settings.hooks[event].flatMap((g) => g.hooks)) execFileSync('sh', ['-c', h.command], { input: JSON.stringify(payload) })
+  type Hook = { command: string; args?: string[] }
+  const settings = JSON.parse(readFileSync(join(STATE, `${s.id}.settings.json`), 'utf8')) as { hooks: Record<string, { hooks: Hook[] }[]> }
+  // A hook with args is exec form (Windows): the program itself, no shell.
+  for (const h of settings.hooks[event].flatMap((g) => g.hooks))
+    if (h.args) execFileSync(h.command, h.args, { input: JSON.stringify(payload) })
+    else execFileSync('sh', ['-c', h.command], { input: JSON.stringify(payload) })
 }
 const typedPrompt = (text: string, id: string) => ({ ...ups('monitor')[0].payload, prompt: text, prompt_id: id })
 const monitorEvent = (i: number) => ({ ...ups('monitor')[1].payload, prompt_id: `event-${i}`, prompt: String(ups('monitor')[1].payload.prompt).replace('tick 1', `tick ${i}`) })

@@ -102,8 +102,9 @@ test('setup: the manager at the Auto level and two sessions', async () => {
   assert.match(read(join(mdir, 'state.sent.md')), /You are Manager\. Level: Auto/)
   // UserPromptSubmit keeps its payload for the turn origin first, then prints the changed state into the turn. Each
   // hook gets the payload on its own stdin, so the state hook still runs and prints.
-  const ups = JSON.parse(readFileSync(join(STATE, `${mgr.id}.settings.json`), 'utf8')).hooks.UserPromptSubmit as { hooks: { command: string }[] }[]
-  const cmds = ups.flatMap((h) => h.hooks.map((x) => x.command))
+  const ups = JSON.parse(readFileSync(join(STATE, `${mgr.id}.settings.json`), 'utf8')).hooks.UserPromptSubmit as { hooks: { command: string; args?: string[] }[] }[]
+  // Windows writes the status hook in exec form: the program, then its args.
+  const cmds = ups.flatMap((h) => h.hooks.map((x) => [x.command, ...(x.args ?? [])].join(' ')))
   assert.match(cmds[0], /prompt\.json/)
   const stateHook = cmds.find((c) => c.includes('state.sent.md'))!
   assert.ok(stateHook)

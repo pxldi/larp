@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { commonParent, DEFAULT_ROOTS, defaultNoFolder, noFolder, projectRoots, recentFolders, recentRepos, worktreeRepo } from '../src/main/repos.mts'
 
 function home(): string {
@@ -23,7 +23,9 @@ test('without projectRoots the usual folders are scanned, newest first, non-repo
   const h = home()
   try {
     const roots = await projectRoots(h, join(h, '.config'))
-    assert.deepEqual(roots, DEFAULT_ROOTS.map((r) => join(h, r)))
+    // Windows: Projects and projects are one folder, listed once.
+    const usual = process.platform === 'win32' ? DEFAULT_ROOTS.filter((r) => r !== 'Projects') : DEFAULT_ROOTS
+    assert.deepEqual(roots, usual.map((r) => join(h, r)))
     assert.deepEqual(await recentRepos(roots), [join(h, 'work/projects/beta'), join(h, 'projects/alpha')])
   } finally {
     rmSync(h, { recursive: true, force: true })
@@ -44,22 +46,24 @@ test('projectRoots in config.json replaces the defaults and expands ~', async ()
 })
 
 test('the default folder for "No folder": the projects folder the repos share, below home only', () => {
-  const h = '/home/u'
+  // resolve: on Windows the same folders with the runner's drive in front.
+  const P = (p: string): string => resolve(p)
+  const h = P('/home/u')
   const none = (): boolean => false
-  assert.equal(commonParent(['/home/u/projects/acme-api', '/home/u/projects/acme-web'], h), '/home/u/projects')
-  assert.equal(commonParent(['/home/u/work/projects/acme-api'], h), '/home/u/work/projects')
-  assert.equal(commonParent(['/home/u/work/projects/a/acme-api', '/home/u/work/projects/b/acme-web'], h), '/home/u/work/projects')
+  assert.equal(commonParent([P('/home/u/projects/acme-api'), P('/home/u/projects/acme-web')], h), P('/home/u/projects'))
+  assert.equal(commonParent([P('/home/u/work/projects/acme-api')], h), P('/home/u/work/projects'))
+  assert.equal(commonParent([P('/home/u/work/projects/a/acme-api'), P('/home/u/work/projects/b/acme-web')], h), P('/home/u/work/projects'))
   // Folders that only meet at home, or above it, share none.
-  assert.equal(commonParent(['/home/u/projects/acme-api', '/home/u/code/acme-web'], h), null)
-  assert.equal(commonParent(['/home/u/acme-api'], h), null)
-  assert.equal(commonParent(['/srv/acme-api', '/srv/acme-web'], h), null)
+  assert.equal(commonParent([P('/home/u/projects/acme-api'), P('/home/u/code/acme-web')], h), null)
+  assert.equal(commonParent([P('/home/u/acme-api')], h), null)
+  assert.equal(commonParent([P('/srv/acme-api'), P('/srv/acme-web')], h), null)
   // Whole names only: /home/u/projects is no parent of /home/u/projects2.
-  assert.equal(commonParent(['/home/u/projects/acme-api', '/home/u/projects2/acme-web'], h), null)
+  assert.equal(commonParent([P('/home/u/projects/acme-api'), P('/home/u/projects2/acme-web')], h), null)
   assert.equal(commonParent([], h), null)
 
-  assert.equal(defaultNoFolder(['/home/u/work/projects/acme-api', '/home/u/work/projects/acme-web'], h, none), '/home/u/work/projects')
-  assert.equal(defaultNoFolder(['/home/u/projects/acme-api', '/home/u/code/acme-web'], h, (p) => p === '/home/u/projects'), '/home/u/projects')
-  assert.equal(defaultNoFolder([], h, (p) => p === '/home/u/projects'), '/home/u/projects')
+  assert.equal(defaultNoFolder([P('/home/u/work/projects/acme-api'), P('/home/u/work/projects/acme-web')], h, none), P('/home/u/work/projects'))
+  assert.equal(defaultNoFolder([P('/home/u/projects/acme-api'), P('/home/u/code/acme-web')], h, (p) => p === P('/home/u/projects')), P('/home/u/projects'))
+  assert.equal(defaultNoFolder([], h, (p) => p === P('/home/u/projects')), P('/home/u/projects'))
   assert.equal(defaultNoFolder([], h, none), h)
 })
 

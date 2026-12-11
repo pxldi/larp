@@ -10,6 +10,7 @@ import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { Limiter, resultArgs } from '../shared/session-tools.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 const { SessionTools } = await import('../daemon/session-tools.mts')
@@ -20,7 +21,7 @@ const account: Account = { id: 'only', name: 'Only', provider: 'claude', configD
 const stops: (() => void)[] = []
 after(() => {
   for (const f of stops) f()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 /** A daemon's sessions with the session tools on top, as runDaemon wires them, with a short notify limit. */
 async function daemon(file = join(tmp, 'wakes.json')) {
@@ -110,7 +111,7 @@ test('results: files only from the session’s folders or the temp folder, metad
   const r = (await tools.call(s, 'attach_result', { title: 'Screenshot', path: 'shot.png' })) as { attached: string }
   assert.equal(s.results?.[0]?.path, join(repo, 'shot.png'))
   assert.equal(s.results?.[0]?.size, 3)
-  await assert.rejects(() => tools.call(s, 'attach_result', { title: 'x', path: '/etc/hostname' }), /only files in this session's folder/)
+  await assert.rejects(() => tools.call(s, 'attach_result', { title: 'x', path: process.execPath }), /only files in this session's folder/)
   await assert.rejects(() => tools.call(s, 'attach_result', { title: 'x', path: 'missing.png' }), /no file/)
   rmSync(join(repo, 'shot.png'))
   const list = (await tools.http(s, ['results'], 'GET', async () => ({}), { app: true })) as { data: { id: string; gone: boolean }[] }

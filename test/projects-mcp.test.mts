@@ -6,7 +6,7 @@ import { tmp } from './isolate.mts'
 import { fakeCli } from './fake-cli.mts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -14,6 +14,7 @@ import type WebSocket from 'ws'
 import { daemonWs } from '../shared/ipc.mts'
 import type { DaemonEvent, Session, UndoStep } from '../shared/protocol.ts'
 import type { Project } from '../shared/projects.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 const fake = fakeCli(tmp, {})
 mkdirSync(join(tmp, 'config', 'larp'), { recursive: true })
@@ -30,7 +31,7 @@ const sockets: WebSocket[] = []
 after(() => {
   for (const c of children) c.kill()
   for (const w of sockets) w.close()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

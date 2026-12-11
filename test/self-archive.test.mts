@@ -3,13 +3,14 @@
 // a helper that archives itself while its lead may not archive it this way.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import { crewState } from '../shared/helpers.mts'
 import { archiveDue, type PendingArchive, sends, stepArchive } from '../shared/self-archive.mts'
 import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 // The daemon is set up before the first test: under --test-force-exit a file that awaits after one can be cut off.
 process.env.FAKE_DIR = join(tmp, 'fake')
@@ -39,7 +40,7 @@ const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of running) s.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {
