@@ -132,6 +132,19 @@ export interface Options extends ClaudeOptions, AgyOptions {
 /** A start's folder as the session gets it: ~ expanded, absolute. */
 export const startDir = (dir: string): string => resolve(expandHomeDir(dir))
 
+/**
+ * node-pty 1.1.0 with its own ConPTY keeps the output worker of a process that exited by itself, so the daemon would
+ * hold one per session that quit. Disposed a second after the exit, once the last output is in.
+ */
+function releaseConpty(p: pty.IPty): void {
+  const worker = (p as unknown as { _agent?: { _conoutSocketWorker?: { dispose(): void } } })._agent?._conoutSocketWorker
+  setTimeout(() => {
+    try {
+      worker?.dispose()
+    } catch {}
+  }, 1000)
+}
+
 /** The crew's notes folder: a lead and its helpers hand long material over here. */
 export const crewDir = (leadId: string): string => join(STATE, 'crews', leadId)
 
@@ -1030,6 +1043,7 @@ export class Sessions {
     })
     p.onExit(({ exitCode, signal }) => {
       clearTimeout(live.check)
+      if (process.platform === 'win32') releaseConpty(p)
       this.dictations.get(s.id)?.dispose()
       this.dictations.delete(s.id)
       live.unfollow()
