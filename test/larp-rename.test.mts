@@ -20,6 +20,9 @@ import { isHelperNote, NOTE_PREFIX } from '../shared/subsessions.mts'
 import { renameKeys } from '../src/renderer/src/lib/larp-rename.mts'
 import { repoRules } from '../daemon/sessions.mts'
 
+// wusel never ran on Windows: its daemon listened on a unix socket and its homes are Linux homes.
+const LINUX_ONLY = { skip: process.platform === 'win32' && 'the wusel move is Linux-only' }
+
 const root = join(tmp, 'homes')
 after(() => rmSync(tmp, { recursive: true, force: true }))
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -101,7 +104,7 @@ function oldLayout(h: Home, session?: Session): void {
   write(join(h.cache, 'wusel/usage.json'), '[]')
 }
 
-test('an old home moves to larp once, with partitions, token files and the keyring name; a second run does nothing', () => {
+test('an old home moves to larp once, with partitions, token files and the keyring name; a second run does nothing', LINUX_ONLY, () => {
   const h = makeHome('once')
   oldLayout(h)
   const before = tree(join(h.config, 'wusel'))
@@ -291,7 +294,7 @@ async function daemon(h: Home): Promise<{ stop: () => Promise<void>; out: () => 
   }
 }
 
-test('daemon: an old home with a running session moves over, the session resumes with the larp MCP server', async () => {
+test('daemon: an old home with a running session moves over, the session resumes with the larp MCP server', LINUX_ONLY, async () => {
   const h = makeHome('daemon')
   const repo = join(h.home, 'projects/acme-shop')
   mkdirSync(repo, { recursive: true })
@@ -354,7 +357,7 @@ test('daemon: an old home with a running session moves over, the session resumes
   }
 })
 
-test('daemon: refuses to start while the old daemon still listens', async () => {
+test('daemon: refuses to start while the old daemon still listens', LINUX_ONLY, async () => {
   const h = makeHome('old-daemon')
   oldLayout(h)
   const old = createServer()

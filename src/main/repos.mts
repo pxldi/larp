@@ -4,7 +4,7 @@
 import { statSync } from 'node:fs'
 import { readFile, readdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, parse, resolve, sep } from 'node:path'
 import type { Folder, NoFolder } from '../../shared/setup.ts'
 import { APP_ID } from '../../shared/brand.mts'
 import { baseDirs, expandHome as expandHomeDir } from '../../shared/paths.mts'
@@ -16,7 +16,10 @@ export async function projectRoots(home = homedir(), config = baseDirs(process.e
   const raw = await readFile(join(config, APP_ID, 'config.json'), 'utf8').then(JSON.parse, () => null)
   const listed: unknown = raw?.projectRoots
   const roots = Array.isArray(listed) ? listed.filter((r): r is string => typeof r === 'string' && r.trim() !== '') : []
-  return [...new Set((roots.length ? roots : DEFAULT_ROOTS).map((r) => expandHome(r, home)))]
+  const all = (roots.length ? roots : DEFAULT_ROOTS).map((r) => expandHome(r, home))
+  // Windows file names ignore case, so projects and Projects are one folder there.
+  const key = (r: string): string => (process.platform === 'win32' ? r.toLowerCase() : r)
+  return all.filter((r, i) => all.findIndex((x) => key(x) === key(r)) === i)
 }
 
 /** A path from config.json: `~` and `~/…` expanded, relative ones taken from home. */
@@ -85,7 +88,12 @@ export async function worktreeRepo(dir: string): Promise<string | null> {
  */
 export function commonParent(dirs: string[], home: string): string | null {
   if (!dirs.length) return null
-  const split = (p: string): string[] => resolve(p).split('/').filter(Boolean)
+  // The root first (/ or C:\), so folders on two Windows drives share nothing.
+  const split = (p: string): string[] => {
+    const r = resolve(p)
+    const root = parse(r).root
+    return [root, ...r.slice(root.length).split(sep).filter(Boolean)]
+  }
   let shared = split(dirname(resolve(dirs[0])))
   for (const d of dirs.slice(1)) {
     const parts = split(dirname(resolve(d)))
@@ -95,7 +103,7 @@ export function commonParent(dirs: string[], home: string): string | null {
   }
   const h = split(home)
   const below = shared.length > h.length && h.every((p, i) => shared[i] === p)
-  return below ? `/${shared.join('/')}` : null
+  return below ? join(...shared) : null
 }
 
 /** Where "No folder" runs by default: the folder the repos found share, else ~/projects if it exists, else home. */

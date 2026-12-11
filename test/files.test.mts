@@ -8,6 +8,9 @@ import { asRef, findRefs, hrefRef, kindOf, langOf, mentionedPaths, parseDiff } f
 import { absolutePath, changes, editorCommand, inside, Mentions, readRef, type Where } from '../src/main/files.mts'
 import { highlightLines } from '../src/renderer/src/lib/highlight.mts'
 
+// src/main/files.mts still checks paths the POSIX way (rel with /, case-sensitive allow-lists); porting it is a later step.
+const NOT_WIN = { skip: process.platform === 'win32' && 'files.mts paths are not ported to Windows yet' }
+
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'larp-files-')))
 after(() => rmSync(tmp, { recursive: true, force: true }))
 
@@ -79,7 +82,7 @@ describe('path checks', () => {
   const mentions = new Mentions()
   const where: Where = { roots: [root], cwd: root, home: tmp, mentioned: (abs) => mentions.has('s1', abs) }
 
-  test('inside and absolutePath', () => {
+  test('inside and absolutePath', NOT_WIN, () => {
     assert.ok(inside('/a/b', '/a/b'))
     assert.ok(inside('/a/b', '/a/b/c/d.ts'))
     assert.ok(!inside('/a/b', '/a/bc'))
@@ -89,7 +92,7 @@ describe('path checks', () => {
     assert.equal(absolutePath('file:///a%20b/c.ts', '/w', '/home/u'), '/a b/c.ts')
   })
 
-  test('a file inside the folder reads, relative or absolute', async () => {
+  test('a file inside the folder reads, relative or absolute', NOT_WIN, async () => {
     const v = await readRef(where, 'src/a.ts')
     assert.equal(v.kind, 'text')
     assert.equal(v.rel, 'src/a.ts')
@@ -107,7 +110,7 @@ describe('path checks', () => {
     assert.equal(v.kind, 'refused')
   })
 
-  test('an outside file opens once the chat mentions it, and only that one', async () => {
+  test('an outside file opens once the chat mentions it, and only that one', NOT_WIN, async () => {
     mentions.note('s1', { k: 'assistant', text: `Wrote ${join(outside, 'linked.md')}:1` }, [root], tmp)
     const v = await readRef(where, join(outside, 'linked.md'))
     assert.equal(v.kind, 'text')
@@ -121,7 +124,7 @@ describe('path checks', () => {
     assert.equal((await readRef(other, join(outside, 'linked.md'))).kind, 'refused')
   })
 
-  test('missing, binary, image, folder', async () => {
+  test('missing, binary, image, folder', NOT_WIN, async () => {
     assert.equal((await readRef(where, 'src/nope.ts')).kind, 'missing')
     assert.equal((await readRef(where, 'bin.dat')).kind, 'binary')
     const img = await readRef(where, 'pic.png')

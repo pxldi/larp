@@ -114,7 +114,8 @@ test('migration with a keyring: token encrypted into secrets.json, cache and sta
   assert.deepEqual(file.extensions, {})
   assert.equal(file.projectsDir, '~/code')
   assert.deepEqual(await readSecrets(p), { jira: { token: 'enc(tok-123)' } })
-  assert.equal(statSync(join(p.config, 'larp/secrets.json')).mode & 0o777, 0o600)
+  // Windows has no file modes; files under %APPDATA% are the user's by ACL.
+  if (process.platform !== 'win32') assert.equal(statSync(join(p.config, 'larp/secrets.json')).mode & 0o777, 0o600)
   assert.ok(existsSync(join(boardDataDir(p), 'jira.json')))
   assert.deepEqual(JSON.parse(readFileSync(join(boardDataDir(p), 'state.json'), 'utf8')), { claudeDirs: { 'PROJ-1': '/r' } })
   // The old files stay.

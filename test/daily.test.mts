@@ -120,7 +120,8 @@ test('data: yesterday per project with turns, helpers, PRs and commits; today wa
   g(['config', 'user.email', 'dev@example.com'])
   g(['config', 'user.name', 'Dev'])
   const commit = (msg: string, at: string, email = 'dev@example.com') => {
-    writeFileSync(join(repo, `${msg.length}-${at}.txt`), msg)
+    // No colon in the name: Windows file names cannot have one.
+    writeFileSync(join(repo, `${msg.length}-${at.replace(/:/g, '')}.txt`), msg)
     g(['add', '-A'])
     g(['-c', `user.email=${email}`, 'commit', '-qm', msg], { GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at })
   }

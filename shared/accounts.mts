@@ -35,10 +35,13 @@ export const DEFAULT_ACCOUNTS: Account[] = [{ id: 'default', name: 'Default', pr
 
 const ID = /^[a-z0-9][a-z0-9_-]*$/
 
-/** Windows homes also take `~\…` and lose trailing backslashes; this module runs in the renderer, so it reads the platform off the home. */
+/**
+ * Windows homes also take `~\…`, and the result has backslashes only, as Node's own paths do there. This module runs
+ * in the renderer too, so it reads the platform off the home.
+ */
 export const expandHome = (p: string, home: string): string => {
-  const win = /^[A-Za-z]:/.test(home)
-  return p.replace(win ? /^~(?=[\\/]|$)/ : /^~(?=\/|$)/, home).replace(win ? /[\\/]+$/ : /\/+$/, '') || '/'
+  if (!/^[A-Za-z]:/.test(home)) return p.replace(/^~(?=\/|$)/, home).replace(/\/+$/, '') || '/'
+  return p.replace(/^~(?=[\\/]|$)/, home).replace(/\//g, '\\').replace(/\\+$/, '')
 }
 
 /**

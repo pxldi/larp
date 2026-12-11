@@ -18,6 +18,9 @@ import { footer, pickLine } from '../daemon/agy-line.mts'
 import { agyLastReply, agyParser, agyTranscriptPath, userText } from '../daemon/agy-transcript.mts'
 import { parseLines } from '../daemon/transcript.mts'
 
+// agy has no Windows build to fake yet, and its fakes here are sh scripts.
+const LINUX_ONLY = { skip: process.platform === 'win32' && 'agy is Linux-only for now' }
+
 const FIX = join(import.meta.dirname, 'fixtures/agy')
 const screen = (name: string): string[] => readFileSync(join(FIX, `screen-${name}.txt`), 'utf8').split('\n')
 const fixture = readFileSync(join(FIX, 'transcript_full.jsonl'), 'utf8').split('\n').filter(Boolean)
@@ -77,7 +80,7 @@ test('agy transcript: an interrupted turn leaves its calls without results', () 
   assert.deepEqual(res.map((r) => r.id), ['s3:0'])
 })
 
-test('agy transcript: the last answer from the end of the file', async () => {
+test('agy transcript: the last answer from the end of the file', LINUX_ONLY, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'larp-agy-last-'))
   const path = join(dir, 't.jsonl')
   writeFileSync(path, `${fixture.join('\n')}\n`)
@@ -255,7 +258,7 @@ async function daemon(): Promise<InstanceType<typeof Sessions>> {
 }
 
 let first: Session
-test('daemon: an agy session gets its settings, its own --add-dir folder with hooks and the MCP server, and the prompt', async () => {
+test('daemon: an agy session gets its settings, its own --add-dir folder with hooks and the MCP server, and the prompt', LINUX_ONLY, async () => {
   const d = await daemon()
   const s = await d.start({ dir: repo, agent: 'agy', prompt: 'say hi', model: 'gemini-4-neon-low' })
   first = s
@@ -281,7 +284,7 @@ test('daemon: an agy session gets its settings, its own --add-dir folder with ho
   assert.match(hooks.Stop[0].command, /\.hooks\.jsonl'$/)
 })
 
-test('daemon: the conversation id, status and model come from the status line, the transcript once there is one', async () => {
+test('daemon: the conversation id, status and model come from the status line, the transcript once there is one', LINUX_ONLY, async () => {
   const d = running[0]
   const s = d.find(first.id)!
   line(s.id, { agent_state: 'working', conversation_id: 'conv-1', model: { id: 'Gemini 4 Neon (Low)', effort: 'low' }, context_window: { context_window_size: 1000000, used_percentage: 2 } })
@@ -297,7 +300,7 @@ test('daemon: the conversation id, status and model come from the status line, t
   assert.equal(s.last?.text, 'resumed')
 })
 
-test('daemon: OSC 9 from the pty and subagents from the hooks', async () => {
+test('daemon: OSC 9 from the pty and subagents from the hooks', LINUX_ONLY, async () => {
   const d = running[0]
   const s = d.find(first.id)!
   d.say(s, 'Antigravity CLI needs tool confirmation')
@@ -314,7 +317,7 @@ test('daemon: OSC 9 from the pty and subagents from the hooks', async () => {
   await until('the tree is idle', () => s.agents === 0 && s.status === 'waiting')
 })
 
-test('daemon: a helper of an agy lead runs agy; a claude session keeps its account', async () => {
+test('daemon: a helper of an agy lead runs agy; a claude session keeps its account', LINUX_ONLY, async () => {
   const d = running[0]
   const h = await d.start({ dir: repo, prompt: 'help', parent: first.id })
   assert.equal(agentOf(h), 'agy')
@@ -331,7 +334,7 @@ test('daemon: a helper of an agy lead runs agy; a claude session keeps its accou
   assert.equal(d.find(first.id)!.account, null, 'reconcile leaves agy sessions alone')
 })
 
-test('daemon: a claude lead starts an agy helper; its turn end becomes a note, also when its answer cannot be read', async () => {
+test('daemon: a claude lead starts an agy helper; its turn end becomes a note, also when its answer cannot be read', LINUX_ONLY, async () => {
   const d = running[0]
   const lead = await d.start({ dir: repo, prompt: 'lead' })
   assert.equal(agentOf(lead), 'claude')
@@ -348,7 +351,7 @@ test('daemon: a claude lead starts an agy helper; its turn end becomes a note, a
   await until('note with the answer', () => !!note()?.includes('> pong'))
 })
 
-test('daemon: an agy helper whose transcript cannot be read still tells its lead its turn ended', async () => {
+test('daemon: an agy helper whose transcript cannot be read still tells its lead its turn ended', LINUX_ONLY, async () => {
   const d = running[0]
   const lead = await d.start({ dir: repo, prompt: 'lead' })
   const h = await d.start({ dir: repo, prompt: 'ping', parent: lead.id, agent: 'agy' })
@@ -359,7 +362,7 @@ test('daemon: an agy helper whose transcript cannot be read still tells its lead
   await until('note without an answer', () => !!note()?.includes('could not be read'), 3000)
 })
 
-test('daemon: after a restart agy resumes its conversation; one without a conversation starts again', async () => {
+test('daemon: after a restart agy resumes its conversation; one without a conversation starts again', LINUX_ONLY, async () => {
   const old = running[0]
   const blank = await old.start({ dir: repo, agent: 'agy' })
   await until('blank started', () => argsOf(blank.id).length > 0)

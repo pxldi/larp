@@ -193,7 +193,8 @@ export function claudeCli(o: ClaudeOptions): AgentCli {
   const path = (s: Session): string => transcriptPath(s.dir, s.id, s.configDir)
   /** Voice mode and the editor that hands a dictated prompt to the chat view, only with the switch on. */
   const voice = async (s: Session): Promise<{ on: boolean; env: Record<string, string> }> => {
-    const on = (await o.voice?.()) === true
+    // Off on Windows for now: the editor it hands Claude Code is a sh script (voice.mts).
+    const on = process.platform !== 'win32' && (await o.voice?.()) === true
     s.voice = on
     if (!on) return { on, env: o.env ?? {} }
     await writeVoiceEditor()
