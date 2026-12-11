@@ -5,9 +5,13 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { TranscriptItem } from '../shared/protocol.ts'
 
+/** The folder name Claude Code files a project's transcripts under: every character that is not a letter or a digit
+ *  becomes `-` (so `homeplant_watering` is stored as `homeplant-watering`). */
+export const projectDirName = (dir: string): string => dir.replace(/[^a-zA-Z0-9]/g, '-')
+
 /** `configDir`: the session's Claude config dir (CLAUDE_CONFIG_DIR); null or missing for ~/.claude. */
 export function transcriptPath(dir: string, id: string, configDir?: string | null): string {
-  return join(configDir ?? join(homedir(), '.claude'), 'projects', dir.replace(/[/.]/g, '-'), `${id}.jsonl`)
+  return join(configDir ?? join(homedir(), '.claude'), 'projects', projectDirName(dir), `${id}.jsonl`)
 }
 
 const MAX_RESULT = 8000
