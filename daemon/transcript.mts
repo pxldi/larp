@@ -4,6 +4,7 @@ import { open } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { blockedCategory } from '../shared/blocked.mts'
+import { advisorResult } from '../shared/advisor.mts'
 import type { TranscriptItem } from '../shared/protocol.ts'
 
 /** The folder name Claude Code files a project's transcripts under: every character that is not a letter or a digit
@@ -49,6 +50,8 @@ type Rec = {
   uuid?: string
   timestamp?: string
   isSidechain?: boolean
+  /** The model behind the advisor, on records written while it is on (shared/advisor.mts). */
+  advisorModel?: string
   isMeta?: boolean
   /** Where a message came from: `coordinator` is the session's Claude writing to a subagent (SendMessage). */
   origin?: { kind?: string } | null
@@ -297,6 +300,10 @@ export function parse(r: Rec, opts: { sidechain?: boolean } = {}): TranscriptIte
         summary: summary(b.name, input),
         args: slim(input) as Record<string, unknown>
       })
+    } else if (b.type === 'server_tool_use' && b.name === 'advisor' && b.id) {
+      out.push({ k: 'tool', id: b.id, at, name: 'advisor', tool: 'advisor', summary: '', args: r.advisorModel ? { model: r.advisorModel } : {} })
+    } else if (b.type === 'advisor_tool_result' && b.tool_use_id) {
+      out.push({ k: 'result', id: b.tool_use_id, at, ...advisorResult(b.content) })
     } else if (b.type === 'tool_result' && b.tool_use_id) {
       const imgs = Array.isArray(b.content) ? (b.content as Block[]).map(image).filter((x): x is string => !!x) : []
       const text = resultText(b.content)

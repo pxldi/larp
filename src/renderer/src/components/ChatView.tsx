@@ -56,6 +56,7 @@ import { issueUrl, keyInHref } from '../../../../shared/keys.mts'
 import type { Task } from '../../../../shared/tasks.mts'
 import { chatRows, endedTurn, endOutOfView, lineStats, statsText, summarize, type CallData, type LineStats, type Row } from '../../../../shared/chat.mts'
 import { isHelperNote, withoutBrief } from '../../../../shared/subsessions.mts'
+import { advisorLook } from '../../../../shared/advisor.mts'
 import { toolPhrase } from '../../../../shared/tool-phrases.mts'
 import { useTranscript, useTranscriptLoaded } from '@/lib/transcripts'
 import { useShown } from '@/lib/shown'
@@ -440,6 +441,30 @@ function ToolRun({ calls, live }: { calls: CallData[]; live: boolean }) {
           ))}
         </div>
       </Reveal>
+    </div>
+  )
+}
+
+/** The advisor (a second model reading along): working, done or failed. Its answer is encrypted. */
+function AdvisorRow({ calls, over, live }: { calls: CallData[]; over: boolean; live: boolean }) {
+  const a = advisorLook(calls, over, live)
+  return (
+    <div data-advisor={a.state} className="flex min-w-0 items-center gap-2 py-[3px] text-[12.5px] text-fg-3">
+      <span className="grid size-3.5 shrink-0 place-items-center">
+        {a.state === 'run' ? (
+          <MiniLoader size={12} color="var(--warn)" />
+        ) : a.state === 'err' ? (
+          <X size={12} className="text-[var(--bad)]" />
+        ) : a.state === 'ok' ? (
+          <Check size={12} className="text-[var(--ok)]" />
+        ) : (
+          <Circle size={9} className="opacity-60" />
+        )}
+      </span>
+      <span className={['shrink-0 font-medium text-fg-2', a.state === 'run' ? 'shimmer' : ''].join(' ')}>{a.title}</span>
+      <span className="min-w-0 truncate">
+        {[a.model, a.detail, a.ms != null && a.ms >= 1000 ? duration(a.ms) : ''].filter(Boolean).join(' · ')}
+      </span>
     </div>
   )
 }
@@ -1242,6 +1267,10 @@ export function ChatView({
         ) : r.k === 'plan' ? (
           <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
             <PlanCard tasks={r.tasks} />
+          </div>
+        ) : r.k === 'advisor' ? (
+          <div key={r.id} data-zen-tools={nested || r.calls.at(-1)?.result?.ok === false ? undefined : ''} className={fresh(r.id) ? 'chat-in' : ''}>
+            <AdvisorRow calls={r.calls} over={r.over} live={live} />
           </div>
         ) : r.k === 'ask' ? (
           <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
