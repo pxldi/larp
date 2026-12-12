@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, resolve } from 'node:path'
 import { daemonWs } from '../shared/ipc.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
-import { waitsOn, waitsOnText } from '../shared/held.mts'
+import { backgroundOf, waitsOn, withBackground, waitsOnText } from '../shared/held.mts'
 import { blockedLabel, endedBlocked } from '../shared/blocked.mts'
 import { findProject, membership, moveTarget, type Project } from '../shared/projects.mts'
 import { runDaemon, SOCKET } from './daemon.mts'
@@ -71,7 +71,7 @@ async function ls(project?: string): Promise<void> {
         ? `\x1b[33m◎\x1b[0m ${waitsOnText(held)}`
         : endedBlocked(s)
           ? `${DOT[s.status]} ${blockedLabel(endedBlocked(s)!)}`
-          : `${DOT[s.status]} ${LABEL[s.status].padEnd(9)}`
+          : `${DOT[s.status]} ${withBackground(LABEL[s.status], backgroundOf(s)).padEnd(9)}`
     const dir = s.dir.replace(process.env.HOME ?? '', '~')
     // The project column only once there are projects.
     const proj = projects.length ? `${(nameOf(s) ?? '·').slice(0, width).padEnd(width)}  ` : ''

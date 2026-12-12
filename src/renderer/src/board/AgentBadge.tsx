@@ -4,7 +4,7 @@ import type { AgentSession } from '../../../../shared/board'
 import { StatusIcon } from '../components/StatusIcon'
 import { COLOR, type Group } from '../lib/status.mts'
 import { agentGroup } from './agents.mts'
-import { waitsOn, waitsOnText } from '../../../../shared/held.mts'
+import { backgroundOf, withBackground, waitsOn, waitsOnText } from '../../../../shared/held.mts'
 import { blockedLabel, endedBlocked } from '../../../../shared/blocked.mts'
 
 export { agentGroup, byUrgency } from './agents.mts'
@@ -33,7 +33,7 @@ export function AgentBadge({
   const c = COLOR[g]
   const held = g === 'held' ? waitsOn(session) : null
   const blocked = g === 'waiting' ? endedBlocked(session) : null
-  const label = held ? waitsOnText(held) : blocked ? blockedLabel(blocked) : AGENT_LABEL[g]
+  const label = held ? waitsOnText(held) : withBackground(blocked ? blockedLabel(blocked) : AGENT_LABEL[g], backgroundOf(session))
   return (
     <Hint label={`${AGENT_NAMES[agentOf(session)]} ${label}${count > 1 ? ` (+${count - 1} more)` : ''}${session.worktree?.branch ? ` · ${session.worktree.branch}` : ''}${onOpen ? ' · open in LARP' : ''}`}>
     <span
@@ -51,7 +51,7 @@ export function AgentBadge({
       ].join(' ')}
       style={{ color: c }}
     >
-      <StatusIcon group={g} size={size} />
+      <StatusIcon group={g} size={size} background={backgroundOf(session)} />
       {count > 1 && <span className="tabular-nums">{count}</span>}
     </span>
     </Hint>

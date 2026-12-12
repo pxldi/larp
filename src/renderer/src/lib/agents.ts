@@ -4,6 +4,7 @@ import { usePref } from './prefs'
 import { actedWithin } from './zen.mts'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { agentChildren, agentMessageHead, agentStopRequest, agentTab, type AgentInfo } from '../../../../shared/agent-view.mts'
+import { agentWaits, withWait } from '../../../../shared/agent-waits.mts'
 import { modalUp, readScreen } from '../../../../shared/screen.mts'
 import { addQuote } from './quotes'
 import { setSide } from './sidepanel'
@@ -15,7 +16,8 @@ export function useAgents(session: string): Map<string, AgentInfo> {
   const items = useTranscript(session)
   return useMemo(() => {
     const m = new Map<string, AgentInfo>()
-    for (const it of items) if (it.k === 'agent') m.set(it.agentId, it)
+    const waits = agentWaits(items)
+    for (const it of items) if (it.k === 'agent') m.set(it.agentId, withWait(it, waits.get(it.agentId)))
     return m
   }, [items])
 }

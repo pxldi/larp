@@ -1,8 +1,9 @@
 // The session chat as rows: runs of tool calls folded into one line, subagents as cards, the plan under the
 // newest message of its turn. Pure, so the rules can be tested without a renderer.
 import { diffLines } from 'diff'
-import { readAgentMessage, readAgentStop } from './agent-view.mts'
-import { backgroundId } from './background.mts'
+import { readAgentMessage, readAgentStop, type AgentInfo } from './agent-view.mts'
+import { agentWaits, withWait } from './agent-waits.mts'
+import { backgroundId, isWaitNote } from './background.mts'
 import { isReviewShowCall } from './review.mts'
 import { isPanelCall } from './panel.mts'
 import { isStartHelperCall } from './helper-card.mts'
@@ -25,7 +26,7 @@ export type CallData = {
   launched?: boolean
 }
 
-export type AgentInfo = Extract<TranscriptItem, { k: 'agent' }>
+export type { AgentInfo }
 
 export type Row =
   | { k: 'user'; id: string; text: string; images?: string[]; lead?: true }
@@ -80,6 +81,8 @@ export function chatRows(
   const agents = new Map<string, AgentInfo>()
   const tasks = new TaskList()
   const calls = new Map<string, CallData>()
+  /** Agent calls by the id of the agent they started in the background. */
+  const byAgent = new Map<string, CallData>()
   // The turn being built: where its prompt row is, and whether it touched the task list.
   let start = -1
   let startId = 'start'
@@ -131,8 +134,10 @@ export function chatRows(
     } else if (it.k === 'result') {
       const c = calls.get(it.id)
       // A background agent's launch receipt is not its result; that comes later as a notification.
-      if (c && isAgent(c.tool) && backgroundId(it, c.tool)) c.launched = true
-      else if (c) {
+      if (c && isAgent(c.tool) && backgroundId(it, c.tool)) {
+        c.launched = true
+        if (it.bg) byAgent.set(it.bg, c)
+      } else if (c) {
         c.result = { ok: it.ok, text: it.text, images: it.images, at: it.at, ...(it.blocked ? { blocked: it.blocked } : {}) }
         if (it.blocked) blocked.push(c)
       }
@@ -142,8 +147,10 @@ export function chatRows(
       const sum = it.text.match(/<summary>([\s\S]*?)<\/summary>/)?.[1]?.trim()
       const tool = it.text.match(/<tool-use-id>([^<]+)<\/tool-use-id>/)?.[1]
       const res = it.text.match(/<result>([\s\S]*?)<\/result>/)?.[1]?.trim()
-      const call = tool ? calls.get(tool) : undefined
-      if (call && res != null) call.result = { ok: !/<status>failed/.test(it.text), text: res, at: it.at, ...(/<status>killed/.test(it.text) ? { stopped: true } : {}) }
+      const task = it.text.match(/<task-id>([^<]+)<\/task-id>/)?.[1]
+      // A resumed agent's notification has the tool use id of the SendMessage call, so the agent's id comes first.
+      const call = (task ? byAgent.get(task) : undefined) ?? (tool ? calls.get(tool) : undefined)
+      if (call && res != null && !isWaitNote(it.text)) call.result = { ok: !/<status>failed/.test(it.text), text: res, at: it.at, ...(/<status>killed/.test(it.text) ? { stopped: true } : {}) }
       // A stopped agent's card says so; a second line in the chat would only repeat it.
       if (!(call && /<status>killed/.test(it.text))) out.push({ k: 'note', id: it.id, text: sum ?? 'A background agent reported back' })
     } else if (it.k === 'user' && /^\/compact\s*$/.test(it.text)) {
@@ -219,6 +226,8 @@ export function chatRows(
         break
       }
   }
+  const waits = agentWaits(items)
+  for (const [use, a] of agents) agents.set(use, withWait(a, waits.get(a.agentId)))
   return { rows: out, images, agents, turnStart }
 }
 

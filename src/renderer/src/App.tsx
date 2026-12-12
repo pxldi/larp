@@ -89,7 +89,7 @@ import { type TicketInfo, TicketContext } from '@/lib/tickets'
 import { isTicketKey } from '../../../shared/keys.mts'
 import { toolName } from '../../../shared/tracker-name.mts'
 import { addTicketContext } from '@/lib/ticketctx'
-import { base, COLOR, type Group, groupOf, labelOf } from '@/lib/session'
+import { backgroundOf, base, COLOR, type Group, groupOf, labelOf } from '@/lib/session'
 import { drop as dropTerm, retheme } from '@/lib/terms'
 import { APP_NAME } from '../../../shared/brand.mts'
 import { ProposalCards, SessionToolEffects, useProposalDraft } from './components/SessionTools'
@@ -237,7 +237,7 @@ const SessionRow = memo(
                     <Check size={12} strokeWidth={2.5} aria-label="Done" />
                   </span>
                 ) : (
-                  <StatusIcon group={g} size={12} />
+                  <StatusIcon group={g} size={12} background={backgroundOf(s)} />
                 )}
               </span>
             </Hint>

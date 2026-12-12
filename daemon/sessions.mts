@@ -19,7 +19,7 @@ import { notesLine } from '../shared/clarify.mts'
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
 import { mayTitle, type NameFrom, nameFrom, wantsTitle } from '../shared/auto-title.mts'
 import { Background } from '../shared/background.mts'
-import { agentsIn, helpersNeedingYou, helpersOwed } from '../shared/held.mts'
+import { agentsIn, commandsIn, helpersNeedingYou, helpersOwed } from '../shared/held.mts'
 import { promptText, turnOrigin } from '../shared/turn-origin.mts'
 import { NO_RECENT, PERMISSION_TABS, RECENT_TAB, TurnBlocks } from '../shared/blocked.mts'
 import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
@@ -384,6 +384,7 @@ export class Sessions {
       s.running = false
       s.ask = null
       s.waitsOn = null
+      s.bgCommands = 0
       s.wake = false
       // A restart calls off an archive the session asked for (see shared/self-archive.mts).
       s.archiveAfterTurn = stepArchive(s.archiveAfterTurn ?? null, { k: 'gone' })
@@ -1068,6 +1069,7 @@ export class Sessions {
         // Resumed in the meantime: that process is the session now.
         if (this.live.has(s.id)) return
         s.running = false
+        s.bgCommands = 0
         s.archiveAfterTurn = stepArchive(s.archiveAfterTurn ?? null, { k: 'gone' })
         if (!ours) s.exit = { code: signal ? null : exitCode, signal: signal || null, at: new Date().toISOString(), afterMs: Date.now() - live.since, lines }
         // A helper that failed: its lead hears it now instead of waiting for a report that never comes. Queued
@@ -1127,6 +1129,12 @@ export class Sessions {
     // Background agents this process started that have not reported back. Older ones died with an earlier process.
     const bg = new Background()
     let agents = 0
+    const countCommands = (): void => {
+      const n = commandsIn(bg.list(), since)
+      if (n === (s.bgCommands ?? 0)) return
+      s.bgCommands = n
+      this.changed(s)
+    }
     const countAgents = (reported: boolean): void => {
       const n = agentsIn(bg.list(), since)
       if (n === agents) return
@@ -1158,6 +1166,7 @@ export class Sessions {
       const reported = bg.reported
       bg.add(items)
       countAgents(bg.reported > reported)
+      countCommands()
       let tool = false
       // A turn record counts only for a turn that is mine (see refreshStatus): not while the Stop hook's status is
       // still on its way, and not while helpers or agents work on.
@@ -1683,7 +1692,8 @@ export class Sessions {
       if ((reply?.at && Date.parse(reply.at) >= asked) || Date.now() >= until) {
         // A background agent still at work reports back in a turn of its own, and archiving would stop it: the
         // archive waits for the end of that turn.
-        if (await this.cli(s).runningAgents(s).catch(() => 0)) return
+        // One that waits on its own background work counts as well, though its files say it finished.
+        if (this.live.get(s.id)?.agents() || (await this.cli(s).runningAgents(s).catch(() => 0))) return
         if (due()) this.archivedBySelf(s)
         return
       }

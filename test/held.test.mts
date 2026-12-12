@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
-import { ringFor } from '../shared/held.mts'
+import { backgroundOf, ringFor } from '../shared/held.mts'
 import { groupOf, labelOf } from '../src/renderer/src/lib/session.ts'
 import { transcriptPath } from '../daemon/transcript.mts'
 import { fakeCli } from './fake-cli.mts'
@@ -99,7 +99,7 @@ const reply = (text: string) =>
   line({ type: 'assistant', uuid: `m-${text.length}`, message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text }] } })
 const turnEnd = (pending: number) =>
   line({ type: 'system', subtype: 'turn_duration', uuid: `t-${Math.random()}`, durationMs: 3850, messageCount: 12, pendingBackgroundAgentCount: pending })
-const notification = (task: string, use: string) =>
+const notification = (task: string, use: string, summary = 'Agent "Check the build" completed') =>
   line({
     type: 'user',
     uuid: `n-${task}`,
@@ -107,7 +107,7 @@ const notification = (task: string, use: string) =>
     origin: { kind: 'task-notification' },
     message: {
       role: 'user',
-      content: `<task-notification>\n<task-id>${task}</task-id>\n<tool-use-id>${use}</tool-use-id>\n<status>completed</status>\n<summary>Agent "Check the build" completed</summary>\n</task-notification>`
+      content: `<task-notification>\n<task-id>${task}</task-id>\n<tool-use-id>${use}</tool-use-id>\n<status>completed</status>\n<summary>${summary}</summary>\n</task-notification>`
     }
   })
 function transcript(s: Session, ...lines: string[]): void {
@@ -304,6 +304,31 @@ test('a background agent stopped with TaskStop ends the wait at once', async () 
   await sleep(150)
   status(s.id, 'waiting')
   await until('your turn', () => groupOf(s) === 'waiting', 3000)
+})
+
+test('an agent that waits on its own background work keeps the session waiting; a command alone does not', async () => {
+  const { a } = await daemon()
+  const s = await a.start({ dir: repo, prompt: 'go' })
+  status(s.id, 'working')
+  transcript(
+    s,
+    prompt('go'),
+    call('toolu_a', 'Agent', { description: 'Build', run_in_background: true }),
+    launched('toolu_a', 'agent7'),
+    call('toolu_dev', 'Bash', { command: 'npm run dev', run_in_background: true }),
+    bashInBackground('toolu_dev', 'bdev7'),
+    reply('Started both.'),
+    turnEnd(1)
+  )
+  status(s.id, 'waiting')
+  await until('waits on the agent', () => groupOf(s) === 'held')
+  transcript(s, notification('agent7', 'toolu_a', 'Agent "Build" is waiting on its own background work'))
+  await sleep(2500)
+  assert.equal(groupOf(s), 'held', 'it only paused')
+  transcript(s, notification('agent7', 'toolu_other'))
+  await until('your turn', () => groupOf(s) === 'waiting')
+  assert.equal(backgroundOf(s), 1, 'the dev server still runs')
+  assert.equal(labelOf(s), 'your turn, 1 background task running')
 })
 
 test('an agent from before a restart is no wait: it died with that process', async () => {

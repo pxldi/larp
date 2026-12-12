@@ -2,9 +2,14 @@
 // agents, the tab that shows its transcript, and the messages LARP prepares for the session's Claude to pass on.
 // Claude Code gives the person no way to reach a subagent from outside its own terminal UI, so a message or a
 // stop goes to the session's Claude, which uses SendMessage or TaskStop. Pure, so it is tested without a renderer.
+import { isWaitNote } from './background.mts'
 import type { TranscriptItem } from './protocol.ts'
 
-export type AgentInfo = Extract<TranscriptItem, { k: 'agent' }>
+/** `waiting`: its run ended, but work it left in the background wakes it again (shared/agent-waits.mts). */
+export type AgentInfo = Extract<TranscriptItem, { k: 'agent' }> & { waiting?: boolean }
+
+/** Whether it does nothing itself right now. One that woke up keeps `waiting` until it reports. */
+export const isIdle = (info: AgentInfo | undefined): boolean => !!info?.waiting && info.finished
 
 export type AgentStatus = 'running' | 'done' | 'stopped' | 'failed'
 
@@ -24,6 +29,7 @@ const SLACK_MS = 2000
  * background agent runs until it reports back and a foreground one while its parent works.
  */
 export function agentStatus(call: AgentCall, info: AgentInfo | undefined, live: boolean): AgentStatus {
+  if (info?.waiting) return 'running'
   const r = call.result
   if (r && info && !info.finished) {
     const at = Date.parse(r.at ?? '')
@@ -47,7 +53,7 @@ export function firstLine(t: string): string {
 
 /** The one line under a card's title: what it does right now, or how it ended. */
 export function agentLine(status: AgentStatus, info: AgentInfo | undefined, result?: { text: string }): string {
-  if (status === 'running') return info?.last ?? 'Starting…'
+  if (status === 'running') return isIdle(info) ? 'Waiting on its background work' : info?.last ?? 'Starting…'
   const said = result ? firstLine(result.text) : ''
   if (status === 'stopped') return said && !/^\[?Request interrupted/i.test(said) ? said : 'Stopped before it finished'
   if (status === 'failed') return said || 'Failed'
@@ -158,11 +164,17 @@ export function readAgentStop(text: string): string | null {
 export function callOf(items: TranscriptItem[], toolUseId: string): AgentCall {
   const out: AgentCall = {}
   if (!toolUseId) return out
+  // A resumed agent's notification has the tool use id of the SendMessage call, so the agent's id counts as well.
+  let task: string | undefined
   for (const it of items) {
     if (it.k === 'result' && it.id === toolUseId) {
-      if (it.bg || /^Async agent launched/.test(it.text)) out.launched = true
-      else out.result = { ok: it.ok, text: it.text, at: it.at }
-    } else if (it.k === 'user' && it.text.includes('<task-notification>') && it.text.includes(`<tool-use-id>${toolUseId}</tool-use-id>`)) {
+      if (it.bg || /^Async agent launched/.test(it.text)) {
+        out.launched = true
+        task = it.bg
+      } else out.result = { ok: it.ok, text: it.text, at: it.at }
+    } else if (it.k === 'user' && it.text.includes('<task-notification>') && (it.text.includes(`<tool-use-id>${toolUseId}</tool-use-id>`) || (task && it.text.includes(`<task-id>${task}</task-id>`)))) {
+      // A wait note's result only says that the report is still to come.
+      if (isWaitNote(it.text)) continue
       const res = it.text.match(/<result>([\s\S]*?)<\/result>/)?.[1]?.trim()
       if (res != null) out.result = { ok: !/<status>failed/.test(it.text), text: res, at: it.at, ...(/<status>killed/.test(it.text) ? { stopped: true } : {}) }
     }

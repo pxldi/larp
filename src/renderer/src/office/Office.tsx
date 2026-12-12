@@ -6,7 +6,7 @@ import { AnimatePresence, LayoutGroup, motion as m } from 'motion/react'
 import type { Session } from '../../../../shared/protocol'
 import { StatusIcon } from '@/components/StatusIcon'
 import { Hint } from '@/components/ui/tooltip'
-import { groupOf, labelOf } from '@/lib/session'
+import { backgroundOf, groupOf, labelOf } from '@/lib/session'
 import type { Group } from '@/lib/status.mts'
 import { reducedMotion, usePref } from '@/lib/prefs'
 import { useTranscript } from '@/lib/transcripts'
@@ -252,7 +252,7 @@ const Desk = memo(function Desk({
         >
           <BlobFigure kind={kind} walker={walker} id={s.id} />
           <span className="o-name">
-            <StatusIcon group={group} size={11} />
+            <StatusIcon group={group} size={11} background={backgroundOf(s)} />
             <span>{name}</span>
           </span>
         </button>

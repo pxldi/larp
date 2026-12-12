@@ -19,7 +19,7 @@ import {
   CommandList,
   CommandShortcut
 } from '@/components/ui/command'
-import { base, groupOf } from '@/lib/session'
+import { backgroundOf, base, groupOf } from '@/lib/session'
 import { openSettings } from '../settings/store'
 import { useBoards } from '../board/store'
 import { navItems, navTabs } from '@/lib/nav.mts'
@@ -134,7 +134,7 @@ export function Palette(p: PaletteProps) {
         <CommandGroup heading="Sessions">
           {p.sessions.map((s) => (
             <CommandItem key={s.id} className="group" value={`${s.key ?? s.name} ${p.title(s) ?? ''} ${base(s.dir)}`} onSelect={run(() => p.onShow(s.id))}>
-              <StatusIcon group={groupOf(s)} size={12} />
+              <StatusIcon group={groupOf(s)} size={12} background={backgroundOf(s)} />
               <span className={['font-medium whitespace-nowrap', s.key ? 'shrink-0' : 'min-w-0 truncate'].join(' ')}>
                 {s.key ?? s.name}
               </span>

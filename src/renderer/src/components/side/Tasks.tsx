@@ -18,10 +18,10 @@ import { motion, useReducedMotionConfig } from 'motion/react'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Session } from '../../../../../shared/protocol'
 import { type BgItem, bgItems, clock, elapsed, groupBg } from '../../../../../shared/bg-panel.mts'
-import { agentLine, descendants, type AgentInfo, type AgentStatus } from '../../../../../shared/agent-view.mts'
+import { agentLine, descendants, isIdle, type AgentInfo, type AgentStatus } from '../../../../../shared/agent-view.mts'
 import { openAgent, useAgentChildren, useAgents, useZen } from '@/lib/agents'
 import { AgentClock, AgentMark, AgentRow, SwapLine } from '../AgentCard'
-import { groupOf, labelOf } from '@/lib/session'
+import { backgroundOf, groupOf, labelOf } from '@/lib/session'
 import { useTranscript } from '@/lib/transcripts'
 import { usePref } from '@/lib/prefs'
 import { layoutTransition } from '@/lib/zen.mts'
@@ -259,7 +259,7 @@ function AgentItem({ sid, b, info, nested, hit }: { sid: string; b: BgItem; info
             <AgentClock from={info?.startedAt ?? (b.startedAt ? new Date(b.startedAt).toISOString() : null)} to={info?.lastAt ?? (b.endedAt ? new Date(b.endedAt).toISOString() : null)} running={running} className="text-[11px]" />
           </span>
           {(running || status !== 'done' || b.result) && (
-            <SwapLine text={line} live={running && !!info?.last} className={running ? 'text-fg-2' : status === 'failed' ? 'text-[var(--bad-text)]' : 'text-fg-3'} />
+            <SwapLine text={line} live={running && !!info?.last && !isIdle(info)} className={running ? 'text-fg-2' : status === 'failed' ? 'text-[var(--bad-text)]' : 'text-fg-3'} />
           )}
         </span>
       </button>
@@ -438,7 +438,7 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
                     <span className="block truncate text-[12.5px] text-fg">{h.name}</span>
                     <span className="block truncate text-[11.5px] text-fg-3">{cap(labelOf(h))}</span>
                   </span>
-                  <StatusIcon group={groupOf(h)} size={11} />
+                  <StatusIcon group={groupOf(h)} size={11} background={backgroundOf(h)} />
                 </button>
               ))}
             </section>
