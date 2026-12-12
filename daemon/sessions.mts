@@ -277,6 +277,18 @@ function undimmed(l: IBufferLine): string {
   return out.replace(/\s+$/, '')
 }
 
+/**
+ * A helper's own built-in tools and compact window from its start request. Names are checked so nothing but a
+ * tool list reaches --tools; a window under 50k would compact before the brief is read. ToolSearch is always kept:
+ * without it every tool of the user's MCP servers loads up front (see roleArgs).
+ */
+export function helperTools(req: Pick<StartRequest, 'tools' | 'window'>): Pick<Session, 'tools' | 'window'> {
+  const named = Array.isArray(req.tools) ? req.tools.filter((t): t is string => typeof t === 'string' && /^[A-Za-z]\w*$/.test(t)) : []
+  const tools = named.length && !named.includes('ToolSearch') ? [...named, 'ToolSearch'] : named
+  const window = typeof req.window === 'number' && Number.isFinite(req.window) && req.window >= 50_000 ? Math.round(req.window) : null
+  return { ...(tools.length ? { tools } : {}), ...(window ? { window } : {}) }
+}
+
 /** A short title from a prompt: its first line, cut at a word near 48 characters. */
 function title(prompt: string): string {
   const line = prompt.trim().split('\n')[0].replace(/\s+/g, ' ')
@@ -1309,6 +1321,7 @@ export class Sessions {
       ...(pick ? { pick: { ...pick, agent, model, effort } } : {}),
       // Every session may lead helpers. Read once: a helper that edits the file later does not change its lead's rules.
       ...(parent ? { kind: 'helper' as const } : { repoRules: await repoRules(dir) }),
+      ...(lead && agent === 'claude' ? helperTools(req) : {}),
       ...(lead
         ? {
             gates: mergeGates(DEFAULT_GATES, lead.repoRules?.gates ?? [], parseGates(req.gates)).map((g) => ({ ...g, open: null })),
@@ -1379,7 +1392,8 @@ export class Sessions {
       prompt: { file, text },
       addDirs: [notes],
       hooks: claude && s.gates?.length ? { gate: hookCmd('gate', s.id) } : {},
-      window: null,
+      window: s.window ?? null,
+      ...(s.tools ? { tools: s.tools } : {}),
       // Helpers start in config.json's mode (default auto), so none waits at a permission prompt at night.
       mode: (await this.helperCfg()).helperMode
     }

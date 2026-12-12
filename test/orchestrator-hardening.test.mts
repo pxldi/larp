@@ -245,6 +245,28 @@ test('daemon: helpers start and resume in the configured permission mode; leads 
   orch = {}
 })
 
+test('daemon: a helper started with its own tools and compact window keeps them on resume; a lead ignores them', async () => {
+  orch = {}
+  const a = await daemon()
+  const lead = await a.start({ dir: repo, prompt: 'Ship', tools: ['Bash'], window: 90_000 })
+  assert.equal(lead.tools, undefined)
+  assert.equal(lead.window, undefined)
+  const h = await a.start({ dir: repo, parent: lead.id, prompt: 'Build it', tools: ['Bash', 'Read', 'bad name', 3 as unknown as string], window: 90_000 })
+  assert.deepEqual(h.tools, ['Bash', 'Read', 'ToolSearch'])
+  assert.equal(h.window, 90_000)
+  await until('helper launched', () => launches(h.id).length === 1)
+  assert.match(launches(h.id)[0], /--tools Bash,Read,ToolSearch(\s|$)/)
+  a.kill(h)
+  await until('helper stopped', () => !h.running)
+  await a.resume(h)
+  await until('helper resumed', () => launches(h.id).length === 2)
+  assert.match(launches(h.id)[1], /--tools Bash,Read,ToolSearch(\s|$)/)
+  const small = await a.start({ dir: repo, parent: lead.id, prompt: 'Check it', window: 10_000 })
+  assert.equal(small.window, undefined, 'a window under 50k is dropped')
+  await until('small launched', () => launches(small.id).length === 1)
+  assert.ok(!launches(small.id)[0].includes('--tools'), 'without tools a helper keeps them all')
+})
+
 test('daemon: gates.json adds gates and approvals, read once when the lead starts; standing approvals open gates and are logged', async () => {
   writeFileSync(
     join(repo, '.larp', 'gates.json'),
