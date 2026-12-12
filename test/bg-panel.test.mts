@@ -186,3 +186,32 @@ test('a notification with text before it still ends its command', () => {
   const b = bgItems(late, NOW).find((x) => x.id === 't3')
   assert.deepEqual(b && [b.status, b.exit, elapsed(b, NOW)], ['failed', 2, 60_000])
 })
+
+const waits = (id: string, use: string, minAgo: number): TranscriptItem =>
+  note(`a-${id}`, use, minAgo, 'completed', 'Agent "Build it" is waiting on its own background work', 'This agent has not reported yet.')
+const reports = (id: string, use: string, minAgo: number, status = 'completed'): TranscriptItem =>
+  note(`a-${id}`, use, minAgo, status, 'Agent "Build it" finished', 'Built.')
+const row = (...list: TranscriptItem[]) => bgItems(list, NOW)[0]
+
+test('an agent that waits on its own background work still runs until it reports', () => {
+  const done = agent('w', { finished: true, startedAt: at(30), lastAt: at(20) })
+  const waiting = row(done, waits('w', 'w', 20))
+  assert.equal(waiting.status, 'running')
+  assert.equal(waiting.endedAt, null)
+  // Wait, resumed, finished, waits again, finished; later notes can carry another call's tool use id.
+  assert.equal(row(done, waits('w', 'w', 20), reports('w', 'other', 15)).status, 'ok')
+  assert.equal(row(done, waits('w', 'w', 20), reports('w', 'other', 15), waits('w', 'other', 14)).status, 'running')
+  assert.equal(row(done, waits('w', 'w', 20), reports('w', 'other', 15), waits('w', 'other', 14), reports('w', 'w', 3)).status, 'ok')
+})
+
+test('a waiting agent that was stopped, interrupted or forgotten no longer runs', () => {
+  const done = agent('w', { finished: true, startedAt: at(30), lastAt: at(20) })
+  const stop = (args: Record<string, unknown>): TranscriptItem[] => [
+    { ...bash('s', 5, {}), tool: 'TaskStop', name: 'TaskStop', args } as TranscriptItem,
+    { k: 'result', id: 's', at: at(5), ok: true, text: 'Successfully stopped task: a-w (Build it)' } as TranscriptItem
+  ]
+  assert.equal(row(done, waits('w', 'w', 20), ...stop({ task_id: 'a-w' })).status, 'stopped')
+  assert.equal(row(agent('w', { finished: true, stopped: true }), waits('w', 'w', 20)).status, 'stopped')
+  assert.equal(row(done, waits('w', 'w', 20), reports('w', 'w', 5, 'killed')).status, 'stopped')
+  assert.equal(row(agent('w', { finished: true, startedAt: at(800), lastAt: at(780) }), waits('w', 'w', 780)).status, 'stopped')
+})

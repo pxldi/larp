@@ -3,7 +3,8 @@
 // (background() for commands, the subagent's own `finished`). A subagent also ends at a TaskStop or a notification
 // that names it, unless it went on after that. This file adds the end time and the outcome, which it reads from
 // Claude Code's <task-notification> message. Pure, so it is tested without a renderer.
-import { background, backgroundId, stoppedTask } from './background.mts'
+import { agentWaits, withWait } from './agent-waits.mts'
+import { background, backgroundId, stoppedTask, waitSummary } from './background.mts'
 import type { TranscriptItem } from './protocol.ts'
 import { tasksOf, type Task } from './tasks.mts'
 import { toolPhrase } from './tool-phrases.mts'
@@ -121,6 +122,7 @@ export function bgItems(items: TranscriptItem[], now = Date.now()): BgItem[] {
       if (n.use) byUse.set(n.use, n)
     }
   }
+  const waits = agentWaits(items, now)
   const running = new Set(background(items, now).map((b) => b.tool.id))
   const out: BgItem[] = []
   for (const [task, t] of commands) {
@@ -142,8 +144,12 @@ export function bgItems(items: TranscriptItem[], now = Date.now()): BgItem[] {
       result: n?.result ?? null
     })
   }
-  for (const a of agents.values()) {
-    const n = byUse.get(a.toolUseId) ?? byTask.get(a.agentId) ?? null
+  for (const raw of agents.values()) {
+    const a = withWait(raw, waits.get(raw.agentId))
+    // The latest of the two: after a SendMessage a notification has that call's tool use id.
+    const said = [byUse.get(a.toolUseId), byTask.get(a.agentId)].reduce((x, y) => (x && (!y || x.at > y.at) ? x : y)) ?? null
+    // A wait note is no report: it neither ends the agent nor says how it ended.
+    const n = said && waitSummary(said.summary) ? null : said
     const res = results.get(a.toolUseId)
     // A background agent's first result is its launch receipt, not its end.
     const final = res && !(a.background && /^Async agent launched/.test(res.text)) ? res : null
@@ -155,8 +161,9 @@ export function bgItems(items: TranscriptItem[], now = Date.now()): BgItem[] {
     const stoppedHere = !a.finished && after(stopAt)
     const noted = !a.finished && !!n && after(n.at)
     const stale = !a.finished && !stoppedHere && !noted && last != null && now - last >= STALE_MS
-    const status: BgStatus =
-      a.finished || noted ? (n ? outcome(n) : a.stopped ? 'stopped' : final && !final.ok ? 'failed' : 'ok') : stoppedHere || stale ? 'stopped' : 'running'
+    const status: BgStatus = a.waiting
+      ? 'running'
+      : a.finished || noted ? (n ? outcome(n) : a.stopped ? 'stopped' : final && !final.ok ? 'failed' : 'ok') : stoppedHere || stale ? 'stopped' : 'running'
     out.push({
       id: a.toolUseId || a.id,
       kind: 'agent',

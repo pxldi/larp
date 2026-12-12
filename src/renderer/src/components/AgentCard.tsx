@@ -5,7 +5,7 @@
 import { Ban, Check, ChevronRight, X } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { useState } from 'react'
-import { agentLine, agentMeta, agentStatus, type AgentCall, type AgentInfo, type AgentStatus } from '../../../../shared/agent-view.mts'
+import { agentLine, agentMeta, agentStatus, isIdle, type AgentCall, type AgentInfo, type AgentStatus } from '../../../../shared/agent-view.mts'
 import { clock } from '../../../../shared/bg-panel.mts'
 import { actedJustNow, openAgent, useNow, useZen } from '@/lib/agents'
 import { useShown } from '@/lib/shown'
@@ -240,7 +240,7 @@ export function AgentCard({
           <span className="mt-1 block">
             <SwapLine
               text={line}
-              live={running && !!info?.last}
+              live={running && !!info?.last && !isIdle(info)}
               className={running ? 'text-fg-2' : status === 'failed' ? 'text-[var(--bad-text)]' : 'text-fg-3'}
             />
           </span>

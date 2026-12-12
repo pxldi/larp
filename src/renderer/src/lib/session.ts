@@ -1,11 +1,12 @@
 import { branchName } from '../../../../shared/branch.mts'
 import type { Session } from '../../../../shared/protocol'
 import { stepOf as taskStep } from '../../../../shared/tasks.mts'
-import { turnOf, waitsOn, waitsOnText } from '../../../../shared/held.mts'
+import { backgroundOf, turnOf, waitsOn, withBackground, waitsOnText } from '../../../../shared/held.mts'
 import { blockedLabel, endedBlocked } from '../../../../shared/blocked.mts'
 
 import type { Group } from './status.mts'
 
+export { backgroundOf } from '../../../../shared/held.mts'
 export { COLOR, type Group } from './status.mts'
 
 export const branchFor = (key: string, title: string | null): string => branchName(key, title)
@@ -19,7 +20,7 @@ export const groupOf = (s: Session): Group => turnOf(s)
 export function labelOf(s: Session): string {
   const w = groupOf(s) === 'held' ? waitsOn(s) : null
   const b = groupOf(s) === 'waiting' ? endedBlocked(s) : null
-  return w ? waitsOnText(w) : b ? blockedLabel(b) : LABEL[groupOf(s)]
+  return w ? waitsOnText(w) : withBackground(b ? blockedLabel(b) : LABEL[groupOf(s)], backgroundOf(s))
 }
 
 /** The step Claude works on right now, from its task list ("2/5 · Running the tests"). */

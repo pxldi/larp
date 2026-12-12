@@ -181,3 +181,28 @@ test('a message head with nothing typed under it is not sent', () => {
   assert.equal(agentHeadWithoutText(['a line from the chat'], ''), false)
   assert.equal(agentHeadWithoutText([{ text: 'Pass the salt', raw: true }], ''), false)
 })
+
+test('a waiting agent shows as running, and its card takes only the final report', () => {
+  const now = new Date().toISOString()
+  const note = (use: string, summary: string, result: string): TranscriptItem => ({
+    k: 'user',
+    id: `n-${result}`,
+    at: now,
+    text: `<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>${use}</tool-use-id>\n<status>completed</status>\n<summary>${summary}</summary>\n<result>${result}</result>\n</task-notification>`
+  })
+  const items: TranscriptItem[] = [
+    { k: 'tool', id: 'toolu_a', at, name: 'Agent', tool: 'Agent', summary: '', args: {} },
+    { k: 'result', id: 'toolu_a', at, ok: true, text: 'Async agent launched successfully.', bg: 'a1' },
+    agent('a1', { toolUseId: 'toolu_a', finished: true }),
+    note('toolu_a', 'Agent "X" is waiting on its own background work', 'Not yet.')
+  ]
+  const info = chatRows(items).agents.get('toolu_a')
+  assert.equal(info?.waiting, true)
+  assert.deepEqual(callOf(items, 'toolu_a'), { launched: true })
+  assert.equal(agentStatus(callOf(items, 'toolu_a'), info, false), 'running')
+  assert.equal(agentLine('running', info, undefined), 'Waiting on its background work')
+  // Resumed with SendMessage: the report names that call.
+  const all = [...items, note('toolu_send', 'Agent "X" finished', 'All good.')]
+  assert.equal(chatRows(all).agents.get('toolu_a')?.waiting, undefined)
+  assert.equal(callOf(all, 'toolu_a').result?.text, 'All good.')
+})

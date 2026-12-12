@@ -31,6 +31,12 @@ export function waitsOnText(w: WaitsOn): string {
   return `waiting on ${parts.join(' and ')}`
 }
 
+/** The commands that run on in the background of a session whose turn is the user's; 0 in any other state. */
+export const backgroundOf = (s: Held & Pick<Session, 'bgCommands'>): number => (turnOf(s) === 'waiting' ? (s.bgCommands ?? 0) : 0)
+
+/** "your turn, 2 background tasks running": `label` with what still runs. */
+export const withBackground = (label: string, n: number): string => (n ? `${label}, ${n} background task${n === 1 ? '' : 's'} running` : label)
+
 /** How a session's state reads from outside: `held` is a turn that ended while its helpers or agents work on. */
 export type Turn = 'attention' | 'waiting' | 'held' | 'working' | 'stopped'
 
@@ -129,6 +135,10 @@ export function helpersOwed(leadId: string, all: Helper[], owed: ReadonlySet<str
         (c.running && (c.status !== 'waiting' || !!waitsOn(c)) && !(c.asking && c.asking.answer == null)))
   ).length
 }
+
+/** Background commands among background() tasks, counting only those started at `since` or later (this process). */
+export const commandsIn = (open: { tool: { tool: string }; at: number }[], since = 0): number =>
+  open.filter((b) => !isAgent(b.tool.tool) && b.at >= since).length
 
 /** Background agents among background() tasks, counting only those started at `since` or later (this process). */
 export const agentsIn = (open: { tool: { tool: string }; at: number }[], since = 0): number =>

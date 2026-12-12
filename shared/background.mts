@@ -52,6 +52,12 @@ export function bgControl(o: { tool: string; startedAt: number; shownAt: number;
   return o.now - Math.max(o.startedAt, o.shownAt) >= BG_DELAY ? 'button' : 'none'
 }
 
+/** Whether a notification's summary says the agent only paused: its own background work wakes it again. */
+export const waitSummary = (summary: string | null | undefined): boolean => /^Agent "[\s\S]*" is waiting on its own background work$/.test(summary?.trim() ?? '')
+
+/** The same, for a whole `<task-notification>` message. */
+export const isWaitNote = (text: string): boolean => waitSummary(text.match(/<summary>([\s\S]*?)<\/summary>/)?.[1])
+
 type Tool = Extract<TranscriptItem, { k: 'tool' }>
 
 /** The task a TaskStop call stopped: from its arguments, or from the result's "Successfully stopped task: X". */
@@ -65,7 +71,8 @@ export function stoppedTask(args: Record<string, unknown>, text: string): string
  * Commands and agents Claude left running in the background that have not reported back yet or been stopped with
  * TaskStop. A notification counts
  * whether it started a turn or was handed over in the middle of one. An agent whose own transcript says it finished
- * is done too: its notification can wait a long time (the main thread sits at a permission prompt).
+ * is done too: its notification can wait a long time (the main thread sits at a permission prompt). One that waits on
+ * background work of its own is not done, though its transcript says so (shared/agent-waits.mts).
  */
 export function background(items: TranscriptItem[], now = Date.now()): { tool: Tool; at: number }[] {
   const b = new Background()
@@ -77,17 +84,22 @@ export function background(items: TranscriptItem[], now = Date.now()): { tool: T
 export class Background {
   /** Calls without a result yet. */
   private calls = new Map<string, Tool>()
-  private open = new Map<string, { tool: Tool; at: number }>()
+  private open = new Map<string, { tool: Tool; at: number; waiting?: boolean }>()
+  /** Agents started in the background, by agent id: one that reported can be resumed and then wait. */
+  private agents = new Map<string, Tool>()
   private finished = new Set<string>()
   /** How many tasks a notification closed so far (a report can start a turn; a TaskStop cannot). */
   reported = 0
 
   add(items: TranscriptItem[]): void {
-    const { calls, open, finished } = this
+    const { calls, open, finished, agents } = this
     for (const it of items) {
       if (it.k === 'agent') {
         if (it.finished) finished.add(it.toolUseId)
         else finished.delete(it.toolUseId)
+        // Interrupted: nothing wakes it any more.
+        const b = it.stopped ? open.get(it.agentId) : undefined
+        if (b) b.waiting = false
       } else if (it.k === 'tool') calls.set(it.id, it)
       else if (it.k === 'result') {
         const t = calls.get(it.id)
@@ -100,9 +112,17 @@ export class Background {
           continue
         }
         const task = backgroundId(it, t.tool)
-        if (task) open.set(task, { tool: t, at: Date.parse(t.at) })
+        if (task) {
+          open.set(task, { tool: t, at: Date.parse(t.at) })
+          if (isAgent(t.tool)) agents.set(task, t)
+        }
       } else if (it.k === 'user' && it.text.includes('<task-notification>')) {
         const task = it.text.match(/<task-id>([^<]+)<\/task-id>/)?.[1]
+        const agent = task ? agents.get(task) : undefined
+        if (task && agent && isWaitNote(it.text)) {
+          open.set(task, { tool: agent, at: Date.parse(it.at), waiting: true })
+          continue
+        }
         const use = it.text.match(/<tool-use-id>([^<]+)<\/tool-use-id>/)?.[1]
         const before = open.size
         if (task) open.delete(task)
@@ -114,6 +134,6 @@ export class Background {
 
   list(now = Date.now()): { tool: Tool; at: number }[] {
     // Nothing runs for days in the background; older ones died with an earlier run of the session.
-    return [...this.open.values()].filter((b) => !this.finished.has(b.tool.id) && now - b.at < 12 * 3_600_000)
+    return [...this.open.values()].filter((b) => (b.waiting || !this.finished.has(b.tool.id)) && now - b.at < 12 * 3_600_000)
   }
 }

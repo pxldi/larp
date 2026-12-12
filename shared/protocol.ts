@@ -137,6 +137,11 @@ export interface Session {
    */
   waitsOn?: WaitsOn | null
   /**
+   * Commands it left running in the background. They do not hold "your turn" back, since nobody can tell a dev
+   * server from a test run, so the dot and its label name them next to it (shared/held.mts backgroundOf).
+   */
+  bgCommands?: number
+  /**
    * The turn under way, or the last one, was started by a background event (a Monitor event, a finished background
    * command or agent, a scheduled wake-up) while no prompt of the user's waited for an answer. Its end rings no
    * "your turn" and does not move the row (see shared/turn-origin.mts). Claude Code sessions only.
