@@ -51,7 +51,7 @@ export function AgentBadge({
       ].join(' ')}
       style={{ color: c }}
     >
-      <StatusIcon group={g} size={size} background={backgroundOf(session) > 0} />
+      <StatusIcon group={g} size={size} background={backgroundOf(session)} />
       {count > 1 && <span className="tabular-nums">{count}</span>}
     </span>
     </Hint>

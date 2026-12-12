@@ -252,7 +252,7 @@ const Desk = memo(function Desk({
         >
           <BlobFigure kind={kind} walker={walker} id={s.id} />
           <span className="o-name">
-            <StatusIcon group={group} size={11} background={backgroundOf(s) > 0} />
+            <StatusIcon group={group} size={11} background={backgroundOf(s)} />
             <span>{name}</span>
           </span>
         </button>

@@ -438,7 +438,7 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
                     <span className="block truncate text-[12.5px] text-fg">{h.name}</span>
                     <span className="block truncate text-[11.5px] text-fg-3">{cap(labelOf(h))}</span>
                   </span>
-                  <StatusIcon group={groupOf(h)} size={11} background={backgroundOf(h) > 0} />
+                  <StatusIcon group={groupOf(h)} size={11} background={backgroundOf(h)} />
                 </button>
               ))}
             </section>

@@ -134,7 +134,7 @@ export function Palette(p: PaletteProps) {
         <CommandGroup heading="Sessions">
           {p.sessions.map((s) => (
             <CommandItem key={s.id} className="group" value={`${s.key ?? s.name} ${p.title(s) ?? ''} ${base(s.dir)}`} onSelect={run(() => p.onShow(s.id))}>
-              <StatusIcon group={groupOf(s)} size={12} background={backgroundOf(s) > 0} />
+              <StatusIcon group={groupOf(s)} size={12} background={backgroundOf(s)} />
               <span className={['font-medium whitespace-nowrap', s.key ? 'shrink-0' : 'min-w-0 truncate'].join(' ')}>
                 {s.key ?? s.name}
               </span>

@@ -237,7 +237,7 @@ const SessionRow = memo(
                     <Check size={12} strokeWidth={2.5} aria-label="Done" />
                   </span>
                 ) : (
-                  <StatusIcon group={g} size={12} background={backgroundOf(s) > 0} />
+                  <StatusIcon group={g} size={12} background={backgroundOf(s)} />
                 )}
               </span>
             </Hint>

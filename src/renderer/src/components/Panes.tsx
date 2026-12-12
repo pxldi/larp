@@ -1975,7 +1975,7 @@ function QuickStart({
                   onClick={() => a.activate(paneId, x.id, draft)}
                   className="flex max-w-full min-w-0 items-center gap-2 rounded-lg border border-line px-2.5 py-1 text-[12px] text-fg-2 transition-colors hover:border-line-strong hover:text-fg"
                 >
-                  <StatusIcon group={groupOf(x)} size={10} background={backgroundOf(x) > 0} />
+                  <StatusIcon group={groupOf(x)} size={10} background={backgroundOf(x)} />
                   <span className="min-w-0 truncate">{x.key ?? x.name}</span>
                   <span className="max-w-[160px] truncate text-fg-3">
                     {a.title(x) ?? base(x.dir)}
@@ -2190,7 +2190,7 @@ const TabFor = memo(function TabFor({
       id={id}
       paneId={paneId} active={active} tabs={tabs}
       a={a}
-      icon={t.manager ? <ManagerGlyph s={t} size={12} /> : <StatusIcon group={g} size={10} background={backgroundOf(t) > 0} />}
+      icon={t.manager ? <ManagerGlyph s={t} size={12} /> : <StatusIcon group={g} size={10} background={backgroundOf(t)} />}
       label={t.key ?? t.name}
       keyLike={!!t.key}
       sub={t.manager ? '' : (a.title(t) ?? base(t.dir))}
