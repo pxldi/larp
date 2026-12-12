@@ -238,6 +238,16 @@ const TOOLS: Tool[] = [
           enum: ['when-shared', 'off', 'always'],
           description: "How its merge gate applies: when-shared (only while another of your helpers works in the same repository), off, or always. Default: the repository's .larp/gates.json, else the user's setting."
         },
+        tools: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Claude Code only: its built-in tools, e.g. ["Bash","Read","Edit","Write"]. Every tool definition is sent again on each turn: the full set costs about 15k tokens per turn more than these four. Default: all. ToolSearch and LARP\'s own tools stay.'
+        },
+        compact_window: {
+          type: 'number',
+          description: 'Claude Code only: compact its conversation once it holds this many tokens (at least 50000), in place of the user\'s setting. Each turn reads the whole context again.'
+        },
         ask_first: {
           type: 'boolean',
           description: "Let LARP read the brief first and return what it leaves open (questions with suggested answers) instead of starting. Default: the user's setting (off unless turned on)."
@@ -536,6 +546,8 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
         base: str(a, 'base') || undefined,
         gates: a.gates,
         sharedGates: str(a, 'shared_gates') || undefined,
+        tools: Array.isArray(a.tools) ? a.tools : undefined,
+        window: typeof a.compact_window === 'number' ? a.compact_window : undefined,
         parent: ME
       })
       if (isHeld(r)) return { started: false, why: HELD_HELPER, questions: r.questions }

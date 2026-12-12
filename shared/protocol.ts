@@ -188,6 +188,9 @@ export interface Session {
   gates?: Gate[]
   /** A helper: how its `shared` gates (merges) apply, from its brief, its lead's repository or config.json. */
   sharedGates?: SharedGates
+  /** A helper: the built-in tools and auto-compact window its lead gave it; kept for resumes. */
+  tools?: string[]
+  window?: number
   /** A helper: every opening of its gates and whether the command ran, for its card. */
   gateLog?: GateEvent[]
   /** A lead: .larp/gates.json of the repository it works in, as read when it started (or started its first helper). */
@@ -297,6 +300,10 @@ export interface StartRequest {
   gates?: unknown
   /** A helper: how its merge gate applies (see SharedGates); default from .larp/gates.json, then config.json. */
   sharedGates?: SharedGates
+  /** A helper (claude): its built-in tools, for --tools. Every tool definition is sent again on each turn. */
+  tools?: string[]
+  /** A helper (claude): its auto-compact window in tokens, in place of the daemon's. */
+  window?: number
   /** The branch a new worktree is cut from. */
   base?: string
   /** Model (claude: alias like opus; agy: a slug from `agy models`) and effort; claude's default from the daemon
