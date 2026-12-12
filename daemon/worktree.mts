@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { branchName, type NoWorktree } from '../shared/branch.mts'
+import { gitPath } from '../shared/paths.mts'
 import { findVcsRoot } from '../shared/vcs-root.mts'
 
 export { branchName }
@@ -43,7 +44,7 @@ export function worktreePath(repo: string, key: string): string {
  * a main checkout gets (or reuses) the ticket's worktree next to it.
  */
 export async function prepare(dir: string, key: string, title?: string | null, from?: string | null): Promise<Worktree> {
-  const top = await git(dir, ['rev-parse', '--show-toplevel'])
+  const top = gitPath(await git(dir, ['rev-parse', '--show-toplevel']))
   const gitDir = resolve(top, await git(dir, ['rev-parse', '--git-dir']))
   const common = resolve(top, await git(dir, ['rev-parse', '--git-common-dir']))
   if (gitDir !== common) {
@@ -53,7 +54,7 @@ export async function prepare(dir: string, key: string, title?: string | null, f
   const repo = top
   const path = worktreePath(repo, key)
   const list = await git(repo, ['worktree', 'list', '--porcelain'])
-  const known = list.split('\n\n').find((b) => b.startsWith(`worktree ${path}\n`) || b === `worktree ${path}`)
+  const known = list.split('\n\n').find((b) => gitPath(b.match(/^worktree (.+)$/m)?.[1] ?? '') === path)
   if (known) {
     const branch = known.match(/^branch refs\/heads\/(.+)$/m)?.[1] ?? ''
     return { path, branch, repo, created: false }

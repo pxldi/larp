@@ -2,9 +2,9 @@
 // no secrets) and relays each call to the app, which holds the board logins and runs it (src/main/board/tickets.mts).
 // The app keeps one socket open for that (/tickets/app); exactly one app gets each call, so a write never runs twice.
 import { readFile, realpath, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { basename, isAbsolute, resolve } from 'node:path'
 import type { WebSocket } from 'ws'
+import { expandHome } from '../shared/paths.mts'
 import { ticketBoards, type TicketBoard } from '../shared/trackers-config.mts'
 import { ATTACH_BYTES, ATTACH_FILES, type AttachFile, type TicketAnswerMsg, type TicketCallMsg, type TicketWrite } from '../shared/tickets.mts'
 
@@ -20,7 +20,7 @@ export async function checkFiles(raw: unknown, base: string): Promise<AttachFile
   const out: AttachFile[] = []
   for (const p of list) {
     if (typeof p !== 'string' || !p.trim()) throw new Error('paths: file paths as text')
-    const given = p.trim().replace(/^~(?=\/|$)/, homedir())
+    const given = expandHome(p.trim())
     const abs = isAbsolute(given) ? given : resolve(base, given)
     let real: string
     try {

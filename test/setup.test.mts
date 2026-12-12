@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { after, test } from 'node:test'
 import { checkAgents, claudeDirs, type Env, roots, setNoFolder, setRoots } from '../src/main/setup.mts'
 
@@ -14,6 +14,9 @@ function home(name: string, run?: Env['run']): Env {
   mkdirSync(h, { recursive: true })
   return { home: h, config: join(h, '.config'), run }
 }
+/** Paths as this system writes them: ~\\x on Windows. */
+const local = (p: string): string => p.replaceAll('/', sep)
+const CLAUDE_EXE = process.platform === 'win32' ? 'claude.exe' : 'claude'
 const put = (path: string, text: string, mode = 0o644): void => {
   mkdirSync(join(path, '..'), { recursive: true })
   writeFileSync(path, text)
@@ -28,12 +31,12 @@ test('agents: the binaries the daemon runs, and their logins', async () => {
   assert.equal(claude.loggedIn, null)
   assert.equal(agy.found, false)
   assert.equal(asked, 0)
-  put(join(e.home, '.local/bin/claude'), '#!/bin/sh\n', 0o755)
+  put(join(e.home, `.local/bin/${CLAUDE_EXE}`), '#!/bin/sh\n', 0o755)
   put(join(e.home, 'bin/agy'), '#!/bin/sh\n', 0o755)
   put(join(e.config, 'larp/config.json'), JSON.stringify({ agy: '~/bin/agy' }))
   ;[claude, agy] = await checkAgents(e, true)
-  assert.deepEqual([claude.found, claude.loggedIn, claude.path], [true, false, '~/.local/bin/claude'])
-  assert.deepEqual([agy.found, agy.loggedIn, agy.path], [true, true, '~/bin/agy'])
+  assert.deepEqual([claude.found, claude.loggedIn, claude.path], [true, false, local(`~/.local/bin/${CLAUDE_EXE}`)])
+  assert.deepEqual([agy.found, agy.loggedIn, agy.path], [true, true, local('~/bin/agy')])
   put(join(e.home, '.claude/.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'x', refreshToken: 'y' } }))
   ;[claude] = await checkAgents(e)
   assert.equal(claude.loggedIn, true)
@@ -105,12 +108,12 @@ test('roots: the usual places until config.json lists its own; the rest of confi
   put(join(e.config, 'larp/config.json'), JSON.stringify({ model: 'opus', accounts: [] }))
   let r = await roots(e)
   assert.equal(r.custom, false)
-  assert.deepEqual(r.repos, ['~/projects/alpha'])
+  assert.deepEqual(r.repos, [local('~/projects/alpha')])
   r = await setRoots(e, ['~/mine/', join(e.home, 'projects'), '~/mine'])
   assert.equal(r.custom, true)
-  assert.deepEqual(r.roots.map((x) => [x.path, x.repos]), [['~/mine', 1], ['~/projects', 1]])
+  assert.deepEqual(r.roots.map((x) => [x.path, x.repos]), [[local('~/mine'), 1], [local('~/projects'), 1]])
   const cfg = JSON.parse(readFileSync(join(e.config, 'larp/config.json'), 'utf8'))
-  assert.deepEqual(cfg, { model: 'opus', accounts: [], projectRoots: ['~/mine', '~/projects'] })
+  assert.deepEqual(cfg, { model: 'opus', accounts: [], projectRoots: [local('~/mine'), local('~/projects')] })
   r = await setRoots(e, [])
   assert.equal(r.custom, false)
   assert.equal('projectRoots' in JSON.parse(readFileSync(join(e.config, 'larp/config.json'), 'utf8')), false)
@@ -126,5 +129,5 @@ test('a config.json from before keeps its vault and maxHelpers keys through a sa
   const cfg = JSON.parse(readFileSync(join(e.config, 'larp/config.json'), 'utf8'))
   assert.equal(cfg.vault, '~/notes')
   assert.equal(cfg.maxHelpers, 3)
-  assert.deepEqual(cfg.projectRoots, ['~/projects'])
+  assert.deepEqual(cfg.projectRoots, [local('~/projects')])
 })

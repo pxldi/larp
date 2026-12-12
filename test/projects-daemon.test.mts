@@ -3,22 +3,22 @@
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import type { DaemonEvent } from '../shared/protocol.ts'
 import { mainCheckout } from '../daemon/git.mts'
+import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 const { Sessions } = await import('../daemon/sessions.mts')
-const fake = join(tmp, 'claude')
-writeFileSync(fake, `#!/bin/sh\nwhile :; do sleep 0.05; done\n`)
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, { stay: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of running) s.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  return rmTmp(tmp)
 })
 
 const git = (cwd: string, ...args: string[]): string =>
@@ -46,9 +46,9 @@ test('sessions: repo is looked up with the branch, a hand-picked project is kept
   mkdirSync(dir, { recursive: true })
   const a = new Sessions(
     {
-      claude: fake,
+      claude: fake.command,
       remoteControl: false,
-      args: [],
+      args: fake.args,
       autoCompactWindow: 250_000,
       model: 'opus',
       effort: 'medium',

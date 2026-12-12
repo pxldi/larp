@@ -3,7 +3,7 @@
 // in the outbox. The daemon runs a fake claude that draws the screen the test gives it and logs what is typed.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
@@ -11,6 +11,10 @@ import type { Session } from '../shared/protocol.ts'
 import { helperCard } from '../shared/helper-card.mts'
 import { groupOf } from '../src/renderer/src/lib/session.ts'
 import { transcriptPath } from '../daemon/transcript.mts'
+import { rmTmp } from './rm-tmp.mts'
+
+// The dialogs are read off the screen through ConPTY, which is not ported yet.
+const CONPTY = { skip: process.platform === 'win32' && 'ConPTY screen reading and keys are not ported yet' }
 
 process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
@@ -31,16 +35,13 @@ setInterval(() => {
 }, 30)
 `
 )
-const fake = join(tmp, 'claude')
-writeFileSync(fake, `#!/bin/sh\nexec "${process.execPath}" "${script}"\n`)
-chmodSync(fake, 0o755)
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of running) s.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  return rmTmp(tmp)
 })
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -74,9 +75,9 @@ function answer(s: Session, text: string): void {
 async function daemon(): Promise<InstanceType<typeof Sessions>> {
   const a = new Sessions(
     {
-      claude: fake,
+      claude: process.execPath,
       remoteControl: false,
-      args: [],
+      args: [script],
       autoCompactWindow: null,
       model: 'opus',
       effort: 'medium',
@@ -93,7 +94,7 @@ async function daemon(): Promise<InstanceType<typeof Sessions>> {
   return a
 }
 
-test('a helper reports while a dialog is up in its lead: the note waits, then goes in once', async () => {
+test('a helper reports while a dialog is up in its lead: the note waits, then goes in once', CONPTY, async () => {
   const a = await daemon()
   const lead = await a.start({ dir: repo })
   const helper = await a.start({ dir: repo, parent: lead.id, prompt: 'Fix the login form' })
@@ -141,7 +142,7 @@ test('a helper reports while a dialog is up in its lead: the note waits, then go
   assert.equal(typed(lead.id).split('Anything stuck?').length - 1, 1)
 })
 
-test('a note the lead never shows (swallowed by a dialog) is typed again, at most twice', async () => {
+test('a note the lead never shows (swallowed by a dialog) is typed again, at most twice', CONPTY, async () => {
   const a = await daemon()
   const lead = await a.start({ dir: repo })
   const helper = await a.start({ dir: repo, parent: lead.id, prompt: 'Upgrade the parser' })
@@ -164,7 +165,7 @@ test('a note the lead never shows (swallowed by a dialog) is typed again, at mos
   assert.equal(helper.noteDue, null)
 })
 
-test('a note waits while the lead input holds text, and is not typed on top of it', async () => {
+test('a note waits while the lead input holds text, and is not typed on top of it', CONPTY, async () => {
   const a = await daemon()
   const lead = await a.start({ dir: repo })
   const helper = await a.start({ dir: repo, parent: lead.id, prompt: 'Write the docs' })

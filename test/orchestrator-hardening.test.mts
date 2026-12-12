@@ -3,7 +3,7 @@
 // whole reports for the lead, and helper worktrees with and without a ticket.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
@@ -26,6 +26,8 @@ import { helperNote, NOTE_MAX } from '../shared/subsessions.mts'
 import { projectDirName } from '../daemon/transcript.mts'
 import { roleArgs } from '../daemon/claude-cli.mts'
 import { toolsFor } from '../daemon/mcp.mts'
+import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 const gate = (cmd: string, shared = false) => gateFor(cmd, DEFAULT_GATES, shared)?.name ?? null
 
@@ -177,12 +179,7 @@ process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
-const fake = join(tmp, 'claude')
-writeFileSync(
-  fake,
-  `#!/bin/sh\nprintf '%s\\n' "$*" >> "$FAKE_DIR/$LARP_SESSION.args"\nstty raw -echo 2>/dev/null\nexec cat >> "$FAKE_DIR/$LARP_SESSION.in"\n`
-)
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, { argsLine: '$FAKE_DIR/$LARP_SESSION.args', input: '$FAKE_DIR/$LARP_SESSION.in' })
 const repo = join(tmp, 'repo')
 mkdirSync(join(repo, '.larp'), { recursive: true })
 const configDir = join(tmp, 'claude-config')
@@ -190,9 +187,9 @@ const account: Account = { id: 'only', name: 'Only', provider: 'claude', configD
 let orch: Partial<HelperConfig> = {}
 let facts: HelperFacts['checks'] = null
 const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
-  claude: fake,
+  claude: fake.command,
   remoteControl: false,
-  args: [],
+  args: fake.args,
   autoCompactWindow: 250_000,
   model: 'opus',
   effort: 'medium',
@@ -210,7 +207,7 @@ const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of running) s.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  return rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {

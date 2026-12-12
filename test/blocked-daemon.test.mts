@@ -3,11 +3,12 @@
 // since the block) is closed again. The fake CLI draws the screens recorded from Claude Code 2.1.345.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Session } from '../shared/protocol.ts'
+import { rmTmp } from './rm-tmp.mts'
 
 const fixtures = join(import.meta.dirname, 'fixtures')
 const keys = join(tmp, 'keys.log')
@@ -36,19 +37,17 @@ process.stdin.on('data', (d) => {
 })
 `
 )
-writeFileSync(fake, `#!/bin/sh\nexec ${process.execPath} --no-warnings ${join(tmp, 'fake.mjs')}\n`)
-chmodSync(fake, 0o755)
 mkdirSync(join(tmp, 'config', 'larp'), { recursive: true })
 writeFileSync(
   join(tmp, 'config', 'larp', 'config.json'),
-  JSON.stringify({ claude: fake, remoteControl: false, taskList: false, mcp: false, autoTitles: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir: join(tmp, 'claude-config') }] })
+  JSON.stringify({ claude: process.execPath, args: ['--no-warnings', join(tmp, 'fake.mjs')], remoteControl: false, taskList: false, mcp: false, autoTitles: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir: join(tmp, 'claude-config') }] })
 )
 const repo = join(tmp, 'repo')
 mkdirSync(join(repo, '.git'), { recursive: true })
 const SOCKET = process.env.LARP_SOCKET!
 const { runDaemon } = await import('../daemon/daemon.mts')
 
-after(() => rmSync(tmp, { recursive: true, force: true }))
+after(() => rmTmp(tmp))
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 function api<T>(method: string, path: string, body?: unknown, caller?: string): Promise<{ code: number; data: T }> {
   return new Promise((ok, fail) => {
@@ -73,6 +72,8 @@ await until('daemon up', () => api('GET', '/version').then(() => true, () => fal
 const s = (await api<Session>('POST', '/sessions', { dir: repo, name: 'Ship release notes' })).data
 await until('running', async () => (await api<Session[]>('GET', '/sessions')).data.some((x) => x.id === s.id && x.running))
 await sleep(500)
+// Windows: the dialog is read from the screen and driven by keys through ConPTY, which is not ported yet.
+const CONPTY = { skip: process.platform === 'win32' && 'ConPTY screen reading and keys are not ported yet' }
 const review = (caller?: string) => api<{ open: boolean; empty: boolean; error?: string }>('POST', `/sessions/${s.id}/review-blocks`, {}, caller)
 
 test('a session (the manager too) cannot open the review; nothing is typed', async () => {
@@ -81,7 +82,7 @@ test('a session (the manager too) cannot open the review; nothing is typed', asy
   assert.deepEqual(typed(), [])
 })
 
-test('an empty "Recently blocked" tab: the dialog is closed again and the app hears why', async () => {
+test('an empty "Recently blocked" tab: the dialog is closed again and the app hears why', CONPTY, async () => {
   const r = await review()
   assert.equal(r.code, 200, r.data.error)
   assert.deepEqual(r.data, { open: false, empty: true })
@@ -91,7 +92,7 @@ test('an empty "Recently blocked" tab: the dialog is closed again and the app he
   assert.equal(k.at(-1), '\x1b', 'closed with Esc')
 })
 
-test('a tab with blocks stays open for the user', async () => {
+test('a tab with blocks stays open for the user', CONPTY, async () => {
   writeFileSync(listed, '')
   writeFileSync(keys, '')
   const r = await review()

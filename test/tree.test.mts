@@ -245,7 +245,8 @@ describe('the explorer in main', () => {
     assert.deepEqual(names((await t.tree('s5', plain, ['notes'], true)).children.notes), ['a.md', 'b.md'])
   })
 
-  test('outside git: only folders inside the root, and a cut-off for huge ones', async () => {
+  // listDir's guard still compares POSIX paths; porting it is a later step.
+  test('outside git: only folders inside the root, and a cut-off for huge ones', { skip: process.platform === 'win32' && 'listDir paths are not ported to Windows yet' }, async () => {
     const plain = join(tmp, 'plain2')
     const outside = join(tmp, 'outside')
     mkdirSync(join(plain, 'many'), { recursive: true })

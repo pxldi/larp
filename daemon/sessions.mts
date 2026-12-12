@@ -65,6 +65,7 @@ import { agyCli, type AgyOptions } from './agy-cli.mts'
 import { askTitle, signedInDir } from './auto-title.mts'
 import { claudeCli, type ClaudeOptions } from './claude-cli.mts'
 import { CONFIG_DIR, SOCKET, STATE } from './state.mts'
+import { expandHome as expandHomeDir } from '../shared/paths.mts'
 import { follow, parseLines, readLines } from './transcript.mts'
 import { remove as removeWorktree, ticketCheckout } from './worktree.mts'
 import { APP_ID, OLD_ID } from '../shared/brand.mts'
@@ -129,7 +130,20 @@ export interface Options extends ClaudeOptions, AgyOptions {
 }
 
 /** A start's folder as the session gets it: ~ expanded, absolute. */
-export const startDir = (dir: string): string => resolve(dir.replace(/^~(?=\/|$)/, homedir()))
+export const startDir = (dir: string): string => resolve(expandHomeDir(dir))
+
+/**
+ * node-pty 1.1.0 with its own ConPTY keeps the output worker of a process that exited by itself, so the daemon would
+ * hold one per session that quit. Disposed a second after the exit, once the last output is in.
+ */
+function releaseConpty(p: pty.IPty): void {
+  const worker = (p as unknown as { _agent?: { _conoutSocketWorker?: { dispose(): void } } })._agent?._conoutSocketWorker
+  setTimeout(() => {
+    try {
+      worker?.dispose()
+    } catch {}
+  }, 1000)
+}
 
 /** The crew's notes folder: a lead and its helpers hand long material over here. */
 export const crewDir = (leadId: string): string => join(STATE, 'crews', leadId)
@@ -183,7 +197,7 @@ const PR_POLL = 5 * 60_000
  */
 export function sessionConfigDir(a: Account, home = homedir()): string | null {
   const dir = expandHome(a.configDir, home)
-  return dir === join(home, '.claude') ? null : dir
+  return resolve(dir) === resolve(home, '.claude') ? null : dir
 }
 
 interface Live {
@@ -1002,7 +1016,9 @@ export class Sessions {
   }
 
   private spawn(s: Session, l: Launch, cols = 120, rows = 34): void {
-    const p = pty.spawn(l.command, l.args, { name: 'xterm-256color', cols, rows, cwd: s.dir, env: sessionEnv(process.env, l.env, s) })
+    // Windows: node-pty's own ConPTY (conpty.dll and OpenConsole.exe), newer than the one built into Windows. With
+    // the built-in one, processes on the CI runner did not exit after their sessions were killed.
+    const p = pty.spawn(l.command, l.args, { name: 'xterm-256color', cols, rows, cwd: s.dir, env: sessionEnv(process.env, l.env, s), useConptyDll: true })
     // A little scrollback, so an exit keeps the lines above the last screen (see exitLines).
     const term = new headless.Terminal({ cols, rows, scrollback: 100, allowProposedApi: true })
     const sig: Signals = { state: null, pending: false, osc: null, prompt: false, children: 0, started: !!s.agentId }
@@ -1027,6 +1043,7 @@ export class Sessions {
     })
     p.onExit(({ exitCode, signal }) => {
       clearTimeout(live.check)
+      if (process.platform === 'win32') releaseConpty(p)
       this.dictations.get(s.id)?.dispose()
       this.dictations.delete(s.id)
       live.unfollow()

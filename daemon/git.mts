@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process'
 import { basename, dirname } from 'node:path'
 import type { CiState, HelperFacts, PullRequest } from '../shared/protocol.ts'
 import { checkStatus } from '../shared/forge.mts'
+import { gitPath } from '../shared/paths.mts'
 
 export type { HelperFacts }
 
@@ -67,7 +68,7 @@ export async function pullRequest(dir: string, branch: string): Promise<PullRequ
 /** The repository a folder belongs to: its git common dir, the same for every worktree of one repo. */
 export async function commonDir(dir: string): Promise<string | null> {
   const out = await run('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], dir, 3000)
-  return out || null
+  return out ? gitPath(out) : null
 }
 
 /**

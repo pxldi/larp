@@ -1,0 +1,2 @@
+# LF in every checkout, Windows too: tests compare file contents and screen captures byte for byte.
+* text=auto eol=lf

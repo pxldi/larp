@@ -92,5 +92,6 @@ test('without a summary (agy) /compact still leaves its note', () => {
 test('transcriptPath: Claude Code turns every character but letters and digits into a dash', () => {
   assert.equal(projectDirName('/home/demo/projects/homeplant_watering'), '-home-demo-projects-homeplant-watering')
   assert.equal(projectDirName('/home/demo/.config/app v2'), '-home-demo--config-app-v2')
-  assert.ok(transcriptPath('/home/demo/a_b', 'x', '/cfg').endsWith('/cfg/projects/-home-demo-a-b/x.jsonl'))
+  assert.ok(transcriptPath('/home/demo/a_b', 'x', '/cfg').replaceAll('\\', '/').endsWith('/cfg/projects/-home-demo-a-b/x.jsonl'))
+  assert.equal(projectDirName('C:\\Users\\demo\\acme-api'), 'C--Users-demo-acme-api')
 })

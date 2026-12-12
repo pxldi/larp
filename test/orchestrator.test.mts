@@ -4,7 +4,7 @@
 // orchestrators or with queued helpers).
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
@@ -30,6 +30,8 @@ import { roleArgs } from '../daemon/claude-cli.mts'
 import { capItems, toolsFor } from '../daemon/mcp.mts'
 import { REVIEW_TOOL_NAMES } from '../daemon/review-mcp.mts'
 import { SESSION_TOOL_NAMES } from '../shared/session-tools.mts'
+import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 const at = '2026-01-01T10:00:00Z'
 const mk = (id: string, p: Partial<Session> = {}): Session => ({
@@ -201,23 +203,20 @@ process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
 const { Sessions, STATE, crewDir } = await import('../daemon/sessions.mts')
 assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
-const fake = join(tmp, 'claude')
-// Records its arguments (one launch per line) and everything typed into it.
-writeFileSync(
-  fake,
-  `#!/bin/sh\nprintf '%s\\n' "$*" >> "$FAKE_DIR/$LARP_SESSION.args"\n` +
-    // A brief with FAIL_AT_START in it: the process prints an error and exits, as a CLI that refuses its flags does.
-    `case "$*" in *FAIL_AT_START*) printf 'Starting\\n\\nError: Settings file not found: /nope.json\\n'; exit 1;; esac\n` +
-    `stty raw -echo 2>/dev/null\nexec cat >> "$FAKE_DIR/$LARP_SESSION.in"\n`
-)
-chmodSync(fake, 0o755)
+// Records its arguments (one launch per line) and everything typed into it. A brief with FAIL_AT_START in it:
+// the process prints an error and exits, as a CLI that refuses its flags does.
+const fake = fakeCli(tmp, {
+  argsLine: '$FAKE_DIR/$LARP_SESSION.args',
+  failIf: { has: 'FAIL_AT_START', out: 'Starting\n\nError: Settings file not found: /nope.json\n', code: 1 },
+  input: '$FAKE_DIR/$LARP_SESSION.in'
+})
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
 const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
-  claude: fake,
+  claude: fake.command,
   remoteControl: false,
-  args: [],
+  args: fake.args,
   autoCompactWindow: 250_000,
   model: 'opus',
   effort: 'medium',
@@ -230,7 +229,7 @@ const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of running) s.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  return rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {

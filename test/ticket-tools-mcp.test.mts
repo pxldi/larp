@@ -4,7 +4,7 @@
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { EventEmitter } from 'node:events'
 import { request } from 'node:http'
 import { join } from 'node:path'
@@ -17,15 +17,16 @@ import { TrackerRegistry } from '../src/main/board/registry.mts'
 import { TicketTools } from '../src/main/board/tickets.mts'
 import { ticketBoards, withSessions } from '../shared/trackers-config.mts'
 import type { TicketCallMsg } from '../shared/tickets.mts'
+import { daemonWs } from '../shared/ipc.mts'
+import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 const TOKEN = 'sn_personal_example'
 const quest = await fakeQuest()
-const fake = join(tmp, 'claude')
-writeFileSync(fake, '#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat > /dev/null\n')
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, {})
 const cfgDir = join(tmp, 'config', 'larp')
 mkdirSync(cfgDir, { recursive: true })
-writeFileSync(join(cfgDir, 'config.json'), JSON.stringify({ claude: fake, remoteControl: false, taskList: false, accounts: [{ id: 'work', name: 'Work', provider: 'claude', configDir: join(tmp, 'claude-work') }] }))
+writeFileSync(join(cfgDir, 'config.json'), JSON.stringify({ claude: fake.command, args: fake.args, remoteControl: false, taskList: false, accounts: [{ id: 'work', name: 'Work', provider: 'claude', configDir: join(tmp, 'claude-work') }] }))
 const trackersFile = join(cfgDir, 'trackers.json')
 const trackers = {
   trackers: [
@@ -51,7 +52,7 @@ after(async () => {
   for (const w of sockets) w.close()
   registry.stop()
   await quest.close()
-  rmSync(tmp, { recursive: true, force: true })
+  return rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -107,7 +108,7 @@ function app(): Promise<WebSocket> {
     registry,
     open: async () => new Set(ticketBoards(JSON.parse(readFileSync(trackersFile, 'utf8'))).map((b) => b.id))
   })
-  const ws = new WebSocket(`ws+unix://${SOCKET}:/tickets/app`)
+  const ws = daemonWs(SOCKET, '/tickets/app')
   sockets.push(ws)
   ws.on('message', async (raw) => {
     const m = JSON.parse(String(raw)) as TicketCallMsg
@@ -124,7 +125,7 @@ function app(): Promise<WebSocket> {
 await runDaemon()
 await until('daemon up', () => api('GET', '/version').then(() => true, () => false))
 const events: DaemonEvent[] = []
-const evs = new WebSocket(`ws+unix://${SOCKET}:/events`)
+const evs = daemonWs(SOCKET, '/events')
 sockets.push(evs)
 evs.on('message', (d) => events.push(JSON.parse(String(d)) as DaemonEvent))
 await new Promise((ok) => evs.on('open', ok))

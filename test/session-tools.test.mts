@@ -2,26 +2,26 @@
 // proposals that survive a daemon restart, file roots, the notify limit, and the clean-up of what set_progress and
 // wake_me left behind. The argument checks (shared/session-tools.mts) first.
 import { tmp } from './isolate.mts'
+import { fakeCli } from './fake-cli.mts'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { Limiter, resultArgs } from '../shared/session-tools.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 const { SessionTools } = await import('../daemon/session-tools.mts')
-const fake = join(tmp, 'claude')
-writeFileSync(fake, '#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat > /dev/null\n')
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, {})
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
 const stops: (() => void)[] = []
 after(() => {
   for (const f of stops) f()
-  rmSync(tmp, { recursive: true, force: true })
+  return rmTmp(tmp)
 })
 /** A daemon's sessions with the session tools on top, as runDaemon wires them, with a short notify limit. */
 async function daemon(file = join(tmp, 'wakes.json')) {
@@ -31,9 +31,9 @@ async function daemon(file = join(tmp, 'wakes.json')) {
   }
   const a = new Sessions(
     {
-      claude: fake,
+      claude: fake.command,
       remoteControl: false,
-      args: [],
+      args: fake.args,
       autoCompactWindow: null,
       model: 'opus',
       effort: 'medium',
@@ -111,7 +111,7 @@ test('results: files only from the session’s folders or the temp folder, metad
   const r = (await tools.call(s, 'attach_result', { title: 'Screenshot', path: 'shot.png' })) as { attached: string }
   assert.equal(s.results?.[0]?.path, join(repo, 'shot.png'))
   assert.equal(s.results?.[0]?.size, 3)
-  await assert.rejects(() => tools.call(s, 'attach_result', { title: 'x', path: '/etc/hostname' }), /only files in this session's folder/)
+  await assert.rejects(() => tools.call(s, 'attach_result', { title: 'x', path: process.execPath }), /only files in this session's folder/)
   await assert.rejects(() => tools.call(s, 'attach_result', { title: 'x', path: 'missing.png' }), /no file/)
   rmSync(join(repo, 'shot.png'))
   const list = (await tools.http(s, ['results'], 'GET', async () => ({}), { app: true })) as { data: { id: string; gone: boolean }[] }

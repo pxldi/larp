@@ -2,12 +2,14 @@
 // usage poller (fake files and fetch, no network) and sessions that start and resume on their account (a fake
 // claude that only records how it was started).
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { type Account, type AccountUse, DEFAULT_ACCOUNTS, mapUsage, parseAccounts, pickAccount, startDefaults } from '../shared/accounts.mts'
 import { POLL_MS, USAGE_URL, UsagePoller } from '../src/main/usage.mts'
+import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 const HOME = '/home/someone'
 const PERSONAL: Account = { id: 'personal', name: 'Personal', provider: 'claude', configDir: '~/.claude' }
@@ -150,7 +152,8 @@ function poller(files: Record<string, string>, answer: (url: string, init: Reque
   const p = new UsagePoller(
     {
       accounts: async () => ACCOUNTS,
-      readText: async (path) => files[path] ?? null,
+      // Keys with /, whatever separator join() used.
+      readText: async (path) => files[path.replaceAll('\\', '/')] ?? null,
       fetch: async (url, init) => {
         calls.push({ url, init })
         const a = answer(url, init)
@@ -227,17 +230,15 @@ const tmp = mkdtempSync(join(tmpdir(), 'larp-accounts-'))
 process.env.XDG_STATE_HOME = join(tmp, 'state')
 const { Sessions, sessionConfigDir, sessionEnv } = await import('../daemon/sessions.mts')
 const log = join(tmp, 'claude.log')
-const fake = join(tmp, 'claude')
-writeFileSync(fake, `#!/bin/sh\nprintf '%s|%s\\n' "\${CLAUDE_CONFIG_DIR-unset}" "$*" >> '${log}'\nexec sleep 30\n`)
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, { log: { file: log, line: '${CLAUDE_CONFIG_DIR-unset}|$*' }, stay: true })
 const repo = join(tmp, 'repo')
 const other = join(tmp, 'other')
 for (const d of [repo, other]) mkdirSync(d, { recursive: true })
 const team: Account = { id: 'team', name: 'Team', provider: 'claude', configDir: join(tmp, 'claude-team') }
 const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
-  claude: fake,
+  claude: fake.command,
   remoteControl: false,
-  args: [],
+  args: fake.args,
   autoCompactWindow: null,
   model: 'opus',
   effort: 'medium',
@@ -246,7 +247,7 @@ const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
 const started: InstanceType<typeof Sessions>[] = []
 after(() => {
   for (const s of started) s.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  return rmTmp(tmp)
 })
 
 async function lines(n: number): Promise<string[]> {
@@ -280,11 +281,9 @@ test('sessions: start on the chosen account, the next start in that repo default
   assert.equal(s3.account, 'personal')
   assert.equal(s3.configDir, null)
   await assert.rejects(a.start({ dir: repo, account: 'nope' }), /no account "nope"/)
-  const first = await lines(3)
-  assert.deepEqual(
-    first.map((l) => l.split('|')[0]),
-    [team.configDir, team.configDir, 'unset']
-  )
+  // By session id: the three fake CLIs start side by side, so their lines come in any order.
+  const first = new Map((await lines(3)).map((l) => [l.match(/--session-id (\S+)/)?.[1], l.split('|')[0]]))
+  assert.deepEqual([first.get(s1.id), first.get(s2.id), first.get(s3.id)], [team.configDir, team.configDir, 'unset'])
 
   // The daemon stops and starts again: the sessions resume, each on its own account.
   a.stopAll()

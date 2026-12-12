@@ -35,7 +35,14 @@ export const DEFAULT_ACCOUNTS: Account[] = [{ id: 'default', name: 'Default', pr
 
 const ID = /^[a-z0-9][a-z0-9_-]*$/
 
-export const expandHome = (p: string, home: string): string => p.replace(/^~(?=\/|$)/, home).replace(/\/+$/, '') || '/'
+/**
+ * Windows homes also take `~\…`, and the result has backslashes only, as Node's own paths do there. This module runs
+ * in the renderer too, so it reads the platform off the home.
+ */
+export const expandHome = (p: string, home: string): string => {
+  if (!/^[A-Za-z]:/.test(home)) return p.replace(/^~(?=\/|$)/, home).replace(/\/+$/, '') || '/'
+  return p.replace(/^~(?=[\\/]|$)/, home).replace(/\//g, '\\').replace(/\\+$/, '')
+}
 
 /**
  * The `accounts` field of config.json, checked. A missing or empty list gives the default account; anything
@@ -55,7 +62,7 @@ export function parseAccounts(raw: unknown): Account[] {
     const provider = a.provider ?? 'claude'
     if (provider !== 'claude') throw new Error(`${id}: provider "${String(provider)}" is not supported (only "claude")`)
     const configDir = typeof a.configDir === 'string' ? a.configDir.trim() : ''
-    if (!configDir.startsWith('/') && !configDir.startsWith('~')) throw new Error(`${id}: configDir must be an absolute path or start with ~`)
+    if (!configDir.startsWith('/') && !configDir.startsWith('~') && !/^([A-Za-z]:[\\/]|\\\\)/.test(configDir)) throw new Error(`${id}: configDir must be an absolute path or start with ~`)
     if (a.model != null && (typeof a.model !== 'string' || !MODEL.test(a.model))) throw new Error(`${id}: model must be a model id like opus`)
     if (a.effort != null && (typeof a.effort !== 'string' || !EFFORT.test(a.effort))) throw new Error(`${id}: effort must be low, medium, high, xhigh or max`)
     return {

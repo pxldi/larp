@@ -1,13 +1,14 @@
 // The app's side of the daemon socket (see shared/protocol.ts).
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs'
 import { request } from 'node:http'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
-import WebSocket from 'ws'
+import { delimiter, join } from 'node:path'
+import type WebSocket from 'ws'
 import type { DaemonEvent } from '../../shared/protocol'
 import { APP_ID } from '../../shared/brand.mts'
-import { socketPath } from '../../shared/paths.mts'
+import { daemonWs } from '../../shared/ipc.mts'
+import { socketPath, stateDir } from '../../shared/paths.mts'
 
 export const SOCKET = socketPath()
 
@@ -30,20 +31,39 @@ export function api<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export function socket(path: string): WebSocket {
-  return new WebSocket(`ws+unix://${SOCKET}:${path}`)
+  return daemonWs(SOCKET, path)
 }
 
 function which(name: string): string | null {
+  if (process.platform === 'win32') {
+    for (const d of (process.env.PATH ?? '').split(delimiter)) if (d && existsSync(join(d, `${name}.exe`))) return join(d, `${name}.exe`)
+    return null
+  }
   for (const d of [join(homedir(), '.local/bin'), '/usr/local/bin', '/usr/bin', ...(process.env.PATH ?? '').split(':')])
     if (d && existsSync(join(d, name))) return join(d, name)
   return null
 }
 
+/**
+ * Windows has no systemd: the daemon runs as a detached node process that outlives the app, with its output in
+ * daemon.log. Claude Code's own variables stay out, as the Linux unit drops CLAUDECODE.
+ */
+function startDetached(node: string, appPath: string): void {
+  mkdirSync(stateDir(), { recursive: true })
+  const log = openSync(join(stateDir(), 'daemon.log'), 'a')
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('ELECTRON_')))
+  const p = spawn(node, ['--no-warnings', join(appPath, 'daemon/cli.mts'), 'daemon'], { detached: true, windowsHide: true, stdio: ['ignore', log, log], env })
+  p.on('error', () => {})
+  p.unref()
+  closeSync(log)
+}
+
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 /**
- * Reach the daemon, starting it if needed: the installed user unit if there is one, else a transient one.
- * Either way it runs under the user's systemd, outside whatever started this app (sandbox, CLAUDE* env).
+ * Reach the daemon, starting it if needed. Linux: the installed user unit if there is one, else a transient one;
+ * either way it runs under the user's systemd, outside whatever started this app (sandbox, CLAUDE* env).
+ * Windows: a detached process (startDetached).
  */
 export async function ensureDaemon(appPath: string): Promise<void> {
   const up = (): Promise<boolean> =>
@@ -51,6 +71,19 @@ export async function ensureDaemon(appPath: string): Promise<void> {
       .then(() => true)
       .catch(() => false)
   if (await up()) return
+  if (process.platform === 'win32') {
+    const node = which('node')
+    if (!node) throw new Error('node not found, cannot start the daemon')
+    startDetached(node, appPath)
+  } else await startUnit(appPath)
+  for (let i = 0; i < 30; i++) {
+    if (await up()) return
+    await sleep(200)
+  }
+  throw new Error(`daemon not reachable (${SOCKET})`)
+}
+
+async function startUnit(appPath: string): Promise<void> {
   const unit = join(homedir(), `.config/systemd/user/${APP_ID}.service`)
   const node = which('node')
   const args = existsSync(unit)
@@ -64,11 +97,6 @@ export async function ensureDaemon(appPath: string): Promise<void> {
     p.on('exit', () => ok())
     p.on('error', () => ok())
   })
-  for (let i = 0; i < 30; i++) {
-    if (await up()) return
-    await sleep(200)
-  }
-  throw new Error(`daemon not reachable (${SOCKET})`)
 }
 
 /** Daemon events with reconnect; `online` tells the window whether the daemon is there. */

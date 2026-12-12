@@ -4,16 +4,16 @@
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Session } from '../shared/protocol.ts'
 import type { AccountUsage } from '../shared/accounts.mts'
+import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
-const fake = join(tmp, 'claude')
-writeFileSync(fake, '#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat > /dev/null\n')
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, {})
 // agy is "installed" (the file is there) but never run: the report only checks that it exists.
 const agy = join(tmp, 'agy')
 writeFileSync(agy, '#!/bin/sh\nexit 1\n')
@@ -23,7 +23,7 @@ const accounts = [
   { id: 'personal', name: 'Personal', provider: 'claude', configDir: join(tmp, 'claude-personal') },
   { id: 'work', name: 'Work', provider: 'claude', configDir: join(tmp, 'claude-work') }
 ]
-writeFileSync(join(tmp, 'config', 'larp', 'config.json'), JSON.stringify({ claude: fake, agy, remoteControl: false, taskList: false, accounts }))
+writeFileSync(join(tmp, 'config', 'larp', 'config.json'), JSON.stringify({ claude: fake.command, args: fake.args, agy, remoteControl: false, taskList: false, accounts }))
 const repo = join(tmp, 'repo')
 mkdirSync(join(repo, '.git'), { recursive: true })
 const SOCKET = process.env.LARP_SOCKET!
@@ -32,7 +32,7 @@ const { runDaemon } = await import('../daemon/daemon.mts')
 const children: ReturnType<typeof spawn>[] = []
 after(() => {
   for (const c of children) c.kill()
-  rmSync(tmp, { recursive: true, force: true })
+  return rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

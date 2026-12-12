@@ -11,7 +11,7 @@ import { SOCKET } from './state.mts'
 import { HELPER_MODES, isApproval, isHelperMode, isSharedGates, parseApprovals, parseHelperConfig, SHARED_GATES } from '../shared/helpers.mts'
 import { parseAccounts, pickAccount } from '../shared/accounts.mts'
 import { listening, migrateFromAgentdash, migrateFromWusel, oldAppRunning, oldSocket, renamePairs } from '../shared/migrate.mts'
-import { baseDirs, configDir } from '../shared/paths.mts'
+import { baseDirs, configDir, defaultClaude, expandHome, isPipe } from '../shared/paths.mts'
 import { agentInfo, agyUsage } from './agent-info.mts'
 import { search } from './search.mts'
 import { follow } from './transcript.mts'
@@ -194,7 +194,7 @@ export async function runDaemon(): Promise<void> {
   }
   const sessions = new Sessions(
     {
-      claude: cfg.claude ?? join(homedir(), '.local/bin/claude'),
+      claude: cfg.claude ?? defaultClaude(),
       remoteControl: cfg.remoteControl ?? true,
       args: [
         ...(Array.isArray(cfg.args) ? cfg.args.map(String) : []),
@@ -280,7 +280,7 @@ export async function runDaemon(): Promise<void> {
     accounts,
     configDirOf: (a) => sessionConfigDir(a),
     signedIn: (list) => signedInDir(list),
-    claude: cfg.claude ?? join(homedir(), '.local/bin/claude'),
+    claude: cfg.claude ?? defaultClaude(),
     dir: join(STATE, 'models'),
     ledger: manager.ledger,
     projectOf: (s) => {
@@ -407,7 +407,7 @@ export async function runDaemon(): Promise<void> {
     try {
       const url = new URL(req.url ?? '/', 'http://larp')
       const parts = url.pathname.split('/').filter(Boolean)
-      if (parts[0] === 'version' && req.method === 'GET') return send(res, 200, { version: VERSION, startedAt: STARTED })
+      if (parts[0] === 'version' && req.method === 'GET') return send(res, 200, { version: VERSION, startedAt: STARTED, pid: process.pid })
       if (parts[0] === 'config') {
         // Settings are the user's: no session (the manager included) changes them through its tools.
         if (req.method === 'PATCH' && typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the user changes settings' })
@@ -502,7 +502,7 @@ export async function runDaemon(): Promise<void> {
         const list = await accounts()
         sessions.reconcile(list)
         const raw = url.searchParams.get('dir')
-        const dir = raw ? resolve(raw.replace(/^~(?=\/|$)/, homedir())) : ''
+        const dir = raw ? resolve(expandHome(raw)) : ''
         const key = url.searchParams.get('key')
         const parent = url.searchParams.get('parent')
         const suggested = pickAccount(list, sessions.list(), { dir, key, parent }).id
@@ -948,9 +948,13 @@ export async function runDaemon(): Promise<void> {
     })
   })
 
-  await mkdir(dirname(SOCKET), { recursive: true })
-  await rm(SOCKET, { force: true })
-  server.listen(SOCKET, () => void chmod(SOCKET, 0o600))
+  // A named pipe is no file: nothing to make, clear or chmod. Its default ACL gives other users read access only,
+  // which is too little to send a request.
+  if (!isPipe(SOCKET)) {
+    await mkdir(dirname(SOCKET), { recursive: true })
+    await rm(SOCKET, { force: true })
+  }
+  server.listen(SOCKET, () => void (isPipe(SOCKET) ? null : chmod(SOCKET, 0o600)))
   console.log(`larp: listening on ${SOCKET}`)
   const stop = (): void => {
     try {
@@ -967,6 +971,8 @@ export async function runDaemon(): Promise<void> {
   }
   process.on('SIGTERM', stop)
   process.on('SIGINT', stop)
+  // Windows sends no catchable SIGTERM; Ctrl+Break in the daemon's console is the one stop it can see.
+  if (process.platform === 'win32') process.on('SIGBREAK', stop)
 }
 
 if (import.meta.main) void runDaemon()

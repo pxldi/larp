@@ -4,7 +4,7 @@
 // and the history of archived sessions.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
@@ -12,6 +12,8 @@ import type { DaemonEvent, Session, TranscriptItem } from '../shared/protocol.ts
 import { MANAGER_DEFAULTS, type ManagerAction, type ManagerConfig } from '../shared/manager.mts'
 import { AUTO_DEFAULTS } from '../shared/manager-auto.mts'
 import { type Classified, MODEL_CHOICE_DEFAULTS, type ModelChoiceConfig, parseModelChoice } from '../shared/model-choice.mts'
+import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
@@ -21,12 +23,7 @@ const { ModelChoice } = await import('../daemon/model-choice.mts')
 const { classify } = await import('../daemon/classify.mts')
 const { CostLedger } = await import('../daemon/costs.mts')
 
-const fake = join(tmp, 'claude')
-writeFileSync(
-  fake,
-  `#!/bin/sh\nprintf '%s\\n' "$@" > "$FAKE_DIR/$LARP_SESSION.argv"\nstty raw -echo 2>/dev/null\nexec 3<&0\ncat <&3 >> "$FAKE_DIR/$LARP_SESSION.in" &\nwhile :; do sleep 0.1; done\n`
-)
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, { argv: '$FAKE_DIR/$LARP_SESSION.argv', input: '$FAKE_DIR/$LARP_SESSION.in', stay: true })
 const repo = join(tmp, 'acme-docs')
 mkdirSync(join(repo, 'src'), { recursive: true })
 writeFileSync(join(repo, 'README.md'), '# acme\n')
@@ -63,9 +60,9 @@ const told: ManagerAction[] = []
 let cfg: ManagerConfig = { ...MANAGER_DEFAULTS, on: false }
 const a = new Sessions(
   {
-    claude: fake,
+    claude: fake.command,
     remoteControl: false,
-    args: [],
+    args: fake.args,
     autoCompactWindow: null,
     model: 'opus',
     effort: 'medium',
@@ -89,7 +86,7 @@ const models = new ModelChoice({
   accounts: async () => [account],
   configDirOf: () => null,
   signedIn: () => null,
-  claude: fake,
+  claude: fake.command,
   dir: join(tmp, 'models'),
   ledger: new CostLedger(),
   projectOf: () => 'Acme',
@@ -108,10 +105,16 @@ after(() => {
   m.stop()
   models.stop()
   a.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  return rmTmp(tmp)
 })
 
-const start = (prompt: string, extra: Record<string, unknown> = {}): Promise<Session> => a.start({ dir: repo, prompt, model: 'auto', account: 'only', ...extra })
+/** The fake claude writes its argv once node has started it, a moment after start() returns (agy is no fake). */
+const started = async (s: Session): Promise<Session> => {
+  if ((s.agent ?? 'claude') === 'claude') await until(`${s.id} launched`, () => argv(s.id).length > 1)
+  return s
+}
+const start = async (prompt: string, extra: Record<string, unknown> = {}): Promise<Session> =>
+  started(await a.start({ dir: repo, prompt, model: 'auto', account: 'only', ...extra }))
 const fail = (n: number): TranscriptItem[] =>
   Array.from({ length: n }, (_, i) => ({ k: 'result' as const, id: `r${Date.now()}${i}`, at: new Date().toISOString(), ok: false, text: 'npm test: 3 failing' }) as TranscriptItem)
 
@@ -124,7 +127,7 @@ test('Auto at the start: the tier sets model and effort, and the pick says why',
   assert.equal(flag(h.id, '--model'), 'opus')
   assert.equal(flag(h.id, '--effort'), 'high')
   // A start that names its model gets no pick.
-  const own = await a.start({ dir: repo, prompt: 'Fix the typo', model: 'haiku', effort: 'low', account: 'only' })
+  const own = await started(await a.start({ dir: repo, prompt: 'Fix the typo', model: 'haiku', effort: 'low', account: 'only' }))
   assert.equal(own.pick, undefined)
   assert.equal(flag(own.id, '--model'), 'haiku')
 })
@@ -142,7 +145,8 @@ test('a failed or hanging classifier never stops the start: standard, with the r
   assert.match(blank.pick!.reason, /no brief/)
 })
 
-test('the real classifier call: JSON answer read; a CLI that hangs or fails gives null within the timeout', async () => {
+// The classifier starts the CLI as one program, so its fake has to be one; a sh script cannot run on Windows.
+test('the real classifier call: JSON answer read; a CLI that hangs or fails gives null within the timeout', { skip: process.platform === 'win32' && 'needs a sh fake CLI' }, async () => {
   const cli = join(tmp, 'classify-cli')
   const out = { type: 'result', is_error: false, result: '{"tier":"light","label":"UI fix","reason":"button colour"}', total_cost_usd: 0.0003, modelUsage: { 'claude-haiku-5-5': {} } }
   writeFileSync(join(tmp, 'classify.out'), JSON.stringify(out))
@@ -167,13 +171,13 @@ test('the real classifier call: JSON answer read; a CLI that hangs or fails give
   delete process.env.CLASSIFY_MODE
 })
 
-test('helpers get Auto when they name no model, unless it is off; a missing agy falls back to Claude Code', async () => {
+test('helpers get Auto when they name no model, unless it is off; a missing agy falls back to Claude Code', { skip: process.platform === 'win32' && 'agy is Linux-only for now' }, async () => {
   const lead = await a.start({ dir: repo, prompt: 'Lead the docs work', model: 'opus', account: 'only' })
-  const h = await a.start({ dir: repo, prompt: 'Fix the typo in the README intro', parent: lead.id })
+  const h = await started(await a.start({ dir: repo, prompt: 'Fix the typo in the README intro', parent: lead.id }))
   assert.equal(h.pick?.tier, 'light')
   assert.equal(flag(h.id, '--model'), 'sonnet')
   mc = parseModelChoice({ helpers: false })
-  const h2 = await a.start({ dir: repo, prompt: 'Fix the typo in the README footer', parent: lead.id })
+  const h2 = await started(await a.start({ dir: repo, prompt: 'Fix the typo in the README footer', parent: lead.id }))
   assert.equal(h2.pick, undefined)
   // Light set to agy, agy not installed: the Claude Code default of the tier.
   mc = parseModelChoice({ tiers: { light: { agent: 'agy', model: 'gemini-flash' } } })

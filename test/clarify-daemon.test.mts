@@ -5,12 +5,17 @@
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { CheckResult, HeldStart, Session } from '../shared/protocol.ts'
 import type { ManagerAction } from '../shared/manager.mts'
+import { isPipe } from '../shared/paths.mts'
+import { rmTmp } from './rm-tmp.mts'
+
+// The classifier is a `claude -p` call, which runs the configured claude without its args: a node fake cannot answer it.
+const LINUX_ONLY = { skip: process.platform === 'win32' && 'needs a sh fake CLI' }
 
 const calls = join(tmp, 'classify.log')
 const fake = join(tmp, 'claude')
@@ -53,12 +58,12 @@ writeFileSync(join(plain, 'README.md'), '# docs\n')
 const SOCKET = process.env.LARP_SOCKET!
 const { runDaemon } = await import('../daemon/daemon.mts')
 const { STATE } = await import('../daemon/sessions.mts')
-assert.ok(STATE.startsWith(tmp) && SOCKET.startsWith(tmp), 'state and socket inside the test folder')
+assert.ok(STATE.startsWith(tmp) && (SOCKET.startsWith(tmp) || isPipe(SOCKET)), 'state and socket inside the test folder')
 
 const children: ReturnType<typeof spawn>[] = []
 after(() => {
   for (const c of children) c.kill()
-  rmSync(tmp, { recursive: true, force: true })
+  return rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const classified = (): number => (existsSync(calls) ? readFileSync(calls, 'utf8').split('\n').filter(Boolean).length : 0)
@@ -108,7 +113,7 @@ function mcp(session: string): (method: string, params?: unknown) => Promise<{ r
 await runDaemon()
 await until('daemon up', () => api('GET', '/version').then(() => true, () => false))
 
-test('New session: the check finds the questions, and the start after it takes its pick without a second call', async () => {
+test('New session: the check finds the questions, and the start after it takes its pick without a second call', LINUX_ONLY, async () => {
   const before = classified()
   const c = (await api<CheckResult>('POST', '/sessions/check', { dir: plain, prompt: 'Add an enemy, unclear which', model: 'auto', account: 'only' })).data
   assert.deepEqual(c.questions, [{ q: 'Which enemy type?', options: ['Melee', 'Ranged'] }])
@@ -128,13 +133,13 @@ test('New session: the check finds the questions, and the start after it takes i
   assert.equal(classified(), before + 2)
 })
 
-test('a folder with research notes: the call names one and the brief gets a "Relevant notes:" line', async () => {
+test('a folder with research notes: the call names one and the brief gets a "Relevant notes:" line', LINUX_ONLY, async () => {
   const s = (await api<Session>('POST', '/sessions', { dir: repo, prompt: 'Tune the combat numbers', model: 'auto', account: 'only' })).data
   assert.equal(s.prompt, 'Tune the combat numbers\n\nRelevant notes: docs/research/combat.md')
   assert.deepEqual(s.pick?.notes, ['docs/research/combat.md'])
 })
 
-test('a helper with ask_first: the questions go back to the lead, the answers start it, nothing is asked twice', async () => {
+test('a helper with ask_first: the questions go back to the lead, the answers start it, nothing is asked twice', LINUX_ONLY, async () => {
   const lead = (await api<Session>('POST', '/sessions', { dir: plain, account: 'only', prompt: 'lead', model: 'opus' })).data
   const call = mcp(lead.id)
   await call('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } })
@@ -169,7 +174,7 @@ test('a helper with ask_first: the questions go back to the lead, the answers st
   await api('PATCH', '/config', { modelChoice: { ask: { helpers: false } } })
 })
 
-test('a board start the manager would make: held once, one line in its log, a card with the questions', async () => {
+test('a board start the manager would make: held once, one line in its log, a card with the questions', LINUX_ONLY, async () => {
   await until('manager up', async () => (await api<Session[]>('GET', '/sessions')).data.some((s) => s.manager))
   const start = { dir: plain, key: 'ACME-7', prompt: '/ticket ACME-7', title: 'Inventory, unclear layout', worktree: false, rule: { id: 'ticketStart', why: 'ACME-7 was moved to Ready' } }
   const r = await api<HeldStart>('POST', '/sessions', start)
@@ -196,7 +201,7 @@ test('a board start the manager would make: held once, one line in its log, a ca
   assert.equal(classified(), before + 1)
 })
 
-test("Auto's own board start reads the ticket first too: held with the questions, a clear one starts", async () => {
+test("Auto's own board start reads the ticket first too: held with the questions, a clear one starts", LINUX_ONLY, async () => {
   await api('PATCH', '/config', { manager: { level: 'auto', auto: { start: true, column: 'Ready' } } })
   const start = { dir: plain, key: 'ACME-9', prompt: '/ticket ACME-9', title: 'Shop, unclear scope', worktree: false, rule: { id: 'autoStart', why: 'ACME-9 is in Ready' } }
   const r = await api<HeldStart>('POST', '/sessions', start)

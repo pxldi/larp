@@ -5,24 +5,21 @@
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import type { DaemonEvent, PullRequest, Session } from '../shared/protocol.ts'
 import { MANAGER_DEFAULTS, PROPOSAL_ACTIONS, type ManagerAction, type ManagerConfig } from '../shared/manager.mts'
 import { askId, AUTO_DEFAULTS } from '../shared/manager-auto.mts'
+import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 const { Manager } = await import('../daemon/manager.mts')
-const fake = join(tmp, 'claude')
-writeFileSync(
-  fake,
-  `#!/bin/sh\nprintf '%s\\n' "$@" > "$FAKE_DIR/$LARP_SESSION.argv"\nstty raw -echo 2>/dev/null\nexec 3<&0\ncat <&3 >> "$FAKE_DIR/$LARP_SESSION.in" &\nwhile :; do if [ -f "$FAKE_DIR/$LARP_SESSION.show" ]; then cat "$FAKE_DIR/$LARP_SESSION.show"; rm -f "$FAKE_DIR/$LARP_SESSION.show"; fi; sleep 0.1; done\n`
-)
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, { argv: '$FAKE_DIR/$LARP_SESSION.argv', input: '$FAKE_DIR/$LARP_SESSION.in', show: '$FAKE_DIR/$LARP_SESSION.show', stay: true })
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'Dev', GIT_AUTHOR_EMAIL: 'dev@example.com', GIT_COMMITTER_NAME: 'Dev', GIT_COMMITTER_EMAIL: 'dev@example.com' } })
 const repo = join(tmp, 'acme-shop')
 mkdirSync(repo, { recursive: true })
@@ -56,9 +53,9 @@ const told: ManagerAction[] = []
 let cfg: ManagerConfig = { ...MANAGER_DEFAULTS, on: true, level: 'auto', auto: { ...AUTO_DEFAULTS, start: true, nudge: true, cleanup: true, limits: true, column: 'Ready', perHour: 100, startsPerDay: 10 } }
 const a = new Sessions(
   {
-    claude: fake,
+    claude: fake.command,
     remoteControl: false,
-    args: [],
+    args: fake.args,
     autoCompactWindow: null,
     model: 'opus',
     effort: 'medium',
@@ -76,7 +73,7 @@ const m = new Manager(a, { config: async () => cfg, save: async (patch) => void 
 after(() => {
   m.stop()
   a.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  return rmTmp(tmp)
 })
 await a.load()
 await m.load()
@@ -106,8 +103,9 @@ test('setup: the manager at the Auto level and two sessions', async () => {
   assert.match(read(join(mdir, 'state.sent.md')), /You are Manager\. Level: Auto/)
   // UserPromptSubmit keeps its payload for the turn origin first, then prints the changed state into the turn. Each
   // hook gets the payload on its own stdin, so the state hook still runs and prints.
-  const ups = JSON.parse(readFileSync(join(STATE, `${mgr.id}.settings.json`), 'utf8')).hooks.UserPromptSubmit as { hooks: { command: string }[] }[]
-  const cmds = ups.flatMap((h) => h.hooks.map((x) => x.command))
+  const ups = JSON.parse(readFileSync(join(STATE, `${mgr.id}.settings.json`), 'utf8')).hooks.UserPromptSubmit as { hooks: { command: string; args?: string[] }[] }[]
+  // Windows writes the status hook in exec form: the program, then its args.
+  const cmds = ups.flatMap((h) => h.hooks.map((x) => [x.command, ...(x.args ?? [])].join(' ')))
   assert.match(cmds[0], /prompt\.json/)
   const stateHook = cmds.find((c) => c.includes('state.sent.md'))!
   assert.ok(stateHook)

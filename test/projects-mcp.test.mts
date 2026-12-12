@@ -3,21 +3,22 @@
 // with an undo that puts the state from before back. Folders are checked, and nothing on disk changes but
 // projects.json.
 import { tmp } from './isolate.mts'
+import { fakeCli } from './fake-cli.mts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import WebSocket from 'ws'
+import type WebSocket from 'ws'
+import { daemonWs } from '../shared/ipc.mts'
 import type { DaemonEvent, Session, UndoStep } from '../shared/protocol.ts'
 import type { Project } from '../shared/projects.mts'
+import { rmTmp } from './rm-tmp.mts'
 
-const fake = join(tmp, 'claude')
-writeFileSync(fake, '#!/bin/sh\nstty raw -echo 2>/dev/null\nexec cat > /dev/null\n')
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, {})
 mkdirSync(join(tmp, 'config', 'larp'), { recursive: true })
-writeFileSync(join(tmp, 'config', 'larp', 'config.json'), JSON.stringify({ claude: fake, remoteControl: false, taskList: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir: join(tmp, 'claude-config') }] }))
+writeFileSync(join(tmp, 'config', 'larp', 'config.json'), JSON.stringify({ claude: fake.command, args: fake.args, remoteControl: false, taskList: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir: join(tmp, 'claude-config') }] }))
 const web = join(tmp, 'acme-web')
 const api2 = join(tmp, 'acme-api')
 const notes = join(tmp, 'notes')
@@ -30,7 +31,7 @@ const sockets: WebSocket[] = []
 after(() => {
   for (const c of children) c.kill()
   for (const w of sockets) w.close()
-  rmSync(tmp, { recursive: true, force: true })
+  return rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -94,7 +95,7 @@ async function mcp(session: string): Promise<(name: string, args?: Record<string
 /** The daemon's events, as the app gets them. */
 const events: DaemonEvent[] = []
 function follow(): Promise<void> {
-  const ws = new WebSocket(`ws+unix://${SOCKET}:/events`)
+  const ws = daemonWs(SOCKET, '/events')
   sockets.push(ws)
   ws.on('message', (d) => events.push(JSON.parse(d.toString())))
   return new Promise((ok) => ws.on('open', () => ok()))

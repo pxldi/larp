@@ -12,6 +12,9 @@ import { claudeCli } from '../daemon/claude-cli.mts'
 import { STATE } from '../daemon/state.mts'
 import { cliHasVoice, Dictation, editorPath, fileHas, NO_LOGIN, voiceEnv, voiceLogin, writeVoiceEditor, type Term } from '../daemon/voice.mts'
 
+// Dictation is off on Windows: its editor is a sh script and its keys go through ConPTY, both unported.
+const LINUX_ONLY = { skip: process.platform === 'win32' && 'voice dictation is Linux-only for now' }
+
 const sleep = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, ms))
 
 const session = (id: string): Session =>
@@ -37,7 +40,17 @@ const cli = (voice: boolean) =>
 mkdirSync(STATE, { recursive: true })
 mkdirSync(join(tmp, 'cfg'), { recursive: true })
 
-test('switch off: no voice settings, no editor, no LARP_ variables', async () => {
+// The editor folder is set up before the first test: on Windows the first tests are skipped and end at once, and
+// --test-force-exit would end the file while a later top-level await still runs, so its tests would never register.
+const ed = join(tmp, 'editor')
+mkdirSync(ed, { recursive: true })
+await writeVoiceEditor(ed)
+/** The person's own editor: notes its arguments, exits 3. */
+const mine = join(ed, 'my editor.sh')
+writeFileSync(mine, `#!/bin/sh\nprintf '%s\\n' "$@" > '${join(ed, 'mine.args')}'\nexit 3\n`)
+chmodSync(mine, 0o755)
+
+test('switch off: no voice settings, no editor, no LARP_ variables', LINUX_ONLY, async () => {
   const s = session('v-off')
   const l = await cli(false).start(s, { model: null, effort: null, role: null })
   const settings = JSON.parse(readFileSync(join(STATE, 'v-off.settings.json'), 'utf8')) as Record<string, unknown>
@@ -48,7 +61,7 @@ test('switch off: no voice settings, no editor, no LARP_ variables', async () =>
   assert.deepEqual(r.env, { X: '1' })
 })
 
-test('switch on: hold mode without auto-send, the editor in VISUAL and EDITOR, on start and on resume', async () => {
+test('switch on: hold mode without auto-send, the editor in VISUAL and EDITOR, on start and on resume', LINUX_ONLY, async () => {
   const s = session('v-on')
   const l = await cli(true).start(s, { model: null, effort: null, role: null })
   const settings = JSON.parse(readFileSync(join(STATE, 'v-on.settings.json'), 'utf8')) as Record<string, unknown>
@@ -63,7 +76,7 @@ test('switch on: hold mode without auto-send, the editor in VISUAL and EDITOR, o
   assert.equal(r.env.VISUAL, editorPath())
 })
 
-test('voiceEnv: the person editor is VISUAL, else EDITOR; an empty VISUAL counts as unset', () => {
+test('voiceEnv: the person editor is VISUAL, else EDITOR; an empty VISUAL counts as unset', LINUX_ONLY, () => {
   assert.equal(voiceEnv('a', { VISUAL: 'code --wait', EDITOR: 'vim' }).LARP_USER_EDITOR, 'code --wait')
   assert.equal(voiceEnv('a', { VISUAL: '', EDITOR: 'vim' }).LARP_USER_EDITOR, 'vim')
   assert.equal(voiceEnv('a', {}).LARP_USER_EDITOR, '')
@@ -72,14 +85,6 @@ test('voiceEnv: the person editor is VISUAL, else EDITOR; an empty VISUAL counts
 })
 
 // ---- The editor
-
-const ed = join(tmp, 'editor')
-mkdirSync(ed, { recursive: true })
-await writeVoiceEditor(ed)
-/** The person's own editor: notes its arguments, exits 3. */
-const mine = join(ed, 'my editor.sh')
-writeFileSync(mine, `#!/bin/sh\nprintf '%s\\n' "$@" > '${join(ed, 'mine.args')}'\nexit 3\n`)
-chmodSync(mine, 0o755)
 
 const runEditor = (args: string[], env: Record<string, string>) => {
   const r = spawnSync(editorPath(ed), args, { env: { PATH: process.env.PATH ?? '', ...env }, encoding: 'utf8' })
@@ -91,7 +96,7 @@ const prompt = join(ed, 'claude-prompt-1234.md')
 const grab = join(ed, 's.voice-grab')
 const env = (user: string): Record<string, string> => ({ LARP_USER_EDITOR: user, LARP_VOICE_GRAB: grab })
 
-test('editor: Claude Code prompt file with LARP asking: copied out, the flag content put in, the person editor not run', () => {
+test('editor: Claude Code prompt file with LARP asking: copied out, the flag content put in, the person editor not run', LINUX_ONLY, () => {
   writeFileSync(prompt, 'Hallo Welt\n')
   writeFileSync(grab, 'mein Entwurf')
   const r = runEditor([prompt], env(`'${mine}'`))
@@ -102,13 +107,13 @@ test('editor: Claude Code prompt file with LARP asking: copied out, the flag con
   assert.equal(existsSync(grab), false)
 })
 
-test('editor: the prompt file without LARP asking goes to the person editor', () => {
+test('editor: the prompt file without LARP asking goes to the person editor', LINUX_ONLY, () => {
   const r = runEditor([prompt], env(`'${mine}'`))
   assert.equal(r.code, 3)
   assert.equal(r.args, `${prompt}\n`)
 })
 
-test('editor: another file while LARP asks (git commit) goes to the person editor, and the flag stays', () => {
+test('editor: another file while LARP asks (git commit) goes to the person editor, and the flag stays', LINUX_ONLY, () => {
   writeFileSync(grab, '')
   const msg = join(ed, 'COMMIT_EDITMSG')
   const r = runEditor([msg], env(`'${mine}'`))
@@ -118,13 +123,13 @@ test('editor: another file while LARP asks (git commit) goes to the person edito
   execFileSync('rm', ['-f', grab])
 })
 
-test('editor: the person editor with arguments of its own, quoted ones too, and all of the caller arguments', () => {
+test('editor: the person editor with arguments of its own, quoted ones too, and all of the caller arguments', LINUX_ONLY, () => {
   const r = runEditor(['+12', join(ed, 'a file.txt')], env(`'${mine}' --wait "two words"`))
   assert.equal(r.code, 3)
   assert.equal(r.args, `--wait\ntwo words\n+12\n${join(ed, 'a file.txt')}\n`)
 })
 
-test('editor: no editor of the person: nano, else vi, with the arguments', () => {
+test('editor: no editor of the person: nano, else vi, with the arguments', LINUX_ONLY, () => {
   const bin = join(ed, 'bin')
   mkdirSync(bin, { recursive: true })
   writeFileSync(join(bin, 'nano'), `#!/bin/sh\nprintf 'nano %s\\n' "$@" > '${join(ed, 'mine.args')}'\n`)
@@ -137,7 +142,7 @@ test('editor: no editor of the person: nano, else vi, with the arguments', () =>
 
 // ---- Can it dictate
 
-test('fileHas: markers across a 1 MB piece boundary', async () => {
+test('fileHas: markers across a 1 MB piece boundary', LINUX_ONLY, async () => {
   const f = join(tmp, 'blob')
   const buf = Buffer.alloc((1 << 20) + 100, 0x61)
   buf.write('voice_stream', (1 << 20) - 5)
@@ -147,7 +152,7 @@ test('fileHas: markers across a 1 MB piece boundary', async () => {
   assert.equal(await fileHas(f, ['voice_stream', 'missing']), false)
 })
 
-test('cliHasVoice: a binary without the markers cannot dictate; a wrapper script cannot tell, so it does not block', async () => {
+test('cliHasVoice: a binary without the markers cannot dictate; a wrapper script cannot tell, so it does not block', LINUX_ONLY, async () => {
   const bin = join(tmp, 'old-claude')
   writeFileSync(bin, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 1, 2, 3]))
   assert.equal(await cliHasVoice(bin), false)
@@ -156,7 +161,7 @@ test('cliHasVoice: a binary without the markers cannot dictate; a wrapper script
   assert.equal(await cliHasVoice(shim), null)
 })
 
-test('voiceLogin: only a claude.ai login can dictate; the rest of the status is not looked at', async () => {
+test('voiceLogin: only a claude.ai login can dictate; the rest of the status is not looked at', LINUX_ONLY, async () => {
   const fake = join(tmp, 'fake-claude')
   // Signed out, 2.1.341 prints the status and exits 1.
   writeFileSync(fake, `#!/bin/sh\ncat "$FAKE_STATUS"\ngrep -q '"loggedIn":false' "$FAKE_STATUS" && exit 1\nexit 0\n`)
@@ -240,7 +245,7 @@ class FakeClaude implements Term {
   }
 }
 
-test('dictation into an empty prompt: the words come out, the prompt stays empty', async () => {
+test('dictation into an empty prompt: the words come out, the prompt stays empty', LINUX_ONLY, async () => {
   const t = new FakeClaude('Hallo Welt')
   const d = new Dictation('d', t, () => {}, ed)
   await d.start()
@@ -253,7 +258,7 @@ test('dictation into an empty prompt: the words come out, the prompt stays empty
   t.stop()
 })
 
-test('text typed into Claude Code prompt before: taken out for the dictation and put back after it', async () => {
+test('text typed into Claude Code prompt before: taken out for the dictation and put back after it', LINUX_ONLY, async () => {
   const t = new FakeClaude('Hallo Welt')
   t.prompt = 'mein Entwurf'
   const d = new Dictation('d', t, () => {}, ed)
@@ -267,7 +272,7 @@ test('text typed into Claude Code prompt before: taken out for the dictation and
   t.stop()
 })
 
-test('no words: nothing to take out, no Ctrl+G', async () => {
+test('no words: nothing to take out, no Ctrl+G', LINUX_ONLY, async () => {
   const t = new FakeClaude('')
   const d = new Dictation('d', t, () => {}, ed)
   await d.start()
@@ -277,7 +282,7 @@ test('no words: nothing to take out, no Ctrl+G', async () => {
   t.stop()
 })
 
-test('no microphone: Space stops as soon as ALSA says so', async () => {
+test('no microphone: Space stops as soon as ALSA says so', LINUX_ONLY, async () => {
   const t = new FakeClaude('Hallo')
   const d = new Dictation('d', t, () => {}, ed)
   await d.start()
@@ -295,7 +300,7 @@ test('no microphone: Space stops as soon as ALSA says so', async () => {
   t.stop()
 })
 
-test('an old microphone message on screen at the start does not stop the new dictation', async () => {
+test('an old microphone message on screen at the start does not stop the new dictation', LINUX_ONLY, async () => {
   const t = new FakeClaude('Hallo')
   t.extra = ['  No audio detected from microphone. Check that the correct input device is selected']
   const d = new Dictation('d', t, () => {}, ed)
@@ -306,7 +311,7 @@ test('an old microphone message on screen at the start does not stop the new dic
   t.stop()
 })
 
-test('the app stops saying keep: Space is let go and the words stay in Claude Code', async () => {
+test('the app stops saying keep: Space is let go and the words stay in Claude Code', LINUX_ONLY, async () => {
   // KEEP_MS is 6 s; the test only checks that keep() holds it and release() lets go.
   const t = new FakeClaude('Hallo')
   let lost = false
@@ -321,7 +326,7 @@ test('the app stops saying keep: Space is let go and the words stay in Claude Co
   t.stop()
 })
 
-test('a dialog comes up while dictating: the draft taken out cannot go back, so it goes to the app', async () => {
+test('a dialog comes up while dictating: the draft taken out cannot go back, so it goes to the app', LINUX_ONLY, async () => {
   const t = new FakeClaude('Hallo')
   t.prompt = 'mein Entwurf'
   const d = new Dictation('d', t, () => {}, ed)
@@ -337,7 +342,7 @@ test('a dialog comes up while dictating: the draft taken out cannot go back, so 
   t.stop()
 })
 
-test('the session ends before the redraw after a microphone problem: nothing is written', async () => {
+test('the session ends before the redraw after a microphone problem: nothing is written', LINUX_ONLY, async () => {
   const t = new FakeClaude('Hallo')
   const d = new Dictation('d', t, () => {}, ed)
   await d.start()
@@ -351,7 +356,7 @@ test('the session ends before the redraw after a microphone problem: nothing is 
   t.stop()
 })
 
-test('a dialog in place of the prompt: refused', async () => {
+test('a dialog in place of the prompt: refused', LINUX_ONLY, async () => {
   const t = new FakeClaude('Hallo')
   t.screen = () => ['Do you want to proceed?', '❯ 1. Yes', '  2. No']
   const d = new Dictation('d', t, () => {}, ed)

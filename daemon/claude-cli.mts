@@ -54,22 +54,48 @@ export const keepHookCommand = (keep: string, status: string, st: Status): strin
 export const callHookCommand = (file: string): string =>
   `if grep -q '"agent_id":"[^"]*","agent_type"'; then [ "$(cat '${file}' 2>/dev/null)" = attention ] || exit 0; fi; printf working > '${file}'`
 
+const STATUS_HOOK = join(import.meta.dirname, 'status-hook.mts')
+
+/** Windows: a status hook in exec form, so it runs without a shell (see status-hook.mts). */
+export const execHook = (...args: string[]): { type: 'command'; command: string; args: string[] } => ({
+  type: 'command',
+  command: process.execPath,
+  args: ['--no-warnings', STATUS_HOOK, ...args]
+})
+
+/**
+ * Windows: the status line, which has no exec form, as one command that Git Bash and PowerShell both run. Forward
+ * slashes, since bash eats backslashes; double quotes, which both read alike for paths. PowerShell cannot start a
+ * quoted program path, so a node in a folder with spaces is called by name.
+ */
+export const lineCommand = (cfg: string, node = process.execPath): string => {
+  const fwd = (p: string): string => p.replace(/\\/g, '/')
+  const exe = /\s/.test(node) ? 'node' : fwd(node)
+  return `${exe} --no-warnings "${fwd(STATUS_HOOK)}" line "${fwd(cfg)}"`
+}
+
 /** Hooks for exactly this claude process: they write its status into a file the daemon watches. */
 async function settings(s: Session, o: ClaudeOptions, role: Role | null | undefined, voice: boolean): Promise<string> {
   const id = s.id
   const file = join(STATE, `${id}.status`)
-  const callHook = [{ hooks: [{ type: 'command', command: callHookCommand(file) }] }]
-  const keep = (name: string, st: Status) => [{ hooks: [{ type: 'command', command: keepHookCommand(join(STATE, `${id}.${name}.json`), file, st) }] }]
+  const win = process.platform === 'win32'
+  const callHook = [{ hooks: [win ? execHook('call', file) : { type: 'command', command: callHookCommand(file) }] }]
+  const keep = (name: string, st: Status) => {
+    const kept = join(STATE, `${id}.${name}.json`)
+    return [{ hooks: [win ? execHook('keep', kept, file, st) : { type: 'command', command: keepHookCommand(kept, file, st) }] }]
+  }
   const path = join(STATE, `${id}.settings.json`)
   // Notification fires for permission prompts and questions, but also when a session just sits idle
   // ("Claude is waiting for your input"); only the former need me.
   const notify = [
     {
       hooks: [
-        {
-          type: 'command',
-          command: `if grep -qi 'waiting for your input'; then printf waiting > '${file}'; else printf attention > '${file}'; fi`
-        }
+        win
+          ? execHook('notify', file)
+          : {
+              type: 'command',
+              command: `if grep -qi 'waiting for your input'; then printf waiting > '${file}'; else printf attention > '${file}'; fi`
+            }
       ]
     }
   ]
@@ -77,9 +103,11 @@ async function settings(s: Session, o: ClaudeOptions, role: Role | null | undefi
   // for LARP, then run the user's own status line on it, so the terminal looks as always.
   const line = join(STATE, `${id}.line.json`)
   const own = await userStatusLine(s.configDir)
+  const lineCfg = join(STATE, `${id}.statusline.json`)
+  if (win) await writeFile(lineCfg, JSON.stringify({ line, own }))
   const statusLine = {
     type: 'command',
-    command: `cat > '${line}.tmp' && mv '${line}.tmp' '${line}'${own ? `; ${own} < '${line}'` : ''}`
+    command: win ? lineCommand(lineCfg) : `cat > '${line}.tmp' && mv '${line}.tmp' '${line}'${own ? `; ${own} < '${line}'` : ''}`
   }
   // Only this process: Claude Code reads autoCompactWindow from --settings, nothing goes to my own settings.
   const window = role?.window ?? o.autoCompactWindow
@@ -88,7 +116,7 @@ async function settings(s: Session, o: ClaudeOptions, role: Role | null | undefi
   const tasks = join(STATE, `${id}.tasks.jsonl`)
   const taskHook = {
     matcher: 'TaskCreate|TaskUpdate|TodoWrite',
-    hooks: [{ type: 'command', command: `{ tr -d '\\n'; echo; } >> '${tasks}'` }]
+    hooks: [win ? execHook('task', tasks) : { type: 'command', command: `{ tr -d '\\n'; echo; } >> '${tasks}'` }]
   }
   const cmd = (command: string) => [{ hooks: [{ type: 'command', command }] }]
   const r = role?.hooks ?? {}
@@ -165,7 +193,8 @@ export function claudeCli(o: ClaudeOptions): AgentCli {
   const path = (s: Session): string => transcriptPath(s.dir, s.id, s.configDir)
   /** Voice mode and the editor that hands a dictated prompt to the chat view, only with the switch on. */
   const voice = async (s: Session): Promise<{ on: boolean; env: Record<string, string> }> => {
-    const on = (await o.voice?.()) === true
+    // Off on Windows for now: the editor it hands Claude Code is a sh script (voice.mts).
+    const on = process.platform !== 'win32' && (await o.voice?.()) === true
     s.voice = on
     if (!on) return { on, env: o.env ?? {} }
     await writeVoiceEditor()
@@ -218,6 +247,6 @@ export function claudeCli(o: ClaudeOptions): AgentCli {
     },
     hookFile: (s) => join(STATE, `${s.id}.tasks.jsonl`),
     readHook: (line) => ({ items: hookItems(line) }),
-    files: (s) => [`${s.id}.status`, `${s.id}.settings.json`, `${s.id}.tasks.jsonl`, `${s.id}.prompt.json`, `${s.id}.stop.json`].map((f) => join(STATE, f))
+    files: (s) => [`${s.id}.status`, `${s.id}.settings.json`, `${s.id}.tasks.jsonl`, `${s.id}.prompt.json`, `${s.id}.stop.json`, `${s.id}.statusline.json`].map((f) => join(STATE, f))
   }
 }

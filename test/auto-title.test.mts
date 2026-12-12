@@ -20,6 +20,10 @@ import {
   wantsTitle
 } from '../shared/auto-title.mts'
 import { signedInDir, titleEnv } from '../daemon/auto-title.mts'
+import { rmTmp } from './rm-tmp.mts'
+
+// The title call starts the CLI as one program, so its fake has to be one; this one is a sh script.
+const LINUX_ONLY = { skip: process.platform === 'win32' && 'needs a sh fake CLI' }
 
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 const { transcriptPath } = await import('../daemon/transcript.mts')
@@ -179,7 +183,7 @@ const sessions = new Sessions(
 before(() => sessions.load())
 after(() => {
   sessions.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  return rmTmp(tmp)
 })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(what: string, ok: () => boolean, ms = 6000): Promise<void> {
@@ -194,7 +198,7 @@ function mode(m: 'ok' | 'fail' | 'slow' | 'gate', answer = ''): void {
 }
 const PROMPT = 'Kannst du bei dem Dashboard die Farben an das neue Design anpassen und danach den CSV-Export reparieren?'
 
-test('daemon: after the first message the session gets the title, once, with its account and without the MCP server', async () => {
+test('daemon: after the first message the session gets the title, once, with its account and without the MCP server', LINUX_ONLY, async () => {
   mode('ok', '\\"Dashboard-Farben anpassen.\\"')
   const before = calls()
   const s = await sessions.start({ dir: repo, prompt: PROMPT })
@@ -219,7 +223,7 @@ test('daemon: after the first message the session gets the title, once, with its
   assert.equal(s.nameFrom, 'user')
 })
 
-test('daemon: a message typed into a session started without one is the first message', async () => {
+test('daemon: a message typed into a session started without one is the first message', LINUX_ONLY, async () => {
   mode('ok', 'Login reparieren')
   const s = await sessions.start({ dir: repo })
   assert.equal(s.name, 'repo')
@@ -233,7 +237,7 @@ test('daemon: a message typed into a session started without one is the first me
   assert.equal(s.nameFrom, 'auto')
 })
 
-test('daemon: a rename while the title is on its way wins', async () => {
+test('daemon: a rename while the title is on its way wins', LINUX_ONLY, async () => {
   mode('gate', 'Too late')
   const n = calls()
   const s = await sessions.start({ dir: repo, prompt: 'Refactor the payment module so retries are idempotent' })
@@ -246,7 +250,7 @@ test('daemon: a rename while the title is on its way wins', async () => {
   assert.equal(s.nameFrom, 'user')
 })
 
-test('daemon: a failing or slow CLI leaves the fallback, silently', async () => {
+test('daemon: a failing or slow CLI leaves the fallback, silently', LINUX_ONLY, async () => {
   mode('fail')
   const a = await sessions.start({ dir: repo, prompt: 'Write the release notes for the next version' })
   await until('the call', () => !!a.titleAsked)
@@ -262,7 +266,7 @@ test('daemon: a failing or slow CLI leaves the fallback, silently', async () => 
   assert.equal(b.nameFrom, 'fallback')
 })
 
-test("daemon: a name the user gave, a ticket key and the setting off ask for no title", async () => {
+test("daemon: a name the user gave, a ticket key and the setting off ask for no title", LINUX_ONLY, async () => {
   mode('ok', 'Should not show')
   const n = calls()
   const named = await sessions.start({ dir: repo, name: 'My own name', prompt: 'Fix the flaky upload test' })
@@ -280,7 +284,8 @@ test("daemon: a name the user gave, a ticket key and the setting off ask for no 
   assert.equal(pic.nameFrom, 'fallback')
 })
 
-test('daemon: rename_session renames the session itself and keeps it from an automatic title', () => {
+// Renames a session the skipped daemon tests above started.
+test('daemon: rename_session renames the session itself and keeps it from an automatic title', LINUX_ONLY, () => {
   const s = sessions.list().find((x) => x.nameFrom === 'fallback' && !x.titleAsked) as Session
   assert.ok(s)
   sessions.renameBy(s, '  Header redesign  ')

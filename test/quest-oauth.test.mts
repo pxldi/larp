@@ -84,7 +84,7 @@ test("the daemon's QUEST connection lists QUEST's tools with a prefix and calls 
     assert.deepEqual(await mcp.tools(), [])
     const { grant, tokens } = await loopbackLogin({ url: server.url, name: 'LARP sessions', open: browser })
     assert.deepEqual(await mcp.set({ url: server.url, grant, tokens }), { url: server.url, via: 'oauth' })
-    assert.equal(statSync(file).mode & 0o777, 0o600)
+    if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600)
     const tools = (await mcp.tools()) as { name: string }[]
     assert.deepEqual(tools.map((t) => t.name), ['quest_card'])
     server.expireAll()

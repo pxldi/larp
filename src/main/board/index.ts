@@ -6,7 +6,6 @@ import { notifyPrefs } from '../notify-prefs'
 import { type BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import type { Activity, Boot, Issue, JiraAddRequest, QuestAddRequest, Snapshot, Tracker, TrackerList } from '../../../shared/board'
 import { isTicketKey, issueUrl, keyInHref } from '../../../shared/keys.mts'
@@ -28,6 +27,7 @@ import { rememberDir, suggestDir } from '../../../shared/ticket-dir.mts'
 import { boardDiff, type BoardChange, type BoardSeen } from '../../../shared/manager.mts'
 import { APP_NAME } from '../../../shared/brand.mts'
 import { appEnv } from '../../../shared/env.mts'
+import { expandHome } from '../../../shared/paths.mts'
 import { columnFor, type TicketMove } from '../../../shared/review-queue.mts'
 
 const POLL_MS = 90_000
@@ -187,7 +187,7 @@ export function boardTickets(): { links: Record<string, string>; tickets: Record
 
 /** The repo a ticket's session should start in: a folder named after the ticket in the projects dir. */
 async function repoForKey(key: string): Promise<string | null> {
-  const projects = setup.projectsDir.replace(/^~(?=\/|$)/, homedir())
+  const projects = expandHome(setup.projectsDir)
   const want = key.toLowerCase().replace('-', '-?')
   const re = new RegExp(`(^|[^a-z0-9])${want}([^0-9]|$)`)
   for (const n of await readdir(projects).catch(() => []))
@@ -440,7 +440,7 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
   })
   ipcMain.handle('board:claude-start', async (_e, id: string, key: string, epic: string | null, dir: string, account: string | null) => {
     checkKey(key)
-    const abs = resolve(String(dir).replace(/^~(?=\/|$)/, homedir()))
+    const abs = resolve(expandHome(String(dir)))
     const last = r.last(id)
     const title = [...(last?.issues ?? []), ...(last?.subtasks ?? [])].find((i) => i.key === key)?.summary
     // The ticket works in its own worktree next to the repo; the new session shows up in the layout.
@@ -459,7 +459,7 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
   // The New session dialog started a session for a ticket: its folder is the one to offer next time.
   ipcMain.handle('board:claude-used', async (_e, key: string, epic: string | null, dir: string) => {
     checkKey(key)
-    const abs = resolve(String(dir).replace(/^~(?=\/|$)/, homedir()))
+    const abs = resolve(expandHome(String(dir)))
     state.claudeDirs = rememberDir(state.claudeDirs ?? {}, key, epic && isTicketKey(epic) ? epic : null, abs)
     await saveState()
   })

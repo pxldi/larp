@@ -3,7 +3,7 @@
 // level, where a grouping is applied at once, logged, and taken back by its Undo.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
@@ -11,6 +11,8 @@ import type { DaemonEvent, Session, UndoStep } from '../shared/protocol.ts'
 import { MANAGER_DEFAULTS, type ManagerAction, type ManagerConfig } from '../shared/manager.mts'
 import { AUTO_DEFAULTS } from '../shared/manager-auto.mts'
 import type { Project } from '../shared/projects.mts'
+import { fakeCli } from './fake-cli.mts'
+import { rmTmp } from './rm-tmp.mts'
 
 process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
@@ -18,12 +20,7 @@ const { Sessions, STATE } = await import('../daemon/sessions.mts')
 const { Manager } = await import('../daemon/manager.mts')
 const { Projects, groupHooks } = await import('../daemon/projects.mts')
 const { GroupWatch } = await import('../daemon/manager-groups.mts')
-const fake = join(tmp, 'claude')
-writeFileSync(
-  fake,
-  `#!/bin/sh\nprintf '%s\\n' "$@" > "$FAKE_DIR/$LARP_SESSION.argv"\nstty raw -echo 2>/dev/null\nexec 3<&0\ncat <&3 >> "$FAKE_DIR/$LARP_SESSION.in" &\nwhile :; do sleep 0.1; done\n`
-)
-chmodSync(fake, 0o755)
+const fake = fakeCli(tmp, { argv: '$FAKE_DIR/$LARP_SESSION.argv', input: '$FAKE_DIR/$LARP_SESSION.in', stay: true })
 const game = join(tmp, 'acme-game')
 const docs = join(tmp, 'acme-docs')
 for (const d of [game, docs]) mkdirSync(d, { recursive: true })
@@ -43,9 +40,9 @@ const changes: { by: string; text: string; undo: UndoStep[] }[] = []
 let cfg: ManagerConfig = { ...MANAGER_DEFAULTS, on: true, level: 'suggest', auto: { ...AUTO_DEFAULTS, perHour: 100 } }
 const a = new Sessions(
   {
-    claude: fake,
+    claude: fake.command,
     remoteControl: false,
-    args: [],
+    args: fake.args,
     autoCompactWindow: null,
     model: 'opus',
     effort: 'medium',
@@ -74,7 +71,7 @@ const m = new Manager(a, {
 after(() => {
   m.stop()
   a.stopAll()
-  rmSync(tmp, { recursive: true, force: true })
+  return rmTmp(tmp)
 })
 await a.load()
 await m.load()
