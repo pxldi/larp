@@ -93,6 +93,7 @@ export function doing(t: Pick<Tool, 'tool' | 'name' | 'args'>): string {
   if (lead) return LEAD_WORDS[lead[1]] ?? 'Talking to a helper'
   const mcp = t.tool.match(/^mcp__([^_]+(?:_[^_]+)*?)__/)
   if (mcp) return `Using ${mcp[1].replace(/[-_]/g, ' ')}`
+  if (t.tool === 'advisor') return 'Asking the advisor'
   return `Using ${t.name || t.tool}`
 }
 

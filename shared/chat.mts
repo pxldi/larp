@@ -39,6 +39,8 @@ export type Row =
   | { k: 'tools'; id: string; calls: CallData[] }
   /** Subagents started next to each other: cards, side by side. */
   | { k: 'agents'; id: string; calls: CallData[] }
+  /** An advisor call, after the tries before it that got no result; `over` once the turn went on after them (advisor.mts). */
+  | { k: 'advisor'; id: string; calls: CallData[]; over: boolean }
   /** A question Claude asked me: its own line, so the answer stays visible. */
   | { k: 'ask'; id: string; call: CallData }
   /** A code review the agent put into the chat (review_show): a card that opens it in the side panel. */
@@ -109,6 +111,8 @@ export function chatRows(
   }
 
   for (const it of items) {
+    const prev = out[out.length - 1]
+    if (prev?.k === 'advisor' && (it.k === 'assistant' || it.k === 'turn' || (it.k === 'user' && !it.queued) || (it.k === 'tool' && it.tool !== 'advisor'))) prev.over = true
     if (it.k === 'tool' && TASK_TOOLS.test(it.tool)) {
       tasks.add([it])
       touched = true
@@ -119,7 +123,10 @@ export function chatRows(
       const call: CallData = { id: it.id, at: it.at, name: it.name, tool: it.tool, summary: it.summary, args: it.args }
       calls.set(it.id, call)
       const last = out[out.length - 1]
-      if (it.tool === 'AskUserQuestion') out.push({ k: 'ask', id: it.id, call })
+      if (it.tool === 'advisor') {
+        if (last?.k === 'advisor' && !last.over && !last.calls.at(-1)?.result) last.calls.push(call)
+        else out.push({ k: 'advisor', id: `v-${it.id}`, calls: [call], over: false })
+      } else if (it.tool === 'AskUserQuestion') out.push({ k: 'ask', id: it.id, call })
       else if (isReviewShowCall(it)) out.push({ k: 'review', id: it.id, call })
       else if (isPanelCall(it)) out.push({ k: 'panel', id: it.id, call })
       else if (isStartHelperCall(it)) {

@@ -55,6 +55,7 @@ const PHRASES: Record<string, string> = {
   ListMcpResourcesTool: 'Listed MCP resources',
   ReadMcpResourceTool: 'Read an MCP resource',
   SlashCommand: 'Ran a command',
+  advisor: 'Asked the advisor',
   // Antigravity's own names, where daemon/agy-transcript.mts does not map them to Claude Code's.
   update_steps: 'Updated the task list',
   send_message: 'Sent a message',
@@ -94,7 +95,8 @@ const RUNNING: Record<string, string> = {
   WebFetch: 'Reading a web page',
   Agent: 'Running a subagent',
   Task: 'Running a subagent',
-  SlashCommand: 'Running a command'
+  SlashCommand: 'Running a command',
+  advisor: 'Asking the advisor'
 }
 
 /** What a tool call did, starting with a capital: "Asked you a question", "Atlassian: get jira issue".

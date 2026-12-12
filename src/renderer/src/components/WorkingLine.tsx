@@ -63,6 +63,7 @@ export function doing(t: Tool): string {
     case 'ToolSearch':
       return 'Loading tools'
   }
+  if (t.tool === 'advisor') return 'Asking the advisor'
   return `Using ${toolWords(t.tool, a)}`
 }
 

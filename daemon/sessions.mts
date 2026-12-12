@@ -1179,7 +1179,8 @@ export class Sessions {
       for (const i of items)
         if (i.k === 'user' && !i.queued) this.autoTitle(s, i.text)
         else if (i.k === 'tool') {
-          calls.set(i.id, i)
+          // The advisor runs on the server and never asks for permission.
+          if (i.tool !== 'advisor') calls.set(i.id, i)
           tool = true
         } else if (i.k === 'result') calls.delete(i.id)
         // A call left without a result when its turn ended (interrupted, killed) waits for nothing.
