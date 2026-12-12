@@ -1,4 +1,4 @@
-// Subagents whose run ended while a background command or an agent of their own still works. Claude Code reports such
+// Subagents whose run ended while a background command or an agent of their own still works. The CLI reports such
 // an agent as `completed` and writes `finished` in its meta, but it wakes the agent when that work ends and the agent
 // reports again. Only the notification's summary tells the two apart. Pure, so it is tested without a renderer.
 import { isWaitNote, stoppedTask } from './background.mts'
