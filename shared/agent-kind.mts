@@ -1,9 +1,9 @@
 // The agents LARP can run a session with, and which features each one has.
 // Shared by the daemon and the app: the app hides or marks what a session's CLI cannot do.
 
-export type AgentKind = 'claude' | 'agy' | 'codex'
+export type AgentKind = 'claude' | 'agy' | 'codex' | 'omp'
 
-export const AGENT_KINDS: AgentKind[] = ['claude', 'agy', 'codex']
+export const AGENT_KINDS: AgentKind[] = ['claude', 'agy', 'codex', 'omp']
 
 /**
  * Sessions from before agents were a choice have no `agent`: they all ran Claude Code. Tabs without a
@@ -11,11 +11,11 @@ export const AGENT_KINDS: AgentKind[] = ['claude', 'agy', 'codex']
  */
 export const agentOf = (s?: { agent?: AgentKind | null } | null): AgentKind => s?.agent ?? 'claude'
 
-export const isAgentKind = (v: unknown): v is AgentKind => v === 'claude' || v === 'agy' || v === 'codex'
+export const isAgentKind = (v: unknown): v is AgentKind => AGENT_KINDS.includes(v as AgentKind)
 
-export const AGENT_NAMES: Record<AgentKind, string> = { claude: 'Claude Code', agy: 'Antigravity', codex: 'Codex' }
+export const AGENT_NAMES: Record<AgentKind, string> = { claude: 'Claude Code', agy: 'Antigravity', codex: 'Codex', omp: 'Oh My Pi' }
 /** The short name in running text ("Message Claude …"). `agy` is only the internal id, never shown. */
-export const AGENT_SHORT: Record<AgentKind, string> = { claude: 'Claude', agy: AGENT_NAMES.agy, codex: AGENT_NAMES.codex }
+export const AGENT_SHORT: Record<AgentKind, string> = { claude: 'Claude', agy: AGENT_NAMES.agy, codex: AGENT_NAMES.codex, omp: AGENT_NAMES.omp }
 
 export interface Features {
   /** Accounts from config.json (Claude config dirs); agy runs on its own login. */
@@ -77,12 +77,25 @@ export const FEATURES: Record<AgentKind, Features> = {
     usageMeter: true,
     turnStats: true,
     runInBackground: false
+  },
+  omp: {
+    accounts: false,
+    modelMenu: false,
+    compact: false,
+    autoCompact: false,
+    remoteControl: false,
+    slashCommands: false,
+    subagentCards: false,
+    usageMeter: false,
+    turnStats: true,
+    runInBackground: false
   }
 }
 
 /** Agent-specific behavior and feature limits shown in the app. */
 export const UNSUPPORTED: Record<AgentKind, string[]> = {
   claude: [],
+  omp: ['Available for regular sessions. Approvals use the session’s prompt card.'],
   codex: ['Uses workspace-write permissions and shows approvals in the chat'],
   agy: [
     'A model or effort switch also becomes Antigravity’s default for new sessions (Antigravity saves /model)',

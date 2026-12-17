@@ -2,7 +2,7 @@
 import { request } from 'node:http'
 import { homedir } from 'node:os'
 import { isAbsolute, resolve } from 'node:path'
-import { isAgentKind } from '../shared/agent-kind.mts'
+import { AGENT_KINDS, isAgentKind } from '../shared/agent-kind.mts'
 import { daemonWs } from '../shared/ipc.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { backgroundOf, waitsOn, withBackground, waitsOnText } from '../shared/held.mts'
@@ -168,7 +168,7 @@ async function main(): Promise<void> {
       return runDaemon()
     case 'new': {
       const agent = flag('agent')
-      if (agent !== undefined && !isAgentKind(agent)) throw new Error('--agent must be claude, agy or codex')
+      if (agent !== undefined && !isAgentKind(agent)) throw new Error(`--agent must be one of ${AGENT_KINDS.join(', ')}`)
       const key = flag('key')
       const prompt = flag('prompt')
       const account = flag('account')
@@ -216,7 +216,7 @@ async function main(): Promise<void> {
       console.log(`larp — LARP, Live Agent Runtime Panel: agent sessions that keep running
 
   larp [ls] [--project NAME]         list sessions (NAME "other": the ones in no project)
-  larp new [dir] [--key K] [--prompt P] [--account A] [--name N] [--agent claude|agy|codex]
+  larp new [dir] [--key K] [--prompt P] [--account A] [--name N] [--agent claude|agy|codex|omp]
                                       start one and attach
   larp attach <key|id>               attach (resumes a stopped one); Ctrl+] detaches
   larp kill <key|id>                 stop the agent (resumable)

@@ -77,8 +77,8 @@ export function PictureStrip({ files, onRemove, className }: { files: string[]; 
  * Send the first message with pictures. Terminal sessions wait for the CLI to draw its input.
  */
 export function sendWhenReady(s: Session, text: string, images: string[], timeoutMs = 20_000): Promise<void> {
-  if (s.agent === 'codex') return window.larp.say(s.id, text, images).catch((error: Error) => {
-    toast.error('Could not send the Codex message', { description: error.message })
+  if (s.agent === 'codex' || s.agent === 'omp') return window.larp.say(s.id, text, images).catch((error: Error) => {
+    toast.error('Could not send the first message', { description: error.message })
   })
   return new Promise((resolve) => {
     let done = false

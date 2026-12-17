@@ -45,6 +45,21 @@ test('agents: the binaries the daemon runs, and their logins', async () => {
   assert.equal(asked, 1)
 })
 
+test('agents: Oh My Pi reports its executable without checking credentials', async () => {
+  const e = home('omp', async () => { throw new Error('an executable check must not start Oh My Pi') })
+  const bin = join(e.home, 'bin')
+  const name = process.platform === 'win32' ? 'omp.exe' : 'omp'
+  const path = join(bin, name)
+  const check = async (path: string) => (await checkAgents({ ...e, path })).find((a) => a.kind === 'omp')
+  assert.equal((await check(bin))?.found, false)
+  put(path, '#!/bin/sh\n', 0o755)
+  assert.deepEqual(await check(bin), {
+    kind: 'omp', name: 'Oh My Pi', path: local(`~/bin/${name}`), found: true, loggedIn: null, login: null, install: null
+  })
+  put(join(e.config, 'larp/config.json'), JSON.stringify({ omp: `~/bin/${name}` }))
+  assert.equal((await check(''))?.found, true, 'a configured path works without PATH')
+})
+
 test('agents: Codex readiness comes from the daemon and refresh asks for a fresh reading', async () => {
   const calls: boolean[] = []
   const e: Env = {

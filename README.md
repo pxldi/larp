@@ -84,6 +84,16 @@ The system meter shows CPU, GPU and RAM every three seconds while the workspace 
 Hover or focus it for memory details. GPU readings require NVIDIA drivers and nvidia-smi.
 Turn it off in Settings → Sidebar → System usage.
 
+**Oh My Pi sessions.** Choose **Oh My Pi** in New Session or run `larp new [dir] --agent omp`.
+Install and sign in to OMP on the daemon host. Setup checks the executable only. To use a wrapper,
+set `"omp"` to its absolute path in the daemon config. The wrapper must accept the OMP CLI arguments.
+Atlas starts OMP with `--approval-mode always-ask`. Review requests inline. Atlas cancels unsupported
+HTML and multi-select dialogs. Use OMP's own tools and subagents. Atlas helper sessions require
+gate checks that Atlas cannot enforce for OMP. You can send images up to 8 MiB each.
+
+**Session images.** Open **Images** above a conversation to see recent images first. Select a thumbnail
+and use the arrow keys to browse. Open the paperclip menu for attached files and video clips.
+
 **Codex sessions.** Pick **Codex** in New Session or run `larp new [dir] --agent codex`. Sign in first
 with `codex login` on the machine that runs the Atlas ADE daemon. Codex uses the App Server for chat, tool
 activity, and conversation history. Paste or drop images into the chat to attach them. **Stop** interrupts the

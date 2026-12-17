@@ -356,6 +356,8 @@ ipcMain.handle('escalate', (_e, id: string, action: string) => {
 ipcMain.handle('say', (_e, id: string, text: string, images?: string[], queue?: boolean) =>
   api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text, images, queue }))
 ipcMain.handle('interrupt', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/interrupt`))
+ipcMain.handle('omp-dialog', (_e, id: string, prompt: string, answer: unknown) =>
+  api('POST', `/sessions/${encodeURIComponent(id)}/omp-dialog`, { id: prompt, answer }))
 ipcMain.handle('codex-approval', (_e, id: string, approval: string, decision: unknown) =>
   api('POST', `/sessions/${encodeURIComponent(id)}/codex-approval`, { id: approval, decision }))
 ipcMain.handle('codex-compact', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/codex-compact`))
@@ -538,7 +540,9 @@ function whereOf(id: string): Where {
 ipcMain.handle('files:read', (_e, id: string, ref: string) => readRef(whereOf(id), String(ref)))
 ipcMain.handle('files:media', async (_e, id: string, ref: string) => {
   const at = await locate(whereOf(id), String(ref))
-  if (!at.ok || !at.real) return null
+  if (!at.real) return null
+  // The daemon also checks attached captures outside the repo. Reject a file replaced by a symlink.
+  if (!at.ok && !(at.real === at.abs && known.get(id)?.results?.some((r) => r.kind === 'file' && r.media && r.path === at.real))) return null
   const ext = extname(at.real).toLowerCase()
   if (!(IMAGE_EXT.has(ext) || VIDEO_EXT.has(ext)) || !(await stat(at.real).catch(() => null))?.isFile()) return null
   return pathToFileURL(at.real).href.replace(/^file:/, 'adfile:')

@@ -13,6 +13,7 @@ import type { IBufferLine } from '@xterm/headless'
 import * as pty from 'node-pty'
 import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } from '../shared/accounts.mts'
 import { type AgentKind, agentOf, isAgentKind } from '../shared/agent-kind.mts'
+import type { OmpDialogAnswer } from '../shared/omp.mts'
 import type { CodexChildAction, CodexDecision, CodexDefaults, DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem, WaitsOn } from '../shared/protocol.ts'
 import { AUTO_MODEL, CODEX_EFFORT_RE, type ModelPick } from '../shared/model-choice.mts'
 import { notesLine } from '../shared/clarify.mts'
@@ -61,6 +62,8 @@ import { commonDir, currentBranch, helperFacts, type HelperFacts, mainCheckout, 
 import { TaskList } from '../shared/tasks.mts'
 import type { AgentCli, Launch, Role, SessionProcess, Signals } from './agent-cli.mts'
 import { agyCli, type AgyOptions } from './agy-cli.mts'
+import { ompExecutable } from '../shared/omp-executable.mts'
+import { ompCli } from './omp-agent.mts'
 import { askTitle, signedInDir } from './auto-title.mts'
 import { claudeCli, type ClaudeOptions } from './claude-cli.mts'
 import { codexCli } from './codex-agent.mts'
@@ -83,6 +86,8 @@ export interface Options extends ClaudeOptions, AgyOptions {
   effort: string
   /** The `agy models` slug new Antigravity sessions start with; null: agy's own choice. */
   agyModel?: string | null
+  omp?: string
+  onOmpMedia?: (session: Session, paths: string[]) => void
   codex?: CodexDefaults
   /** The accounts in config.json, read at every start so an edit needs no restart. */
   accounts: () => Promise<Account[]>
@@ -323,7 +328,10 @@ export class Sessions {
   private emit: (e: DaemonEvent) => void
   /** Shutting down: sessions end because of us, so they stay marked running and resume on the next start. */
   private stopping = false
-  private readonly registry = new Registry<SavedSession>(REGISTRY, () => [...this.all, ...this.retired])
+  private readonly registry = new Registry<SavedSession>(REGISTRY, () => [
+    ...this.all.map(({ ompDialog: _dialog, ...s }) => s),
+    ...this.retired
+  ])
   private watcher: ReturnType<typeof watch> | null = null
   /** Notes for leads that could not take them yet: lead id -> helper id -> note (a newer one replaces it). */
   private notes = new Map<string, Map<string, string>>()
@@ -363,7 +371,7 @@ export class Sessions {
   constructor(opts: Options, emit: (e: DaemonEvent) => void) {
     this.opts = opts
     this.emit = emit
-    this.clis = { claude: claudeCli(opts), agy: agyCli(opts), codex: codexCli((env, session, role, subagents, background, childDone) => appServerRuntime(env, opts.mcp, role?.window ?? opts.codex?.compactAt, {
+    this.clis = { claude: claudeCli(opts), agy: agyCli(opts), omp: ompCli({ command: ompExecutable(opts.omp) ?? opts.omp }), codex: codexCli((env, session, role, subagents, background, childDone) => appServerRuntime(env, opts.mcp, role?.window ?? opts.codex?.compactAt, {
       role, subagents, background, childDone, approvalsReviewer: () => opts.codex?.approvalsReviewer, ...(session.parent ? { gate: { session: session.id, socket: SOCKET, cwd: session.dir } } : {})
     })) }
   }
@@ -403,6 +411,7 @@ export class Sessions {
       s.wake = false
       // A restart calls off an archive the session asked for (see shared/self-archive.mts).
       s.archiveAfterTurn = stepArchive(s.archiveAfterTurn ?? null, { k: 'gone' })
+      delete s.ompDialog
       s.status = await this.readStatus(s.id)
       if (s.agent === 'codex') {
         s.codexApproval = null
@@ -1072,6 +1081,14 @@ export class Sessions {
         this.changed(s)
         if (!approval) this.flushOutbox(s)
       },
+      dialog: (dialog) => {
+        s.ompDialog = dialog?.secret ? { ...dialog, prefill: undefined } : dialog
+        s.ask = dialog ? { title: dialog.title, kind: dialog.approval ? 'permission' : 'dialog', question: null, detail: dialog.message ?? null } : null
+        this.signal(s, { pending: !!dialog })
+        this.changed(s)
+        if (!dialog) this.flushOutbox(s)
+      },
+      media: (paths) => this.opts.onOmpMedia?.(s, paths),
       background: (terminals) => {
         s.codexBackground = terminals
         s.bgCommands = terminals.filter((terminal) => !terminal.outcome).length
@@ -1120,6 +1137,7 @@ export class Sessions {
       this.dictations.delete(s.id)
       live.unfollow()
       if (this.live.get(s.id) === live) this.live.delete(s.id)
+      if (s.agent === 'omp') s.ompDialog = null
       s.ask = null
       if (s.agent === 'codex') {
         s.codexApproval = null
@@ -1351,9 +1369,11 @@ export class Sessions {
     const parent = req.parent ? this.find(req.parent) : undefined
     if (req.parent && !parent) throw new Error(`no session ${req.parent}`)
     if (parent && kindOf(parent) === 'helper') throw new Error('a helper cannot start helpers of its own')
+    if (parent && (req.agent === 'omp' || parent.agent === 'omp')) throw new Error('Oh My Pi is available for regular sessions only')
+    if (req.agent === 'omp' && !ompExecutable(this.opts.omp)) throw new Error('Oh My Pi executable not found')
     // "Auto" (New session, or start_helper without a model): a tier from a cheap classifier picks agent, model and
     // effort. It never stops a start: without the option, or when the pick fails, the defaults apply as before.
-    const auto = req.model === AUTO_MODEL || (!!parent && !req.model && !!this.opts.models && (await this.opts.models.helpers().catch(() => false)))
+    const auto = req.agent !== 'omp' && (req.model === AUTO_MODEL || (!!parent && !req.model && !!this.opts.models && (await this.opts.models.helpers().catch(() => false))))
     if (req.model === AUTO_MODEL) req = { ...req, model: undefined }
     // A start checked before (clarify): that call's pick and notes. A start that chose its model keeps no pick, so
     // the escalation and the history leave it alone.
@@ -1380,8 +1400,10 @@ export class Sessions {
     const fallback = agent === 'claude' ? startDefaults({ model: this.opts.model, effort: this.opts.effort, accounts }, account?.id) : agent === 'codex' && !codexProfile ? this.opts.codex ?? null : null
     const fromPick = pick && pick.agent === agent ? pick : null
     const asked = fromPick?.model ?? req.model ?? ''
-    const model = MODEL.test(asked) ? asked : (fallback?.model ?? (agent === 'agy' ? (this.opts.agyModel ?? null) : null))
-    const acceptedEffort = agent === 'codex' ? CODEX_EFFORT_RE : EFFORT
+    const modelPattern = agent === 'omp' ? /^[\w@][\w[\]./@:-]{0,255}$/ : MODEL
+    if (agent === 'omp' && asked && !modelPattern.test(asked)) throw new Error('invalid Oh My Pi model selector')
+    const model = modelPattern.test(asked) ? asked : (fallback?.model ?? (agent === 'agy' ? (this.opts.agyModel ?? null) : null))
+    const acceptedEffort = agent === 'codex' ? CODEX_EFFORT_RE : agent === 'omp' ? /^(off|minimal|low|medium|high|xhigh)$/ : EFFORT
     const effort = fromPick ? (fromPick.effort ?? fallback?.effort ?? null) : acceptedEffort.test(req.effort ?? '') ? req.effort! : (fallback?.effort ?? null)
     const base = typeof req.base === 'string' && /^[\w./-]+$/.test(req.base) ? req.base : null
     const s: Session = {
@@ -1402,7 +1424,7 @@ export class Sessions {
       configDir: account ? sessionConfigDir(account) : null,
       ...(codexProfile ? { codexProfile: { ...codexProfile } } : {}),
       ...(agent === 'claude' ? {} : { agent, agentId: null }),
-      ...(agent === 'codex' && (model || effort)
+      ...((agent === 'codex' || agent === 'omp') && (model || effort)
         ? { live: { model: model ?? '', modelName: model ?? '', effort, context: 0, window: 0 } }
         : {}),
       ...(pick ? { pick: { ...pick, agent, model, effort } } : {}),
@@ -1849,7 +1871,7 @@ export class Sessions {
    */
   private autoTitle(s: Session, message: string): void {
     const on = this.opts.autoTitles
-    if (!on || !wantsTitle(s, message) || !this.all.includes(s)) return
+    if (!on || s.agent === 'omp' || !wantsTitle(s, message) || !this.all.includes(s)) return
     s.titleAsked = new Date().toISOString()
     this.changed(s)
     const asked = s.name
@@ -1934,7 +1956,7 @@ export class Sessions {
     // Nothing to resume (agy stopped before its first prompt made a conversation): start it again.
     await writeFile(join(STATE, `${s.id}.status`), 'new')
     s.status = 'new'
-    this.spawn(s, await cli.start(s, { model: null, effort: null, role }), cols, rows)
+    this.spawn(s, await cli.start(s, { model: s.agent === 'omp' ? s.live?.model || null : null, effort: s.agent === 'omp' ? s.live?.effort ?? null : null, role }), cols, rows)
     return s
   }
 
@@ -1948,6 +1970,11 @@ export class Sessions {
 
   approveCodex(s: Session, id: string, decision: CodexDecision): boolean {
     return this.live.get(s.id)?.pty.approve?.(id, decision) ?? false
+  }
+
+  answerOmpDialog(s: Session, id: string, answer: OmpDialogAnswer): boolean {
+    if (s.agent !== 'omp' || s.ompDialog?.id !== id) return false
+    return this.live.get(s.id)?.pty.respondDialog?.(id, answer) ?? false
   }
 
   setCodexModel(s: Session, model: string | null, name: string, effort: string | null): void {
@@ -2133,9 +2160,10 @@ export class Sessions {
     return live ? Math.max(0, live.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()) : 0
   }
 
-  async sendCodex(s: Session, text: string, images: string[], queue: boolean): Promise<void> {
+  async sendMessage(s: Session, text: string, images: string[], queue: boolean): Promise<void> {
     const process = this.live.get(s.id)?.pty
     if (!process?.sendMessage) throw new Error('session is not running')
+    if (s.ompDialog) throw new Error('respond to the Oh My Pi dialog first')
     await process.sendMessage(text, images, queue)
     this.owe(s)
   }

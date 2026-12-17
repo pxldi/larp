@@ -1,0 +1,77 @@
+import { appendFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
+
+const line = (frame) => process.stdout.write(JSON.stringify(frame) + '\n')
+let protocol = 1
+let frameNumber = 0
+const send = (frame) => {
+  const bytes = Buffer.from(JSON.stringify(frame))
+  if (protocol !== 2 || bytes.length < 1_048_576) return line(frame)
+  const chunkSize = 700_000
+  const count = Math.ceil(bytes.length / chunkSize)
+  const chunkId = 'chunk-' + ++frameNumber
+  for (let index = 0; index < count; index++) {
+    line({ type: 'rpc_chunk', chunkId, index, count, byteLength: bytes.length, data: bytes.subarray(index * chunkSize, (index + 1) * chunkSize).toString('base64') })
+  }
+}
+
+const reply = (command, data) => send({ type: 'response', command: command.type, id: command.id, success: true, data })
+const sessionId = 'c28b1411-ca77-4b12-9bb3-e7c63123ab6b'
+let count = 0
+
+appendFileSync(process.env.OMP_TEST_LOG, JSON.stringify({ args: process.argv.slice(2) }) + '\n')
+send({ type: 'ready', supportedProtocolVersions: [1, 2], maxReassembledFrameBytes: 64 * 1024 * 1024 })
+const lines = createInterface({ input: process.stdin, crlfDelay: Infinity })
+lines.on('line', (input) => {
+  const cmd = JSON.parse(input)
+  appendFileSync(process.env.OMP_TEST_LOG, JSON.stringify(cmd) + '\n')
+  if (cmd.type === 'negotiate_protocol') {
+    reply(cmd, { protocolVersion: 2 })
+    protocol = 2
+  }
+  if (cmd.type === 'get_state') {
+    reply(cmd, {
+      sessionId, model: { id: 'test', name: 'Test', provider: 'mock', contextWindow: 16384 },
+      thinkingLevel: 'low', contextUsage: { tokens: 108, contextWindow: 16384 }
+    })
+  }
+  if (cmd.type === 'prompt') {
+    reply(cmd)
+    const id = 'prompt-' + ++count
+    send({ type: 'agent_start' })
+    send({ type: 'message_end', messageId: id, message: { role: 'user', content: [{ type: 'text', text: cmd.message }, ...(cmd.images ?? [])] } })
+    if (cmd.message === 'compare') {
+      send({ type: 'tool_execution_start', toolCallId: 'tool1', toolName: 'game_review', args: { paths: ['/project/one.png'] } })
+      send({ type: 'extension_ui_request', id: 'review', title: 'Review captures?', method: 'select', options: ['Allow', 'Deny'], approval: true })
+      return
+    }
+    if (cmd.message === 'unsupported') {
+      send({ type: 'extension_ui_request', id: 'form', method: 'form', html: '<form></form>' })
+      return
+    }
+    if (cmd.message === 'bad-chunk') {
+      line({ type: 'rpc_chunk', chunkId: 'damaged', index: 2, count: 3, byteLength: 10, data: 'YWJj' })
+      return
+    }
+    if (cmd.message === 'interrupt') return
+    send({ type: 'message_end', messageId: id + '-answer', message: { role: 'assistant', content: [{ type: 'text', text: 'Ready.' }], model: 'test' } })
+    send({ type: 'agent_end' })
+  }
+  if (cmd.type === 'extension_ui_response' && cmd.id === 'review') {
+    send({ type: 'tool_execution_end', toolCallId: 'tool1', toolName: 'game_review', isError: false, result: {
+      content: [
+        { type: 'text', text: 'Prepared pictures.\n/project/one.png' },
+        { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==' }
+      ],
+      details: { paths: process.env.OMP_TEST_REVIEW_PATHS ? JSON.parse(process.env.OMP_TEST_REVIEW_PATHS) : ['/project/one.png', '/project/outside clip.mp4', '/project/outside clip.mp4', 'relative.png', '/project/config.txt'] }
+    } })
+    send({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'Ready.' } })
+    send({ type: 'message_end', messageId: 'compare-answer', message: { role: 'assistant', content: [{ type: 'text', text: 'Ready.' }], model: 'test' } })
+    send({ type: 'agent_end', isTerminal: true, yielded: true })
+  }
+  if (cmd.type === 'extension_ui_response' && cmd.id === 'form') send({ type: 'agent_end', isTerminal: true })
+  if (cmd.type === 'abort') {
+    reply(cmd)
+    send({ type: 'agent_end', isTerminal: true })
+  }
+})

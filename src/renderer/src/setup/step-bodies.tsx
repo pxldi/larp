@@ -55,8 +55,8 @@ export function AgentsStep({ nav }: { nav: Nav }) {
   return (
     <>
       <Head title="Your agents">
-        Atlas ADE runs Claude Code and Antigravity CLI sessions for you. It checks the programs it would start and whether they are
-        signed in. Log in from a terminal; this page notices by itself.
+        Atlas ADE checks for Claude Code, Antigravity CLI, Codex and Oh My Pi. It can also check sign-in for Claude Code,
+        Antigravity CLI and Codex.
       </Head>
       <AgentsBody />
       <Foot nav={nav} skip={false} />
@@ -98,7 +98,8 @@ export function preloadAgents(): void {
 const AGENT_ROWS: Pick<AgentCheck, 'kind' | 'name'>[] = [
   { kind: 'claude', name: 'Claude Code' },
   { kind: 'agy', name: 'Antigravity CLI' },
-  { kind: 'codex', name: 'Codex' }
+  { kind: 'codex', name: 'Codex' },
+  { kind: 'omp', name: 'Oh My Pi' }
 ]
 
 /** The agent rows; the settings pass their own checks, so the section below can follow agy's. */
@@ -130,8 +131,9 @@ function AgentsList({ checks }: { checks: [AgentCheck[] | null, () => void] }) {
 
 /** One agent: its name at once, the path and status once checked, and what to do when it is not ready. */
 function AgentRow({ kind, name, a }: { kind: AgentCheck['kind']; name: string; a: AgentCheck | null }) {
-  const tone = !a ? null : !a.found ? 'off' : a.checking ? 'busy' : a.loggedIn ? 'ok' : 'warn'
-  const label = !a ? '' : !a.found ? 'Not found' : a.checking ? 'Checking' : a.loggedIn ? 'Ready' : a.loggedIn === false ? 'Not signed in' : 'Unknown'
+  const executableFound = kind === 'omp' && a?.found
+  const tone = !a ? null : !a.found ? 'off' : a.checking ? 'busy' : a.loggedIn || executableFound ? 'ok' : 'warn'
+  const label = !a ? '' : !a.found ? 'Not found' : a.checking ? 'Checking' : executableFound ? 'Executable found' : a.loggedIn ? 'Ready' : a.loggedIn === false ? 'Not signed in' : 'Unknown'
   const help = !!a && ((a.found && a.loggedIn === false && !a.checking) || !a.found)
   return (
     <Row>
@@ -139,7 +141,7 @@ function AgentRow({ kind, name, a }: { kind: AgentCheck['kind']; name: string; a
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-medium text-fg">{name}</div>
           <div className="truncate font-mono text-[11px] text-fg-3">
-            {a ? <span className="fade-in">{a.path}</span> : <Bone>{kind === 'codex' ? 'Bundled App Server' : `~/.local/bin/${kind}`}</Bone>}
+            {a ? <span className="fade-in">{a.path}</span> : <Bone>{kind === 'codex' ? 'Bundled App Server' : kind === 'omp' ? 'omp' : `~/.local/bin/${kind}`}</Bone>}
           </div>
         </div>
         {tone ? (
@@ -164,7 +166,7 @@ function AgentRow({ kind, name, a }: { kind: AgentCheck['kind']; name: string; a
             {a.found ? (
               <div className="space-y-1.5 pt-2.5">
                 <div className="text-[11.5px] text-fg-2">{a.kind === 'agy' ? 'Start it once and sign in:' : 'Sign in from a terminal:'}</div>
-                <Command text={a.login} />
+                {a.login && <Command text={a.login} />}
               </div>
             ) : (
               <div className="space-y-1.5 pt-2.5">
@@ -175,7 +177,9 @@ function AgentRow({ kind, name, a }: { kind: AgentCheck['kind']; name: string; a
                   </>
                 ) : (
                   <div className="text-[11.5px] leading-relaxed text-fg-3">
-                    {a.kind === 'codex' ? 'Reinstall Atlas ADE to restore the bundled Codex executable.' : <>Optional. Once it is installed at {a.path}, Atlas ADE can start Antigravity sessions too.</>}
+                    {a.kind === 'codex' && 'Reinstall Atlas ADE to restore the bundled Codex executable.'}
+                    {a.kind === 'agy' && <>Install Antigravity CLI at {a.path} to start its sessions.</>}
+                    {a.kind === 'omp' && <>Add <code>omp</code> to PATH or set <code>omp</code> in the daemon config to its executable path.</>}
                   </div>
                 )}
               </div>
@@ -747,7 +751,7 @@ interface Summary {
 
 /** The summary's lines and a value of about the usual length, for the placeholders. */
 const DONE_LINES: [string, string][] = [
-  ['Agents', 'Claude Code, Antigravity CLI'],
+  ['Agents', 'Claude Code, Antigravity CLI, Codex, Oh My Pi'],
   ['Accounts', 'Default'],
   ['Projects', '12 repos in 1 folder'],
   ['Boards', 'Team board (QUEST)'],
@@ -770,11 +774,15 @@ export function DoneStep({ nav, finish }: { nav: Nav; finish: () => void }) {
       setS({ agents, accounts, roots, boards, mcp, sidebar: navSummary({ boards: boards.length, panels, apps }) })
     })
   }, [])
-  const ready = s?.agents.filter((a) => a.found && a.loggedIn).map((a) => a.name) ?? []
+  const ready = s?.agents.flatMap((a) => {
+    if (!a.found) return []
+    if (a.kind === 'omp') return [`${a.name} (executable found)`]
+    return a.loggedIn ? [a.name] : []
+  }) ?? []
   // Until the checks answer, the same lines with stand-ins for their values, so nothing moves when they come.
   const lines: [string, string | null, boolean][] = s
     ? [
-        ['Agents', ready.length ? ready.join(', ') : 'none signed in yet', ready.length > 0],
+        ['Agents', ready.length ? ready.join(', ') : 'none ready yet', ready.length > 0],
         ['Accounts', s.accounts.map((a) => a.name).join(', ') || 'Default', true],
         ['Projects', s.roots ? `${s.roots.repos.length} repo${s.roots.repos.length === 1 ? '' : 's'} in ${s.roots.roots.filter((r) => r.exists).length} folder${s.roots.roots.filter((r) => r.exists).length === 1 ? '' : 's'}` : '–', !!s.roots?.repos.length],
         ['Boards', s.boards.length ? s.boards.map((b) => `${b.name} (${b.kind === 'jira' ? 'Jira' : 'QUEST'})`).join(', ') : 'none yet', s.boards.length > 0],

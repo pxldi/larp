@@ -9,11 +9,14 @@ import type { AgentCheck, ClaudeDir, CodexAccountStatus, NoFolder, RootsInfo } f
 import { DEFAULT_ROOTS, noFolder, projectRoots, recentRepos } from './repos.mts'
 import { APP_ID } from '../../shared/brand.mts'
 import { baseDirs, defaultClaude, expandHome } from '../../shared/paths.mts'
+import { ompExecutable } from '../../shared/omp-executable.mts'
 
 export interface Env {
   home: string
   /** XDG_CONFIG_HOME */
   config: string
+  /** Optional PATH for the Oh My Pi executable check. */
+  path?: string
   /** Runs a program; resolves with its exit code and output (the agy login check). */
   run?: (bin: string, args: string[]) => Promise<{ code: number; out: string }>
   /** The daemon checks the bundled Codex executable and its active login. */
@@ -94,6 +97,8 @@ export async function checkAgents(e: Env, fresh = false, wait = true): Promise<A
   const cfg = await readConfig(e)
   const claude = typeof cfg.claude === 'string' && cfg.claude ? expand(cfg.claude, e.home) : defaultClaude(e.home)
   const agy = typeof cfg.agy === 'string' && cfg.agy ? expand(cfg.agy, e.home) : join(e.home, '.local/bin/agy')
+  const omp = typeof cfg.omp === 'string' && cfg.omp.trim() ? cfg.omp.trim() : 'omp'
+  const ompPath = ompExecutable(omp, { home: e.home, path: e.path })
   const codex = e.codex?.(fresh).catch(() => ({ found: true, loggedIn: null }))
   const [hasClaude, hasAgy] = await Promise.all([executable(claude), executable(agy)])
   let agyIn: boolean | null = null
@@ -154,7 +159,16 @@ export async function checkAgents(e: Env, fresh = false, wait = true): Promise<A
       ...codexStatus,
       login: 'codex login',
       install: null
-    }] : [])
+    }] : []),
+    {
+      kind: 'omp',
+      name: 'Oh My Pi',
+      path: short(ompPath ?? omp, e.home),
+      found: !!ompPath,
+      loggedIn: null,
+      login: null,
+      install: null
+    }
   ]
 }
 
