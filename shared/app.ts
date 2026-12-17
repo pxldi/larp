@@ -171,6 +171,7 @@ export interface AgentApi {
   noFolder(): Promise<NoFolder>
   /** Plan usage per account, the last known numbers (fetched in the background every few minutes). */
   usage(): Promise<AccountUsage[]>
+  resources(): Promise<import('./resources.mts').Resources>
   onUsage(cb: (u: AccountUsage[]) => void): () => void
   /** The accounts, and the one a session started in `dir` (for `key`) would get. */
   accounts(dir?: string | null, key?: string | null): Promise<AccountChoice>

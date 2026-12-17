@@ -79,6 +79,7 @@ const api: AgentApi = {
   search: (q) => ipcRenderer.invoke('search', q),
   otherFolders: (seen, check) => ipcRenderer.invoke('folders:other', seen, check),
   noFolder: () => ipcRenderer.invoke('no-folder'),
+  resources: () => ipcRenderer.invoke('resources'),
   usage: () => ipcRenderer.invoke('usage'),
   onUsage: on<[AccountUsage[]]>('usage'),
   accounts: (dir, key) => ipcRenderer.invoke('accounts', dir ?? null, key ?? null),

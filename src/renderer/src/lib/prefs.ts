@@ -35,6 +35,7 @@ export const DEFAULTS = {
   /** The unread count a pinned web app puts in its title, next to its entry and on its tab. */
   'sidebar.appBadges': true,
   'sidebar.usage': true,
+  'sidebar.system': true,
   'sidebar.pr': true,
   'sidebar.agentMarks': false,
   'sidebar.dimStopped': true,

@@ -31,6 +31,7 @@ import { type AccountUsage, DEFAULT_ACCOUNTS } from '../../shared/accounts.mts'
 import { api, ensureDaemon, followEvents, SOCKET, socket } from './daemon-client'
 import { listAgyCommands, listCommands } from './commands'
 import { missingDirs, noFolder, otherFolders, pickerStart } from './repos.mts'
+import { readResources } from './resources.mts'
 import { demoUsage, UsagePoller } from './usage.mts'
 import { DEMO } from './jira/demo'
 import { boardTickets, checkTicketBrief, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
@@ -697,6 +698,7 @@ const usage = new UsagePoller(
     void api('PUT', '/usage', { list: u }).catch(() => {})
   }
 )
+ipcMain.handle('resources', () => readResources())
 ipcMain.handle('usage', (): AccountUsage[] => {
   if (DEMO) return demoUsage()
   void usage.poll(true)

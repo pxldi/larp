@@ -80,6 +80,9 @@ own width and tabs.
 **Sidebar.** Start a session with Ctrl+N or search sessions and commands with Ctrl+K.
 Set up a tracker to see its board. Choose which panels to show in Settings → Sidebar.
 Open **To review** from search or click its sidebar entry when you have work to review.
+The system meter shows CPU, GPU and RAM every three seconds while the workspace is visible.
+Hover or focus it for memory details. GPU readings require NVIDIA drivers and nvidia-smi.
+Turn it off in Settings → Sidebar → System usage.
 
 **Codex sessions.** Pick **Codex** in New Session or run `larp new [dir] --agent codex`. Sign in first
 with `codex login` on the machine that runs the Atlas ADE daemon. Codex uses the App Server for chat, tool

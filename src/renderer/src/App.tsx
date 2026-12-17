@@ -56,6 +56,7 @@ import * as SidePanel from './lib/sidepanel'
 import { ZenToggle } from './components/ZenToggle'
 import { DragLayer } from './components/DragLayer'
 import { TicketGhost } from './components/TicketGhost'
+import { SystemMeter } from './components/SystemMeter'
 import { UsageMeter } from './components/UsageMeter'
 import { AgentMark } from './components/AgentBits'
 import { PrIcon } from './components/PrIcon'
@@ -84,14 +85,14 @@ import { type Place, placeOfTicket, settle } from '@/lib/place.mts'
 import { landIn, noteSplit } from './components/Place'
 import { groupMembership, lingers, nextExpiry, rootOf } from '../../../shared/groups.mts'
 import * as L from '@/lib/layout'
-import { KEYS, keyText } from '@/lib/shortcuts'
+import { KEYS } from '@/lib/shortcuts'
 import { Hint } from '@/components/ui/tooltip'
 import { reveal } from '@/lib/reveal'
 import { type TicketInfo, TicketContext } from '@/lib/tickets'
 import { isTicketKey } from '../../../shared/keys.mts'
 import { toolName } from '../../../shared/tracker-name.mts'
 import { addTicketContext } from '@/lib/ticketctx'
-import { backgroundOf, base, COLOR, type Group, groupOf, labelOf } from '@/lib/session'
+import { backgroundOf, COLOR, type Group, groupOf, labelOf } from '@/lib/session'
 import { drop as dropTerm, retheme } from '@/lib/terms'
 import { APP_NAME } from '../../../shared/brand.mts'
 import { codexDesktopLink } from '../../../shared/codex-desktop.mts'
@@ -231,7 +232,7 @@ const SessionRow = memo(
           {/* One line, as in Claude Desktop: dot, title, then small marks. A done row is muted here: motion's own opacity is on the button. */}
           <span className={['flex w-full min-w-0 items-center gap-2.5', done ? 'text-fg-3 opacity-60' : ''].join(' ')}>
             <Hint label={rail ? null : done ? 'Done' : state}>
-              <span className="shrink-0">
+              <span className={g === 'waiting' && !backgroundOf(s) && !rail && !done ? 'shrink-0 opacity-0' : 'shrink-0'}>
                 {done ? (
                   <span className="grid size-3 place-items-center text-fg-3">
                     <Check size={12} strokeWidth={2.5} aria-label="Done" />
@@ -316,6 +317,7 @@ export function App() {
   // A motion value: dragging the edge moves the sidebar without rendering every row on each pointer move.
   const sideWidth = useMotionValue(rail ? SIDE.rail : sideW.current)
   const [theme, setTheme] = useState<ThemeMode>('system')
+  const showSystem = usePref('sidebar.system')
   const showUsage = usePref('sidebar.usage')
   const showPr = usePref('sidebar.pr')
   const agentMarks = usePref('sidebar.agentMarks')
@@ -961,7 +963,6 @@ export function App() {
                     ? `. First check the code review: ${open === 1 ? '1 open comment' : `${open} open comments`} (review_get); answer the ones for you with review_reply`
                     : ''
                   await window.larp.say(s.id, wrapUp(s.key!) + first)
-                  toast('Wrap-up sent', { description: `${s.key}: ${open ? `${open} open review ${open === 1 ? 'comment' : 'comments'}, ` : ''}commit, push, merge request, In Review` })
                 })
               }
             >
@@ -1006,7 +1007,6 @@ export function App() {
               onSelect={() =>
                 void act('Worktree kept', async () => {
                   if (!(await window.larp.remove(s.id, true))) return
-                  toast('Session and worktree removed', { description: `${base(s.worktree!.path)} · branch ${s.worktree!.branch} stays` })
                 })
               }
             >
@@ -1293,6 +1293,15 @@ export function App() {
           · daemon offline
         </Fade>
         <div className="no-drag ml-auto flex items-center gap-1.5">
+          <Hint label="Search" keys={KEYS.palette} side="bottom">
+            <button
+              onClick={() => setPalette(true)}
+              aria-label="Search sessions and commands"
+              className="grid size-7 place-items-center rounded-lg text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg"
+            >
+              <Search size={15} />
+            </button>
+          </Hint>
             <button
               onClick={() => openSettings()}
               aria-label="Settings"
@@ -1308,7 +1317,7 @@ export function App() {
       <div className="flex min-h-0 flex-1 gap-2.5 px-2.5 pb-2.5">
         <div data-sidebar="" data-rail={rail ? '' : undefined} className="relative flex shrink-0">
         <motion.aside style={{ width: sideWidth }} className="flex shrink-0 flex-col overflow-hidden">
-          <BoardNav rail={rail} shown={shown} onShow={show} onNew={() => setCreating(true)} onSearch={() => setPalette(true)} />
+          <BoardNav rail={rail} shown={shown} onShow={show} onNew={() => setCreating(true)} />
           {projects.length > 0 && !rail && <ProjectFilter projects={projects} focus={focus} needs={waitingIn} />}
           <div
             className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-1"
@@ -1364,6 +1373,7 @@ export function App() {
             </Swap>
           </div>
           {showUsage && <UsageMeter rail={rail} />}
+          {showSystem && !rail && <SystemMeter />}
         </motion.aside>
         {/* The edge sits in the gap to the panes, outside the aside, whose overflow would clip it. */}
         <Hint label="Drag to resize · double-click to reset" side="right">
@@ -1497,9 +1507,10 @@ export function App() {
       <ExtensionOverlays shown={shownTabs} />
       <Toaster
         theme={document.documentElement.classList.contains('dark') ? 'dark' : 'light'}
-        // Top right, under the title bar and the pane tabs: at the bottom the toast lay over the chat box and hid what was typed.
-        position="top-right"
-        offset={{ top: 80, right: 16 }}
+        position="top-center"
+        visibleToasts={1}
+        duration={3500}
+        offset={{ top: 10 }}
         style={
           {
             '--normal-bg': 'var(--surface)',
@@ -1508,7 +1519,7 @@ export function App() {
             fontFamily: 'var(--font-sans)'
           } as React.CSSProperties
         }
-        toastOptions={{ classNames: { toast: 'rounded-xl! shadow-[var(--shadow-lift)]! text-[12.5px]!' } }}
+        toastOptions={{ classNames: { toast: 'rounded-lg! shadow-[var(--shadow-hover)]! px-3! py-2! text-[12px]!' } }}
       />
     </div>
     </BoardsProvider>
@@ -1561,7 +1572,7 @@ function Badge({ show, zen, rail, className, children }: { show: boolean; zen: b
   )
 }
 
-function BoardNav({ rail, shown, onShow, onNew, onSearch }: { rail: boolean; shown: Set<string>; onShow: (id: string) => void; onNew: () => void; onSearch: () => void }) {
+function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<string>; onShow: (id: string) => void; onNew: () => void }) {
   const all = useBoards()
   const x = useExtensions()
   const isOn = useNavOn()
@@ -1587,19 +1598,19 @@ function BoardNav({ rail, shown, onShow, onNew, onSearch }: { rail: boolean; sho
       .flatMap((n) => navTabs(n, all.trackers).map(({ tab, label }) => ({ id: tab, label, icon: <n.Icon size={14} />, badge: badgeOf(n.id, tab) })))
   ]
   return (
-    <div className="mb-2 max-h-[45%] shrink-0 overflow-y-auto pt-1 pb-1">
+    <div className="mb-1 max-h-[45%] shrink-0 overflow-y-auto pt-1 pb-1">
       {items.map((it) => (
         // In the rail only the icons show, and several boards or web apps can share one: the name on hover. Not for +.
         // The label stays set and `cut` keeps it shut in the full sidebar: a label that came and went would swap the
         // tree under the button, and the button would show its new state without the fade.
-        <Hint key={it.id} label={it.id !== NEW ? it.label : null} cut={!rail} side="right">
+        <Hint key={it.id} label={it.label} keys={it.id === NEW ? KEYS.newSession : undefined} cut={!rail && it.id !== NEW} side="right">
         <button
           aria-label={rail ? it.label : undefined}
           onClick={() => !justDragged() && (it.id === NEW ? onNew() : onShow(it.id))}
           onPointerDown={(e) => pressToDrag(e, { id: it.id, from: null, label: it.label, color: null })}
           className={[
             'flex h-9 w-full items-center gap-2.5 rounded-lg px-[13px] text-left transition-colors hover:bg-fg/[0.065]',
-            it.id === NEW ? 'bg-fg/[0.05] text-fg' : shown.has(it.id) ? 'text-fg' : 'text-fg-2'
+            it.id === NEW ? 'text-fg' : shown.has(it.id) ? 'text-fg' : 'text-fg-2'
           ].join(' ')}
         >
           <span className="relative shrink-0 text-fg-3">
@@ -1608,7 +1619,6 @@ function BoardNav({ rail, shown, onShow, onNew, onSearch }: { rail: boolean; sho
           </span>
           <span data-rail-part="wide" aria-hidden={rail || undefined} inert={rail} className="flex min-w-0 flex-1 items-center gap-2.5">
             <span className="text-[13px] font-medium">{it.label}</span>
-            {it.id === NEW && <kbd className="ml-auto font-sans text-[11px] text-fg-3">{keyText(KEYS.newSession)}</kbd>}
             <Badge show={it.badge > 0} zen={zen} className="ml-auto grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand">
               {it.badge}
             </Badge>
@@ -1616,17 +1626,6 @@ function BoardNav({ rail, shown, onShow, onNew, onSearch }: { rail: boolean; sho
         </button>
         </Hint>
       ))}
-      <button
-        onClick={onSearch}
-        aria-label="Search sessions and commands"
-        className="flex h-9 w-full items-center gap-2.5 rounded-lg px-[13px] text-[13px] text-fg-2 transition-colors hover:bg-fg/[0.065] hover:text-fg"
-      >
-        <Search size={14} className="shrink-0 text-fg-3" />
-        <span data-rail-part="wide" className="flex min-w-0 flex-1 items-center">
-          Search
-          <kbd className="ml-auto font-sans text-[11px] text-fg-3">{keyText(KEYS.palette)}</kbd>
-        </span>
-      </button>
       <ReviewPinRow n={review} rail={rail} onShow={onShow} />
     </div>
   )

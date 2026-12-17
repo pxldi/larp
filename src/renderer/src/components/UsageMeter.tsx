@@ -1,6 +1,6 @@
 // The sidebar shows the fullest limit per account. Focus or hover a row to see every limit and reset time.
 import { Tooltip, TooltipTrigger } from '@/components/ui/tooltip'
-import { level, type Level, resetText, rowState, tightest, until } from '@/lib/usage.mts'
+import { level, type Level, resetText, rowState, tightest } from '@/lib/usage.mts'
 import { Tooltip as TooltipPrimitive } from 'radix-ui'
 import { useEffect, useState } from 'react'
 import type { AccountUsage, UsageWindow } from '../../../../shared/accounts.mts'
@@ -112,12 +112,10 @@ export function UsageMeter({ rail }: { rail: boolean }) {
 
   if (!list.length) return null
   return (
-    <div className={rail ? 'flex flex-col items-center gap-1.5 py-2' : 'space-y-px border-t border-line/70 px-1.5 pt-2 pb-1.5'}>
-      {!rail && <div className="px-[7px] pb-1 text-[12px] font-medium text-fg-3">Usage</div>}
+    <div className={rail ? 'flex flex-col items-center gap-1.5 py-2' : 'max-h-[28%] shrink-0 space-y-0.5 overflow-auto px-1.5 pb-2'}>
       {list.map((u) => {
         const w = tightest(u.windows)
         const state = rowState(u)
-        const resetPassed = w?.resetsAt && Date.parse(w.resetsAt) <= now
         const title = label(u, w, now)
         return (
           <UsagePop key={u.account.id} u={u} now={now}>
@@ -138,18 +136,17 @@ export function UsageMeter({ rail }: { rail: boolean }) {
                 data-usage-row={u.account.id}
                 className="cursor-default rounded-md px-[7px] py-[5px] hover:bg-surface-2/60 focus-visible:bg-surface-2/60"
               >
-                <div className="flex items-baseline justify-between gap-2 text-[11.5px] leading-[15px]">
+                <div className="grid grid-cols-[minmax(0,1fr)_26%_34px] items-center gap-2 text-[11.5px] leading-[15px]">
                   <span className="min-w-0 truncate font-medium text-fg-2">{u.account.name}</span>
+                  {w && <Bar pct={w.pct} />}
                   {w ? (
-                    <span className="shrink-0 text-fg-3 tabular-nums">
+                    <span className="text-right tabular-nums">
                       <span className="font-medium" style={{ color: TEXT[level(w.pct)] }}>{pctText(w.pct)}</span>
-                      {w.resetsAt && <> · {resetPassed ? 'Reset passed' : until(w.resetsAt, now)}</>}
                     </span>
                   ) : (
-                    <span className="min-w-0 truncate text-fg-3">{u.problem ?? (state === 'loading' ? 'Loading' : 'No limits')}</span>
+                    <span className="col-span-2 min-w-0 truncate text-right text-fg-3">{u.problem ?? (state === 'loading' ? 'Loading' : 'No limits')}</span>
                   )}
                 </div>
-                {w && <Bar pct={w.pct} className="mt-1 h-[3px]" />}
               </div>
             )}
           </UsagePop>

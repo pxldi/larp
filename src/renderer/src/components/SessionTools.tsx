@@ -9,7 +9,7 @@ import { toast } from 'sonner'
 import type { Session } from '../../../../shared/protocol'
 import type { OpenView, Proposal, Result } from '../../../../shared/session-tools.mts'
 import type { SessionToolEventOf } from '../../../../shared/app'
-import { getPref, usePref } from '@/lib/prefs'
+import { usePref } from '@/lib/prefs'
 import { closePage, openLink, ownPage } from '@/lib/browser'
 import { getSide, openFile, setSide, type SideState } from '@/lib/sidepanel'
 import { layoutTransition } from '@/lib/zen.mts'
@@ -287,29 +287,9 @@ const viewText = (v: OpenView): string => {
   return 'reloaded its page'
 }
 
-/**
- * Mounted once in App: says what a session's tool changed, in a quiet toast that names the session (with Undo where
- * cheap), and does what open_view and notify ask. `sessions` is App's list: a session seen for the first time
- * (the app's start, a new session) brings no toasts for what it had already.
- */
 export function SessionToolEffects({ sessions }: { sessions: Record<string, Session> }) {
-  const seen = useRef(new Map<string, { results: Set<string>; proposals: Set<string> }>())
   const all = useRef(sessions)
   all.current = sessions
-  useEffect(() => {
-    for (const s of Object.values(sessions)) {
-      const ids = { results: new Set((s.results ?? []).map((x) => x.id)), proposals: new Set((s.proposals ?? []).map((x) => x.id)) }
-      const was = seen.current.get(s.id)
-      seen.current.set(s.id, ids)
-      if (!was) continue
-      const name = nameOf(s)
-      for (const r of s.results ?? [])
-        if (!was.results.has(r.id)) toast(`${name} attached a result`, { duration: CHANGE_MS, description: r.title, action: { label: 'Undo', onClick: () => drop(s.id, 'results', r.id) } })
-      for (const p of s.proposals ?? []) if (!was.proposals.has(p.id)) toast(`${name} proposes a session`, { duration: CHANGE_MS, description: p.title })
-    }
-    for (const id of seen.current.keys()) if (!(id in sessions)) seen.current.delete(id)
-  }, [sessions])
-
   useEffect(
     () =>
       window.larp.onSessionTool((e: SessionToolEventOf) => {
@@ -317,15 +297,12 @@ export function SessionToolEffects({ sessions }: { sessions: Record<string, Sess
         const name = s ? nameOf(s) : 'A session'
         const ev = e.event
         if (ev.tool === 'notify') {
-          // Zen: only what the session marked important.
-          if (ev.level === 'info' && getPref('zen')) return
           if (ev.level === 'important') toast.warning(name, { description: ev.text, duration: 15_000 })
-          else toast(name, { description: ev.text })
           return
         }
         void applyView(e.session, ev.view).then((undo) => {
-          if (ev.view.kind === 'reload') return
-          toast(`${name} ${viewText(ev.view)}`, { duration: CHANGE_MS, action: undo ? { label: 'Undo', onClick: undo } : undefined })
+          if (!undo || ev.view.kind === 'reload') return
+          toast(`${name} ${viewText(ev.view)}`, { duration: CHANGE_MS, action: { label: 'Undo', onClick: undo } })
         })
       }),
     []

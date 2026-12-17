@@ -1631,7 +1631,7 @@ function ChatPane({
                           ? codexMain
                             ? "Send a message to the current turn …"
                             : `${AGENT_SHORT[agent]} is working … ${sendKeys().join(" ")} queues the message`
-                          : "Describe a task or ask a question"
+                          : "Message…"
                   }
                   className="field-sizing-content block max-h-56 min-h-8 w-full min-w-0 flex-1 resize-none bg-transparent px-2.5 py-[6px] text-[14px] leading-[1.5] text-fg outline-none placeholder:text-fg-3 select-text focus-visible:outline-none"
                 />
@@ -1710,12 +1710,6 @@ function ChatPane({
                     onRestart={() =>
                       void window.larp
                         .restart(s.id)
-                        .then(() =>
-                          toast("Session restarted", {
-                            description:
-                              "New auto-compact window applies; the conversation goes on.",
-                          }),
-                        )
                         .catch((e: Error) =>
                           toast.error("Restart failed", {
                             description: e.message,
@@ -1959,7 +1953,7 @@ function QuickStart({
         {big && (
           <div className="mb-6 text-center">
             <h2 className="text-[25px] font-medium tracking-[-0.035em] text-fg">
-              What are you working on?
+              New session
             </h2>
             {boards.trackers.length > 0 && (
               <p className="mt-2 text-[13px] text-fg-3">Enter a ticket key to start work on a board item.</p>
@@ -2001,7 +1995,7 @@ function QuickStart({
               }
             }}
             rows={big ? 2 : 1}
-            placeholder={boards.trackers.length ? "Describe a task or enter a ticket key" : "Ask a question or describe a task"}
+            placeholder={boards.trackers.length ? "Describe a task or enter a ticket key" : "Message…"}
             className="field-sizing-content block max-h-40 min-h-[34px] w-full resize-none bg-transparent py-2 text-[14px] leading-[1.45] text-fg outline-none placeholder:text-fg-3 select-text"
           />
           {/* Too narrow for the chips beside Start: Start moves under them, to the right. */}
@@ -2313,8 +2307,8 @@ function Tab({
   const zen = usePref("zen");
   return (
     <ContextMenu modal={false}>
-      {/* The whole label, only while the tab cuts it. */}
-      <Hint label={[label, step ? `${step.progress} ${step.text}` : sub].filter(Boolean).join(" · ")} cut side="bottom">
+      {/* A session keeps its folder in the tooltip. */}
+      <Hint label={[label, step ? `${step.progress} ${step.text}` : sub].filter(Boolean).join(" · ")} cut={!session || keyLike} side="bottom">
       <ContextMenuTrigger asChild>
         <motion.div
           ref={ref}
@@ -2351,7 +2345,9 @@ function Tab({
             // minimum still fits a ticket key; below it the strip scrolls, as tabs cut to a few letters of their
             // key cannot be told apart.
             "group/tab @container/tab relative flex h-8 max-w-[240px] min-w-[96px] shrink grow-0 basis-[240px] cursor-default items-center gap-1.5 overflow-hidden rounded-lg pr-1 pl-2.5 transition-[background-color,color] duration-150",
-            active
+            tabs.length === 1 && session
+              ? "text-fg"
+              : active
               ? "bg-fg/[0.055] text-fg"
               : "text-fg-3 hover:bg-surface-2/60 hover:text-fg-2",
           ].join(" ")}
@@ -2370,14 +2366,14 @@ function Tab({
           </Hint>
           {/* The label keeps its room first; the title or step gets what is left and truncates. */}
           <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-            <span className="min-w-0 truncate text-[12px] font-medium">
+            <span className={tabs.length === 1 ? "min-w-0 truncate text-[13px] font-semibold" : "min-w-0 truncate text-[12px] font-medium"}>
               {label}
             </span>
             {step ? (
               <span key={step.text} className="sm-swap min-w-0 flex-1 truncate text-[11.5px] text-fg-3">
                 <span className="tabular-nums">{step.progress}</span> {step.text}
               </span>
-            ) : sub && (
+            ) : sub && (keyLike || !session) && (
               <span
                 className={[
                   "min-w-0 flex-1 truncate text-fg-3",
@@ -2423,7 +2419,7 @@ function Tab({
               // A tab too narrow for its key and the close slot drops the slot, active or not: middle click and
               // the context menu still close it.
               "grid size-5 shrink-0 place-items-center rounded-md text-fg-3 transition-opacity hover:bg-[var(--border)] hover:text-fg @max-[120px]/tab:hidden",
-              active ? "opacity-70" : "opacity-0 group-hover/tab:opacity-100",
+              "opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100",
             ].join(" ")}
           >
             <X size={11} />

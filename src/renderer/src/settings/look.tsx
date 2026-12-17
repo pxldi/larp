@@ -170,6 +170,7 @@ export function Sidebar({ sidebar, onSidebarReset, onRail }: SettingsProps) {
         <PrefSwitch k="sidebar.dimStopped" label="Dim stopped sessions" />
       </Group>
       <Group title="Bottom">
+        <PrefSwitch k="sidebar.system" label="System usage" text="Show live CPU, GPU and memory use on this computer." />
         <PrefSwitch k="sidebar.usage" label="Plan usage" text="How much of each account's limits is used." />
       </Group>
     </>

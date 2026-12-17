@@ -552,7 +552,6 @@ function Comments({
       commentCache.set(issueKey, next)
       setList(next)
       setDraft('')
-      toast.success(`Comment on ${issueKey} saved`)
     } catch (e) {
       toast.error('Comment not saved', {
         description: (e as Error).message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '')

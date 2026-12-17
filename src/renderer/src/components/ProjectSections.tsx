@@ -5,7 +5,6 @@
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { Check, ChevronDown, ChevronRight, ChevronUp, FolderCog, FolderTree, Layers, Palette, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import type { Session } from '../../../../shared/protocol'
 import { COLORS, type Project, type ProjectColor, suggestProjects, type TopicGroup } from '../../../../shared/projects.mts'
 import { foldedGroup } from '../../../../shared/groups.mts'
@@ -441,7 +440,7 @@ function Header({
             {p ? <ProjectMark color={p.color} /> : <span aria-hidden className="size-2 rounded-[2.5px] border border-[var(--muted)]" />}
           </span>
           <span className="min-w-0 truncate text-[13px] font-semibold tracking-[-0.01em] text-fg">{p?.name ?? 'Other'}</span>
-          <span className="shrink-0 text-[11px] text-fg-3/70 tabular-nums">{count}</span>
+          {folded && <span className="shrink-0 text-[11px] text-fg-3 tabular-nums">{count}</span>}
           {/* Folded: the most urgent session in it stands in for the section, as for a folded helper group. */}
           {urgent && urgent !== 'stopped' && <StatusIcon group={urgent} size={10} />}
         </button>
@@ -621,8 +620,8 @@ export const ProjectFilter = memo(
     return (
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <button className="mx-1 mt-2 flex h-8 shrink-0 items-center gap-2 rounded-lg px-2.5 text-[12px] font-medium text-fg-3 hover:bg-surface-2 hover:text-fg">
-            <span className="truncate">{current?.name ?? 'All projects'}</span>
+          <button className="mx-1 mt-1 flex h-7 shrink-0 items-center gap-2 rounded-lg px-2.5 text-[12px] font-medium text-fg-3 hover:bg-surface-2 hover:text-fg">
+            <span className="truncate">{current?.name ?? 'Projects'}</span>
             <ChevronDown size={12} />
             {hiddenRequest && <StatusIcon group="attention" size={10} />}
           </button>
@@ -667,7 +666,6 @@ export function SuggestProjects({ sessions }: { sessions: Session[] }) {
     setBusy(false)
     if (!made) return
     setPref('projects.suggest', false)
-    toast(`${made} project${made === 1 ? '' : 's'} made`, { description: 'Settings › Projects renames, colours or joins them.' })
   }
   return (
     <Reveal show={show}>

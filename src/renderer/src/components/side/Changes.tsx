@@ -407,7 +407,7 @@ export function Changes({ s, state }: { s: Session; state: SideState }) {
                           // Ctrl+Enter with nothing else pending: this one comment goes in as a review of its own.
                           if (now)
                             sendReview(next, [r.next], { followUp: r.comments.some((c) => c.sent != null) }).then(
-                              (x) => x.state === 'sent' && toast('Comment sent to the session'),
+                              () => undefined,
                               (e: Error) => toast.error('Could not send the comment', { description: e.message })
                             )
                         }
