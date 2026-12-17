@@ -50,7 +50,7 @@ export const COMPACT: { v: number | null; label: string }[] = [
   { v: null, label: 'Auto' }
 ]
 
-/** Context use as a ring; a click opens what it is made of, how it grew, and when it compacts. */
+/** Context use as a ring; a click opens what it is made of, and when it compacts. */
 export function ContextMenu({
   usage,
   compactAt,
@@ -59,14 +59,14 @@ export function ContextMenu({
   onCompact,
   onRestart
 }: {
-  usage: Usage
+  usage: Pick<Usage, 'context' | 'model' | 'parts'>
   /** The window this session runs with (null: Claude Code's default). */
   compactAt: number | null
   /** The model's context window as the CLI reports it (agy); null: from the model name (Claude). */
   window?: number | null
   /** Atlas ADE's auto-compact setting applies (Claude Code only). */
   autoCompact?: boolean
-  onCompact: () => void
+  onCompact?: () => void
   onRestart: () => void
 }) {
   const model = size ?? windowOf(usage.model)
@@ -78,8 +78,8 @@ export function ContextMenu({
   const [cfg, setCfg] = useState<number | null | undefined>(undefined)
   const [open, setOpen] = useState(false)
   useEffect(() => {
-    if (open) void window.larp.config().then((x) => setCfg(x.autoCompactWindow))
-  }, [open])
+    if (open && autoCompact) void window.larp.config().then((x) => setCfg(x.autoCompactWindow))
+  }, [open, autoCompact])
   const p = usage.parts
   const parts = p
     ? [
@@ -160,17 +160,19 @@ export function ContextMenu({
           </div>
           )}
 
-          <div className="mt-3 flex items-center justify-end border-t border-line pt-3">
-            <button
-              onClick={() => {
-                onCompact()
-                setOpen(false)
-              }}
-              className="flex h-7 items-center gap-1.5 rounded-lg bg-fg px-2.5 text-[12px] font-medium text-[var(--bg)] transition-opacity hover:opacity-90"
-            >
-              <Minimize2 size={12} /> Compact now
-            </button>
-          </div>
+          {onCompact && (
+            <div className="mt-3 flex items-center justify-end border-t border-line pt-3">
+              <button
+                onClick={() => {
+                  onCompact()
+                  setOpen(false)
+                }}
+                className="flex h-7 items-center gap-1.5 rounded-lg bg-fg px-2.5 text-[12px] font-medium text-[var(--bg)] transition-opacity hover:opacity-90"
+              >
+                <Minimize2 size={12} /> Compact now
+              </button>
+            </div>
+          )}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

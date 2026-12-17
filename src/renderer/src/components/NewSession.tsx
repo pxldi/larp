@@ -4,6 +4,7 @@
 // With "Clarify first" on, Start reads the brief first (shared/clarify.mts): a brief that leaves questions open gets
 // them as one card in the same frame, a clear one starts at once.
 import { Hint } from '@/components/ui/tooltip'
+import { chosen } from '@/lib/nav.mts'
 import { sendKey, usePref } from '@/lib/prefs'
 import { Check, ChevronDown, CircleHelp, Folder, FolderGit2, FolderOpen, Gauge, ImagePlus, Layers, Play, Ticket, UserRound, X } from 'lucide-react'
 import { Popover } from 'radix-ui'
@@ -75,6 +76,9 @@ export function NewSession({
   const [ticket, setTicket] = useState('')
   const [own, setOwn] = useState(true)
   const [agent, setAgent] = useState<AgentKind>('claude')
+  const [ompModel, setOmpModel] = useState<string | null>(null)
+  const ompModels = agents.find((a) => a.kind === 'omp')?.models ?? []
+  const ompChoice = ompModels.some((m) => m.id === ompModel) ? ompModel : null
   const [agyModel, setAgyModel] = useState<string | null>(null)
   const [profileId, setProfileId] = useState(DEFAULT_CODEX_PROFILE.id)
   const [profileCatalog, setProfileCatalog] = useState<{ id: string; models: AgentInfo['models'] } | null>(null)
@@ -133,6 +137,7 @@ export function NewSession({
     setPicked(null)
     setBusy(false)
     setAgent(last.agent ?? 'claude')
+    setOmpModel(last.ompModel ?? null)
     setProfileId(last.codexProfile ?? DEFAULT_CODEX_PROFILE.id)
     setProfileCatalog(null)
     setCfg(null)
@@ -278,6 +283,7 @@ export function NewSession({
     model,
     effort,
     agyModel,
+    ompModel: ompChoice,
     codexProfile: namedProfile ? profileId : undefined,
     codexModel,
     codexEffort,
@@ -315,7 +321,7 @@ export function NewSession({
     setBusy(true)
     const f = form(places.noFolder ?? where)
     const brief = promptFor(f.agent, f.key, f.prompt)
-    if (askFirst && brief) {
+    if (f.agent !== 'omp' && askFirst && brief) {
       const token = ++reading.current
       setPhase('reading')
       // The text the session will get, also when pictures hold the prompt back; any failure starts without a card.
@@ -375,7 +381,7 @@ export function NewSession({
       >
         <div className="shrink-0 px-5 pt-4 pb-3">
           <DialogTitle className="text-[15px] font-semibold tracking-[-0.01em]">{asking ? 'Before it starts' : 'New session'}</DialogTitle>
-          <DialogDescription className="mt-0.5 truncate text-[12.5px] text-fg-3">
+          <DialogDescription className={asking ? "mt-0.5 truncate text-[12.5px] text-fg-3" : "sr-only"}>
             {asking
               ? `The brief leaves ${check!.questions.length === 1 ? 'this' : 'these'} open. Answers go into it as a short Clarified block.`
               : 'Keeps running in the daemon, even with this window closed.'}
@@ -419,7 +425,7 @@ export function NewSession({
               placeholder={
                 autoPrompt(agent, key)
                   ? `Runs ${autoPrompt(agent, key)}. Anything typed here goes along with it.`
-                  : 'What should it do? Leave empty for a blank session.'
+                  : 'Message…'
               }
               className="min-h-0 w-full flex-1 resize-none bg-transparent px-3.5 pt-3 pb-1 text-[13.5px] leading-[1.5] text-fg outline-none placeholder:text-fg-3"
             />
@@ -428,7 +434,7 @@ export function NewSession({
                 <PictureStrip files={pictures.files} onRemove={pictures.remove} className="pt-1.5" />
               ) : (
                 <span className="flex items-center gap-1.5 text-[11.5px] text-fg-3">
-                  <ImagePlus size={13} /> Paste or drop pictures to send them with it
+                  <ImagePlus size={13} /> Paste or drop images
                 </span>
               )}
             </div>
@@ -519,14 +525,20 @@ export function NewSession({
                       key={k}
                       on={k === agent}
                       disabled={!installed(k)}
-                      onClick={() => (setAgent(k), close())}
+                      onClick={() => {
+                        if (k === 'omp' && phase === 'reading') {
+                          reading.current++
+                          setPhase('form')
+                          setBusy(false)
+                        }
+                        setAgent(k)
+                        close()
+                      }}
                     >
                       <AgentMark agent={k} />
                       <span className="min-w-0 flex-1">
                         <span className="block font-medium">{AGENT_NAMES[k]}</span>
-                        <span className="block text-[11.5px] text-fg-3">
-                          {!installed(k) ? 'Not installed' : k === 'claude' ? 'Every Atlas ADE feature' : k === 'codex' ? 'Uses your Codex login' : 'Model fixed at start, own login'}
-                        </span>
+                        {!installed(k) && <span className="block text-[11.5px] text-fg-3">Not installed</span>}
                       </span>
                     </Item>
                   ))}
@@ -555,7 +567,7 @@ export function NewSession({
                   ))}
                 </div>}
               </Menu>
-            ) : <Menu
+            ) : agent !== 'omp' ? <Menu
               label="Account"
               icon={<UserRound size={13} className="shrink-0 text-fg-3" />}
               value={claude ? accountName : 'Own login'}
@@ -585,9 +597,9 @@ export function NewSession({
                   ))}
                 </div>
               )}
-            </Menu>}
+            </Menu> : null}
 
-              <div className="min-w-0">
+              <div className={agent === 'omp' ? 'col-span-2 min-w-0' : 'min-w-0'}>
                 {claude ? (
                   <ModelMenu
                     model={model === AUTO_MODEL ? null : model}
@@ -606,6 +618,17 @@ export function NewSession({
                     onModel={(m) => (setAgyModel(m), setAgyByHand(true))}
                     onClosed={refocus}
                   />
+                ) : agent === 'omp' ? (
+                  <select
+                    aria-label="Oh My Pi model"
+                    value={ompChoice ?? ''}
+                    onChange={(event) => setOmpModel(event.target.value || null)}
+                    disabled={!ompModels.length}
+                    className="h-8 w-full truncate rounded-lg border border-line bg-surface-2/60 px-2.5 text-[12px] font-medium text-fg-2"
+                  >
+                    <option value="">Default</option>
+                    {ompModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </select>
                 ) : (
                   <CodexModelMenu
                     models={codexModels}
@@ -629,7 +652,7 @@ export function NewSession({
                   e.preventDefault()
                   void submit()
                 }}
-                placeholder={where ? `${base(where)} (from the prompt or ticket)` : 'From the prompt or ticket'}
+                placeholder={where ? base(where) : 'Automatic'}
                 className="min-w-0 flex-1 bg-transparent text-[12.5px] text-fg outline-none placeholder:text-fg-3"
               />
               {name !== null && (
@@ -638,45 +661,48 @@ export function NewSession({
                   </button>
               )}
             </label>
-            <div className="w-[160px] shrink-0">
-              <Menu
-                label="Group"
-                icon={<Layers size={13} className={['shrink-0', place.group ? 'text-brand' : 'text-fg-3'].join(' ')} />}
-                value={inProject?.groups?.find((g) => g.id === place.group)?.name ?? 'No group'}
-                disabled={!inProject ? 'Groups belong to a project: pick one first' : !inProject.groups?.length ? `${inProject.name} has no groups` : null}
-                onClosed={refocus}
-                width={240}
-              >
-                {(close) => (
-                  <div data-group-menu className="p-1.5">
-                    <Item on={!place.group} onClick={() => (pick({ ...place, group: null }), close())}>
-                      <Folder size={14} className="text-fg-3" />
-                      <span className="text-fg-2">No group</span>
-                    </Item>
-                    <div className="mx-1 my-1 border-t border-line" />
-                    {(inProject?.groups ?? []).map((g) => (
-                      <Item key={g.id} on={g.id === place.group} onClick={() => (pick({ ...place, group: g.id }), close())}>
-                        <Layers size={13} className={g.id === place.group ? 'text-brand' : 'text-fg-3'} />
-                        <span className="min-w-0 truncate">{g.name}</span>
+            {!!inProject?.groups?.length && (
+              <div className="w-[160px] shrink-0">
+                <Menu
+                  label="Group"
+                  icon={<Layers size={13} className={['shrink-0', place.group ? 'text-brand' : 'text-fg-3'].join(' ')} />}
+                  value={inProject?.groups?.find((g) => g.id === place.group)?.name ?? 'No group'}
+                  onClosed={refocus}
+                  width={240}
+                >
+                  {(close) => (
+                    <div data-group-menu className="p-1.5">
+                      <Item on={!place.group} onClick={() => (pick({ ...place, group: null }), close())}>
+                        <Folder size={14} className="text-fg-3" />
+                        <span className="text-fg-2">No group</span>
                       </Item>
-                    ))}
-                  </div>
-                )}
-              </Menu>
-            </div>
-            <div className="w-[200px] shrink-0">
-              <TicketMenu
-                ticket={ticket}
-                setTicket={setTicket}
-                prefix={prefix}
-                linked={key}
-                title={title}
-                own={own}
-                setOwn={setOwn}
-                dir={dir}
-                onClosed={refocus}
-              />
-            </div>
+                      <div className="mx-1 my-1 border-t border-line" />
+                      {(inProject?.groups ?? []).map((g) => (
+                        <Item key={g.id} on={g.id === place.group} onClick={() => (pick({ ...place, group: g.id }), close())}>
+                          <Layers size={13} className={g.id === place.group ? 'text-brand' : 'text-fg-3'} />
+                          <span className="min-w-0 truncate">{g.name}</span>
+                        </Item>
+                      ))}
+                    </div>
+                  )}
+                </Menu>
+              </div>
+            )}
+            {((boards.trackers.length > 0 && chosen('ticket') !== false) || !!ticket || !!key) && (
+              <div className="w-[200px] shrink-0">
+                <TicketMenu
+                  ticket={ticket}
+                  setTicket={setTicket}
+                  prefix={prefix}
+                  linked={key}
+                  title={title}
+                  own={own}
+                  setOwn={setOwn}
+                  dir={dir}
+                  onClosed={refocus}
+                />
+              </div>
+            )}
           </div>
         </div>
 
@@ -690,11 +716,11 @@ export function NewSession({
               <span data-clarify-reading>Reading the brief … Start now skips the questions.</span>
             ) : send === 'enter' ? (
               <>
-                <Key>Enter</Key> starts · <Key>Shift</Key> <Key>Enter</Key> new line
+                <Key>Enter</Key> to start
               </>
             ) : (
               <>
-                <Key>Ctrl</Key> <Key>Enter</Key> starts · <Key>Enter</Key> new line
+                <Key>Ctrl</Key> <Key>Enter</Key> to start
               </>
             )}
           </span>
@@ -714,19 +740,21 @@ export function NewSession({
             </>
           ) : (
             <>
-              <button
-                type="button"
-                data-ask-first={askFirst ? 'on' : 'off'}
-                aria-pressed={askFirst}
-                disabled={phase === 'reading'}
-                onClick={() => (setAskFirst((a) => !a), refocus())}
-                className={[
-                  'flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] transition-colors disabled:opacity-50',
-                  askFirst ? 'border-line-strong text-fg' : 'border-line text-fg-3 hover:text-fg-2'
-                ].join(' ')}
-              >
-                <CircleHelp size={13} className={askFirst ? 'text-brand' : ''} /> Clarify first
-              </button>
+              {agent !== 'omp' && (
+                <button
+                  type="button"
+                  data-ask-first={askFirst ? 'on' : 'off'}
+                  aria-pressed={askFirst}
+                  disabled={phase === 'reading'}
+                  onClick={() => (setAskFirst((a) => !a), refocus())}
+                  className={[
+                    'flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] transition-colors disabled:opacity-50',
+                    askFirst ? 'border-line-strong text-fg' : 'border-line text-fg-3 hover:text-fg-2'
+                  ].join(' ')}
+                >
+                  <CircleHelp size={13} className={askFirst ? 'text-brand' : ''} /> Clarify first
+                </button>
+              )}
               <button
                 onClick={() => onOpenChange(false)}
                 className="h-8 rounded-lg px-3 text-[12.5px] text-fg-2 transition-colors hover:bg-surface-2"

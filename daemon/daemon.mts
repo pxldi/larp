@@ -11,7 +11,7 @@ import { HELPER_MODES, isApproval, isHelperMode, isSharedGates, parseApprovals, 
 import { parseAccounts, pickAccount } from '../shared/accounts.mts'
 import { listening, migrateFromAgentdash, migrateFromWusel, oldAppRunning, oldSocket, renamePairs } from '../shared/migrate.mts'
 import { baseDirs, configDir, defaultClaude, expandHome, isPipe } from '../shared/paths.mts'
-import { agentInfo, agyUsage, codexModels } from './agent-info.mts'
+import { agentInfo, agyUsage, codexModels, ompInfo } from './agent-info.mts'
 import { fetchCodexSkills, withCodexAppServer } from './codex-app-server.mts'
 import { codexAccountStatus, codexUsage } from './codex-account.mts'
 import { assertCodexSessionHome, codexProfileEnv, parseCodexProfiles, validateCodexProfileHomes } from './codex-profiles.mts'
@@ -52,6 +52,8 @@ interface Config {
   claude?: string
   /** The Antigravity CLI executable (default ~/.local/bin/agy). */
   agy?: string
+  /** Oh My Pi executable or an executable wrapper. Default: omp on PATH. */
+  omp?: string
   /** Extra arguments for every agy process. */
   agyArgs?: string[]
   remoteControl?: boolean
@@ -207,8 +209,10 @@ export function renameOnStart(env: NodeJS.ProcessEnv = process.env, home = homed
 export async function runDaemon(): Promise<void> {
   renameOnStart()
   const cfg = await config()
+  const omp = typeof cfg.omp === 'string' && cfg.omp.trim() ? expandHome(cfg.omp.trim()) : undefined
   const events = new Set<WebSocket>()
   let review: ReviewQueue | null = null
+  let tools: SessionTools
   let models: ModelChoice | null = null
   const emit = (e: DaemonEvent): void => {
     const msg = JSON.stringify(e)
@@ -235,6 +239,8 @@ export async function runDaemon(): Promise<void> {
       codexProfile,
       accounts,
       agy: cfg.agy,
+      omp,
+      onOmpMedia: (session, paths) => void tools.ompReviewMedia(session, paths).catch(() => {}),
       agyArgs: Array.isArray(cfg.agyArgs) ? cfg.agyArgs.map(String) : [],
       mcp: cfg.mcp === false ? null : mcpServer(),
       helpers: async () => parseHelperConfig((await config()) as Record<string, unknown>),
@@ -284,9 +290,6 @@ export async function runDaemon(): Promise<void> {
     claude: cfg.claude ?? defaultClaude(),
     dir: join(STATE, 'models')
   })
-  await sessions.load()
-  await review.load()
-  await models.load()
   const usage = new UsageBoard()
   /** The session a request comes from (the MCP server's x-larp-caller), for changes the apps attribute to it. */
   const byCaller = (req: IncomingMessage): Session | undefined => {
@@ -375,11 +378,14 @@ export async function runDaemon(): Promise<void> {
     }
     return { code: 404, data: { error: 'not found' } }
   }
-  const tools = new SessionTools(sessions, emit, {
+  tools = new SessionTools(sessions, emit, {
     listeners: () => events.size,
     off: async () => toolsOffOf(await config()),
     project: (ref) => findProject(projects.all(), ref).id
   })
+  await sessions.load()
+  await review.load()
+  await models.load()
   await tools.load()
   const questMcp = new QuestMcp()
   const tickets = new TicketRelay(join(configDir(), 'trackers.json'))
@@ -550,7 +556,10 @@ export async function runDaemon(): Promise<void> {
         return send(res, 200, dir && isAbsolute(dir) ? await fetchCodexSkills(dir).catch(() => []) : [])
       }
       if (parts[0] === 'agents' && parts[1] === 'agy' && parts[2] === 'usage' && req.method === 'GET') return send(res, 200, await agyUsage(cfg.agy))
-      if (parts[0] === 'agents' && req.method === 'GET') return send(res, 200, await agentInfo(cfg.agy))
+      if (parts[0] === 'agents' && req.method === 'GET') {
+        const [agents, ohMyPi] = await Promise.all([agentInfo(cfg.agy), ompInfo(omp)])
+        return send(res, 200, [...agents, ohMyPi])
+      }
       if (parts[0] === 'quest-mcp') {
         if (parts[1] === 'tools' && req.method === 'GET') return send(res, 200, { tools: await questMcp.tools() })
         if (parts[1] === 'call' && req.method === 'POST') {
@@ -677,7 +686,8 @@ export async function runDaemon(): Promise<void> {
           // Asked to read the brief first (a lead's start_helper, or Settings for helpers): held when it leaves
           // questions open, so the lead answers them or asks its user; never a helper waiting on the user.
           const parent = start.parent ? sessions.find(start.parent) : undefined
-          const ask = start.ask ?? (!!parent && parseModelChoice((await config()).modelChoice).ask.helpers)
+          if (parent && (start.agent === 'omp' || parent.agent === 'omp')) throw new Error('Oh My Pi is available for regular sessions only')
+          const ask = start.agent !== 'omp' && (start.ask ?? (!!parent && parseModelChoice((await config()).modelChoice).ask.helpers))
           if (ask && !start.checked && start.prompt?.trim()) {
             const c = await models!.check({ ...start, dir: startDir(start.dir) }, parent)
             if (c.questions.length) return send(res, 202, { held: 'clarify', check: c.id, questions: c.questions } satisfies HeldStart)
@@ -738,8 +748,9 @@ export async function runDaemon(): Promise<void> {
           return send(res, 400, { error: 'images must be absolute file paths' })
         if (typeof b.text !== 'string' || (!b.text.trim() && !images.length))
           return send(res, 400, { error: 'text or an image is required' })
+        if (s.ompDialog) return send(res, 409, { error: 'respond to the Oh My Pi dialog first' })
         if (images.length) {
-          if (s.agent !== 'codex') return send(res, 400, { error: 'this session does not accept image paths through /send' })
+          if (s.agent !== 'codex' && s.agent !== 'omp') return send(res, 400, { error: 'this session does not accept image paths through /send' })
           const files = await Promise.all(images.map((file) => stat(file).catch(() => null)))
           if (files.some((file) => !file?.isFile())) return send(res, 400, { error: 'an attached image file is missing' })
         }
@@ -747,10 +758,17 @@ export async function runDaemon(): Promise<void> {
         // text would land in the prompt and its Enter would pick an answer.
         if (b.unlessAsking === true && (s.ask || sessions.menuOnScreen(s))) return send(res, 409, { error: 'waits at a prompt' })
         sessions.cancelSelfArchive(s)
-        if (s.agent === 'codex' && b.unlessAsking !== true && req.headers['x-larp-caller'] === undefined)
-          await sessions.sendCodex(s, b.text, images, b.queue === true)
+        if ((s.agent === 'codex' || s.agent === 'omp') && b.unlessAsking !== true && req.headers['x-larp-caller'] === undefined)
+          await sessions.sendMessage(s, b.text, images, b.queue === true)
         else sessions.say(s, b.text, { images })
         return send(res, 200, {})
+      }
+      if (parts[2] === 'omp-dialog' && req.method === 'POST') {
+        if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'a dialog response requires the user' })
+        const b = await body(req)
+        if (typeof b.id !== 'string' || (b.answer !== null && typeof b.answer !== 'boolean' && typeof b.answer !== 'string'))
+          return send(res, 400, { error: 'dialog id and answer are required' })
+        return sessions.answerOmpDialog(s, b.id, b.answer) ? send(res, 200, {}) : send(res, 409, { error: 'that response does not match the waiting dialog' })
       }
       if (parts[2] === 'codex-approval' && req.method === 'POST') {
         if (req.headers['x-larp-caller']) return send(res, 403, { error: 'approval requires the user' })

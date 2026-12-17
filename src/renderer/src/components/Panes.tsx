@@ -101,12 +101,13 @@ import {
   type ScreenState,
 } from "../../../../shared/screen.mts";
 import { PromptCard } from "./PromptCard";
+import { OmpPromptCard } from "./OmpPromptCard";
 import { DialogCard, FormCard } from "./DialogCards";
 import { selectOptions, stepToward } from "@/lib/dialogcard.mts";
 import { composerKey, promptKey } from "@/lib/promptcard.mts";
 import { fits } from "../../../../shared/pending.mts";
 import { agyKeysFor, readAgyScreen } from "../../../../shared/agy-screen.mts";
-import { agentOf, AGENT_SHORT, FEATURES } from "../../../../shared/agent-kind.mts";
+import { type AgentKind, agentOf, AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, FEATURES } from "../../../../shared/agent-kind.mts";
 import { failedExit } from "../../../../shared/exit.mts";
 import { CONTINUE_TEXT } from "../../../../shared/blocked.mts";
 import { SELF_ARCHIVED_LINE } from "../../../../shared/self-archive.mts";
@@ -146,7 +147,7 @@ import {
   usePictureFiles,
 } from "./Pictures";
 import { firstPrompt, isMiddle } from "@/lib/firstprompt.mts";
-import { ContextMenu as ContextUsage, ModelMenu } from "./ComposerMenus";
+import { ContextMenu as ContextUsage, EffortWord, ModelMenu } from "./ComposerMenus";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -664,6 +665,7 @@ const SessionBody = memo(
     const box = useRef<HTMLDivElement>(null);
     const host = useRef<HTMLDivElement>(null);
     const running = !!s.running;
+    const terminalDialog = view === "terminal" && running && s.agent === "omp" ? s.ompDialog : null;
     // The chat's hidden host yields the terminal to the side panel's Terminal tab; the terminal view keeps it.
     // A hidden tab keeps its host at the lowest priority: the terminal stays in the document across switches.
     const prio = active && view !== "chat" ? 2 : 0;
@@ -677,8 +679,8 @@ const SessionBody = memo(
       if (running && host.current) reprioritize(s.id, host.current, prio);
     }, [s.id, running, prio]);
     useEffect(() => {
-      if (active && focused && running && view === "terminal") focusTerm(s.id);
-    }, [active, focused, s.id, running, view]);
+      if (active && focused && running && view === "terminal" && !terminalDialog) focusTerm(s.id);
+    }, [active, focused, s.id, running, view, terminalDialog]);
     // Loaders in it left the frame loop while it was hidden.
     useLayoutEffect(() => {
       if (active && box.current) wakeIn(box.current);
@@ -730,7 +732,14 @@ const SessionBody = memo(
           {view === "chat" ? (
             <ChatPane s={s} running={running} focused={focused} active={active} host={host} a={a} paneId={paneId} />
           ) : running ? (
-            <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={active ? undefined : PARKED} />
+            <div className="absolute inset-0 flex flex-col">
+              <div ref={host} className="min-h-0 flex-1 pr-1 pb-1 pl-2.5" style={active ? undefined : PARKED} />
+              {terminalDialog && (
+                <div className="mx-auto w-full max-w-[760px] px-4">
+                  <OmpPromptCard key={terminalDialog.id} session={s.id} dialog={terminalDialog} focused={focused && active} />
+                </div>
+              )}
+            </div>
           ) : (
             <div className="grid h-full place-items-center text-[12.5px] text-fg-3">
               <button onClick={() => a.resume(s.id)} className="flex items-center gap-1.5 hover:text-fg">
@@ -938,7 +947,7 @@ function ChatPane({
   );
   const [dropping, setDropping] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
-  const sendingCodex = useRef(false);
+  const sendingRpc = useRef(false);
   // Text quoted from the chat, sent as blockquotes in front of the next message.
   const quotes = useQuotes(s.id);
   const childTarget = quotes.find((q) => q.codexChild)?.codexChild;
@@ -946,7 +955,7 @@ function ChatPane({
   const childDraftEmpty = childTarget && !text.trim() && !atts.length;
   useEffect(() => onQuoteAdded(s.id, () => input.current?.focus()), [s.id]);
   const items = useTranscript(s.id);
-  const usage = useMemo(() => items.findLast((it) => it.k === "usage") ?? null, [items]);
+  const transcriptUsage = useMemo(() => items.findLast((it) => it.k === "usage") ?? null, [items]);
   // Slash commands: skills and commands of the user and the repo, plus built-ins.
   const [cmds, setCmds] = useState<
     { name: string; description: string; source: string }[] | null
@@ -954,6 +963,8 @@ function ChatPane({
   const [pick, setPick] = useState(0);
   const agent = agentOf(s);
   const can = FEATURES[agent];
+  const usage = agent === "omp" && s.live?.window ? s.live : transcriptUsage;
+  const ompDialog = running && agent === "omp" ? s.ompDialog ?? null : null;
   const keysForPrompt = agent === "agy" ? agyKeysFor : keysFor;
   const commandPrefix = agent === "codex" && text.startsWith("$") ? "$" : "/";
   const slash =
@@ -962,7 +973,7 @@ function ChatPane({
       : null;
   useEffect(() => { setCmds(null); }, [s.id, s.dir, agent]);
   useEffect(() => {
-    if (slash == null || cmds) return;
+    if (agent === "omp" || slash == null || cmds) return;
     let current = true;
     void window.larp.commands(s.dir, agent, s.codexProfile ? s.id : undefined).then((list) => { if (current) setCmds(list); }, () => { if (current) setCmds([]); });
     return () => { current = false; };
@@ -999,7 +1010,7 @@ function ChatPane({
     input.current?.focus();
   };
   useEffect(() => {
-    if (!running || !active || agent === "codex") return;
+    if (!running || !active || agent === "codex" || agent === "omp") return;
     // The mode line is hidden while a prompt is up: keep the last one seen.
     const update = (): void =>
       setLive((prev) => {
@@ -1030,7 +1041,7 @@ function ChatPane({
   useEffect(() => setSent([]), [s.id]);
   // A turn held at a permission prompt or question still holds the queue.
   const midTurn =
-    busy || (running && (s.status === "attention" || !!live.prompt || !!live.form || !!live.dialog));
+    busy || (running && (s.status === "attention" || !!live.prompt || !!live.form || !!live.dialog || !!ompDialog));
   const idleSince = useRef<number | null>(midTurn ? null : Date.now());
   useEffect(() => {
     idleSince.current = midTurn ? null : Date.now();
@@ -1081,7 +1092,7 @@ function ChatPane({
       multi: false
     };
   }, [s.codexApproval]);
-  const ask = running ? agent === "codex" ? codexAsk : live.prompt : null;
+  const ask = !running || agent === "omp" ? null : agent === "codex" ? codexAsk : live.prompt;
   // What the card shows: the prompt, and for a moment after it went, the last one. Claude Code's screen drops a
   // prompt for a draw or two while it redraws; the card stays through that instead of going and coming back. Keys
   // and clicks go by `ask` only, so nothing reaches a CLI that no longer asks. My own answer lets it go at once.
@@ -1089,12 +1100,12 @@ function ChatPane({
   const card = useLinger(ask, PROMPT_HOLD_MS, () => performance.now() - answered.current < 1000);
   const call = card && s.ask?.call && fits(card, s.ask.call) ? s.ask.call : null;
   // Claude Code's own dialogs: a settings form the chat can drive, or one it can only show (shared/screen.mts).
-  const form = running ? (live.form ?? null) : null;
-  const dialog = running ? (live.dialog ?? null) : null;
+  const form = running && agent !== "omp" ? (live.form ?? null) : null;
+  const dialog = running && agent !== "omp" ? (live.dialog ?? null) : null;
   const formCard = useLinger(form, PROMPT_HOLD_MS, () => performance.now() - answered.current < 1000);
   const dialogCard = useLinger(dialog, PROMPT_HOLD_MS, () => false);
-  const modal = !!(ask || form || dialog);
-  const anyCard = !!(card || formCard || dialogCard);
+  const modal = !!(ask || form || dialog || ompDialog);
+  const anyCard = !!(card || formCard || dialogCard || ompDialog);
   const [formBusy, setFormBusy] = useState(false);
   // A form row changes by keys: the arrows to it, then Space, Enter or a step. A select's values are not on the
   // screen, so it steps one at a time and reads the screen again until the value picked shows, as modeTo does.
@@ -1219,19 +1230,19 @@ function ChatPane({
   };
 
   const stop = (): void => {
-    if (agent === "codex") void window.larp.interrupt(s.id).catch((error: Error) => {
-      toast.error("Could not stop the Codex turn", { description: error.message });
+    if (agent === "codex" || agent === "omp") void window.larp.interrupt(s.id).catch((error: Error) => {
+      toast.error("Could not stop the turn", { description: error.message });
     });
     else key(s.id, "\x1b");
   };
 
   const canSend = !!(text.trim() || atts.length || ctx.length || quotes.length)
-    && !childUnavailable && !childDraftEmpty && !agentHeadWithoutText(quotes, text);
-  const codexMain = agent === "codex" && !childTarget;
-  const compact = codexMain && text.trim() === "/compact" && !atts.length && !ctx.length && !quotes.length;
-  const sendLabel = codexMain && midTurn && !compact ? (ask ? "Queue for next turn" : "Send to current turn") : "Send";
+    && !ompDialog && !childUnavailable && !childDraftEmpty && !agentHeadWithoutText(quotes, text);
+  const rpcMain = !childTarget && (agent === "codex" || agent === "omp");
+  const compact = agent === "codex" && rpcMain && text.trim() === "/compact" && !atts.length && !ctx.length && !quotes.length;
+  const sendLabel = rpcMain && midTurn && !compact ? (ask ? "Queue for next turn" : "Send to current turn") : "Send";
   const sendButton =
-    busy && !text.trim() && !atts.length && !quotes.length ? (
+    busy && !ompDialog && !text.trim() && !atts.length && !quotes.length ? (
       <motion.button
         layoutId={`send-${s.id}`}
         transition={getPref("zen") ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 40 }}
@@ -1257,7 +1268,7 @@ function ChatPane({
 
   const send = (queue = false): void => {
     const typed = text.trim();
-    if ((!typed && !atts.length && !ctx.length && !quotes.length) || !running)
+    if ((!typed && !atts.length && !ctx.length && !quotes.length) || !running || ompDialog)
       return;
     // A message for an agent needs its text; the head alone would spend a turn on nothing.
     if (childUnavailable || childDraftEmpty || agentHeadWithoutText(quotes, typed)) return;
@@ -1290,12 +1301,12 @@ function ChatPane({
       toast("Claude Code shows a dialog: answer it first");
       return;
     }
-    if (agent === "codex") {
-      if (sendingCodex.current) return;
-      sendingCodex.current = true;
+    if (agent === "codex" || agent === "omp") {
+      if (sendingRpc.current) return;
+      sendingRpc.current = true;
       const sent = childTarget
         ? window.larp.controlCodexChild(s.id, childTarget.id, childTarget.turnId, { type: "message", text: t, images: atts })
-        : t.trim() === "/compact" && !atts.length
+        : agent === "codex" && t.trim() === "/compact" && !atts.length
           ? window.larp.compactCodex(s.id) : window.larp.say(s.id, t, atts, queue || !!ask);
       void sent.then(() => {
         if (input.current?.value === text) setText("");
@@ -1303,8 +1314,8 @@ function ChatPane({
         setCtx((current) => current.filter((k) => !ctx.includes(k)));
         quotes.forEach((q) => removeQuote(s.id, q.id));
       }).catch((error: Error) => {
-        toast.error("Could not send the Codex message", { description: error.message });
-      }).finally(() => { sendingCodex.current = false; });
+        toast.error("Could not send the message", { description: error.message });
+      }).finally(() => { sendingRpc.current = false; });
       return;
     }
     void submit(s.id, t, atts);
@@ -1430,8 +1441,17 @@ function ChatPane({
 
       <div className="shrink-0 px-4 pb-2.5">
         <div data-composer-wrap className="mx-auto max-w-[760px]">
-          <HelperGates lead={s.id} sessions={a.sessions} />
+          {agent !== "omp" && <HelperGates lead={s.id} sessions={a.sessions} />}
           <EscalationBar s={s} />
+          {ompDialog && (
+            <OmpPromptCard
+              key={`${s.id}:${ompDialog.id}`}
+              session={s.id}
+              dialog={ompDialog}
+              focused={focused && active}
+              onDone={() => { if (focused && active) input.current?.focus(); }}
+            />
+          )}
           {/* Comes and goes in height, so the chat above moves instead of jumping. */}
           <Reveal show={!!card} clip="moving" className={ask ? undefined : "pointer-events-none"}>
             {card && (
@@ -1543,15 +1563,17 @@ function ChatPane({
                 <textarea
                   ref={input}
                   value={text}
+                  readOnly={!!ompDialog}
                   onChange={(e) => setText(e.target.value)}
                   onPaste={(e) => {
-                    if (earlyPaste(e)) return;
+                    if (ompDialog || earlyPaste(e)) return;
                     const files = pastedFiles(e);
                     if (!files.length) return;
                     e.preventDefault();
                     void addFiles(files);
                   }}
                   onKeyDown={(e) => {
+                    if (ompDialog) return;
                     if (matches.length) {
                       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                         e.preventDefault();
@@ -1601,7 +1623,7 @@ function ChatPane({
                         return;
                       }
                     }
-                    if (!childTarget && e.key === "Tab" && e.shiftKey && !modal) {
+                    if (agent !== "omp" && !childTarget && e.key === "Tab" && e.shiftKey && !modal) {
                       e.preventDefault();
                       key(s.id, "\x1b[Z");
                       return;
@@ -1617,7 +1639,9 @@ function ChatPane({
                   rows={1}
                   aria-activedescendant={ask && hi != null ? `pc-${s.id}-${hi}` : undefined}
                   placeholder={
-                    childTarget
+                    ompDialog
+                      ? "Answer the prompt above"
+                      : childTarget
                       ? childUnavailable ? "This agent turn has ended. Your draft is still here." : "Your message for the agent …"
                       : card
                       ? card.choices.some((c) => c.other)
@@ -1628,7 +1652,7 @@ function ChatPane({
                       : agentHeadWithoutText(quotes, text)
                         ? "Your message for the agent …"
                         : busy
-                          ? codexMain
+                          ? rpcMain
                             ? "Send a message to the current turn …"
                             : `${AGENT_SHORT[agent]} is working … ${sendKeys().join(" ")} queues the message`
                           : "Message…"
@@ -1639,7 +1663,7 @@ function ChatPane({
                   <VoiceButton id={s.id} voice={!!s.voice} running={running} disabled={!!ask} input={input} setText={setText} />
                 )}
                 {agent === "codex" && <LocalVoiceButton key={s.id} disabled={!!ask} input={input} setText={setText} />}
-                {codexMain && busy && !ask && !compact && canSend && (
+                {rpcMain && busy && !ask && !compact && canSend && (
                   <Hint label="Queue for next turn">
                     <button type="button" aria-label="Queue for next turn" onClick={() => send(true)}
                       className="grid size-8 shrink-0 place-items-center rounded-xl text-fg-3 transition-colors hover:bg-surface hover:text-fg">
@@ -1679,6 +1703,11 @@ function ChatPane({
                     });
                   }}
                 />
+              ) : agent === "omp" ? (
+                <span className="flex min-w-0 items-center gap-1.5 px-1.5 text-[11.5px] text-fg-3">
+                  <span className="truncate">{s.live?.modelName || s.live?.model || AGENT_NAMES.omp}</span>
+                  {s.live?.effort && <EffortWord level={s.live.effort} />}
+                </span>
               ) : (
                 <ModelMenu
                   quiet
@@ -1696,13 +1725,13 @@ function ChatPane({
                 <ModeMenu mode={live.mode ?? "manual"} onPick={(m) => void modeTo(m)} />
               )}
               <div data-zen-hide className="ml-auto flex items-center">
-                {usage && can.compact && (
+                {usage && (can.compact || agent === "omp") && (
                   <ContextUsage
                     usage={usage}
                     compactAt={s.compactAt ?? null}
                     window={agent === "claude" ? null : s.live?.window || null}
                     autoCompact={can.autoCompact}
-                    onCompact={() => {
+                    onCompact={!can.compact ? undefined : () => {
                       if (agent !== "codex") void submit(s.id, "/compact", []);
                       else void window.larp.compactCodex(s.id).catch((error: Error) =>
                         toast.error("Could not compact the Codex session", { description: error.message }));
@@ -1858,6 +1887,10 @@ function QuickStart({
 }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [agent, setAgent] = useState<AgentKind>("claude");
+  const agents = useAgents();
+  const installed = AGENT_KINDS.filter((kind) => kind === "claude" || agents.some((entry) => entry.kind === kind && entry.installed));
+  const selected = installed.includes(agent) ? agent : "claude";
   const pictures = usePictureFiles();
   const earlyPaste = useEarlyPasteGuard();
   const boards = useBoards();
@@ -1922,17 +1955,22 @@ function QuickStart({
             .then((d) => d.suggested, () => null)
         : null;
     const where = place.dir ?? suggested ?? null;
-    const first = firstPrompt(key ? `/ticket ${key}` : t, pictures.files);
+    const title = key ? a.ticketTitle(key) ?? undefined : undefined;
+    const prompt = key
+      ? selected === "claude" ? `/ticket ${key}` : `Work on ${key}${title ? `: ${title}` : "."}`
+      : t;
+    const first = firstPrompt(prompt, pictures.files);
     const s = await a.startIn(paneId, {
       dir: where ?? repo,
       key,
+      agent: selected,
       prompt: first.prompt,
       name: first.name,
       // The prompt's first words only: the daemon may give the session a better title.
       autoName: first.name ? true : undefined,
       // A ticket gets its own worktree and branch next to the repo; the projects folder is no repo.
       worktree: !!key && !!where,
-      title: key ? (a.ticketTitle(key) ?? undefined) : undefined,
+      title,
     }, draft);
     if (s) {
       landIn(s, place);
@@ -2011,6 +2049,20 @@ function QuickStart({
                 max={big ? 6 : 4}
               />
             </div>
+            {installed.length > 1 && (
+              <select
+                aria-label="Agent"
+                value={selected}
+                disabled={busy}
+                onChange={(event) => {
+                  const value = installed.find((kind) => kind === event.target.value);
+                  if (value) setAgent(value);
+                }}
+                className="h-8 max-w-full rounded-lg border border-line bg-surface px-2.5 text-[12px] font-medium text-fg-2"
+              >
+                {installed.map((kind) => <option key={kind} value={kind}>{AGENT_NAMES[kind]}</option>)}
+              </select>
+            )}
             <button
               onClick={() => void go()}
               disabled={!repo || busy}

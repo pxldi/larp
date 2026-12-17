@@ -16,6 +16,7 @@
 //        GET    /config                   -> DaemonConfig
 //        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, sharedGates?, approve?, autoTitles?, voice?, modelChoice?} -> DaemonConfig
 //        GET    /models                   -> ModelStats   (the model choice's history: per label, recent per model)
+//        POST   /sessions/:id/omp-dialog {id, answer} -> {} (the app: resolve a native OMP dialog)
 //        POST   /sessions/:id/escalate    {action: apply|dismiss|undo} -> Session   (the app: its escalation card)
 //        /review/...                       the review queue and the end-of-day report, see daemon/review-queue.mts
 //        GET    /accounts?dir=&key=&parent=&model=  -> AccountChoice   (the accounts, the one a start there would get,
@@ -53,6 +54,7 @@ import type { Account } from './accounts.mts'
 import type { CodexProfile } from './codex-profiles.mts'
 import type { BestAccount } from './usage-routing.mts'
 import type { AgentKind } from './agent-kind.mts'
+import type { OmpDialog } from './omp.mts'
 import type { NameFrom } from './auto-title.mts'
 import type { NoWorktree } from './branch.mts'
 import type { Approval, Gate, GateEvent, HelperMode, Kind, RepoRules, SharedGates } from './helpers.mts'
@@ -141,6 +143,8 @@ export interface Session {
   } | null
   /** A pending approval from the connected Codex App Server. */
   codexApproval?: CodexApproval | null
+  /** A native OMP dialog. The user responds through the app and LARP keeps it in memory. */
+  ompDialog?: OmpDialog | null
   /** Native Codex child turns observed on this session's active App Server connection. */
   codexChildTurns?: Record<string, string>
   /** Live background processes from the same Codex App Server connection. */

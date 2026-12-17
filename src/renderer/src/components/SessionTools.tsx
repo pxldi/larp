@@ -1,10 +1,10 @@
 // What a session's own Atlas ADE tools show (shared/session-tools.mts): the results it handed over, the sessions it
 // proposes, and the toasts that say what a tool changed, with an Undo where that is cheap. A session's open_view
 // changes only its own side panel and never moves a pane or the focus.
-import { ExternalLink, FileText, Link2, Paperclip, Play, Sparkles, X } from 'lucide-react'
+import { ExternalLink, FileText, Images, Link2, Paperclip, Play, Sparkles, X } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { Popover } from 'radix-ui'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Session } from '../../../../shared/protocol'
 import type { OpenView, Proposal, Result } from '../../../../shared/session-tools.mts'
@@ -15,6 +15,8 @@ import { getSide, openFile, setSide, type SideState } from '@/lib/sidepanel'
 import { layoutTransition } from '@/lib/zen.mts'
 import { Grow } from './Grow'
 import { FOLD, Reveal, still } from './Reveal'
+import { useTranscript } from '@/lib/transcripts'
+import { gallery, resolveGallery, type Picture } from '@/lib/gallery.mts'
 import { openImage } from './ImageViewer'
 
 const nameOf = (s: Pick<Session, 'key' | 'name'>): string => s.key ?? s.name
@@ -24,14 +26,17 @@ const drop = (id: string, what: 'results' | 'proposals', item: string): void =>
 
 // ---- The bar over a session's chat: results
 
-/** A small strip at the top of the chat with the Results button. Nothing when the session has no results. */
+/** Only mount the grid and resolve paths while someone is reviewing images. */
 export function SessionBar({ s }: { s: Session }) {
+  const items = useTranscript(s.id)
+  const pictures = useMemo(() => gallery(items, s.results ?? []), [items, s.results])
   const results = s.results ?? []
-  const show = results.length > 0
+  const show = results.length > 0 || pictures.length > 0
   return (
     // In the flow above the chat, so it never covers a message.
     <Reveal show={show} data-session-bar="" className="shrink-0">
       <div className="flex items-center justify-end gap-1.5 px-3 pt-2">
+        {pictures.length > 0 && <GalleryChip session={s.id} pictures={pictures} />}
         {results.length > 0 && <ResultsChip s={s} results={results} />}
       </div>
     </Reveal>
@@ -41,7 +46,54 @@ export function SessionBar({ s }: { s: Session }) {
 const chip =
   'flex h-[26px] shrink-0 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-[11.5px] text-fg-2 outline-none transition-colors hover:text-fg focus-visible:ring-1 focus-visible:ring-[var(--border-strong)] data-[state=open]:text-fg'
 const panel =
-  'ad-pop z-50 w-[340px] origin-(--radix-popover-content-transform-origin) p-1.5 outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 motion-app'
+  'ad-pop z-50 origin-(--radix-popover-content-transform-origin) p-1.5 outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 motion-app'
+
+function GalleryChip({ session, pictures }: { session: string; pictures: Picture[] }) {
+  // A snapshot keeps keyboard navigation and the image under the pointer stable as a turn streams.
+  const [snapshot, setSnapshot] = useState<Picture[] | null>(null)
+  const [urls, setUrls] = useState<string[] | null>(null)
+  useEffect(() => {
+    if (!snapshot) return
+    const controller = new AbortController()
+    void resolveGallery(snapshot, (path) => window.files.media(session, path), controller.signal).then((list) => {
+      if (!controller.signal.aborted) setUrls(list)
+    })
+    return () => controller.abort()
+  }, [session, snapshot])
+  return (
+    <Popover.Root open={!!snapshot} onOpenChange={(open) => {
+      setUrls(null)
+      setSnapshot(open ? pictures : null)
+    }}>
+      <Popover.Trigger className={chip} data-gallery-chip="">
+        <Images size={13} /> Images <span className="text-fg-3 tabular-nums">{pictures.length}</span>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content align="end" sideOffset={6} className={`${panel} max-h-[70vh] w-[min(520px,90vw)] overflow-auto p-3`}>
+          <div className="mb-3 text-[13px] font-medium text-fg">Session images</div>
+          {urls?.length ? (
+            <div className="grid grid-cols-3 gap-2">
+              {urls.map((src, index) => (
+                <button
+                  key={index}
+                  aria-label={`Open image ${index + 1} of ${urls.length}`}
+                  className="aspect-[4/3] overflow-hidden rounded-lg border border-line bg-bg hover:border-line-strong"
+                  onClick={() => {
+                    setSnapshot(null)
+                    setUrls(null)
+                    openImage(urls, index)
+                  }}
+                >
+                  <img loading="lazy" decoding="async" alt="" className="h-full w-full object-contain" src={src} />
+                </button>
+              ))}
+            </div>
+          ) : <p className="text-[13px] text-fg-3">{urls ? 'No images available.' : 'Loading images…'}</p>}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
 
 type Shown = Result & { gone?: boolean }
 
@@ -60,12 +112,14 @@ function ResultsChip({ s, results }: { s: Session; results: Result[] }) {
   const list: Shown[] = checked ?? results
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger className={chip} data-results-chip>
+      <Popover.Trigger className={chip} data-results-chip aria-label={`Results (${results.length})`} title="Results">
         <Paperclip size={12} />
-        Results <span className="text-fg-3 tabular-nums">{results.length}</span>
+        {results.some((r) => r.media !== 'image') && (
+          <>Results <span className="text-fg-3 tabular-nums">{results.length}</span></>
+        )}
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="end" sideOffset={6} className={`${panel} max-h-[70vh] overflow-y-auto`}>
+        <Popover.Content align="end" sideOffset={6} className={`${panel} max-h-[70vh] w-[340px] overflow-y-auto`}>
           <div className="px-2 pt-1 pb-1.5 text-[11px] font-medium text-fg-3">From {nameOf(s)}</div>
           <Grow>
             {[...list].reverse().map((r) => (

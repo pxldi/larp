@@ -2,13 +2,14 @@
 // proposals on the session (sessions.json). A session acts on itself only; the app acts for the user (dismiss).
 import { existsSync } from 'node:fs'
 import { realpath, rm, stat } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join, sep } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
+import { isAbsolute, join, sep } from 'node:path'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { panelArgs } from '../shared/panel.mts'
 import {
   isSessionTool,
   Limiter,
+  mediaOf,
   notifyArgs,
   NOTIFY_EVERY_MS,
   type OpenView,
@@ -16,6 +17,7 @@ import {
   PROPOSALS_MAX,
   resultArgs,
   RESULTS_MAX,
+  type Result,
   type SessionToolEvent,
   type SessionToolName,
   shortId
@@ -79,6 +81,7 @@ export class SessionTools {
           r.path = f.path
           r.size = f.size
         }
+        if (this.sessions.find(s.id) !== s) throw new Error('session is gone')
         const results = [...(s.results ?? []), r].slice(-RESULTS_MAX)
         this.sessions.update(s, { results })
         return { attached: r.id, title: r.title }
@@ -107,7 +110,23 @@ export class SessionTools {
     }
   }
 
-  /** The routes under /sessions/:id/: the session's own tool calls, the app's dismiss. */
+  /** A game_review result comes from the live OMP adapter. It can name captures in Codex's visualization folder. */
+  async ompReviewMedia(s: Session, paths: readonly string[]): Promise<void> {
+    if (s.agent !== 'omp' || (await this.opts.off?.().catch((): string[] => []))?.includes('attach_result')) return
+    const visualizationRoots = [join(homedir(), '.codex', 'visualizations')]
+    const codexHome = process.env.CODEX_HOME
+    if (codexHome && isAbsolute(codexHome)) visualizationRoots.push(join(codexHome, 'visualizations'))
+    const media: Result[] = []
+    for (const path of new Set(paths.filter((path) => isAbsolute(path) && mediaOf(path)).slice(0, RESULTS_MAX))) {
+      const file = await this.allowedFile(s, path, visualizationRoots).catch(() => null)
+      if (!file || !mediaOf(file.path) || media.some((item) => item.path === file.path)) continue
+      media.push({ ...resultArgs({ path }, shortId('r'), new Date(this.now())), ...file, media: mediaOf(file.path) })
+    }
+    if (!media.length || this.sessions.find(s.id) !== s) return
+    this.sessions.update(s, { results: [...(s.results ?? []), ...media].slice(-RESULTS_MAX) })
+  }
+
+  /** The routes under /sessions/:id/: the session's own tool calls, the app dismisses results. */
   async http(s: Session, rest: string[], method: string, body: () => Promise<Record<string, unknown>>, from: { app: boolean; caller?: Session }): Promise<Http | null> {
     const [what, id] = rest
     if (what === 'tool' && id && method === 'POST') {
@@ -126,13 +145,13 @@ export class SessionTools {
   }
 
   /** A file the session may hand over: under its folders or the temp folder, and a regular file. Read: its size only. */
-  private async allowedFile(s: Session, p: string): Promise<{ path: string; size: number }> {
+  private async allowedFile(s: Session, p: string, extraRoots: readonly string[] = []): Promise<{ path: string; size: number }> {
     const rel = !(p.startsWith('/') || p === '~' || p.startsWith('~/'))
     const tries = rel ? foldersOf(s).map((d) => expand(p, d)) : [expand(p, '/')]
     for (const t of tries) {
       const real = await realpath(t).catch(() => null)
       if (!real) continue
-      const roots = await Promise.all([...foldersOf(s), tmpdir()].map((d) => realpath(d).catch(() => d)))
+      const roots = await Promise.all([...foldersOf(s), tmpdir(), ...extraRoots].map((d) => realpath(d).catch(() => d)))
       if (!roots.some((r) => real === r || real.startsWith(r.endsWith(sep) ? r : r + sep)))
         throw new Error(`path: only files in this session's folder or ${tmpdir()} can be attached`)
       const st = await stat(real)

@@ -1,8 +1,9 @@
 // What the daemon needs from an agent to run a session with it: how to start and resume it, where
 // its transcript is and how to read it, what its status line and hooks say, and how its screen shows a prompt.
-// Claude Code and Antigravity launch terminal processes. Codex uses the SDK.
+// Claude Code and Antigravity use terminals. Codex uses the SDK and OMP uses RPC.
 import type { AgentKind } from '../shared/agent-kind.mts'
 import type { HelperMode } from '../shared/helpers.mts'
+import type { OmpDialog, OmpDialogAnswer } from '../shared/omp.mts'
 import type { AgentCalls } from '../shared/pending.mts'
 import type { CodexApproval, CodexBackgroundTerminal, CodexChildAction, CodexDecision, Session, Status, TranscriptItem } from '../shared/protocol.ts'
 import type { ScreenState } from '../shared/screen.mts'
@@ -28,6 +29,7 @@ export interface SessionProcess {
   interrupt?(): void
   compact?(): boolean
   approve?(id: string, decision: CodexDecision): boolean
+  respondDialog?(id: string, answer: OmpDialogAnswer): boolean
   startBackground?(command: string): Promise<void>
   stopBackground?(itemId: string, processId: string): Promise<boolean>
   controlChild?(id: string, turnId: string, action: CodexChildAction): Promise<boolean>
@@ -38,6 +40,8 @@ export type Launch = TerminalLaunch | {
     state(state: string, wake?: boolean): void
     thread(id: string): void
     approval?(approval: CodexApproval | null): void
+    dialog?(dialog: OmpDialog | null): void
+    media?(paths: string[]): void
     live?(live: NonNullable<Session['live']>): void
     background?(terminals: CodexBackgroundTerminal[]): void
     agents?(count: number, codexTurns: Record<string, string>): void

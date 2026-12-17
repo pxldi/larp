@@ -34,6 +34,7 @@ const api: AgentApi = {
   remove: (id, worktree) => ipcRenderer.invoke('remove', id, !!worktree),
   say: (id, text, images, queue) => ipcRenderer.invoke('say', id, text, images, queue),
   interrupt: (id) => ipcRenderer.invoke('interrupt', id),
+  answerOmpDialog: (id, prompt, answer) => ipcRenderer.invoke('omp-dialog', id, prompt, answer),
   approveCodex: (id, approval, decision) => ipcRenderer.invoke('codex-approval', id, approval, decision),
   codexModels: (profile, session) => ipcRenderer.invoke('codex-models', profile, session),
   codexAccount: (profile, fresh) => ipcRenderer.invoke('codex-account', profile, fresh),

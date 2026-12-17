@@ -61,7 +61,7 @@ export const CODEX_EFFORT_RE = /^(none|minimal|low|medium|high|xhigh|max|ultra|p
 function tierChoice(raw: unknown, fallback: TierChoice): TierChoice {
   const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null
   if (!r) return fallback
-  const agent = isAgentKind(r.agent) ? r.agent : 'claude'
+  const agent = isAgentKind(r.agent) && r.agent !== 'omp' ? r.agent : 'claude'
   const model = typeof r.model === 'string' && MODEL_RE.test(r.model) && r.model !== AUTO_MODEL ? r.model : null
   if (agent === 'agy') return { agent, model, effort: null }
   if (agent === 'codex') return { agent, model, effort: typeof r.effort === 'string' && CODEX_EFFORT_RE.test(r.effort) ? r.effort : null }
@@ -100,7 +100,7 @@ export function patchModelChoice(old: ModelChoiceConfig, p: unknown): ModelChoic
       for (const [tier, c] of Object.entries(v as Record<string, unknown>)) {
         if (!isTier(tier)) throw new Error(`modelChoice.tiers: no tier ${tier}`)
         const r = (c ?? {}) as Record<string, unknown>
-        if (!isAgentKind(r.agent)) throw new Error(`modelChoice.tiers.${tier}.agent: claude, agy or codex`)
+        if (!isAgentKind(r.agent) || r.agent === 'omp') throw new Error(`modelChoice.tiers.${tier}.agent: claude, agy or codex`)
         if (r.model != null && (typeof r.model !== 'string' || !MODEL_RE.test(r.model))) throw new Error(`modelChoice.tiers.${tier}.model: a model id`)
         if (r.agent === 'claude' && r.effort != null && (typeof r.effort !== 'string' || !EFFORT_RE.test(r.effort)))
           throw new Error(`modelChoice.tiers.${tier}.effort: low, medium, high, xhigh or max`)
@@ -152,6 +152,7 @@ export function resolveTier(
   const fallback = MODEL_CHOICE_DEFAULTS.tiers[tier]
   const selected = agent ?? configured.agent
   const choice = selected === configured.agent ? configured : { agent: selected, model: null, effort: null }
+  if (selected === 'omp') return { ...fallback, note: 'Oh My Pi uses its configured model' }
   if (selected === 'codex') {
     if (!avail.codex) return { ...fallback, note: 'Codex is not installed' }
     if (helper && !avail.codexHelpers) return { ...fallback, note: 'Codex is not available for LARP helpers' }

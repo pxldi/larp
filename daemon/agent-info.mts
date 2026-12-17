@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs'
 import { type AccountUsage, mapAgyUsage } from '../shared/accounts.mts'
 import { AGENT_NAMES } from '../shared/agent-kind.mts'
 import type { AgentInfo } from '../shared/protocol.ts'
+import { ompExecutable } from '../shared/omp-executable.mts'
 import { agyPath } from './agy-cli.mts'
 import { fetchCodexModels } from './codex-app-server.mts'
 import { codexProfileEnv } from './codex-profiles.mts'
@@ -55,6 +56,34 @@ export async function agentInfo(agy?: string, includeCodex = true): Promise<Agen
     { kind: 'codex', name: AGENT_NAMES.codex, installed: true, models: codex },
     { kind: 'agy', name: AGENT_NAMES.agy, installed, models: antigravity }
   ]
+}
+
+const ompCatalog = new Map<string, { at: number; models: Promise<AgentInfo['models']> }>()
+
+export async function ompInfo(command?: string): Promise<AgentInfo> {
+  const bin = ompExecutable(command)
+  const info: AgentInfo = { kind: 'omp', name: AGENT_NAMES.omp, installed: !!bin, models: [] }
+  if (!bin) return info
+  const cached = ompCatalog.get(bin)
+  if (cached && Date.now() - cached.at < 60_000) return { ...info, models: await cached.models }
+  const models = new Promise<AgentInfo['models']>((ok) => {
+    execFile(bin, ['models', '--json', '--no-extensions'], { timeout: 3000, env: { ...process.env, PI_OFFLINE: '1' } }, (error, stdout) => {
+      if (error) return ok([])
+      try {
+        const data = JSON.parse(stdout) as { models?: { provider?: unknown; id?: unknown; name?: unknown }[] }
+        if (!Array.isArray(data.models)) return ok([])
+        ok(data.models.flatMap((model) => {
+          if (typeof model?.provider !== 'string' || typeof model.id !== 'string' || !model.provider || !model.id) return []
+          const id = `${model.provider}/${model.id}`
+          return [{ id, name: typeof model.name === 'string' && model.name ? `${model.name} · ${model.provider}` : id }]
+        }))
+      } catch {
+        ok([])
+      }
+    })
+  })
+  ompCatalog.set(bin, { at: Date.now(), models })
+  return { ...info, models: await models }
 }
 
 /** Ask agy at most this often; the app polls every 5 minutes and on focus. */

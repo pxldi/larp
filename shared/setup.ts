@@ -1,22 +1,24 @@
 // Between the setup steps in the window and main: the checks that run on this machine.
 
+import type { AgentKind } from './agent-kind.mts'
+
 export interface CodexAccountStatus {
   found: boolean
   loggedIn: boolean | null
 }
 
 export interface AgentCheck {
-  kind: 'claude' | 'agy' | 'codex'
+  kind: AgentKind
   name: string
-  /** The executable the daemon runs (config.json `claude` / `agy`, else ~/.local/bin/…). */
+  /** The executable the daemon runs. */
   path: string
   found: boolean
   /** null: not found, or not known. */
   loggedIn: boolean | null
   /** The login is being asked right now (agy takes seconds); ask again shortly. */
   checking?: boolean
-  /** The command that logs in, to copy. */
-  login: string
+  /** The command that logs in, when the app can suggest one. */
+  login: string | null
   /** The command that installs it, when there is one to give. */
   install: string | null
 }
