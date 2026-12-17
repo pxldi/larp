@@ -15,8 +15,8 @@
   --text-2: #4c4f57;
   /* 4.8:1 on white, 4.4:1 on --bg: the small muted labels stay readable. --text-2 stays well apart at 8.2:1. */
   --muted: #6f727b;
-  --accent: #c2603f;
-  --accent-soft: rgb(194 96 63 / 0.1);
+  --accent: #515dbe;
+  --accent-soft: rgb(81 93 190 / 0.1);
   --amber: #c98a12;
   --blue: #5577e0;
   /* Status colours for text: the bar and dot colours are too light to read on white. */
@@ -27,9 +27,9 @@
   --ok: #3fae78;
   --warn: #e9b02c;
   --bad: #e5484d;
-  --ring: rgb(194 96 63 / 0.45);
+  --ring: rgb(81 93 190 / 0.45);
   --hover: #f0f0f3;
-  --glow: rgb(217 119 87 / 0.07);
+  --glow: rgb(81 93 190 / 0.07);
   --shadow-card: 0 1px 1px rgb(16 17 20 / 0.03), 0 1px 3px rgb(16 17 20 / 0.04);
   --shadow-hover: 0 2px 4px rgb(16 17 20 / 0.04), 0 6px 16px -6px rgb(16 17 20 / 0.12);
   --shadow-lift: 0 22px 44px -12px rgb(16 17 20 / 0.28), 0 8px 16px -8px rgb(16 17 20 / 0.14);
@@ -38,17 +38,17 @@
 }
 
 :root.dark {
-  --bg: #0c0d0f;
-  --surface: #17181b;
-  --surface-2: #121315;
+  --bg: #131416;
+  --surface: #191a1d;
+  --surface-2: #242529;
   --surface-hover: #1c1d21;
   --border: rgb(255 255 255 / 0.06);
   --border-strong: rgb(255 255 255 / 0.12);
   --text: #ececef;
   --text-2: #b2b4bb;
-  --muted: #72757d;
-  --accent: #e08a65;
-  --accent-soft: rgb(224 138 101 / 0.13);
+  --muted: #92949e;
+  --accent: #96a5f8;
+  --accent-soft: rgb(150 165 248 / 0.13);
   --amber: #e9b02c;
   --blue: #7f9ff5;
   --ok-text: #3fae78;
@@ -57,9 +57,9 @@
   --ok: #3fae78;
   --warn: #e9b02c;
   --bad: #e5484d;
-  --ring: rgb(224 138 101 / 0.5);
+  --ring: rgb(150 165 248 / 0.5);
   --hover: #222328;
-  --glow: rgb(224 138 101 / 0.08);
+  --glow: rgb(150 165 248 / 0.08);
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-hover: 0 4px 14px -4px rgb(0 0 0 / 0.55);
   --shadow-lift: 0 28px 56px -12px rgb(0 0 0 / 0.75), 0 10px 20px -8px rgb(0 0 0 / 0.5);
@@ -123,11 +123,6 @@
   --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
   --ring: color-mix(in srgb, var(--accent) 50%, transparent);
   --glow: color-mix(in srgb, var(--accent) 8%, transparent);
-}
-/* The office window's sky, from the scheme's blue. */
-html:root[data-scheme] .office {
-  --o-sky: var(--s-sky);
-  --o-sky-flat: var(--s-sky-flat);
 }
 @theme inline {
   --color-on-brand: var(--on-accent);
@@ -205,40 +200,7 @@ body {
   -webkit-app-region: no-drag;
 }
 
-/* The soft brand glow behind the intro and the setup. A faint glow spans only a few colour levels, so a linear
-   fall-off shows each level as a ring and the ellipse's end as an edge. The stops follow a smoothstep curve (no edge),
-   and .grain dithers the levels so no ring is left. The shape comes from --glow-shape. */
-.glow-field {
-  background: radial-gradient(
-    var(--glow-shape, 75% 65% at 50% 40%),
-    var(--glow) 0%,
-    color-mix(in srgb, var(--glow) 97%, transparent) 10%,
-    color-mix(in srgb, var(--glow) 90%, transparent) 20%,
-    color-mix(in srgb, var(--glow) 78%, transparent) 30%,
-    color-mix(in srgb, var(--glow) 65%, transparent) 40%,
-    color-mix(in srgb, var(--glow) 50%, transparent) 50%,
-    color-mix(in srgb, var(--glow) 35%, transparent) 60%,
-    color-mix(in srgb, var(--glow) 22%, transparent) 70%,
-    color-mix(in srgb, var(--glow) 10%, transparent) 80%,
-    color-mix(in srgb, var(--glow) 3%, transparent) 90%,
-    transparent 100%
-  );
-}
-/* Fine noise, about two colour levels deep: light specks on dark, dark specks on light. */
-.grain::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 3 -1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  opacity: 0.018;
-}
-:root:not(.dark) .grain::after {
-  filter: invert(1);
-  opacity: 0.016;
-}
-
-/* The setup's card: lifted off the glow, with a hairline of light along its top edge in the dark. */
+/* Keep setup above the workspace. */
 .setup-card {
   box-shadow: var(--shadow-lift);
 }
@@ -327,8 +289,8 @@ body {
 
 /* Chat */
 .chat-md {
-  font-size: 13.5px;
-  line-height: 1.62;
+  font-size: 14.5px;
+  line-height: 1.68;
   color: var(--text);
   user-select: text;
   overflow-wrap: anywhere;
@@ -1524,39 +1486,6 @@ body.dragging-tab * {
   }
 }
 
-/* The Forge panel's job log: the 16 ANSI colours, readable on the log's background in either theme. */
-.ansi {
-  --a0: #3b3d45; --a1: #c4313a; --a2: #2f8a4c; --a3: #a06a00; --a4: #3a63c9; --a5: #9b45b8; --a6: #1d8796; --a7: #6f727b;
-  --a8: #5c5f68; --a9: #e0484f; --a10: #3aa35d; --a11: #b98300; --a12: #5577e0; --a13: #b55cd2; --a14: #2aa1b2; --a15: #16171b;
-}
-:root.dark .ansi {
-  --a0: #5c5f68; --a1: #f06c72; --a2: #5cc489; --a3: #e2b44c; --a4: #7f9ff5; --a5: #cf8de6; --a6: #5ccbd9; --a7: #b2b4bb;
-  --a8: #82858e; --a9: #ff8a8f; --a10: #7fdca6; --a11: #f2cb6b; --a12: #a3baf8; --a13: #e0a9f2; --a14: #85dde8; --a15: #ececef;
-}
-.forge-hit {
-  background: color-mix(in srgb, var(--warn) 35%, transparent);
-  border-radius: 2px;
-}
-.forge-hit-now {
-  background: var(--warn);
-  color: #16171b;
-}
-.forge-flash {
-  animation: forge-flash 1.6s ease-out;
-}
-@keyframes forge-flash {
-  0%,
-  40% {
-    background: color-mix(in srgb, var(--bad) 22%, transparent);
-  }
-  100% {
-    background: transparent;
-  }
-}
-:root.reduce-motion .forge-flash {
-  animation: none;
-  background: color-mix(in srgb, var(--bad) 14%, transparent);
-}
 
 /* ---- Zen mode (lib/zen.mts, <html data-zen>): the same layout, greyscale chrome, fewer marks, no motion of
    its own. Everything here keys on [data-zen]; with it off none of it applies. ---- */
@@ -1598,7 +1527,7 @@ body.dragging-tab * {
 :root[data-zen] ::selection {
   background: color-mix(in oklab, var(--text) 20%, transparent);
 }
-/* Content stays in colour: diffs, the side panel's code, ticket and Confluence text, the Forge log. */
+/* Content stays in colour: diffs, the side panel's code, ticket and Confluence text. */
 :root[data-zen] :is(.chat-diff, .side-diff, .reader-code, .prose-jira, .ansi) {
   --ok: var(--zen-ok);
   --warn: var(--zen-warn);
@@ -1697,10 +1626,6 @@ body.dragging-tab * {
 }
 :root[data-zen] [class~='bg-[var(--ok)]'].text-white {
   color: var(--bg);
-}
-/* The office is a drawing of the sessions, not content: grey like the rest of the chrome. */
-:root[data-zen] .office {
-  filter: grayscale(1);
 }
 /* Tooltips sit in a portal outside the chrome's containers; their icons and marks go grey with it. */
 :root[data-zen] [data-slot='tooltip-content'] {

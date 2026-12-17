@@ -30,13 +30,14 @@ export function rowState(u: AccountUsage): 'loading' | 'problem' | 'empty' | 'nu
   return u.updatedAt ? 'empty' : 'loading'
 }
 
-/** Time to the reset, short: "40 min", "2 h 36 min", or the weekday when it is a day or more away. */
+/** Time to the reset, short: "40 min", "2 h 36 min", or the weekday and clock time when it is a day or more away. */
 export function until(iso: string | null, now: number): string {
   if (!iso) return ''
   const m = Math.max(0, Math.round((Date.parse(iso) - now) / 60_000))
   if (m < 60) return `${m} min`
   if (m < 24 * 60) return `${Math.floor(m / 60)} h ${m % 60} min`
-  return new Date(iso).toLocaleDateString('en-GB', { weekday: 'short' })
+  const d = new Date(iso)
+  return `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
 }
 
 /** The reset with its clock time: "Resets in 2 h 36 min, at 13:41" or "Resets Sun 14:00". */
@@ -44,6 +45,7 @@ export function resetText(iso: string | null, now: number): string {
   if (!iso) return ''
   const d = new Date(iso)
   const clock = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-  if (Date.parse(iso) - now < 24 * 3_600_000) return `Resets in ${until(iso, now)}, at ${clock}`
+  if (d.getTime() <= now) return `Reset passed (${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${clock})`
+  if (d.getTime() - now < 24 * 3_600_000) return `Resets in ${until(iso, now)}, at ${clock}`
   return `Resets ${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${clock}`
 }

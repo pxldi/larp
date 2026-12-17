@@ -3,18 +3,15 @@ import { stat, readFile } from 'node:fs/promises'
 import type { SearchHit, Session } from '../shared/protocol.ts'
 import type { AgentCli } from './agent-cli.mts'
 import { type LineParser, preview } from './transcript.mts'
-import { larpNote, noteText } from '../shared/manager-note.mts'
 
-type Text = { id: string; at: string; k: 'user' | 'assistant'; text: string; larp?: true }
+type Text = { id: string; at: string; k: 'user' | 'assistant'; text: string }
 const cache = new Map<string, { mtime: number; texts: Text[] }>()
 
-/** `manager`: LARP's own messages in its chat are searched as the chat shows them, without ids or instructions. */
-async function texts(path: string | null, parser: () => LineParser, manager = false): Promise<Text[]> {
+async function texts(path: string | null, parser: () => LineParser): Promise<Text[]> {
   if (!path) return []
   const st = await stat(path).catch(() => null)
   if (!st || st.size > 80_000_000) return []
-  const key = manager ? `manager:${path}` : path
-  const hit = cache.get(key)
+  const hit = cache.get(path)
   if (hit && hit.mtime === st.mtimeMs) return hit.texts
   const out: Text[] = []
   const parse = parser()
@@ -22,11 +19,10 @@ async function texts(path: string | null, parser: () => LineParser, manager = fa
     if (!line.trim()) continue
     for (const it of parse(line)) {
       if ((it.k !== 'user' && it.k !== 'assistant') || !it.text) continue
-      const note = manager && it.k === 'user' ? larpNote(it.text) : null
-      out.push(note ? { id: it.id, at: it.at, k: it.k, text: noteText(note), larp: true } : { id: it.id, at: it.at, k: it.k, text: it.text })
+      out.push({ id: it.id, at: it.at, k: it.k, text: it.text })
     }
   }
-  cache.set(key, { mtime: st.mtimeMs, texts: out })
+  cache.set(path, { mtime: st.mtimeMs, texts: out })
   return out
 }
 
@@ -47,11 +43,11 @@ export async function search(sessions: Session[], q: string, cliOf: (s: Session)
   const newest = [...sessions].sort((a, b) => Date.parse(b.statusAt ?? b.createdAt) - Date.parse(a.statusAt ?? a.createdAt))
   for (const s of newest) {
     const cli = cliOf(s)
-    const all = await texts(cli.transcriptPath(s), () => cli.parser(), !!s.manager)
+    const all = await texts(cli.transcriptPath(s), () => cli.parser())
     for (let i = all.length - 1; i >= 0 && hits.length < limit; i--) {
       const t = all[i]
       const at = t.text.toLowerCase().indexOf(needle)
-      if (at >= 0) hits.push({ session: s.id, item: t.id, at: t.at, k: t.k, snippet: snippet(t.text, needle), ...(t.larp ? { larp: true as const } : {}) })
+      if (at >= 0) hits.push({ session: s.id, item: t.id, at: t.at, k: t.k, snippet: snippet(t.text, needle) })
     }
     if (hits.length >= limit) break
   }

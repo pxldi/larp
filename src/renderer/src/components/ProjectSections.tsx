@@ -1,11 +1,10 @@
 // The sidebar once there are projects (shared/projects.mts): a section per project in the user's order, "Other"
-// for the sessions in none, and the focus chips above them. App.tsx keeps the rows (SessionRow) and the list
+// for the sessions in none, and the project filter above them. App.tsx keeps the rows (SessionRow) and the list
 // without projects; this file only groups them.
 // Each section is a memo that compares its rows, so a session's update renders its own section and no other.
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { Check, ChevronDown, ChevronRight, ChevronUp, FolderCog, FolderTree, Layers, Palette, Pencil, Plus, Trash2, X } from 'lucide-react'
-import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '../../../../shared/protocol'
 import { COLORS, type Project, type ProjectColor, suggestProjects, type TopicGroup } from '../../../../shared/projects.mts'
 import { foldedGroup } from '../../../../shared/groups.mts'
@@ -26,7 +25,6 @@ import { setPref, usePref } from '@/lib/prefs'
 import { COLOR_NAME, PROJECT_COLOR } from '@/lib/projectcolors.mts'
 import { addGroup, addProject, moveProject, patchGroup, patchProject, removeGroup, removeProject } from '@/lib/projects'
 import { type Group, groupOf } from '@/lib/session'
-import { Hint } from '@/components/ui/tooltip'
 import { Later } from './Panes'
 import { FOLD, Reveal, still } from './Reveal'
 import { StatusIcon } from './StatusIcon'
@@ -240,7 +238,7 @@ const ProjectSection = memo(
       setNaming(true)
     }
     return (
-      <div data-project-section={p?.id ?? OTHER_DROP} className="mt-2 first:mt-1">
+      <div data-project-section={p?.id ?? OTHER_DROP} className="mt-4 first:mt-1">
         <Header p={p} count={count} urgent={urgent} folded={folded && !alone} first={first} last={last} alone={alone} fns={fns} newGroup={newGroup} />
         <Reveal show={!folded || alone}>
           {list}
@@ -417,7 +415,7 @@ function Header({
   const head = (
     <div
       data-drop-project={p?.id ?? OTHER_DROP}
-      className="group/ph flex h-7 items-center gap-1 rounded-lg pr-[9px] pl-[13px] text-fg-3 transition-colors hover:bg-surface-2/60"
+      className="group/ph flex h-8 items-center gap-1 rounded-lg pr-[9px] pl-[13px] text-fg-3 transition-colors hover:bg-surface-2/60"
     >
       {renaming && p ? (
         <span className="flex min-w-0 flex-1 items-center gap-2">
@@ -441,8 +439,8 @@ function Header({
           <span className="grid w-3 shrink-0 place-items-center">
             {p ? <ProjectMark color={p.color} /> : <span aria-hidden className="size-2 rounded-[2.5px] border border-[var(--muted)]" />}
           </span>
-          <span className="min-w-0 truncate text-[11.5px] font-medium text-fg-2">{p?.name ?? 'Other'}</span>
-          <span className="shrink-0 text-[11px] text-fg-3/70 tabular-nums">{count}</span>
+          <span className="min-w-0 truncate text-[13px] font-semibold tracking-[-0.01em] text-fg">{p?.name ?? 'Other'}</span>
+          {folded && <span className="shrink-0 text-[11px] text-fg-3 tabular-nums">{count}</span>}
           {/* Folded: the most urgent session in it stands in for the section, as for a folded helper group. */}
           {urgent && urgent !== 'stopped' && <StatusIcon group={urgent} size={10} />}
         </button>
@@ -615,134 +613,34 @@ function FocusKeys({ projects, focus }: { projects: Project[]; focus: string }) 
   return null
 }
 
-/** Room the "+N" chip takes (its width and the gap before it). */
-const MORE_W = 34
-
-/**
- * Above the list: "All" and each project; one picked shows that project alone. A dot on a chip: a session there
- * needs me. The chips that do not fit go into a "+N" menu at the end; the picked one always stays in the row.
- */
-export const FocusChips = memo(
-  function FocusChips({ projects, focus, needs }: { projects: Project[]; focus: string; needs: Map<string, Group> }) {
-    const strip = useRef<HTMLDivElement>(null)
-    const ruler = useRef<HTMLDivElement>(null)
-    const [width, setWidth] = useState(0)
-    const [widths, setWidths] = useState<number[]>([])
-    // The strip follows the sidebar's width (dragged, or the window resized).
-    useEffect(() => {
-      const el = strip.current
-      if (!el) return
-      const ro = new ResizeObserver(() => setWidth(el.clientWidth))
-      ro.observe(el)
-      return () => ro.disconnect()
-    }, [])
-    // Each chip's own width, from a hidden copy of the row; again when names, colours or dots change.
-    // Zen greys the marks, so there every chip keeps its name: a square alone would not tell projects apart.
-    const zen = usePref('zen')
-    const key = `${focus}|${zen}|${projects.map((p) => `${p.id}:${p.name}:${p.color}:${needs.has(p.id)}`).join('|')}`
-    // Before paint, so a chip that just got its name never shows past the edge for a frame.
-    useLayoutEffect(() => {
-      const el = ruler.current
-      if (el) setWidths([...el.children].map((c) => Math.ceil((c as HTMLElement).getBoundingClientRect().width)))
-    }, [key])
-    const all = [{ id: '', p: null as Project | null }, ...projects.map((p) => ({ id: p.id, p }))]
-    // Which fit: "All" and the picked chip always (its width counted first), then the others in order while they
-    // fit, leaving room for a "+N" chip when some do not.
-    const at = Math.max(0, all.findIndex((x) => x.id === focus))
-    let shown = all
-    if (width && widths.length === all.length) {
-      const gap = 2
-      const keep = new Set([0, at])
-      let used = [...keep].reduce((t, i) => t + widths[i], 0) + gap * (keep.size - 1)
-      const rest = all.map((_, i) => i).filter((i) => !keep.has(i))
-      for (let k = 0; k < rest.length; k++) {
-        const w = widths[rest[k]] + gap
-        const more = k < rest.length - 1 ? MORE_W : 0
-        if (used + w + more > width) break
-        used += w
-        keep.add(rest[k])
-      }
-      shown = all.filter((_, i) => keep.has(i))
-    }
-    const hidden = all.filter((x) => !shown.includes(x))
-    const chip = (x: (typeof all)[number], measure = false): ReactNode => {
-      const on = x.id === focus
-      const need = x.id ? needs.get(x.id) : undefined
-      const n = all.indexOf(x)
-      // A project chip not picked is its square (and its dot) only; the picked one and "All" show their name.
-      const named = !x.p || on || zen
-      const button = (
-        <button
-          key={x.id || 'all'}
-          aria-pressed={measure ? undefined : on}
-          aria-label={named ? undefined : x.p!.name}
-          aria-keyshortcuts={!measure && n <= 9 ? `Alt+${n}` : undefined}
-          tabIndex={measure ? -1 : undefined}
-          onClick={() => setPref('projects.focus', x.id)}
-          className={[
-            'relative flex h-6 min-w-0 shrink-0 items-center gap-1.5 rounded-md text-[11.5px] font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--ring)]',
-            named ? 'px-2' : 'px-[7px]',
-            on ? 'text-fg' : 'text-fg-3 hover:text-fg-2'
-          ].join(' ')}
-        >
-          {on && !measure && (
-            <motion.span
-              layoutId="project-focus-pill"
-              transition={{ type: 'spring', stiffness: 560, damping: 40 }}
-              className="absolute inset-0 rounded-md bg-surface-2 shadow-[0_1px_2px_rgb(0_0_0/0.1)]"
-            />
-          )}
-          <span className="relative flex min-w-0 items-center gap-1.5">
-            {x.p && <ProjectMark color={x.p.color} size={named ? 7 : 9} />}
-            {/* A long name is cut, so one project cannot push the others into the menu. */}
-            {named && <span className="max-w-[96px] truncate">{x.p?.name ?? 'All'}</span>}
-            {/* A session there asks me something: the chip says so while that project is not the one picked. */}
-            {need && !on && <StatusIcon group={need} size={9} />}
-          </span>
-        </button>
-      )
-      // The name is not on the chip: it shows on hover.
-      return named || measure ? button : (
-        <Hint key={x.id} label={x.p!.name} side="bottom">
-          {button}
-        </Hint>
-      )
-    }
-    // The "+N" chip has a dot when a project in it asks me something.
-    const moreNeed = urgentGroup(hidden.map((x) => needs.get(x.id)).filter((g): g is Group => !!g))
+export const ProjectFilter = memo(
+  function ProjectFilter({ projects, focus, needs }: { projects: Project[]; focus: string; needs: Map<string, Group> }) {
+    const current = projects.find((p) => p.id === focus)
+    const hiddenRequest = current && [...needs.keys()].some((id) => id !== current.id)
     return (
-      <div data-project-chips="" className="relative shrink-0 px-1.5 pt-1 pb-1.5">
-        <div ref={strip} className="flex min-w-0 items-center gap-0.5">
-          {shown.map((x) => chip(x))}
-          {hidden.length > 0 && (
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <button
-                  aria-label={`${hidden.length} more project${hidden.length === 1 ? '' : 's'}`}
-                  className="relative flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] font-medium text-fg-3 tabular-nums outline-none transition-colors hover:text-fg-2 focus-visible:ring-2 focus-visible:ring-[var(--ring)] data-[state=open]:text-fg"
-                >
-                  +{hidden.length}
-                  {moreNeed && <StatusIcon group={moreNeed} size={9} />}
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-[180px]">
-                {hidden.map((x) => (
-                  <DropdownMenuItem key={x.id || 'all'} onSelect={() => setPref('projects.focus', x.id)}>
-                    <span className="grid size-4 place-items-center">{x.p && <ProjectMark color={x.p.color} />}</span>
-                    <span className="min-w-0 flex-1 truncate">{x.p?.name ?? 'All'}</span>
-                    {needs.get(x.id) && <StatusIcon group={needs.get(x.id)!} size={9} />}
-                    {all.indexOf(x) <= 9 && <span className="ml-2 text-[11px] text-fg-3">Alt {all.indexOf(x)}</span>}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </div>
-        {/* The hidden copy the widths are read from. */}
-        <div ref={ruler} aria-hidden inert className="pointer-events-none invisible absolute top-0 left-0 flex">
-          {all.map((x) => chip(x, true))}
-        </div>
-      </div>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <button className="mx-1 mt-1 flex h-7 shrink-0 items-center gap-2 rounded-lg px-2.5 text-[12px] font-medium text-fg-3 hover:bg-surface-2 hover:text-fg">
+            <span className="truncate">{current?.name ?? 'Projects'}</span>
+            <ChevronDown size={12} />
+            {hiddenRequest && <StatusIcon group="attention" size={10} />}
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="min-w-[220px]">
+          {[null, ...projects].map((p, index) => {
+            const id = p?.id ?? ''
+            return (
+              <DropdownMenuItem key={id} onSelect={() => setPref('projects.focus', id)}>
+                <span className="grid size-4 place-items-center">{p ? <ProjectMark color={p.color} /> : <FolderTree size={13} />}</span>
+                <span className="min-w-0 flex-1 truncate">{p?.name ?? 'All projects'}</span>
+                {needs.has(id) && <StatusIcon group="attention" size={10} />}
+                {focus === id && <Check size={13} />}
+                {index <= 9 && <span className="ml-2 text-[11px] text-fg-3">Alt {index}</span>}
+              </DropdownMenuItem>
+            )
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
     )
   },
   (a, b) =>
@@ -751,8 +649,6 @@ export const FocusChips = memo(
     a.needs.size === b.needs.size &&
     [...b.needs].every(([k, v]) => a.needs.get(k) === v)
 )
-
-const urgentGroup = (l: Group[]): Group | null => l.reduce<Group | null>((best, g) => (!best || RANK[g] < RANK[best] ? g : best), null)
 
 /**
  * Before there are projects: one quiet line offers a project per repo the sessions run in (two repos at least,
@@ -770,7 +666,6 @@ export function SuggestProjects({ sessions }: { sessions: Session[] }) {
     setBusy(false)
     if (!made) return
     setPref('projects.suggest', false)
-    toast(`${made} project${made === 1 ? '' : 's'} made`, { description: 'Settings › Projects renames, colours or joins them.' })
   }
   return (
     <Reveal show={show}>

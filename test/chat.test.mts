@@ -161,7 +161,7 @@ test('the transcript ends with a turn only when nothing shown came after it', ()
   const at = '2026-12-08T10:00:00Z'
   const turn = { k: 'turn', id: 't1', at, ms: 26_000 } as const
   assert.equal(endedTurn([user('go'), turn])?.id, 't1')
-  assert.equal(endedTurn([user('go'), turn, { k: 'usage', id: 'u', at, context: 1, model: 'm' }, { k: 'cost', id: 'c', at, usd: 1 }])?.id, 't1')
+  assert.equal(endedTurn([user('go'), turn, { k: 'usage', id: 'u', at, context: 1, model: 'm' }])?.id, 't1')
   assert.equal(endedTurn([user('go'), turn, user('again')]), null)
   assert.equal(endedTurn([user('go')]), null)
   assert.equal(endedTurn([]), null)

@@ -35,7 +35,7 @@ export function AgentBadge({
   const blocked = g === 'waiting' ? endedBlocked(session) : null
   const label = held ? waitsOnText(held) : withBackground(blocked ? blockedLabel(blocked) : AGENT_LABEL[g], backgroundOf(session))
   return (
-    <Hint label={`${AGENT_NAMES[agentOf(session)]} ${label}${count > 1 ? ` (+${count - 1} more)` : ''}${session.worktree?.branch ? ` · ${session.worktree.branch}` : ''}${onOpen ? ' · open in LARP' : ''}`}>
+    <Hint label={`${AGENT_NAMES[agentOf(session)]} ${label}${count > 1 ? ` (+${count - 1} more)` : ''}${session.worktree?.branch ? ` · ${session.worktree.branch}` : ''}${onOpen ? ' · open in Atlas ADE' : ''}`}>
     <span
       role={onOpen ? 'button' : undefined}
       aria-label={`${AGENT_NAMES[agentOf(session)]} ${label}`}

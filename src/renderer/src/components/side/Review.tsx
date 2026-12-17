@@ -477,10 +477,7 @@ export function CommentList({
     setSending(true)
     sendReview(review, ticked.map((c) => c.n), { followUp, now: placesNow(), note: review.note })
       .then(
-        (r) => {
-          setFlipped(new Set())
-          if (r.state === 'sent') toast(followUp ? 'Follow-up sent to the session' : 'Review sent to the session')
-        },
+        () => setFlipped(new Set()),
         (e: Error) => toast.error('Could not send the review', { description: e.message })
       )
       .finally(() => setSending(false))

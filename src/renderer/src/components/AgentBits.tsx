@@ -1,6 +1,6 @@
 // What the app shows about a session's CLI: agy's model list in New Session, a tag on
 // agy sessions, the model and effort menu of a running agy session, and the list of what an agy session cannot
-// do in LARP.
+// do in Atlas ADE.
 import { Check, ChevronDown } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { useEffect, useMemo, useState } from 'react'
@@ -193,7 +193,7 @@ export function AgentMark({ agent }: { agent: AgentKind }) {
 
 /**
  * The model and effort of a running agy session, switched with agy's own /model and /effort. `name` is the
- * status line's model ("Gemini 4 Neon (High)"); what LARP cannot do for agy sits at the bottom.
+ * status line's model ("Gemini 4 Neon (High)"); what Atlas ADE cannot do for agy sits at the bottom.
  */
 export function AgyModelSwitch({
   models,

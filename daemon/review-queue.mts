@@ -1,30 +1,19 @@
-// The review queue's daemon side (shared/review-queue.mts): it watches every session through the daemon's events,
-// puts one whose turn ended with work to look at into the queue, keeps the user's decisions with their undo, types a
-// "needs work" comment into the session once it can take it, and builds the end-of-day report. It works with the
-// manager off; with the manager on, the manager hears of new cards and writes the report's summary in one turn.
-// Only the app decides on a card: every route that changes something answers 403 to a session (the manager too).
+// Watch sessions for work ready to review and save the user's decisions and undo state.
 import { existsSync } from 'node:fs'
 import { execFile } from 'node:child_process'
-import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DaemonEvent, Session, TranscriptItem } from '../shared/protocol.ts'
-import type { ManagerEvent } from '../shared/manager.mts'
-import { type DailyPlanItem, localDay } from '../shared/daily.mts'
 import { shortId } from '../shared/session-tools.mts'
 import { rootParent } from '../shared/review.mts'
 import { adapterOf, findRepo, UNTRACKED_MAX } from '../shared/vcs.mts'
 import {
   DECISIONS_MAX,
-  type Evening,
-  eveningAsk,
-  eveningData,
   entryOf,
   type Footprint,
   footKey,
   headOf,
   leaves,
-  NOTE_MAX,
-  parseEvening,
   parseReviewSettings,
   patchReviewSettings,
   prKey,
@@ -35,9 +24,7 @@ import {
   type ReviewSettings,
   type ReviewStats,
   reviewable,
-  reviewEventText,
   settled,
-  summaryDue,
   trimSummary,
   undoable,
   workIn
@@ -50,18 +37,6 @@ export const REVIEW_DIR = join(STATE, 'review')
 const CHECK_MS = 1500
 /** A comment longer than this is not typed into a session. */
 export const AGAIN_MAX = 4000
-/** How long the end-of-day summary may take before the report stops waiting for it. */
-const ASK_MS = 10 * 60_000
-
-/** What the queue needs of the manager; all of it optional, so the queue works with the manager off. */
-export interface ReviewManager {
-  on(): boolean
-  /** A card came in: an event for its next batch. */
-  hear(events: ManagerEvent[]): void
-  /** One turn: typed at its next free turn, the reply handed back once. False when it cannot be asked. */
-  ask(text: string, done: (reply: string, at: string) => void): boolean
-  soul(): boolean
-}
 
 export interface ReviewOptions {
   dir?: string
@@ -71,12 +46,9 @@ export interface ReviewOptions {
   saveSettings: (s: ReviewSettings) => Promise<void>
   /** How a session's work looks now (tests give their own). */
   footprint?: (s: Session, edits: number, since: string | null) => Promise<Footprint>
-  manager?: ReviewManager
-  /** Today's spend from the transcripts (an estimate at API prices). */
-  costsToday?: () => Promise<{ usd: number; tokens: number } | null>
 }
 
-type Host = Pick<Sessions, 'list' | 'find' | 'say' | 'menuOnScreen' | 'rename' | 'resume' | 'cancelSelfArchive' | 'refreshGit' | 'cli'>
+type Host = Pick<Sessions, 'list' | 'find' | 'say' | 'menuOnScreen' | 'rename' | 'resume' | 'cancelSelfArchive' | 'cli'>
 type Http = { code: number; data: unknown }
 
 /** Per session: the footprint last decided on, whether it ran a tool that may change things since, its edits, what the last look saw. */
@@ -173,9 +145,6 @@ export class ReviewQueue {
   private timers = new Map<string, NodeJS.Timeout>()
   private saving: Promise<void> = Promise.resolve()
   private saveQueued = false
-  private evening: Evening | null = null
-  /** When the summary was asked; a reply that never comes is given up after ASK_MS. */
-  private eveningAskedAt = 0
 
   constructor(host: Host, emit: (e: DaemonEvent) => void, opts: ReviewOptions) {
     this.host = host
@@ -270,7 +239,7 @@ export class ReviewQueue {
     }
     if (e.type !== 'session') return
     const s = e.session
-    if (s.parent && !s.manager) return this.helper(s)
+    if (s.parent) return this.helper(s)
     if (!reviewable(s)) return
     const queued = this.st.items.some((i) => i.session === s.id)
     if (queued && leaves(s)) {
@@ -307,11 +276,10 @@ export class ReviewQueue {
     this.track(s.id).verified = at
     void this.foot(s).then((f) => {
       if (this.st.items.some((i) => i.session === s.id) || !this.host.find(s.id)) return
-      const entry: ReviewItem = { session: s.id, at: new Date(this.now()).toISOString(), why: 'verified', stats: f?.stats ?? null, summary: trimSummary(s.verified?.evidence), note: null, foot: f ? footKey(f) : at }
+      const entry: ReviewItem = { session: s.id, at: new Date(this.now()).toISOString(), why: 'verified', stats: f?.stats ?? null, summary: trimSummary(s.verified?.evidence), foot: f ? footKey(f) : at }
       this.st.items.push(entry)
       this.changed()
-      const m = this.opts.manager
-      if (m?.on()) m.hear([{ id: s.id, k: 'review', at: this.now(), text: reviewEventText(entry, s) }])
+
     })
   }
 
@@ -375,11 +343,10 @@ export class ReviewQueue {
     if (!why) return this.save()
     const reply = await this.host.cli(s).lastReply(s, 1500).catch(() => null)
     if (this.st.items.some((i) => i.session === id)) return
-    const entry: ReviewItem = { session: id, at: new Date(this.now()).toISOString(), why, stats: f.stats, summary: trimSummary(reply?.text ?? s.last?.text), note: null, foot: key }
+    const entry: ReviewItem = { session: id, at: new Date(this.now()).toISOString(), why, stats: f.stats, summary: trimSummary(reply?.text ?? s.last?.text), foot: key }
     this.st.items.push(entry)
     this.changed()
-    const m = this.opts.manager
-    if (m?.on()) m.hear([{ id, k: 'review', at: this.now(), text: reviewEventText(entry, s) }])
+
   }
 
   // ---- Decisions (the app only)
@@ -503,119 +470,13 @@ export class ReviewQueue {
     return d
   }
 
-  /** The manager's summary for a card (Auto level, the act tool): it shows instead of the reply's start. */
-  note(s: Session, text: string): ReviewItem {
-    const item = this.st.items.find((i) => i.session === s.id)
-    if (!item) throw new Error(`${nameOf(s)} is not in the review queue`)
-    const t = text.trim()
-    if (!t) throw new Error('text missing: two or three lines for the card')
-    item.note = { text: trimSummary(t, NOTE_MAX) ?? t.slice(0, NOTE_MAX), at: new Date(this.now()).toISOString() }
-    this.changed()
-    return item
-  }
-
-  // ---- The end-of-day report
-
-  private eveningFile(day: string): string {
-    return join(this.dir, 'evening', `${day}.json`)
-  }
-
-  private async saveEvening(e: Evening): Promise<void> {
-    await mkdir(join(this.dir, 'evening'), { recursive: true })
-    const tmp = `${this.eveningFile(e.day)}.tmp-${process.pid}`
-    await writeFile(tmp, JSON.stringify(e, null, 2))
-    await rename(tmp, this.eveningFile(e.day))
-  }
-
-  /**
-   * Today's report. Its data is read fresh on every open (PRs looked up first, so a merge today shows); the summary
-   * the manager wrote today stays, and without one the manager is asked once if it is on.
-   */
-  async eveningReport(tickets: Parameters<typeof eveningData>[0]['tickets'], refresh = false): Promise<Evening> {
-    const day = localDay(this.now())
-    if (this.evening?.day !== day) {
-      this.evening = await readFile(this.eveningFile(day), 'utf8').then((x) => JSON.parse(x) as Evening, () => null)
-    }
-    if (this.evening?.summaryState === 'asked' && !this.asking()) this.evening.summaryState = 'none'
-    const live = this.host.list().filter((s) => !s.manager && !s.archived && (s.pr?.state === 'open' || s.pr?.state === 'draft'))
-    // gh is slow: at most a few seconds for all of them; what did not answer by then shows as it was.
-    await Promise.race([Promise.all(live.map((s) => this.host.refreshGit(s).catch(() => {}))), new Promise((ok) => setTimeout(ok, refresh ? 15_000 : 6_000).unref())])
-    const data = eveningData({ now: this.now(), sessions: this.host.list(), queue: this.st.items, decisions: this.st.decisions, tickets })
-    const cost = await this.opts.costsToday?.().catch(() => null) ?? null
-    const had = this.evening
-    this.evening = { ...data, cost, summary: had?.summary ?? null, summaryState: had?.summaryState ?? 'none' }
-    this.askSummary(false)
-    await this.saveEvening(this.evening)
-    return this.evening
-  }
-
-  private asking(): boolean {
-    return !!this.eveningAskedAt && this.now() - this.eveningAskedAt < ASK_MS
-  }
-
-  eveningNow(): Evening | null {
-    if (this.evening?.summaryState === 'asked' && !this.asking()) this.evening.summaryState = 'none'
-    return this.evening
-  }
-
-  /** Regenerate: the summary again, one more turn. */
-  async eveningSummary(): Promise<Evening> {
-    const e = this.evening?.day === localDay(this.now()) ? this.evening : await this.eveningReport([])
-    this.askSummary(true)
-    await this.saveEvening(e!)
-    return e!
-  }
-
-  private askSummary(force: boolean): void {
-    const e = this.evening
-    if (!e) return
-    const m = this.opts.manager
-    const on = !!m?.on()
-    if (!on) {
-      if (!e.summary) e.summaryState = 'off'
-      return
-    }
-    if (e.summaryState === 'off') e.summaryState = 'none'
-    if (!summaryDue({ on, summary: e.summary, asked: this.asking(), force })) return
-    const day = e.day
-    const asked = m!.ask(eveningAsk(e, m!.soul()), (reply, at) => {
-      this.eveningAskedAt = 0
-      const cur = this.evening
-      if (!cur || cur.day !== day) return
-      cur.summary = parseEvening(reply, at)
-      cur.summaryState = 'none'
-      void this.saveEvening(cur).catch((err: Error) => console.error(`larp: review queue: evening: ${err.message}`))
-    })
-    if (!asked) return
-    this.eveningAskedAt = this.now()
-    e.summaryState = 'asked'
-  }
-
-  /**
-   * The priorities of the last report before `today` that has them (Friday's on Monday), at most a week back, for
-   * the Daily plan.
-   */
-  async priorities(today: string): Promise<DailyPlanItem[]> {
-    const week = localDay(Date.parse(`${today}T12:00:00`) - 7 * 86_400_000)
-    const days = (await readdir(join(this.dir, 'evening')).catch(() => [] as string[]))
-      .map((f) => f.match(/^(\d{4}-\d\d-\d\d)\.json$/)?.[1])
-      .filter((d): d is string => !!d && d < today && d >= week)
-      .sort()
-      .reverse()
-    for (const d of days) {
-      const e = await readFile(this.eveningFile(d), 'utf8').then((x) => JSON.parse(x) as Evening, () => null)
-      if (e?.summary?.priorities.length) return e.summary.priorities
-    }
-    return []
-  }
-
   // ---- Routes under /review
 
   async http(rest: string[], method: string, body: () => Promise<Record<string, unknown>>, from: { app: boolean }): Promise<Http> {
     const [what, id, sub] = rest
     if (!what && method === 'GET') return { code: 200, data: { items: this.items(), decisions: [...this.st.decisions].reverse().slice(0, 50), held: Object.keys(this.st.held) } }
     if (what === 'settings' && method === 'GET') return { code: 200, data: await this.opts.settings() }
-    // Everything below changes something: the user's alone (the app), never a session's or the manager's.
+    // Only the app can change the queue.
     if (method !== 'GET' && !from.app) return { code: 403, data: { error: 'only the user decides on the review queue' } }
     if (what === 'settings' && method === 'PUT') {
       try {
@@ -625,16 +486,6 @@ export class ReviewQueue {
       } catch (e) {
         return { code: 400, data: { error: (e as Error).message } }
       }
-    }
-    if (what === 'evening') {
-      if (!id && method === 'GET') return { code: 200, data: this.eveningNow() }
-      if (!id && method === 'POST') {
-        const b = await body()
-        const tickets = Array.isArray(b.tickets) ? (b.tickets as Parameters<typeof eveningData>[0]['tickets']).filter((t) => t && typeof t.key === 'string' && typeof t.summary === 'string') : []
-        return { code: 200, data: await this.eveningReport(tickets, b.refresh === true) }
-      }
-      if (id === 'summary' && method === 'POST') return { code: 200, data: await this.eveningSummary() }
-      return { code: 404, data: { error: 'not found' } }
     }
     if (what === 'decisions' && id) {
       const did = decodeURIComponent(id)

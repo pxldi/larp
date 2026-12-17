@@ -1,6 +1,6 @@
 // Auto model choice on a session (shared/model-choice.mts): the "Auto" mark beside the model menu under the chat box,
 // whose hover says what was picked and why, and the escalation card over the composer: a stronger model proposed
-// (Switch, Not now), waiting for the turn to end, or done by the manager's Auto level (Undo).
+// (Switch, Not now), waiting for the turn to end, or done (Undo).
 import { ArrowUpRight, Check, Gauge, Sparkles, Undo2, X } from 'lucide-react'
 import { useState } from 'react'
 import type { Session } from '../../../../shared/protocol'
@@ -22,7 +22,7 @@ export function pickText(s: Pick<Session, 'pick' | 'escalation'>): string | null
   return head
 }
 
-/** "Auto" beside the model menu, for a session LARP picked the model for. */
+/** "Auto" beside the model menu, for a session Atlas ADE picked the model for. */
 export function PickBadge({ s }: { s: Session }) {
   const text = pickText(s)
   if (!text) return null

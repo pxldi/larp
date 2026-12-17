@@ -6,33 +6,15 @@ import {
   Check,
   ChevronRight,
   Circle,
-  CircleCheck,
-  CircleStop,
-  CircleX,
   Clock,
   Copy,
   CornerDownRight,
   FileSymlink,
-  Gauge,
-  GitPullRequest,
-  Hand,
   History,
-  Hourglass,
-  Inbox,
-  KanbanSquare,
   ListTodo,
-  type LucideIcon,
-  MessageCircleQuestion,
-  MessageSquareText,
-  Minus,
   Network,
-  ShieldAlert,
   Square,
-  Moon,
-  Sunrise,
-  Wallet,
   X,
-  Zap
 } from 'lucide-react'
 import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
@@ -53,9 +35,9 @@ import { splitLocal } from '../../../../shared/browser.mts'
 import { hrefRef } from '../../../../shared/files.mts'
 import { mediaOf } from '../../../../shared/session-tools.mts'
 import { type AgentKind, AGENT_NAMES } from '../../../../shared/agent-kind.mts'
-import { issueUrl, keyInHref } from '../../../../shared/keys.mts'
+import { keyInHref } from '../../../../shared/keys.mts'
 import type { Task } from '../../../../shared/tasks.mts'
-import { chatRows, endedTurn, endOutOfView, lineStats, statsText, summarize, type CallData, type LineStats, type Row } from '../../../../shared/chat.mts'
+import { chatRows, endOutOfView, lineStats, statsText, summarize, type CallData, type LineStats, type Row } from '../../../../shared/chat.mts'
 import { isHelperNote, withoutBrief } from '../../../../shared/subsessions.mts'
 import { advisorLook } from '../../../../shared/advisor.mts'
 import { toolPhrase } from '../../../../shared/tool-phrases.mts'
@@ -66,9 +48,7 @@ import type { ExitInfo } from '../../../../shared/protocol'
 import { ExitReport } from './ExitReport'
 import { AgentCard } from './AgentCard'
 import { agentChildren, descendants, readAgentMessage, readAgentStop, type AgentInfo } from '../../../../shared/agent-view.mts'
-import { openAgent, showTab } from '@/lib/agents'
-import { useIsManager, useSession } from '@/lib/helpers'
-import { type LarpNote, type NoteEvent, noteEvents, type NoteKind, noteTitle } from '../../../../shared/manager-note.mts'
+import { openAgent } from '@/lib/agents'
 import { PanelCallCard } from './PanelCard'
 import { HelperCallCard } from './HelperCard'
 import { openImage, Thumb } from './ImageViewer'
@@ -555,28 +535,6 @@ export function duration(ms: number): string {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 }
 
-/** The end of an earlier turn: how long Claude worked and when it was done. The latest one is the working line's. */
-function Turn({ ms, at, fresh, grow }: { ms: number; at: string; fresh: boolean; grow: boolean }) {
-  const line = (
-    <div data-zen-hide className={['flex items-center gap-1.5 pt-0.5 text-[11.5px] text-fg-3', fresh && !grow ? 'chat-in' : ''].join(' ')}>
-      <Check size={12} className="opacity-70" />
-      <span>
-        Worked for {duration(ms)}
-        {at && <span className="text-fg-3/80"> · done {clock(at)}</span>}
-      </span>
-    </div>
-  )
-  // Back from the working line (the next turn began): it opens its room, so what is below moves down instead of
-  // jumping. The gap under it (space-y-3) is padding inside the fold, so it grows too; zen hides the whole fold.
-  return grow ? (
-    <Reveal show appear className="mb-0" data-zen-hide="">
-      <div className="pb-3">{line}</div>
-    </Reveal>
-  ) : (
-    line
-  )
-}
-
 /** Claude Code's recap of where things stand (written while I was away). */
 function Recap({ text, at, fresh }: { text: string; at: string; fresh: boolean }) {
   return (
@@ -626,125 +584,6 @@ function Compacted({ text, at, fresh }: { text: string; at: string; fresh: boole
   )
 }
 
-const NOTE_ICON: Record<NoteKind, LucideIcon> = { batch: Inbox, brief: MessageSquareText, away: MessageSquareText, daily: Sunrise, evening: Moon, limit: Gauge, budget: Wallet }
-
-/** An event's icon. Shapes differ wherever colours do, so zen (grey) still tells CI red from green. */
-function eventIcon(e: NoteEvent): { Icon: LucideIcon; tone?: string } {
-  switch (e.k) {
-    case 'finished':
-      return { Icon: Check }
-    case 'asks':
-      return { Icon: e.what.startsWith('asks') ? MessageCircleQuestion : Hand, tone: 'text-[var(--amber)]' }
-    case 'stuck':
-      return { Icon: Hourglass, tone: 'text-[var(--amber)]' }
-    case 'blocked':
-      return { Icon: ShieldAlert, tone: 'text-[var(--amber)]' }
-    case 'pr':
-      return { Icon: GitPullRequest }
-    case 'exited':
-      return { Icon: CircleStop }
-    case 'ci':
-      return e.green ? { Icon: CircleCheck, tone: 'text-[var(--ok)]' } : { Icon: CircleX, tone: 'text-[var(--bad)]' }
-    case 'ticket':
-      return { Icon: KanbanSquare }
-    case 'acted':
-      return { Icon: Zap }
-    case 'budget':
-      return { Icon: Wallet }
-    case 'usage':
-      return { Icon: Gauge, tone: 'text-[var(--amber)]' }
-    default:
-      return { Icon: Minus }
-  }
-}
-
-/** The session or ticket an event names: a link that opens it, plain text when there is nothing to open. */
-function EventName({ e }: { e: NoteEvent }) {
-  const known = useSession(e.session ?? null)
-  const { links } = useContext(TicketContext)
-  const session = useContext(FileSession)
-  const cls = 'font-medium text-fg-2 underline-offset-2 hover:text-fg hover:underline'
-  if (e.session && known)
-    return (
-      <button type="button" onClick={() => showTab(e.session!)} className={cls}>
-        {e.name}
-      </button>
-    )
-  const prefix = e.ticket?.split('-')[0]
-  const url = e.k === 'ticket' && e.ticket && prefix && links[prefix] ? issueUrl(links[prefix], e.ticket) : null
-  if (url)
-    return (
-      <a
-        href={url}
-        target="_blank"
-        rel="noreferrer"
-        data-ticket-link
-        className={cls}
-        onClick={(ev) => openLink(session, url, ev) && ev.preventDefault()}
-        onAuxClick={(ev) => ev.button === 1 && openLink(session, url, ev) && ev.preventDefault()}
-      >
-        {e.name}
-      </a>
-    )
-  return e.name ? <span className="font-medium text-fg-2">{e.name}</span> : null
-}
-
-/**
- * A message LARP typed into the manager (a batch of changes, a brief or plan request, a notice): one quiet row with
- * the time, its events behind the chevron. The CLI got the full text with ids and LARP's instructions; the user
- * needs neither.
- */
-function LarpNoteRow({ note, at, fresh }: { note: LarpNote; at: string; fresh: boolean }) {
-  const [open, setOpen] = useState(false)
-  const hold = useContext(Hold)
-  const events = noteEvents(note)
-  const Icon = NOTE_ICON[note.parts[0].kind]
-  return (
-    <div data-larp-note={note.parts[0].kind} className={['mt-4 first:mt-0', fresh ? 'chat-in' : ''].join(' ')}>
-      <div data-zen-meta className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3">
-        <span className="h-px flex-1 bg-[var(--border)]" />
-        <button
-          type="button"
-          onClick={() => {
-            if (!open) hold()
-            setOpen((o) => !o)
-          }}
-          disabled={!events.length}
-          aria-expanded={events.length ? open : undefined}
-          className="flex min-w-0 shrink items-center gap-1.5 transition-colors enabled:hover:text-fg-2"
-        >
-          <Icon size={12} className="shrink-0" aria-hidden />
-          <span className="truncate">{noteTitle(note)}</span>
-          {at && <span className="shrink-0 text-fg-3/80">· {clock(at)}</span>}
-          {events.length > 0 && <ChevronRight size={12} className={['shrink-0 transition-transform', open ? 'rotate-90' : ''].join(' ')} aria-hidden />}
-        </button>
-        <span className="h-px flex-1 bg-[var(--border)]" />
-      </div>
-      {events.length > 0 && (
-        <Reveal show={open}>
-          <ul data-zen-card className="mx-auto mt-2 max-w-[600px] space-y-1.5 rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5 text-[12.5px] leading-[1.5]">
-            {events.map((e, i) => {
-              const { Icon: EventIcon, tone } = eventIcon(e)
-              return (
-                <li key={i} data-larp-event={e.k} className="flex gap-2">
-                  <EventIcon size={13} className={['mt-[3px] shrink-0', tone ?? 'text-fg-3'].join(' ')} aria-hidden />
-                  <div className="min-w-0">
-                    <div className="text-fg-2">
-                      <EventName e={e} /> {e.what}
-                    </div>
-                    {e.quote && <div className="line-clamp-2 text-fg-3">“{e.quote}”</div>}
-                    {e.detail && <div className="line-clamp-2 text-fg-3">{e.detail}</div>}
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        </Reveal>
-      )}
-    </div>
-  )
-}
-
 /** The session as a conversation: prompts, answers as markdown, tool calls as quiet lines. */
 /** One of my prompts; very long ones (pasted logs, specs) start folded. */
 function PendingImages({ images }: { images: string[] }) {
@@ -759,7 +598,7 @@ function PendingImages({ images }: { images: string[] }) {
 }
 
 /** My prompt's bubble; a message still on its way (ChatView's `pending`) is the same bubble, dimmed (`.sm-sending`). */
-export const BUBBLE = 'ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-surface-2 px-3.5 py-2.5 text-[13px] text-fg'
+export const BUBBLE = 'ml-auto w-fit max-w-[85%] rounded-2xl bg-surface-2 px-4 py-3 text-[14px] text-fg'
 
 function UserText({ text, images, all, fresh, settle, sending = false }: { text: string; images?: string[]; all: string[]; fresh: boolean; settle: boolean; sending?: boolean }) {
   const shown = text.replace(/^(\[Image #\d+\]\s*)+/, '')
@@ -828,7 +667,7 @@ function ToAgent({ row, session, known, fresh }: { row: Extract<Row, { k: 'to-ag
         )}
       </div>
       {!row.stop && row.message && (
-        <div className="rounded-2xl rounded-br-md bg-surface-2 px-3.5 py-2.5 text-[13px] text-fg">
+        <div className="rounded-2xl bg-surface-2 px-4 py-3 text-[14px] text-fg">
           <QuotedText text={row.message} className="select-text" />
         </div>
       )}
@@ -877,7 +716,7 @@ function Brief({ text, lead, onLead }: { text: string; lead: string | null; onLe
   )
 }
 
-/** A note LARP typed into a lead when one of its helpers ended a turn: shown as what it is, not as my prompt. */
+/** A note Atlas ADE typed into a lead when one of its helpers ended a turn: shown as what it is, not as my prompt. */
 function HelperNote({ text, fresh }: { text: string; fresh: boolean }) {
   return (
     <div data-zen-card data-zen-meta className={['mt-5 flex gap-2.5 rounded-xl border border-dashed border-line-strong px-3.5 py-2.5 text-[12.5px] first:mt-0', fresh ? 'chat-in' : ''].join(' ')}>
@@ -967,7 +806,6 @@ export function ChatView({
   nested,
   tasks,
   tail,
-  foldLastTurn = false,
   exit,
   endNote,
   background = null,
@@ -997,8 +835,6 @@ export function ChatView({
   agent?: AgentKind
   /** What Claude is doing right now: the last line of the chat. */
   tail?: React.ReactNode
-  /** The tail draws the turn the transcript ends with (its done tick), so that row is left out here. */
-  foldLastTurn?: boolean
   /** The CLI exited on its own with a failure: its code and last terminal lines end the chat. */
   exit?: ExitInfo | null
   /** A system line that ends the chat (a session that archived itself). */
@@ -1012,13 +848,11 @@ export function ChatView({
   const loaded = useTranscriptLoaded(id)
   const briefText = brief?.text
   const items = useMemo(() => withoutBrief(all, briefText), [all, briefText])
-  // In a subagent's own chat `id` is its session's; LARP never types into a subagent.
-  const manager = useIsManager(agentSession ? null : id)
-  const { rows: list, images, agents: own, turnStart } = useMemo(() => chatRows(items, tasks, { manager }), [items, tasks, manager])
+  // In a subagent's own chat `id` is its session's; Atlas ADE never types into a subagent.
+  const { rows: list, images, agents: own, turnStart } = useMemo(() => chatRows(items, tasks), [items, tasks])
   const agents = useMemo(() => (agentInfos ? new Map([...own, ...agentInfos]) : own), [own, agentInfos])
   // Agents by the agent that started them, for the rows under each card.
   const children = useMemo(() => agentChildren(agents.values()), [agents])
-  const folded = useMemo(() => (foldLastTurn ? (endedTurn(items)?.id ?? null) : null), [foldLastTurn, items])
   const box = useRef<HTMLDivElement>(null)
   // Whether the chat follows the end as it grows. The button below shows whether the end is out of view.
   const place = nested ? undefined : places.get(id)
@@ -1073,16 +907,6 @@ export function ChatView({
     }
   }
   sentBefore.current = sentNow
-  // The turn the working line showed as done comes back as a row when the next turn starts: it is new here.
-  const foldedBefore = useRef(folded)
-  const grown = useRef(new Set<string>())
-  if (foldedBefore.current !== folded) {
-    if (foldedBefore.current && list.some((r) => r.id === foldedBefore.current)) {
-      seen.current.renew(foldedBefore.current)
-      grown.current.add(foldedBefore.current)
-    }
-    foldedBefore.current = folded
-  }
   const fresh = (rid: string): boolean => seen.current.fresh(rid)
   /** Shows the button exactly while the end is out of view, from the box as it is now. */
   const sync = useCallback((el: HTMLElement): boolean => {
@@ -1220,7 +1044,7 @@ export function ChatView({
     for (let i = list.length - 1; i >= 0; i--) {
       const r = list[i]
       if (r.k === 'blocks') return r.id
-      if (r.k === 'user' || r.k === 'to-agent' || r.k === 'larp') return null
+      if (r.k === 'user' || r.k === 'to-agent') return null
     }
     return null
   }, [list])
@@ -1265,10 +1089,6 @@ export function ChatView({
               <UserText text={r.text} images={r.images} all={images} fresh={fresh(r.id)} settle={settled.current.has(r.id)} />
             )}
           </div>
-        ) : r.k === 'larp' ? (
-          <div key={r.id} data-row={r.id}>
-            <LarpNoteRow note={r.note} at={r.at} fresh={fresh(r.id)} />
-          </div>
         ) : r.k === 'note' ? (
           <div key={r.id} data-zen-hide={/failed/i.test(r.text) ? undefined : ''} data-zen-meta className={['flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3', fresh(r.id) ? 'chat-in' : ''].join(' ')}>
             <span className="h-px flex-1 bg-[var(--border)]" />
@@ -1287,7 +1107,7 @@ export function ChatView({
             </div>
           ) : null
         ) : r.k === 'turn' ? (
-          r.id === folded ? null : <Turn key={r.id} ms={r.ms} at={r.at} fresh={fresh(r.id)} grow={grown.current.has(r.id) && fresh(r.id)} />
+          null
         ) : r.k === 'compact' ? (
           <div key={r.id} data-row={r.id}>
             <Compacted text={r.text} at={r.at} fresh={fresh(r.id)} />
@@ -1367,7 +1187,7 @@ export function ChatView({
       }),
     // fresh() changes only with the session and its history loading, both in here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, from, working, turnStart, folded, images, agents, children, id, background, nested, loaded, agentSession, leadName, canAct, actOn, stableActions]
+    [list, from, working, turnStart, images, agents, children, id, background, nested, loaded, agentSession, leadName, canAct, actOn, stableActions]
   )
 
   return (
@@ -1400,7 +1220,7 @@ export function ChatView({
           }}
           className={['chat-scroll overflow-y-auto outline-none', nested ? 'max-h-[380px] px-3.5 pt-2.5 pb-5 text-[0.96em]' : 'h-full px-5 pt-3 pb-8'].join(' ')}
         >
-          <div className="mx-auto max-w-[760px] space-y-3">
+          <div className="mx-auto max-w-[760px] space-y-5">
             {brief && <Brief text={brief.text} lead={brief.lead} onLead={brief.onLead} />}
             {list.length === 0 && !pending?.length && !queued?.length && !exit && (
               // Before the history is in, the line waits a moment: most chats have rows by then.

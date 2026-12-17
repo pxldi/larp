@@ -1,8 +1,5 @@
 #!/bin/sh
-# The brand from its two sources, build/larp.svg (the icon) and build/wordmark.svg (the word, in currentColor).
-# Run it after changing either and commit the results. build/larp.png (512 px) is the window's icon; install.sh
-# copies build/icons/<n>.png into the hicolor theme. GitHub shows SVGs as images, where currentColor is black,
-# so the README gets the wordmark in the app's two text colours.
+# Refresh desktop icons and README wordmarks.
 set -eu
 cd "$(dirname "$0")/.."
 command -v rsvg-convert >/dev/null || { echo "icons.sh needs rsvg-convert (librsvg)" >&2; exit 1; }

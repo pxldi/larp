@@ -29,7 +29,7 @@ export interface TicketHost {
   open: () => Promise<ReadonlySet<string>>
   /** LARP_JIRA_READONLY: reads work, writes are refused. */
   readonly?: boolean
-  /** A write landed: the board shows it (and the manager's feed hears of a move). */
+  /** A write landed and the board shows it. */
   changed?: (tracker: string, issue: Issue | null) => void
 }
 

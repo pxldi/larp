@@ -209,7 +209,6 @@ async function main(): Promise<void> {
         else if (e.type === 'removed') console.log(`removed ${e.id}`)
         else if (e.type === 'projects') console.log(`projects: ${e.projects.map((p) => p.name).join(', ') || 'none'}`)
         else if (e.type === 'project-change') console.log(`${e.byName} ${e.text}`)
-        else if (e.type === 'manager-action') console.log(`${e.byName} ${e.action.what} (${e.action.why})`)
       })
       return
     }

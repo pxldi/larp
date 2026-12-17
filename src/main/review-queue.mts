@@ -3,7 +3,7 @@
 import { ipcMain } from 'electron'
 import type { ReviewAction, ReviewDecision } from '../../shared/review-queue.mts'
 import { api } from './daemon-client'
-import { dailyTickets, moveTicket, moveTicketBack } from './board'
+import { moveTicket, moveTicketBack } from './board'
 
 const sid = (id: string): string => `/review/${encodeURIComponent(String(id))}`
 
@@ -23,7 +23,4 @@ export function setupReviewQueue(): void {
   })
   ipcMain.handle('review-settings', () => api('GET', '/review/settings'))
   ipcMain.handle('review-settings-save', (_e, patch: Record<string, unknown>) => api('PUT', '/review/settings', patch))
-  ipcMain.handle('review-evening', (_e, refresh: unknown) => api('POST', '/review/evening', { tickets: dailyTickets(), refresh: refresh === true }))
-  ipcMain.handle('review-evening-summary', () => api('POST', '/review/evening/summary'))
-  ipcMain.handle('review-evening-read', () => api('GET', '/review/evening'))
 }

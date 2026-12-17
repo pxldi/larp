@@ -19,7 +19,6 @@ const sessions = [
   session('s1', '/p/acme-api', 5, { key: 'ACME-1' }),
   session('s2', '/p/acme-api', 7, { key: 'ACME-2' }),
   session('s3', '/p/acme-web', 30, { key: 'WEB-9' }),
-  session('m', '/h/.local/state/larp/manager', 59, { manager: true }),
   session('h1', '/p/acme-web', 50, { parent: 's3', key: 'ACME-1' })
 ]
 const of = membership(sessions, projects)
@@ -73,7 +72,7 @@ test('"Other folder …" leaves out project folders and the "No folder" one, a f
   assert.deepEqual(otherFolders(found, projects, null, 2), ['/p/notes', '/h/projects'])
 })
 
-test("the folders seen are the leads' (a ticket worktree's repo), not the manager's", () => {
+test("folder history uses each lead's repository, including ticket worktrees", () => {
   const list = [...sessions, session('t', '/p/acme-api-acme3-wt', 9, { worktree: { path: '/p/acme-api-acme3-wt', repo: '/p/acme-api', branch: 'b' } })]
   assert.deepEqual(
     seenFolders(list).map((f) => f.dir),

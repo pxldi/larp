@@ -1,16 +1,15 @@
-// A session's state outside the session is a dot: green while it works, yellow when it is my turn.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { COLOR, DOT, GREEN, YELLOW, type Group } from '../src/renderer/src/lib/status.mts'
 import { AGENT_NAMES, AGENT_SHORT } from '../shared/agent-kind.mts'
 
-test('working is green, my turn and needs-me are yellow', () => {
+test('reserve yellow for sessions that need a response', () => {
   assert.equal(DOT.working.colour, GREEN)
-  assert.equal(DOT.waiting.colour, YELLOW)
+  assert.equal(DOT.waiting.colour, 'var(--muted)')
   assert.equal(DOT.attention.colour, YELLOW)
 })
 
-test('the two yellow states differ in motion, so they stay apart', () => {
+test('only an outstanding request pings', () => {
   assert.equal(DOT.working.motion, 'breathe')
   assert.equal(DOT.attention.motion, 'ping')
   assert.equal(DOT.waiting.motion, 'none')

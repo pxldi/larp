@@ -7,7 +7,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { Account } from '../../../../shared/accounts.mts'
 import type { AgentCheck, ClaudeDir, McpConnection, RootsInfo } from '../../../../shared/setup'
 import { cn } from '@/lib/utils'
-import { Badge, BadgeBone, Bone, Btn, Command, errText, ErrorText, Field, Foot, Head, type Nav, Row, RowBone, useLook } from './parts'
+import { Badge, BadgeBone, Bone, Btn, Command, errText, ErrorText, Field, Foot, Head, type Nav, Row, RowBone } from './parts'
 import { remember, remembered } from './memo'
 import { BoardsStep } from './boards'
 import { enabledPanels } from '../extensions'
@@ -49,24 +49,13 @@ export function useFadeIn(loaded: boolean): string {
   return empty && loaded ? 'fade-in' : ''
 }
 
-/** Cheer when something turns ready while the step is open (not for what was ready already). */
-function useCheerOn(ready: number | null): void {
-  const look = useLook()
-  const before = useRef<number | null>(null)
-  useEffect(() => {
-    if (ready == null) return
-    if (before.current != null && ready > before.current) void look.react('cheer')
-    before.current = ready
-  }, [ready, look])
-}
-
 // ---- 1. Agents
 
 export function AgentsStep({ nav }: { nav: Nav }) {
   return (
     <>
       <Head title="Your agents">
-        LARP runs Claude Code and Antigravity CLI sessions for you. It checks the programs it would start and whether they are
+        Atlas ADE runs Claude Code and Antigravity CLI sessions for you. It checks the programs it would start and whether they are
         signed in. Log in from a terminal; this page notices by itself.
       </Head>
       <AgentsBody />
@@ -123,7 +112,6 @@ function OwnAgents() {
 
 function AgentsList({ checks }: { checks: [AgentCheck[] | null, () => void] }) {
   const [agents, recheck] = checks
-  useCheerOn(agents ? agents.filter((a) => a.found && a.loggedIn).length : null)
   return (
     <>
       <div className="space-y-2">
@@ -187,7 +175,7 @@ function AgentRow({ kind, name, a }: { kind: AgentCheck['kind']; name: string; a
                   </>
                 ) : (
                   <div className="text-[11.5px] leading-relaxed text-fg-3">
-                    {a.kind === 'codex' ? 'Reinstall LARP to restore the bundled Codex executable.' : <>Optional. Once it is installed at {a.path}, LARP can start Antigravity sessions too.</>}
+                    {a.kind === 'codex' ? 'Reinstall Atlas ADE to restore the bundled Codex executable.' : <>Optional. Once it is installed at {a.path}, Atlas ADE can start Antigravity sessions too.</>}
                   </div>
                 )}
               </div>
@@ -250,7 +238,6 @@ function merge(accounts: Account[], dirs: ClaudeDir[], extra: AccountDraft[]): A
 
 /** The accounts as they are being edited: config.json's, the config dirs found, and what is typed in. */
 export function useAccountsEditor() {
-  const look = useLook()
   const [saved, setSaved] = useState<Account[] | null>(() => remembered<Account[]>('accounts'))
   const [dirs] = usePoll(() => window.setup.claudeDirs(), 3000, 'claude-dirs')
   // From the remembered answers at once, so a section opened again does not flash its placeholders.
@@ -258,7 +245,6 @@ export function useAccountsEditor() {
   const [adding, setAdding] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  useCheerOn(dirs ? dirs.filter((d) => d.loggedIn).length : null)
 
   useEffect(() => {
     void window.larp.config().then(
@@ -311,11 +297,9 @@ export function useAccountsEditor() {
     try {
       const c = await window.larp.setConfig({ accounts: list })
       setSaved(remember('accounts', c.accounts ?? list))
-      void look.react('nod')
       return true
     } catch (e) {
       setError(errText(e))
-      void look.react('wince')
       return false
     } finally {
       setBusy(false)
@@ -337,7 +321,7 @@ export function AccountsStep({ nav }: { nav: Nav }) {
   return (
     <>
       <Head title="Claude Code accounts">
-        Each login lives in its own config dir. Name the ones sessions may run on; LARP picks the one last used in a repo.
+        Each login lives in its own config dir. Name the ones sessions may run on; Atlas ADE picks the one last used in a repo.
       </Head>
       <AccountsList ed={ed} className="max-h-[300px]" />
       <Foot
@@ -354,7 +338,6 @@ export function AccountsStep({ nav }: { nav: Nav }) {
 
 /** The accounts with their switches and names, "Add another account", and the error, if any. */
 export function AccountsList({ ed, className }: { ed: AccountsEditor; className?: string }) {
-  const look = useLook()
   const { drafts, set, adding, setAdding, add, error } = ed
   const fade = useFadeIn(!!drafts)
   return (
@@ -374,10 +357,7 @@ export function AccountsList({ ed, className }: { ed: AccountsEditor; className?
                 value={d.name}
                 onChange={(e) => {
                   set(i, { name: e.target.value })
-                  look.lookAt(e.target)
                 }}
-                onFocus={(e) => look.lookAt(e.target)}
-                onBlur={() => look.lookAt(null)}
                 spellCheck={false}
                 aria-label="Account name"
                 className="h-7 w-[132px] shrink-0 rounded-md border border-transparent bg-transparent px-1.5 text-[13px] font-medium text-fg outline-none hover:border-line focus:border-[var(--ring)]"
@@ -459,7 +439,7 @@ export function ProjectsStep({ nav }: { nav: Nav }) {
       head={(info) => (
         <Head title="Where your projects are">
           New sessions offer the git repos in these folders, most recently used first.
-          {info && !info.custom && ' LARP looks in the usual places until you pick your own.'}
+          {info && !info.custom && ' Atlas ADE looks in the usual places until you pick your own.'}
         </Head>
       )}
       foot={<Foot nav={nav} />}
@@ -469,7 +449,6 @@ export function ProjectsStep({ nav }: { nav: Nav }) {
 
 /** The project folders with their repo counts, add and remove, and the repos found. */
 export function ProjectsBody({ head, foot, all }: { head?: (info: RootsInfo | null) => ReactNode; foot?: ReactNode; all?: boolean }) {
-  const look = useLook()
   const [info, setInfo] = useState<RootsInfo | null>(() => remembered<RootsInfo>('roots'))
   const [error, setError] = useState<string | null>(null)
   const fade = useFadeIn(!!info)
@@ -479,12 +458,10 @@ export function ProjectsBody({ head, foot, all }: { head?: (info: RootsInfo | nu
   const change = async (list: string[]): Promise<void> => {
     setError(null)
     try {
-      const before = info?.repos.length ?? 0
       const next = await window.setup.setRoots(list)
       setInfo(remember('roots', next))
       // The app's own list of repos (empty panes offer them) is read again.
       dispatchEvent(new Event('larp:roots'))
-      if (next.repos.length > before) void look.react('cheer')
     } catch (e) {
       setError(errText(e))
     }
@@ -620,8 +597,8 @@ export function SessionsStep({ nav }: { nav: Nav }) {
   return (
     <>
       <Head title="QUEST in every session">
-        Optional. Sessions get QUEST's tools (cards, comments, moves) through LARP, signed in as you. This is a login of its
-        own, named “LARP sessions” in QUEST's Connected apps.
+        Optional. Sessions get QUEST's tools (cards, comments, moves) through Atlas ADE, signed in as you. This is a login of its
+        own, named “Atlas ADE sessions” in QUEST's Connected apps.
       </Head>
       <SessionsBody />
       <Foot nav={nav} />
@@ -653,7 +630,6 @@ export const RESTART_DAEMON = 'systemctl --user restart larp'
 
 /** Whether sessions get QUEST's tools, and the login that gives them. */
 export function SessionsBody() {
-  const look = useLook()
   const [conn, setConnState] = useState<McpConnection | null | undefined>(() => remembered<{ c: McpConnection | null }>('mcp')?.c)
   const setConn = (c: McpConnection | null): void => setConnState(remember('mcp', { c }).c)
   const fade = useFadeIn(conn !== undefined)
@@ -679,11 +655,9 @@ export function SessionsBody() {
     try {
       const c = await f()
       setConn(c ?? null)
-      if (c) void look.react('cheer')
       setToken(null)
     } catch (e) {
       setError(errText(e))
-      void look.react('wince')
     } finally {
       setBusy(false)
     }
@@ -778,11 +752,10 @@ const DONE_LINES: [string, string][] = [
   ['Projects', '12 repos in 1 folder'],
   ['Boards', 'Team board (QUEST)'],
   ['Sessions', 'QUEST tools on'],
-  ['Sidebar', 'Board, Office']
+  ['Sidebar', 'Board']
 ]
 
 export function DoneStep({ nav, finish }: { nav: Nav; finish: () => void }) {
-  const look = useLook()
   const [s, setS] = useState<Summary | null>(null)
   useEffect(() => {
     void Promise.all([
@@ -795,9 +768,8 @@ export function DoneStep({ nav, finish }: { nav: Nav; finish: () => void }) {
       window.webapps.list().catch(() => [])
     ]).then(([agents, accounts, roots, boards, mcp, panels, apps]) => {
       setS({ agents, accounts, roots, boards, mcp, sidebar: navSummary({ boards: boards.length, panels, apps }) })
-      void look.react('cheer')
     })
-  }, [look])
+  }, [])
   const ready = s?.agents.filter((a) => a.found && a.loggedIn).map((a) => a.name) ?? []
   // Until the checks answer, the same lines with stand-ins for their values, so nothing moves when they come.
   const lines: [string, string | null, boolean][] = s
@@ -828,7 +800,7 @@ export function DoneStep({ nav, finish }: { nav: Nav; finish: () => void }) {
         skip={false}
         primary={
           <Btn kind="primary" onClick={finish} autoFocus>
-            Open LARP <ArrowRight size={14} />
+            Open Atlas ADE <ArrowRight size={14} />
           </Btn>
         }
       />

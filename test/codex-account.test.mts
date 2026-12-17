@@ -49,7 +49,7 @@ test('Codex quota uses the existing meter and report, preserving a reading throu
   }, () => {})
   const first = await p.poll()
   assert.deepEqual(first.map((u) => u.account.provider), ['claude', 'codex'])
-  assert.deepEqual(usageReport({ accounts: [], list: first, agyInstalled: false, best: null, costs: null, only: 'codex', now }).accounts.map((a) => a.kind), ['codex'])
+  assert.deepEqual(usageReport({ accounts: [], list: first, agyInstalled: false, best: null, only: 'codex', now }).accounts.map((a) => a.kind), ['codex'])
   now += POLL_MS
   offline = true
   assert.equal((await p.poll()).at(-1)?.account.provider, 'codex')
@@ -62,7 +62,7 @@ test('Codex quota uses the existing meter and report, preserving a reading throu
   assert.deepEqual(q.list().map((u) => u.account.provider), ['claude', 'codex'])
 })
 
-test('each Codex profile keeps its own cached quota and forecast history', async () => {
+test('each Codex profile keeps its own cached quota', async () => {
   const now = Date.parse('2026-12-13T15:00:00Z')
   const meters = ['Codex', 'Team'].map((name, i): AccountUsage => ({
     account: { id: i ? '@codex:team' : '@codex', name, provider: 'codex' },
@@ -78,10 +78,11 @@ test('each Codex profile keeps its own cached quota and forecast history', async
     now: () => now,
     codex: async () => meters
   }, () => {})
-  p.seed(meters)
+  const legacy = meters.map((meter) => ({ ...meter, windows: meter.windows.map((w) => ({ ...w, forecast: { k: 'safe' } })) }))
+  p.seed(legacy)
+  assert.deepEqual(p.list(), meters)
   assert.deepEqual(p.list().map((u) => u.account.name), ['Codex', 'Team'])
   const list = await p.poll()
   assert.deepEqual(list.map((u) => u.windows[0].pct), [25, 50])
-  assert.equal(Object.keys(p.samples()).length, 2)
-  assert.deepEqual(usageReport({ accounts: [], list, agyInstalled: false, best: null, costs: null, now }).accounts.map((a) => a.name), ['Codex', 'Team'])
+  assert.deepEqual(usageReport({ accounts: [], list, agyInstalled: false, best: null, now }).accounts.map((a) => a.name), ['Codex', 'Team'])
 })

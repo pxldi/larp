@@ -84,8 +84,8 @@ test('kinds: an orchestrator saved before 2026-12-11 loads as a plain session; u
   assert.equal(migrateSession(old), false, 'once')
   assert.equal(kindOf(mk('h', { parent: 'lead' })), 'helper')
   assert.equal(kindOf(mk('h', { kind: 'helper', parent: 'lead' })), 'helper')
-  assert.equal(kindOf(mk('m', { kind: 'manager' })), 'manager', 'a kind added later is kept')
-  assert.equal(names('manager').includes('start_helper'), true, 'and gets what a plain session gets')
+  assert.equal(kindOf(mk('future', { kind: 'future' })), 'future', 'a kind added later is kept')
+  assert.equal(names('future').includes('start_helper'), true, 'and gets what a plain session gets')
 })
 
 test('crew: states, the roster block and a report that claims a merge LARP does not see', () => {

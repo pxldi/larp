@@ -15,7 +15,7 @@ export interface Place {
 
 export const NOWHERE: Place = { project: null, group: null, dir: null }
 
-type Active = Pick<Session, 'id' | 'createdAt'> & Partial<Pick<Session, 'activeAt' | 'manager'>>
+type Active = Pick<Session, 'id' | 'createdAt'> & Partial<Pick<Session, 'activeAt'>>
 
 const when = (s: Active): number => Date.parse(s.activeAt ?? s.createdAt) || 0
 
@@ -24,7 +24,7 @@ export function rankProjects(projects: readonly Project[], sessions: readonly Ac
   const latest = new Map<string, number>()
   for (const s of sessions) {
     const p = of.get(s.id)
-    if (!p || s.manager) continue
+    if (!p) continue
     latest.set(p, Math.max(latest.get(p) ?? 0, when(s)))
   }
   return [...projects].sort((a, b) => (latest.get(b.id) ?? 0) - (latest.get(a.id) ?? 0) || a.order - b.order || a.name.localeCompare(b.name))
@@ -95,7 +95,7 @@ export function placeOfTicket(
     suggested?: string | null
   }
 ): Partial<Place> | null {
-  const leads = o.sessions.filter((s) => s.key && !s.parent && !s.manager).sort((a, b) => when(b) - when(a))
+  const leads = o.sessions.filter((s) => s.key && !s.parent).sort((a, b) => when(b) - when(a))
   const own = leads.find((s) => s.key === key && o.of.get(s.id))
   if (own) return placeOfSession(own, o.of, o.groups)
   if (o.suggested) {
@@ -118,9 +118,9 @@ export function otherFolders(found: readonly { dir: string }[], projects: readon
   return out
 }
 
-/** The sessions' folders and when they were last active, for main's "Other folder …" list. Not the manager's. */
+/** The sessions' folders and when they were last active, for main's "Other folder …" list. */
 export function seenFolders(sessions: readonly Keyed[]): { dir: string; at: number }[] {
-  return sessions.filter((s) => !s.manager && !s.parent).map((s) => ({ dir: s.worktree?.repo ?? s.dir, at: when(s) }))
+  return sessions.filter((s) => !s.parent).map((s) => ({ dir: s.worktree?.repo ?? s.dir, at: when(s) }))
 }
 
 /** The last place a start went to (localStorage), the default when a form opens without context. */

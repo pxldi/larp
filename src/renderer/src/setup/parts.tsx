@@ -1,21 +1,8 @@
-// The small pieces every setup step is built from: fields the hat looks at, a command to copy, a status
-// badge, a list to pick one from, buttons. Everything renders inline: the intro's overlay sits above any portal.
 import { Hint } from '@/components/ui/tooltip'
 import { ArrowRight, Check, CircleAlert, CircleDashed, Copy } from 'lucide-react'
-import { createContext, type ReactNode, useContext, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { Dots } from '@/components/dots/Dots'
-import type { LookTarget, Reaction } from '../intro/hat'
-
-/** The hat as the steps use it: where to look, how to react. Quiet under reduced motion. */
-export interface Look {
-  lookAt(t: LookTarget): void
-  react(r: Reaction): Promise<void>
-}
-
-export const LookContext = createContext<Look>({ lookAt: () => {}, react: async () => {} })
-export const useLook = (): Look => useContext(LookContext)
-
 /** An IPC error without Electron's "Error invoking remote method …" prefix. */
 export const errText = (e: unknown): string =>
   String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
@@ -48,7 +35,6 @@ export function Field({
   hint?: ReactNode
   name?: string
 }) {
-  const look = useLook()
   return (
     <label className="block">
       <span className="mb-1 block text-[11.5px] font-medium text-fg-2">{label}</span>
@@ -63,10 +49,7 @@ export function Field({
         placeholder={placeholder}
         onChange={(e) => {
           onChange(e.target.value)
-          look.lookAt(e.target)
         }}
-        onFocus={(e) => look.lookAt(e.target)}
-        onBlur={() => look.lookAt(null)}
         onKeyDown={(e) => e.key === 'Enter' && onEnter?.()}
         className={cn(input, mono && 'font-mono text-[12.5px]')}
       />
@@ -263,18 +246,4 @@ export function Foot({ nav, primary, skip = true }: { nav: Nav; primary?: ReactN
       </div>
     </div>
   )
-}
-
-const quiet: Look = { lookAt: () => {}, react: async () => {} }
-const looks = new WeakMap<object, Look>()
-
-/** The hat for the steps; one object per stage, and nothing moves under reduced motion. */
-export function lookOf(b: { lookAt(t: LookTarget): void; react(r: Reaction): Promise<void> }): Look {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return quiet
-  let l = looks.get(b)
-  if (!l) {
-    l = { lookAt: (t) => b.lookAt(t), react: (r) => b.react(r) }
-    looks.set(b, l)
-  }
-  return l
 }

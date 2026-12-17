@@ -26,9 +26,8 @@ import { isSessionTool, SESSION_TOOL_NAMES, SESSION_TOOLS, sessionToolCall, sess
 import { AUTO, COLORS, findProject, membership, moveTarget, normFolder, type Project } from '../shared/projects.mts'
 import { findGroup, groupMembership, ungroupedLeads } from '../shared/groups.mts'
 import { statSync } from 'node:fs'
-import { MANAGER_NAMES, MANAGER_TOOL_NAMES, MANAGER_TOOLS, managerCall, questReadOnly } from './manager-mcp.mts'
 import { ticketCall, ticketTools } from './mcp-ticket-tools.mts'
-import { isTicketTool, isTicketWrite } from '../shared/tickets.mts'
+import { isTicketTool } from '../shared/tickets.mts'
 import type { TicketBoard } from '../shared/trackers-config.mts'
 import { pickLine } from '../shared/model-choice.mts'
 
@@ -81,7 +80,6 @@ const brief = (s: Session) => ({
   ...(!s.running && failedExit(s.exit) ? { exited: { code: s.exit.code, reason: errorLine(s.exit.lines), lines: s.exit.lines.slice(-8) } } : {}),
   last: s.last?.text ?? null,
   ...(s.pr ? { pr: `#${s.pr.number} ${s.pr.state}` } : {}),
-  ...(s.stuck ? { stuck: s.stuck.text } : {}),
   agents: s.agents ?? 0,
   helperOf: s.parent ?? null
 })
@@ -363,12 +361,12 @@ const TOOLS: Tool[] = [
   {
     name: 'usage',
     description:
-      "Plan usage of every account LARP knows (Claude Code accounts, Antigravity): each limit's percent used, reset, forecast at this pace, the reading's age, the account a new helper would get, and today's estimated spend. Read-only.",
+      "Plan usage of every account LARP knows (Claude Code accounts, Antigravity): each limit's percent used, reset, the reading's age, and the account a new helper would get. Read-only.",
     inputSchema: { type: 'object', properties: { account: { type: 'string', description: 'One account by name. Default: all.' } } }
   },
   {
     name: 'rename_session',
-    description: "Rename this session in LARP, or one of this session's helpers. The name shows in the sidebar, tabs and office.",
+    description: "Rename this session in LARP, or one of this session's helpers. The name shows in the sidebar and tabs.",
     inputSchema: {
       type: 'object',
       required: ['name'],
@@ -434,15 +432,10 @@ const namesFor = (kind: Kind, off: readonly string[] = []): string[] => [
   ...SESSION_TOOL_NAMES.filter((n) => !off.includes(n))
 ]
 
-async function mine(): Promise<{ kind: Kind; manager?: boolean }> {
-  if (!ME) return { kind: 'plain' }
+async function mine(): Promise<Kind> {
+  if (!ME) return 'plain'
   const me = await api<Session>('GET', `/sessions/${encodeURIComponent(ME)}`).catch(() => null)
-  return me ? { kind: kindOf(me), ...(me.manager ? { manager: true } : {}) } : { kind: 'plain' }
-}
-
-/** The manager's tools (daemon/manager-mcp.mts): a few read tools, its own, and notify unless turned off. */
-export function managerTools(off: readonly string[] = []): Tool[] {
-  return MANAGER_NAMES.filter((n) => !off.includes(n)).map((n) => [...TOOLS, ...PROJECT_TOOLS, ...MANAGER_TOOLS, ...SESSION_TOOLS].find((t) => t.name === n)!)
+  return me ? kindOf(me) : 'plain'
 }
 
 /** `accounts`: the account ids in config.json; with more than one, start_helper's `account` lists them. */
@@ -500,18 +493,10 @@ function startedNotes(s: Session): { note?: string } {
 
 async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unknown> {
   // The kind is checked on every call: tools/list may be older than a change.
-  const { kind, manager } = await mine()
-  // The ticket tools: any session, the manager only reads. The daemon checks both again and the app runs them.
-  if (isTicketTool(name)) {
-    if (manager && isTicketWrite(name)) throw new Error(`${name} is not available to the manager: it only reads the board`)
-    return ticketCall(api, name, a)
-  }
-  if (manager) {
-    if (!MANAGER_NAMES.includes(name)) throw new Error(`${name} is not available to the manager`)
-    if (MANAGER_TOOL_NAMES.includes(name)) return managerCall(api, name, a)
-  }
+  const kind = await mine()
+  if (isTicketTool(name)) return ticketCall(api, name, a)
   if (isSessionTool(name)) return sessionToolCall(api, ME, name, a)
-  if (!manager && !namesFor(kind).includes(name)) throw new Error(`${name} is not available to a ${kind} session`)
+  if (!namesFor(kind).includes(name)) throw new Error(`${name} is not available to a ${kind} session`)
   if (REVIEW_TOOL_NAMES.includes(name)) return reviewCall(await reviewCtx(), name, a)
   switch (name) {
     case 'sessions': {
@@ -523,8 +508,7 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
       const of = membership(all, projects)
       const named = (s: Session): { project?: string | null } =>
         projects.length ? { project: projects.find((p) => p.id === of.get(s.id))?.name ?? null } : {}
-      // The manager is no session to work with: it is in no list.
-      return all.filter((s) => !s.manager && (!a.helpers_only || (ME && s.parent === ME))).map((s) => ({ ...brief(s), ...named(s) }))
+      return all.filter((s) => !a.helpers_only || (ME && s.parent === ME)).map((s) => ({ ...brief(s), ...named(s) }))
     }
     case 'start_helper': {
       if (!ME) throw new Error('only sessions started by LARP can start helpers')
@@ -698,7 +682,7 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
     case 'projects': {
       const [all, projects] = await Promise.all([api<Session[]>('GET', '/sessions'), api<Project[]>('GET', '/projects')])
       const of = membership(all, projects)
-      const live = all.filter((s) => !s.archived && !s.manager)
+      const live = all.filter((s) => !s.archived)
       const counts = (id: string | null) => {
         const c: Record<string, number> = { total: 0 }
         for (const s of live)
@@ -900,26 +884,19 @@ export function runMcp(): void {
       if (m.method === 'tools/list') {
         // QUEST's tools when the user connected it for sessions (Setup in the app).
         const extra = await api<{ tools: { name: string }[] }>('GET', '/quest-mcp/tools').then((r) => r.tools, () => [])
-        const [m, off, accounts, boards] = await Promise.all([
+        const [kind, off, accounts, boards] = await Promise.all([
           mine(),
           sessionToolsOff(api),
           api<{ accounts?: { id: string }[] }>('GET', '/config').then((c) => (c.accounts ?? []).map((x) => x.id), () => [] as string[]),
           // The boards open to sessions in trackers.json; none: no ticket tools at all.
           api<{ boards: TicketBoard[] }>('GET', '/tickets/boards').then((r) => r.boards ?? [], () => [] as TicketBoard[])
         ])
-        if (m.manager) return reply({ tools: [...managerTools(off), ...ticketTools(boards, true), ...extra.filter(questReadOnly)] })
-        return reply({ tools: [...toolsFor(m.kind, off, accounts), ...ticketTools(boards), ...extra] })
+        return reply({ tools: [...toolsFor(kind, off, accounts), ...ticketTools(boards), ...extra] })
       }
       if (m.method === 'tools/call') {
         const name = String(m.params?.name ?? '')
         if (name.startsWith('quest_')) {
           try {
-            // The manager reads the board; it changes nothing there.
-            if ((await mine()).manager) {
-              const tools = await api<{ tools: { name: string }[] }>('GET', '/quest-mcp/tools').then((r) => r.tools, () => [])
-              const t = tools.find((x) => x.name === name)
-              if (!t || !questReadOnly(t)) throw new Error(`${name} is not available to the manager: it only reads the board`)
-            }
             return reply(await api('POST', '/quest-mcp/call', { name, arguments: m.params?.arguments ?? {} }))
           } catch (e) {
             return reply({ content: [{ type: 'text', text: (e as Error).message }], isError: true })

@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import type { JiraProbe, QuestProbe, TrackerInfo } from '../../../../shared/board'
 import { cn } from '@/lib/utils'
-import { Badge, Btn, errText, ErrorText, Field, Foot, Head, type Nav, Pick, Row, useLook } from './parts'
+import { Badge, Btn, errText, ErrorText, Field, Foot, Head, type Nav, Pick, Row } from './parts'
 
 export type Kind = 'quest' | 'jira'
 
@@ -26,7 +26,7 @@ export function BoardsStep({ nav }: { nav: Nav }) {
   return (
     <>
       <Head title="Your boards">
-        LARP shows your tickets next to the sessions. Pick where they are: QUEST, Jira or both.
+        Atlas ADE shows your tickets next to the sessions. Pick where they are: QUEST, Jira or both.
       </Head>
       {have.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-1.5">
@@ -104,7 +104,6 @@ function AddBoard({
   boards: { id: number; label: string; detail: string; name: string }[]
   onAdd: (board: number, name: string) => Promise<void>
 }) {
-  const look = useLook()
   const [board, setBoard] = useState<number | null>(boards[0]?.id ?? null)
   const [name, setName] = useState(boards[0]?.name ?? '')
   const [busy, setBusy] = useState(false)
@@ -139,10 +138,8 @@ function AddBoard({
             try {
               await onAdd(board!, name)
               setAdded(name || 'The board')
-              void look.react('cheer')
             } catch (e) {
               setError(errText(e))
-              void look.react('wince')
             } finally {
               setBusy(false)
             }
@@ -157,7 +154,6 @@ function AddBoard({
 }
 
 function QuestForm() {
-  const look = useLook()
   const [url, setUrl] = useState('')
   const [token, setToken] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -175,12 +171,10 @@ function QuestForm() {
       } else {
         setFound({ probe: await window.board.questProbe(url, token ?? ''), token: token ?? '' })
       }
-      void look.react('cheer')
     } catch (e) {
       const msg = errText(e)
       if (!/cancelled/.test(msg)) {
         setError(msg)
-        void look.react('wince')
       }
     } finally {
       setBusy(false)
@@ -235,7 +229,7 @@ function QuestForm() {
                   mono
                   autoFocus
                   placeholder="sn_…"
-                  hint="QUEST → Settings → Tokens. LARP keeps it in the system keyring."
+                  hint="QUEST → Settings → Tokens. Atlas ADE keeps it in the system keyring."
                   onEnter={() => okUrl && token.trim() && void connect('token')}
                 />
               </div>
@@ -261,7 +255,6 @@ function QuestForm() {
 }
 
 function JiraForm() {
-  const look = useLook()
   const [site, setSite] = useState('')
   const [email, setEmail] = useState('')
   const [token, setToken] = useState('')
@@ -275,10 +268,8 @@ function JiraForm() {
     setError(null)
     try {
       setFound(await window.board.jiraProbe(site, email, token))
-      void look.react('cheer')
     } catch (e) {
       setError(errText(e))
-      void look.react('wince')
     } finally {
       setBusy(false)
     }

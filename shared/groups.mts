@@ -1,10 +1,10 @@
 // Topic groups inside a project (Project.groups in projects.json): which group a session shows in, when a finished
-// session stops showing there, and the changes a move, a delete or a manager's proposal make. Pure, so the daemon,
+// session stops showing there, and the changes a move or a deletion makes. Pure, so the daemon,
 // the MCP tools and the renderer agree on it.
 import type { Session } from './protocol.ts'
-import { cleanName, type Project, type TopicGroup } from './projects.mts'
+import { type Project, type TopicGroup } from './projects.mts'
 
-type Placed = Pick<Session, 'id'> & Partial<Pick<Session, 'parent' | 'archived' | 'archivedAt' | 'manager'>>
+type Placed = Pick<Session, 'id'> & Partial<Pick<Session, 'parent' | 'archived' | 'archivedAt'>>
 
 /** The top lead of a session among `byId`: itself when it has no lead there. */
 export function rootOf(s: Placed, byId: ReadonlyMap<string, Placed>): Placed {
@@ -133,38 +133,12 @@ export function moveSessions(projects: readonly Project[], ids: readonly string[
   return out
 }
 
-/** One group of a proposal: a name (an existing group's, or a new one) and the lead sessions that go in it. */
-export interface GroupPlan {
-  name: string
-  sessions: string[]
-}
-
-/**
- * A project's groups once a plan is applied: a name that matches a group (any case) fills that group, another
- * makes a new one at the end. Sessions leave the groups they were in. `newId` makes ids for new groups.
- */
-export function applyPlan(groups: readonly TopicGroup[], plan: readonly GroupPlan[], newId: () => string): TopicGroup[] {
-  const ids = plan.flatMap((x) => x.sessions)
-  let out = withoutSessions(groups, ids).map((g) => ({ ...g }))
-  for (const x of plan) {
-    const name = cleanName(x.name)
-    if (!name || !x.sessions.length) continue
-    const g = out.find((y) => y.name.toLowerCase() === name.toLowerCase())
-    if (g) g.sessions = [...g.sessions, ...x.sessions.filter((s) => !g.sessions.includes(s))]
-    else out = [...out, { id: newId(), name, sessions: [...x.sessions] }]
-  }
-  return out
-}
-
 /** A new group's id. */
 export const groupId = (rand: () => string): string => `g${rand().replace(/-/g, '').slice(0, 10)}`
 export const GROUP_ID = /^g[0-9a-f]{10}$/
 
-/** Leads of a project (not archived, not the manager) that are in none of its groups. */
+/** Leads of a project that are still open that are in none of its groups. */
 export function ungroupedLeads<S extends Placed>(sessions: readonly S[], project: string, of: ReadonlyMap<string, string | null>, groups: ReadonlyMap<string, string>): S[] {
   const ids = new Set(sessions.map((s) => s.id))
-  return sessions.filter((s) => !s.archived && !s.manager && !(s.parent && ids.has(s.parent)) && of.get(s.id) === project && !groups.has(s.id))
+  return sessions.filter((s) => !s.archived && !(s.parent && ids.has(s.parent)) && of.get(s.id) === project && !groups.has(s.id))
 }
-
-/** More than this many ungrouped sessions in a project: the manager proposes groups for them. */
-export const UNGROUPED_MAX = 5

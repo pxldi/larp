@@ -128,7 +128,7 @@ interface DetailProps {
   unread: Record<string, Activity[]>
   /** Activity that was unread when I opened this ticket. */
   recent: Activity[] | null
-  /** LARP sessions for this ticket. */
+  /** Atlas ADE sessions for this ticket. */
   agents: AgentSession[]
   onCreateSubtask: (parentKey: string, summary: string) => Promise<boolean>
   onClose?: () => void
@@ -552,7 +552,6 @@ function Comments({
       commentCache.set(issueKey, next)
       setList(next)
       setDraft('')
-      toast.success(`Comment on ${issueKey} saved`)
     } catch (e) {
       toast.error('Comment not saved', {
         description: (e as Error).message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '')

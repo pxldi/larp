@@ -1,7 +1,7 @@
 // The boards' state, shared by their panes (board, ticket, pages). One store per tracker: its snapshot,
 // columns with local order, optimistic moves, sub-tasks, unread activity by others, which ticket is in
 // focus, and the sessions per ticket. The stores are chained, so any pane reaches any board; a bare key
-// (chat, a panel, a link) finds its board by prefix. Ported from jiradash's App; the layout is LARP's now.
+// (chat, a panel, a link) finds its board by prefix. Ported from jiradash's App; the layout is Atlas ADE's now.
 import { useShown } from '@/lib/shown'
 import {
   closestCenter,
@@ -29,7 +29,6 @@ import { agentsByTicket, agentsOnCards as agentsOnCardsOf } from './agents.mts'
 import { isConfluence } from './Confluence'
 import { boardTab, isTicketTab, TICKET, TICKET_TAB } from '@/lib/layout'
 import { statusLook } from './icons'
-import { describeActivity } from './activity'
 import { addActivity, readTicket, unreadCards as unreadCardsOf, unreadCount as unreadCountOf } from './unread.mts'
 import { flyTicket } from '../components/TicketGhost'
 import { markDragEnd } from '@/lib/drag'
@@ -545,7 +544,6 @@ function TrackerStore({
   const optimistic = useRef(new Map<string, number>())
   const origin = useRef<{ col: string; cols: Cols } | null>(null)
   const celebrateRef = useRef<(key: string) => void>(() => {})
-  const selectRef = useRef<(key: string) => void>(() => {})
   const showTicketRef = useRef(onShowTicket)
   showTicketRef.current = onShowTicket
   const pickedRef = useRef(onPicked)
@@ -624,17 +622,6 @@ function TrackerStore({
     const offA = window.board.onActivity((t, events) => {
       if (t !== id) return
       setUnread((u) => addActivity(u, events))
-      if (!document.hasFocus()) return
-      const byKey = new Map<string, Activity[]>()
-      for (const e of events) byKey.set(e.key, [...(byKey.get(e.key) ?? []), e])
-      ;[...byKey.entries()].slice(0, 3).forEach(([key, list]) => {
-        const e = list[list.length - 1]
-        toast(`${key} · ${e.who}`, {
-          description: describeActivity(e),
-          duration: 10_000,
-          action: { label: 'Show', onClick: () => selectRef.current(key) }
-        })
-      })
     })
     return () => {
       alive = false
@@ -771,7 +758,6 @@ function TrackerStore({
     try {
       const t = await window.board.createSubtask(id, parentKey, summary)
       setSubs((p) => ({ ...p, [t.key]: t }))
-      toast.success(`${t.key} created`, { description: summary })
       return true
     } catch (e) {
       toast.error('Sub-task not created', { description: cleanErr(e as Error) })
@@ -785,7 +771,6 @@ function TrackerStore({
       if (issuesRef.current[key]) setIssues((p) => ({ ...p, [key]: updated }))
       else if (subsRef.current[key]) setSubs((p) => ({ ...p, [key]: updated }))
       else setRemote((p) => ({ ...p, [key]: updated }))
-      toast.success(`${key} → ${name ?? 'nobody'}`)
     } catch (e) {
       toast.error(`${key} not assigned`, { description: cleanErr(e as Error) })
     }
@@ -876,7 +861,6 @@ function TrackerStore({
         .catch((e: Error) => toast.error(`${key} not loaded`, { description: cleanErr(e) }))
     requestAnimationFrame(() => document.querySelector(`[data-key="${key}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
   }, [id])
-  selectRef.current = select
   const openCard = useCallback((key: string) => {
     setSelected(key)
     pickedRef.current(id)
@@ -886,7 +870,6 @@ function TrackerStore({
   }, [id])
   const copyKey = useCallback((key: string) => {
     window.larp.copy(key)
-    toast(`${key} copied`)
   }, [])
   const knows = useCallback((k: string) => issuesRef.current[k] != null || subsRef.current[k] != null, [])
   const lookup = useCallback((k: string) => issuesRef.current[k] ?? subsRef.current[k], [])
@@ -1076,7 +1059,7 @@ function TrackerStore({
       copyKey,
       archive: (k) =>
         void window.board.archive(id, k).then(
-          () => toast.success(`${k} archived`),
+          () => undefined,
           (e: Error) => toast.error(`${k} not archived`, { description: cleanErr(e) })
         )
     }),

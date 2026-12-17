@@ -1,5 +1,4 @@
 // Between the LARP app's main process and its window.
-import type { Daily } from './daily.mts'
 import type { AccountUsage } from './accounts.mts'
 import type { CodexAccountStatus, NoFolder } from './setup.ts'
 import type { AccountChoice, AgentInfo, CheckResult, CodexChildAction, CodexDecision, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
@@ -12,23 +11,7 @@ export type { AccountUsage } from './accounts.mts'
 
 export type SessionToolEventOf = Extract<DaemonEvent, { type: 'session-tool' }>
 export type ProjectChange = Extract<DaemonEvent, { type: 'project-change' }>
-export type ManagerActionEvent = Extract<DaemonEvent, { type: 'manager-action' }>
 export type TicketChange = Extract<DaemonEvent, { type: 'ticket-change' }>
-
-/** The soul file as Settings shows it: `sent` is what the manager gets of it (no comments; empty when only headings). */
-export interface SoulState {
-  path: string
-  text: string
-  exists: boolean
-  template: string
-  sent: string
-}
-/** What Manager.costs answers (daemon/manager.mts): spend per project and day, newest day first. */
-export interface ManagerCosts {
-  days: string[]
-  projects: import('./costs.mts').ProjectCost[]
-  total: Record<string, import('./costs.mts').Tally>
-}
 
 export interface Boot {
   theme: ThemeMode
@@ -188,6 +171,7 @@ export interface AgentApi {
   noFolder(): Promise<NoFolder>
   /** Plan usage per account, the last known numbers (fetched in the background every few minutes). */
   usage(): Promise<AccountUsage[]>
+  resources(): Promise<import('./resources.mts').Resources>
   onUsage(cb: (u: AccountUsage[]) => void): () => void
   /** The accounts, and the one a session started in `dir` (for `key`) would get. */
   accounts(dir?: string | null, key?: string | null): Promise<AccountChoice>
@@ -209,38 +193,8 @@ export interface AgentApi {
   toolResults(id: string): Promise<(Result & { gone: boolean })[]>
   /** The user dismisses a result or proposal. */
   toolDrop(id: string, what: 'results' | 'proposals', item: string): Promise<Session>
-  /** The manager (shared/manager.mts): a status report as its next turn; queued while it works. */
-  managerBrief(): Promise<{ queued: boolean }>
-  /** The user clicked one of the manager's proposals: message and archive happen in the daemon. Returns the session it is about. */
-  proposalRun(id: string): Promise<Session | null>
-  /** What the manager's rules did, newest first. */
-  managerActions(): Promise<import('./manager.mts').ManagerAction[]>
-  /** Take a rule's action back (unarchive, or stop and archive a session it started). */
-  managerUndo(id: string): Promise<import('./manager.mts').ManagerAction>
   /** A session's escalation card (shared/model-choice.mts): switch, not now, or take it back. */
   escalate(id: string, action: 'apply' | 'dismiss' | 'undo'): Promise<Session>
-  /** The model choice's history: per label, recent per model. */
-  modelStats(): Promise<import('./model-choice.mts').ModelStats>
-  /** Estimated spend per project for the last `days` days. */
-  managerCosts(days: number): Promise<ManagerCosts>
-  /** Put the away brief's card away. */
-  managerAwayDismiss(): Promise<void>
-  /** The Pause button on the manager's row: no Auto action at all until resumed (it stays paused across restarts). */
-  managerPause(paused: boolean): Promise<import('./manager-auto.mts').AutoState>
-  /** Today's Daily overview: kept from earlier today, or built now (refresh builds it again). */
-  managerDaily(refresh?: boolean): Promise<Daily>
-  /** Ask the manager for a new plan (one turn). */
-  managerDailyPlan(): Promise<Daily>
-  /** The overview as the daemon has it now, without building (null before the first open). */
-  managerDailyRead(): Promise<Daily | null>
-  /** The user's soul file for the manager (shared/soul.mts): its text (the template while there is none) and what the manager gets of it. */
-  managerSoul(): Promise<SoulState>
-  /** Save the whole file; the manager's next turn has it. */
-  managerSoulSave(text: string): Promise<SoulState>
-  /** Open the file in the system's editor (made from the template if there is none). */
-  managerSoulOpen(): Promise<void>
-  /** A rule of the manager acted: a toast names it, with Undo. */
-  onManagerAction(cb: (e: ManagerActionEvent) => void): () => void
   /** A session changed a ticket through LARP's ticket tools. */
   onTicketChange(cb: (e: TicketChange) => void): () => void
   onRemoved(cb: (id: string) => void): () => void

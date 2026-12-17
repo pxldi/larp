@@ -1,23 +1,13 @@
-// The LARP icon and wordmark. The wordmark is drawn inline so it stays sharp at any size and takes the
-// text colour of the theme; its path comes from build/wordmark.svg, the one source the README variants
-// are made from too (scripts/icons.sh).
 import type { CSSProperties } from 'react'
 import icon from '../../../../build/larp.svg'
-import source from '../../../../build/wordmark.svg?raw'
+import { APP_NAME } from '../../../../shared/brand.mts'
 
-const viewBox = /viewBox="([^"]+)"/.exec(source)?.[1] ?? '0 0 1 1'
-const d = /\sd="([^"]+)"/.exec(source)?.[1] ?? ''
-const [, , vw, vh] = viewBox.split(' ').map(Number)
-/** The capitals fill 710 of the 734 units the viewBox is high; the rest is margin for the rounded strokes. */
-const CAPS = 710 / vh
-
-/** "LARP" with capitals `caps` CSS px high, in the current text colour. */
 export function Wordmark({ caps, className, style }: { caps: number; className?: string; style?: CSSProperties }) {
-  const h = caps / CAPS
   return (
-    <svg viewBox={viewBox} width={(h * vw) / vh} height={h} role="img" aria-label="LARP" className={className} style={style}>
-      <path fill="currentColor" d={d} />
-    </svg>
+    <span role="img" aria-label={APP_NAME} className={className} style={{ display: 'inline-flex', alignItems: 'baseline', fontSize: caps / 0.72, lineHeight: 1, ...style }}>
+      <span className="font-semibold tracking-[-0.045em]">Atlas</span>
+      <span className="ml-[0.48em] text-[0.63em] font-medium tracking-[0.12em] text-fg-3">ADE</span>
+    </span>
   )
 }
 

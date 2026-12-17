@@ -24,7 +24,7 @@ export interface Features {
   modelMenu: boolean
   /** /compact from the context menu. */
   compact: boolean
-  /** LARP's auto-compact window (a Claude Code setting) and the cost line next to it. */
+  /** LARP's auto-compact window (a Claude Code setting). */
   autoCompact: boolean
   /** Remote Control link to claude.ai. */
   remoteControl: boolean
@@ -34,7 +34,7 @@ export interface Features {
   subagentCards: boolean
   /** The plan usage meter in the sidebar. */
   usageMeter: boolean
-  /** Turn time and cost under a turn. */
+  /** Reports turn boundaries in the transcript. */
   turnStats: boolean
   /** "Run in background" on a running command or subagent (Ctrl+B in Claude Code). agy has the key for shell
    * commands, but how its transcript records the move is not known, so it stays off there. */
@@ -87,8 +87,7 @@ export const UNSUPPORTED: Record<AgentKind, string[]> = {
   agy: [
     'A model or effort switch also becomes Antigravity’s default for new sessions (Antigravity saves /model)',
     'No Remote Control',
-    'No auto-compact window and no cost (/compact works)',
-    'No turn time under a turn',
+    'No auto-compact window (/compact works)',
     'Accounts: runs on Antigravity’s own login',
     'The LARP tools (MCP) work from the second message on; Antigravity loads them after the first turn'
   ]

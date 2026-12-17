@@ -1,23 +1,17 @@
-// The review queue (shared/review-queue.mts) in the app: a section at the top of the Daily tab with one card per
-// session whose work is done, and a row in the sidebar's pinned part with the count, shown with the manager off too.
-// Each card says what changed (diff stats, PR and CI, results, ticket) and offers Accept, Needs work and Discard.
-// The keyboard works while the focus is in the section: j/k move, a/n/x decide.
-import { Check, ClipboardCheck, GitPullRequest, MessageSquare, Paperclip, Sparkles, Trash2, Undo2 } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+// The review tab pairs each session's work with the actions the user can take.
+import { Check, ClipboardCheck, GitPullRequest, MessageSquare, Paperclip, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '../../../../shared/protocol'
 import type { Result } from '../../../../shared/session-tools.mts'
 import { membership } from '../../../../shared/projects.mts'
 import { ACTIONS, type ReviewAction, type ReviewDecision, type ReviewItem, statsText, undoable } from '../../../../shared/review-queue.mts'
 import { decide, REVIEW_FOCUS, takeReviewFocus, undoDecision, useReviewQueue, wantReviewFocus } from '@/lib/reviewqueue'
-import { DAILY } from '@/lib/layout'
+import { REVIEW } from '@/lib/layout'
 import { useProjects } from '@/lib/projects'
 import { ago } from '@/lib/session'
 import { usePref } from '@/lib/prefs'
-import { layoutTransition } from '@/lib/zen.mts'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { openImage } from './ImageViewer'
-import { still } from './Reveal'
 
 const fileUrl = (p: string): string => `adfile://${encodeURI(p)}`
 const nameOf = (s: Pick<Session, 'key' | 'name'>): string => s.name || s.key || ''
@@ -95,8 +89,6 @@ function Card({
   /** sent: the comment went out and the card leaves. */
   setComposing: (on: boolean, sent?: boolean) => void
 }) {
-  const zen = usePref('zen')
-  const calm = still()
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
@@ -116,12 +108,7 @@ function Card({
   const stats = statsText(item.stats)
   const summary = item.note?.text ?? item.summary
   return (
-    <motion.div
-      layout="position"
-      transition={layoutTransition(zen)}
-      initial={calm ? false : { opacity: 0, y: 4 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={calm ? undefined : { opacity: 0, scale: 0.98 }}
+    <div
       data-review-card={s.id}
       data-review-active={active ? '' : undefined}
       tabIndex={0}
@@ -141,8 +128,7 @@ function Card({
         <span className="ml-auto shrink-0 text-[11px] text-fg-3 tabular-nums">{ago(item.at)}</span>
       </div>
       {summary && (
-        <p data-review-summary={item.note ? 'manager' : 'reply'} className="mt-1 line-clamp-3 text-[12.5px] leading-snug whitespace-pre-line text-fg-2">
-          {item.note && <Sparkles size={11} className="mr-1 inline translate-y-[-1px] text-fg-3" aria-label="The manager's summary" />}
+        <p data-review-summary="" className="mt-1 line-clamp-3 text-[12.5px] leading-snug whitespace-pre-line text-fg-2">
           {summary}
         </p>
       )}
@@ -209,7 +195,7 @@ function Card({
           </button>
         </div>
       )}
-    </motion.div>
+    </div>
   )
 }
 
@@ -269,7 +255,6 @@ function Decisions({ list }: { list: ReviewDecision[] }) {
   )
 }
 
-/** The section at the top of the Daily tab. Shown when a card or a decision of today is there. */
 export function ReviewSection({ sessions, onOpen }: { sessions: Record<string, Session>; onOpen: (id: string) => void }) {
   const q = useReviewQueue()
   const projects = useProjects()
@@ -285,7 +270,6 @@ export function ReviewSection({ sessions, onOpen }: { sessions: Record<string, S
   const ids = cards.map((c) => c.s.id)
   const idsNow = useRef(ids)
   idsNow.current = ids
-  /** By session id: a card on its way out (exit animation) is still in the DOM at its old place. */
   const focusCard = (i: number): void => {
     const id = idsNow.current[Math.max(0, Math.min(i, idsNow.current.length - 1))]
     const el = id ? root.current?.querySelector<HTMLElement>(`[data-review-card="${CSS.escape(id)}"]`) : null
@@ -346,8 +330,6 @@ export function ReviewSection({ sessions, onOpen }: { sessions: Record<string, S
     act(cards[at].s, a)
   }
 
-  const todays = q.decisions.some((d) => new Date(d.at).toDateString() === new Date().toDateString())
-  if (!cards.length && !todays) return null
   return (
     <section ref={root} data-review-queue={cards.length} onKeyDown={onKey} className="mb-7">
       <h2 className="mb-1.5 flex items-baseline gap-2 px-2 text-[11.5px] font-medium text-fg-3">
@@ -357,29 +339,27 @@ export function ReviewSection({ sessions, onOpen }: { sessions: Record<string, S
         {cards.length > 0 && <span className="ml-auto font-normal text-fg-3/70">j/k move · a/n/x decide</span>}
       </h2>
       {!cards.length && <p className="px-2 pb-1 text-[12.5px] text-fg-3">Nothing waits for your review.</p>}
-      <AnimatePresence initial={false}>
-        {cards.map(({ item, s }, i) => (
-          <Card
-            key={s.id}
-            item={item}
-            s={s}
-            project={(() => {
-              const id = member.get(s.id)
-              return id ? (projects.find((p) => p.id === id)?.name ?? null) : null
-            })()}
-            active={i === at}
-            onFocus={() => setActive(i)}
-            onOpen={onOpen}
-            onAct={(a) => act(s, a)}
-            composing={composing === s.id}
-            setComposing={(on, sent) => {
-              setComposing(on ? s.id : null)
-              if (sent) after(s.id, i)
-              else if (!on) requestAnimationFrame(() => focusCard(i))
-            }}
-          />
-        ))}
-      </AnimatePresence>
+      {cards.map(({ item, s }, i) => (
+        <Card
+          key={s.id}
+          item={item}
+          s={s}
+          project={(() => {
+            const id = member.get(s.id)
+            return id ? (projects.find((p) => p.id === id)?.name ?? null) : null
+          })()}
+          active={i === at}
+          onFocus={() => setActive(i)}
+          onOpen={onOpen}
+          onAct={(a) => act(s, a)}
+          composing={composing === s.id}
+          setComposing={(on, sent) => {
+            setComposing(on ? s.id : null)
+            if (sent) after(s.id, i)
+            else if (!on) requestAnimationFrame(() => focusCard(i))
+          }}
+        />
+      ))}
       <Decisions list={q.decisions} />
       <DiscardDialog
         s={discard}
@@ -396,32 +376,13 @@ export function ReviewSection({ sessions, onOpen }: { sessions: Record<string, S
 const badge = (zen: boolean): string =>
   ['grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-semibold tabular-nums', zen ? 'bg-line-strong text-fg-2' : 'bg-[var(--accent)] text-[var(--bg)]'].join(' ')
 
-/** The count on the manager row's Daily button: cards waiting for review. A corner mark, so the row keeps its width. */
-export function ReviewBadge({ n }: { n: number }) {
-  const zen = usePref('zen')
-  if (!n) return null
-  return (
-    <span
-      data-review-badge={n}
-      aria-label={`${n} to review`}
-      className={[
-        'pointer-events-none absolute -top-1.5 -right-2 grid h-3.5 min-w-3.5 place-items-center rounded-full px-[3px] text-[9px] font-semibold tabular-nums',
-        zen ? 'bg-line-strong text-fg-2' : 'bg-[var(--accent)] text-[var(--bg)]'
-      ].join(' ')}
-    >
-      {n}
-    </span>
-  )
-}
-
-/** With the manager off, a row in the sidebar's pinned part says how many cards wait and opens the queue in Daily. */
 export function ReviewPinRow({ n, rail, onShow }: { n: number; rail: boolean; onShow: (id: string) => void }) {
   const zen = usePref('zen')
   if (!n) return null
   return (
     <button
       data-review-row={n}
-      onClick={() => (onShow(DAILY), wantReviewFocus())}
+      onClick={() => (onShow(REVIEW), wantReviewFocus())}
       aria-label={rail ? `To review: ${n}` : undefined}
       className="flex h-8 w-full items-center gap-2.5 rounded-lg px-[13px] text-left text-fg-2 transition-colors hover:bg-surface-2"
     >

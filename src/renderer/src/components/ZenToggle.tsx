@@ -1,4 +1,4 @@
-// The logo spot in the title bar is zen mode's switch. Normal: the LARP icon and wordmark, a click turns zen on.
+// The logo spot in the title bar is zen mode's switch. Normal: the Atlas ADE icon and wordmark, a click turns zen on.
 // Zen: both are gone and a small grey lotus sits in their place; a click turns zen off.
 import { toggleZen, usePref } from '@/lib/prefs'
 import { KEYS } from '@/lib/shortcuts'
@@ -52,8 +52,8 @@ export function ZenToggle() {
           <ZenIcon size={18} />
         ) : (
           <>
-            <BrandIcon size={24} data-logo="titlebar" />
-            <Wordmark caps={16} />
+            <BrandIcon size={20} data-logo="titlebar" />
+            <Wordmark caps={12} />
           </>
         )}
       </button>

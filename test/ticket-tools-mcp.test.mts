@@ -209,25 +209,3 @@ test('only sessions LARP started may call, and a bad tool name is refused', asyn
   assert.equal((await api('POST', '/tickets/call', { tool: 'ticket', args: { key: 'GARDEN-1' } })).code, 403)
   assert.equal((await api('POST', '/tickets/call', { tool: 'quest_card', args: {} }, s.id)).code, 400)
 })
-
-test('the manager reads tickets but gets no write tool, and the daemon refuses its writes', async () => {
-  assert.equal((await api<{ manager: { on: boolean } }>('PATCH', '/config', { manager: { on: true } })).code, 200)
-  await until('manager', async () => (await api<Session[]>('GET', '/sessions')).data.some((x) => x.manager))
-  const mgr = (await api<Session[]>('GET', '/sessions')).data.find((x) => x.manager)!
-  const rpcM = mcp(mgr.id)
-  await rpcM('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } })
-  const names = (await rpcM('tools/list')).result!.tools!.map((t) => t.name)
-  assert.ok(names.includes('tickets') && names.includes('ticket'), names.join(','))
-  for (const w of ['ticket_create', 'ticket_update', 'ticket_comment', 'ticket_attach', 'ticket_checklist']) assert.ok(!names.includes(w), w)
-  // The manager reads checklists through ticket like any session.
-  const ws = await app()
-  const readM = (await rpcM('tools/call', { name: 'ticket', arguments: { key: 'GARDEN-2' } })).result!
-  ws.close()
-  assert.ok(!readM.isError, readM.content[0].text)
-  assert.match(readM.content[0].text, /"lists"/)
-  const viaMcp = (await rpcM('tools/call', { name: 'ticket_comment', arguments: { key: 'GARDEN-1', text: 'x' } })).result!
-  assert.ok(viaMcp.isError)
-  assert.match(viaMcp.content[0].text, /not available to the manager/)
-  for (const tool of ['ticket_create', 'ticket_update', 'ticket_comment', 'ticket_attach', 'ticket_checklist'])
-    assert.equal((await api('POST', '/tickets/call', { tool, args: { key: 'GARDEN-1' } }, mgr.id)).code, 403, tool)
-})

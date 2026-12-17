@@ -1,6 +1,6 @@
 // Clarify before start: the classifier call that picks a tier (shared/model-choice.mts) also names what a brief
 // leaves open, as up to four questions with suggested answers. New session shows them as one card before the
-// session starts, a lead gets them as start_helper's result, and a board start by the manager is held as a card.
+// session starts, a lead gets them as start_helper's result.
 // The answers go into the brief as a short "Clarified:" block. Pure, no node: imports, so the renderer loads it.
 
 export interface Question {
@@ -18,20 +18,19 @@ export const NOTES_MAX = 2
 /** Paths of a research index sent to the classifier: names only, so the call stays cheap. */
 export const INDEX_MAX = 30
 
-/** Where asking is on: New session (per start too), helpers a lead starts, and the manager's starts from the board. */
+/** Where asking is on: New session (per start too), helpers a lead starts. */
 export interface AskConfig {
   newSession: boolean
   helpers: boolean
-  board: boolean
 }
 
 /** A helper's lead may not know the answers, and a lead that asks the user each time would hold its crew up. */
-export const ASK_DEFAULTS: AskConfig = { newSession: true, helpers: false, board: true }
+export const ASK_DEFAULTS: AskConfig = { newSession: true, helpers: false }
 
 export function parseAsk(raw: unknown): AskConfig {
   const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
   const pick = (k: keyof AskConfig): boolean => (typeof r[k] === 'boolean' ? (r[k] as boolean) : ASK_DEFAULTS[k])
-  return { newSession: pick('newSession'), helpers: pick('helpers'), board: pick('board') }
+  return { newSession: pick('newSession'), helpers: pick('helpers') }
 }
 
 const clean = (v: unknown, max: number): string => {
@@ -90,10 +89,6 @@ export const isHeld = (v: unknown): v is { held: 'clarify'; check: string; quest
 /** What start_helper tells a lead whose helper did not start. */
 export const HELD_HELPER =
   'Not started: LARP read the brief as unclear. Answer the questions from what you know or ask the user, then call start_helper again with the same arguments and `answers` (one line per question). Or call it with ask_first: false to start it as it is.'
-
-/** The manager's card and log line for a board start it held. */
-export const heldTitle = (key: string): string => `${key} needs clarification`
-export const heldWhy = (n: number): string => `the ticket leaves ${n === 1 ? 'one question' : `${n} questions`} open, so it was not started`
 
 /** What follows `/ticket KEY` in a prompt (empty when nothing does), or null when the prompt does not start so. */
 export function ticketWords(prompt: string | undefined, key: string | undefined): string | null {

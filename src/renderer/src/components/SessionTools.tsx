@@ -1,20 +1,15 @@
-// What a session's own LARP tools show (shared/session-tools.mts): the results it handed over, the sessions it
+// What a session's own Atlas ADE tools show (shared/session-tools.mts): the results it handed over, the sessions it
 // proposes, and the toasts that say what a tool changed, with an Undo where that is cheap. A session's open_view
 // changes only its own side panel and never moves a pane or the focus.
-import { Archive, Check, Eye, ExternalLink, FileText, Layers, Link2, MessageSquare, Paperclip, Play, ScrollText, Send, Sparkles, X, Zap } from 'lucide-react'
+import { ExternalLink, FileText, Link2, Paperclip, Play, Sparkles, X } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { Popover } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Session } from '../../../../shared/protocol'
 import type { OpenView, Proposal, Result } from '../../../../shared/session-tools.mts'
-import type { Question } from '../../../../shared/clarify.mts'
 import type { SessionToolEventOf } from '../../../../shared/app'
-import { showTab } from '@/lib/agents'
-import { sessionNow } from '@/lib/helpers'
-import { getProjects } from '@/lib/projects'
-import { ACTION_TEXT, type ProposalAction } from '../../../../shared/manager.mts'
-import { getPref, usePref } from '@/lib/prefs'
+import { usePref } from '@/lib/prefs'
 import { closePage, openLink, ownPage } from '@/lib/browser'
 import { getSide, openFile, setSide, type SideState } from '@/lib/sidepanel'
 import { layoutTransition } from '@/lib/zen.mts'
@@ -143,49 +138,24 @@ export function ProposalCards({ s }: { s: Session }) {
         {list.map((p) => (
           <motion.div key={p.id} initial={quiet ? false : shut} animate={{ opacity: 1, height: 'auto' }} exit={quiet ? undefined : shut} transition={FOLD} className="overflow-hidden">
             <div data-proposal className="my-1 mr-1 ml-[25px] rounded-lg border border-line bg-surface-2/60 px-2.5 py-2">
-              {(() => {
-                const action: ProposalAction = p.action ?? 'start'
-                const Head = HEAD_ICON[action]
-                const Button = BUTTON_ICON[action]
-                return (
-                  <>
-                    <div className="flex min-w-0 items-center gap-1.5 text-[10.5px] whitespace-nowrap text-fg-3" data-proposal-action={action}>
-                      <Head size={11} className="shrink-0" />
-                      <span className="shrink-0">{ACTION_TEXT[action].head}</span>
-                      {s.manager && <span className="min-w-0 truncate">· from {s.name}</span>}
-                    </div>
-                    <div className="mt-0.5 text-[12px] font-medium text-fg">
-                      {p.key && (
-                        <span data-proposal-ticket={p.key} className="mr-1.5 rounded bg-line px-1 py-px font-mono text-[10.5px] font-medium text-fg-2">
-                          {p.key}
-                        </span>
-                      )}
-                      {p.title}
-                    </div>
-                    {action === 'soul' ? (
-                      <SoulDiff p={p} />
-                    ) : p.questions?.length ? (
-                      <HeldQuestions p={p} />
-                    ) : action === 'group' ? (
-                      <GroupPlanList p={p} />
-                    ) : (
-                      (p.text || p.brief) && <div className="mt-0.5 line-clamp-2 text-[11.5px] text-fg-2">{p.text || p.brief}</div>
-                    )}
-                    <div className="mt-1.5 flex gap-1.5">
-                      <button
-                        onClick={() => (action === 'start' ? startProposal(s, p) : runProposal(p))}
-                        className="flex h-6 items-center gap-1 rounded-md bg-fg px-2 text-[11.5px] font-medium text-[var(--bg)] transition-opacity hover:opacity-90"
-                      >
-                        <Button size={11} />
-                        {ACTION_TEXT[action].button}
-                      </button>
-                      <button onClick={() => drop(s.id, 'proposals', p.id)} className="h-6 rounded-md px-2 text-[11.5px] text-fg-2 transition-colors hover:bg-surface hover:text-fg">
-                        Dismiss
-                      </button>
-                    </div>
-                  </>
-                )
-              })()}
+              <div className="flex min-w-0 items-center gap-1.5 text-[10.5px] whitespace-nowrap text-fg-3">
+                <Sparkles size={11} className="shrink-0" />
+                <span>Proposed session</span>
+              </div>
+              <div className="mt-0.5 text-[12px] font-medium text-fg">{p.title}</div>
+              {p.brief && <div className="mt-0.5 line-clamp-2 text-[11.5px] text-fg-2">{p.brief}</div>}
+              <div className="mt-1.5 flex gap-1.5">
+                <button
+                  onClick={() => startProposal(s, p)}
+                  className="flex h-6 items-center gap-1 rounded-md bg-fg px-2 text-[11.5px] font-medium text-[var(--bg)] transition-opacity hover:opacity-90"
+                >
+                  <Play size={11} />
+                  Start
+                </button>
+                <button onClick={() => drop(s.id, 'proposals', p.id)} className="h-6 rounded-md px-2 text-[11.5px] text-fg-2 transition-colors hover:bg-surface hover:text-fg">
+                  Dismiss
+                </button>
+              </div>
             </div>
           </motion.div>
         ))}
@@ -193,103 +163,6 @@ export function ProposalCards({ s }: { s: Session }) {
     </motion.div>
   )
 }
-
-/** A board start the manager held: why, and the questions New session will ask. */
-function HeldQuestions({ p }: { p: Proposal }) {
-  return (
-    <div data-proposal-questions={p.questions!.length}>
-      {p.why && <div className="mt-0.5 text-[11.5px] text-fg-2">{p.why.charAt(0).toUpperCase() + p.why.slice(1)}.</div>}
-      <ol className="mt-1 list-decimal space-y-0.5 pl-4 text-[11.5px] text-fg-2 marker:text-fg-3">
-        {p.questions!.map((q, i) => (
-          <li key={i}>{q.q}</li>
-        ))}
-      </ol>
-    </div>
-  )
-}
-
-
-const HEAD_ICON = { start: Sparkles, message: MessageSquare, archive: Archive, open: Eye, soul: ScrollText, automode: Zap, group: Layers }
-const BUTTON_ICON = { start: Play, message: Send, archive: Archive, open: Eye, soul: Check, automode: Zap, group: Check }
-
-/** A proposed grouping: why, then each group with the sessions that go in it, all of them, so Apply holds no surprise. */
-function GroupPlanList({ p }: { p: Proposal }) {
-  const project = getProjects().find((x) => x.id === p.project)
-  const name = (id: string): string => {
-    const s = sessionNow(id)
-    return s ? (s.key && s.key !== s.name ? `${s.key} ${s.name}` : s.name) : 'a session that is gone'
-  }
-  return (
-    <>
-      {p.why && <div className="mt-0.5 text-[11.5px] text-fg-2">{p.why}</div>}
-      <div data-group-plan="" className="mt-1.5 max-h-56 space-y-1 overflow-y-auto">
-        {(p.groups ?? []).map((g) => {
-          const fills = project?.groups?.some((x) => x.name.toLowerCase() === g.name.toLowerCase())
-          return (
-            <div key={g.name} data-plan-group={g.name} className="text-[11.5px] leading-[1.45]">
-              <span className="font-medium text-fg">{g.name}</span>
-              <span className="text-fg-3">
-                {' '}
-                · {fills ? 'adds ' : ''}
-                {g.sessions.length}
-              </span>
-              <div className="text-fg-2">{g.sessions.map(name).join(', ')}</div>
-            </div>
-          )
-        })}
-      </div>
-    </>
-  )
-}
-
-/**
- * A proposed soul edit: why, then every line it takes out and puts in. All of it shows (scrolling when long), so the
- * user never applies text they did not see.
- */
-function SoulDiff({ p }: { p: Proposal }) {
-  const lines = (t: string | null | undefined): string[] => (t ? t.replace(/\n+$/, '').split('\n') : [])
-  const out = lines(p.old)
-  const put = lines(p.text)
-  return (
-    <>
-      {p.why && <div className="mt-0.5 text-[11.5px] text-fg-2">{p.why}</div>}
-      <div data-soul-diff className="mt-1.5 max-h-48 overflow-y-auto rounded-md border border-line bg-surface px-2 py-1 font-mono text-[11px] leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere]">
-        {!out.length && <div className="text-fg-3">added at the end</div>}
-        {out.map((l, i) => (
-          <div key={`o${i}`} data-diff="-" className="flex gap-1.5 text-[var(--bad-text)]">
-            <span className="shrink-0 select-none">−</span>
-            <span className="min-w-0">{l}</span>
-          </div>
-        ))}
-        {put.map((l, i) => (
-          <div key={`n${i}`} data-diff="+" className="flex gap-1.5 text-[var(--ok-text)]">
-            <span className="shrink-0 select-none">+</span>
-            <span className="min-w-0">{l}</span>
-          </div>
-        ))}
-      </div>
-    </>
-  )
-}
-
-/** A manager's proposal other than start (shared/manager.mts): the daemon sends or archives; open shows the session here. */
-function runProposal(p: Proposal): void {
-  if (p.action === 'open' && p.target) showTab(p.target)
-  void window.larp.proposalRun(p.id).then(
-    () =>
-      p.action === 'message'
-        ? toast('Message sent', { description: p.title, duration: 4000 })
-        : p.action === 'soul'
-          ? toast('Soul updated', { description: 'The manager’s next turn has it.', duration: 4000 })
-          : p.action === 'automode'
-            ? toast('Switched to auto mode', { description: p.title, duration: 4000 })
-            : null,
-    (e: Error) => toast.error('Not done', { description: e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '') })
-  )
-}
-
-/** The toast's words when a proposal comes. */
-const PROPOSES: Record<ProposalAction, string> = { start: 'a session', message: 'a message', archive: 'archiving a session', open: 'a look at a session', soul: 'a soul edit', automode: 'auto mode for a session', group: 'topic groups' }
 
 /** What New session opens with when a proposal's Start was clicked. */
 export interface ProposalDraft {
@@ -300,24 +173,16 @@ export interface ProposalDraft {
   name: string
   /** The project's id, as the daemon checked it. */
   project: string | null
-  /** A board ticket: New session opens with it linked, in its own worktree. */
-  key: string | null
-  /** A board start the manager held: New session opens on these questions. */
-  questions?: Question[]
 }
 
 function startProposal(s: Session, p: Proposal): void {
-  const held = !!p.questions?.length
   const d: ProposalDraft = {
     from: s.id,
     id: p.id,
     prompt: p.brief,
     dir: p.dir,
-    // A held ticket's card title says why it waits; the session is named after the ticket.
-    name: held && p.key ? p.key : p.title,
-    project: p.project,
-    key: p.key ?? null,
-    ...(held ? { questions: p.questions } : {})
+    name: p.title,
+    project: p.project
   }
   dispatchEvent(new CustomEvent('larp:propose-start', { detail: d }))
 }
@@ -422,29 +287,9 @@ const viewText = (v: OpenView): string => {
   return 'reloaded its page'
 }
 
-/**
- * Mounted once in App: says what a session's tool changed, in a quiet toast that names the session (with Undo where
- * cheap), and does what open_view and notify ask. `sessions` is App's list: a session seen for the first time
- * (the app's start, a new session) brings no toasts for what it had already.
- */
 export function SessionToolEffects({ sessions }: { sessions: Record<string, Session> }) {
-  const seen = useRef(new Map<string, { results: Set<string>; proposals: Set<string> }>())
   const all = useRef(sessions)
   all.current = sessions
-  useEffect(() => {
-    for (const s of Object.values(sessions)) {
-      const ids = { results: new Set((s.results ?? []).map((x) => x.id)), proposals: new Set((s.proposals ?? []).map((x) => x.id)) }
-      const was = seen.current.get(s.id)
-      seen.current.set(s.id, ids)
-      if (!was) continue
-      const name = nameOf(s)
-      for (const r of s.results ?? [])
-        if (!was.results.has(r.id)) toast(`${name} attached a result`, { duration: CHANGE_MS, description: r.title, action: { label: 'Undo', onClick: () => drop(s.id, 'results', r.id) } })
-      for (const p of s.proposals ?? []) if (!was.proposals.has(p.id)) toast(`${name} proposes ${PROPOSES[p.action ?? 'start']}`, { duration: CHANGE_MS, description: p.title })
-    }
-    for (const id of seen.current.keys()) if (!(id in sessions)) seen.current.delete(id)
-  }, [sessions])
-
   useEffect(
     () =>
       window.larp.onSessionTool((e: SessionToolEventOf) => {
@@ -452,15 +297,12 @@ export function SessionToolEffects({ sessions }: { sessions: Record<string, Sess
         const name = s ? nameOf(s) : 'A session'
         const ev = e.event
         if (ev.tool === 'notify') {
-          // Zen: only what the session marked important.
-          if (ev.level === 'info' && getPref('zen')) return
           if (ev.level === 'important') toast.warning(name, { description: ev.text, duration: 15_000 })
-          else toast(name, { description: ev.text })
           return
         }
         void applyView(e.session, ev.view).then((undo) => {
-          if (ev.view.kind === 'reload') return
-          toast(`${name} ${viewText(ev.view)}`, { duration: CHANGE_MS, action: undo ? { label: 'Undo', onClick: undo } : undefined })
+          if (!undo || ev.view.kind === 'reload') return
+          toast(`${name} ${viewText(ev.view)}`, { duration: CHANGE_MS, action: { label: 'Undo', onClick: undo } })
         })
       }),
     []

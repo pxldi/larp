@@ -5,9 +5,9 @@ import { usePref } from '@/lib/prefs'
 import { ZEN_DOT } from '@/lib/zen.mts'
 
 /**
- * A session's state seen from outside: green and breathing while it works, yellow when it is my turn (with a
+ * A session's state seen from outside: green while it works, muted when it is my turn (with a
  * ring pinging out when it waits on a question or a permission), a green breathing ring while its helpers or
- * background agents work on after its turn, a yellow dot inside that ring when it is my turn while commands it
+ * background agents work on after its turn, a muted dot inside that ring when it is my turn while commands it
  * started still run in the background (`background`, how many), a dashed ring when stopped.
  *
  * The filled dot, the ring and the dashed ring are always there and only the one in use shows, so a change of

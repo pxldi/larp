@@ -16,14 +16,7 @@ const uid = (): string => Math.random().toString(36).slice(2, 10)
 /** Tabs that are not sessions: the board's panes. */
 export const BOARD = '@board'
 export const TICKET = '@ticket'
-/** The office: every session as a blob at a desk. */
-export const OFFICE = '@office'
-/** The Forge page: open pull and merge requests and review requests across repos. */
-export const FORGE = '@forge'
-/** The Daily overview: yesterday and today, with the manager's plan. One per window. */
-export const DAILY = '@daily'
-/** The end-of-day report: done today, open, to review, cost, with the manager's summary. One per window. */
-export const EVENING = '@evening'
+export const REVIEW = '@review'
 export const isTool = (id: string | null | undefined): boolean => !!id && id.startsWith('@')
 /** A tab that is not a session or a session to be: a board, a page, a panel. Sessions do not open in their panes. */
 const isPanelTab = (id: string): boolean => isTool(id) && !isDraftTab(id) && !isAgentTab(id)
@@ -44,7 +37,7 @@ export const isTicketTab = (id: string | null | undefined): boolean => !!id && i
  * whether or not an extension runs.
  */
 export const isExtTab = (id: string): boolean =>
-  isTool(id) && id !== BOARD && id !== TICKET && id !== OFFICE && id !== FORGE && id !== DAILY && id !== EVENING && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id) && !isAppTab(id) &&
+  isTool(id) && id !== BOARD && id !== TICKET && id !== REVIEW && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id) && !isAppTab(id) &&
   !isDraftTab(id) && !isAgentTab(id)
 /** A pinned web app (Settings → Web apps): `@app:<id>`. */
 export const APP = '@app:'
@@ -332,11 +325,10 @@ export function open(root: Node, session: string, focused: string | null, from: 
   return { root: r.root, pane: r.pane.id }
 }
 
-/**
- * Tabs of a view LARP no longer has: the vault (removed 2026-12-11). A saved layout may still hold them; they
- * leave it on load.
- */
-const gone = (id: string): boolean => id === '@vault' || id.startsWith('@vault:')
+// Keep the review queue from Daily. Only exact built-in ids belong to the retired tools.
+const migrate = (id: string): string => id === '@daily' ? REVIEW : id
+const gone = (id: string): boolean =>
+  id === '@office' || id === '@forge' || id === '@evening' || id === '@vault' || id.startsWith('@vault:')
 
 /**
  * A saved layout as stored, or null when it is none. Layouts from before tabs get their one session as their
@@ -345,8 +337,11 @@ const gone = (id: string): boolean => id === '@vault' || id.startsWith('@vault:'
 export function parseLayout(raw: string | null): Node | null {
   try {
     const n = JSON.parse(raw ?? 'null') as Node | null
-    const fix = (x: Node): Node =>
-      x.t === 'pane' ? { ...x, tabs: x.tabs ?? (x.session ? [x.session] : []) } : { ...x, kids: x.kids.map(fix) }
+    const fix = (x: Node): Node => {
+      if (x.t === 'split') return { ...x, kids: x.kids.map(fix) }
+      const tabs = x.tabs ?? (x.session ? [x.session] : [])
+      return { ...x, session: x.session ? migrate(x.session) : null, tabs: [...new Set(tabs.map(migrate))] }
+    }
     if (n && (n.t === 'pane' || n.t === 'split')) return prune(fix(n), (id) => !gone(id))
   } catch {
     /* ignore */

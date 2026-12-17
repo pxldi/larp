@@ -1,5 +1,5 @@
 // Calls Claude Code's auto mode blocked: read from the transcript, shown as their own chat rows with a notice at the
-// end of the turn, carried on the session for the list, the notification and the manager. The transcript records in
+// end of the turn, carried on the session for the list and the notification. The transcript records in
 // fixtures/cc345-automode-blocked.jsonl have the shape Claude Code 2.1.345 writes (demo content); the screens are
 // recorded from 2.1.345 with a fresh config and a fake Messages API.
 import assert from 'node:assert/strict'
@@ -18,8 +18,6 @@ import {
 } from '../shared/blocked.mts'
 import { chatRows, summarize, summaryText } from '../shared/chat.mts'
 import { ringFor } from '../shared/held.mts'
-import { batchText, eventsOf, snapOf, stillTrue } from '../shared/manager.mts'
-import { larpNote } from '../shared/manager-note.mts'
 import type { Session, TranscriptItem } from '../shared/protocol.ts'
 import { readScreen } from '../shared/screen.mts'
 
@@ -163,24 +161,6 @@ test('a blocked turn rings "your turn" once, also when a background event starte
   const later = sess({ status: 'working', statusAt: '2026-12-11T18:05:00Z', blocked })
   assert.equal(ringFor(later, sess({ wake: true, blocked })), null)
   assert.equal(ringFor(later, sess({ wake: true, blocked: { ...blocked, at: '2026-12-11T18:05:03Z', count: 2 } })), 'waiting', 'a new block in it rings')
-})
-
-test('the manager hears of a block once, and the line reads back as its own event', () => {
-  const prev = snapOf(sess({ status: 'working', blocked }))
-  const now = sess({ blocked })
-  const events = eventsOf(prev, now, 0)
-  assert.deepEqual(events.map((e) => [e.k, e.text]), [
-    ['finished', ''],
-    ['blocked', 'Destructive or Unwanted Actions: python3 tools/ship.py']
-  ])
-  assert.deepEqual(eventsOf(snapOf(now), now, 1), [], 'nothing new')
-  const e = events[1]
-  assert.equal(stillTrue(e, now), true)
-  assert.equal(stillTrue(e, sess({ blocked: null })), false, 'the next prompt cleared it')
-  const text = batchText([e], () => now, null)
-  assert.match(text, /was blocked by auto mode: "Destructive or Unwanted Actions: python3 tools\/ship\.py"/)
-  const part = larpNote(text)?.parts[0]
-  assert.deepEqual(part?.events.map((x) => [x.k, x.what, x.quote]), [['blocked', 'was blocked by auto mode', 'Destructive or Unwanted Actions: python3 tools/ship.py']])
 })
 
 test('/permissions as recorded: the tabs and the "Recently blocked" tab are found; neither reads as a prompt', () => {

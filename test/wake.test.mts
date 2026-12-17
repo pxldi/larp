@@ -12,7 +12,6 @@ import type { Account } from '../shared/accounts.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { RingGap, ringFor } from '../shared/held.mts'
 import { turnOrigin } from '../shared/turn-origin.mts'
-import { eventsOf, snapOf } from '../shared/manager.mts'
 import { fakeCli } from './fake-cli.mts'
 import { rmTmp } from './rm-tmp.mts'
 
@@ -111,14 +110,6 @@ test('at most one "your turn" per session a minute; "needs you" always; looking 
   assert.equal(g.take('a', 'waiting', 60_000), true)
   g.reset()
   assert.equal(g.take('a', 'waiting', 60_001), true)
-})
-
-test('the manager hears of a finished turn of mine, not of a wake', () => {
-  const s = (o: Partial<Session>): Session =>
-    ({ id: 'a1', key: null, name: 'Watch CI', dir: '/tmp', prompt: null, createdAt: '2026-12-11T09:00:00Z', status: 'working', running: true, remote: null, ...o }) as Session
-  const prev = snapOf(s({}))
-  assert.deepEqual(eventsOf(prev, s({ status: 'waiting' }), 0).map((e) => e.k), ['finished'])
-  assert.deepEqual(eventsOf(prev, s({ status: 'waiting', wake: true }), 0).map((e) => e.k), [])
 })
 
 // ---- The daemon, with LARP's hook commands run on the recorded payloads -----------------------------------------

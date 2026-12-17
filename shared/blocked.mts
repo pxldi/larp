@@ -30,7 +30,7 @@ export function blockedCategory(text: string, rec?: { toolDenialKind?: unknown; 
   return typeof slug === 'string' && slug ? categoryName(slug) : 'Auto mode'
 }
 
-/** A blocked call as the session list, the notification and the manager tell of it. */
+/** A blocked call as the session list and the notification show it. */
 export type Blocked = NonNullable<Session['blocked']>
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')

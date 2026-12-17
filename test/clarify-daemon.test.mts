@@ -1,7 +1,6 @@
 // Clarify before start, end to end: the daemon on its socket, the LARP MCP server as a lead's CLI starts it, and a
 // fake claude whose `-p` classifier answers by the brief. One call per start: a check's pick is taken by the start
-// that follows; a held helper comes back to its lead and starts on its answers without asking again; a board start
-// the manager would make is held once, logged, and becomes a card with the questions.
+// that follows. A held helper comes back to its lead and starts on its answers without asking again.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -10,7 +9,6 @@ import { request } from 'node:http'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { CheckResult, HeldStart, Session } from '../shared/protocol.ts'
-import type { ManagerAction } from '../shared/manager.mts'
 import { isPipe } from '../shared/paths.mts'
 import { rmTmp } from './rm-tmp.mts'
 
@@ -47,7 +45,7 @@ mkdirSync(join(tmp, 'config', 'larp'), { recursive: true })
 const accounts = [{ id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-only') }]
 writeFileSync(
   join(tmp, 'config', 'larp', 'config.json'),
-  JSON.stringify({ claude: fake, remoteControl: false, taskList: false, autoTitles: false, accounts, manager: { on: true, rules: { ticketStart: true }, ticketColumn: 'Ready' } })
+  JSON.stringify({ claude: fake, remoteControl: false, taskList: false, autoTitles: false, accounts })
 )
 const repo = join(tmp, 'acme-game')
 mkdirSync(join(repo, 'docs', 'research'), { recursive: true })
@@ -172,48 +170,4 @@ test('a helper with ask_first: the questions go back to the lead, the answers st
   const byCfg = await call('tools/call', { name: 'start_helper', arguments: { dir: plain, prompt: 'Yet another unclear enemy', name: 'third' } })
   assert.equal(JSON.parse(byCfg.result!.content[0].text).started, false)
   await api('PATCH', '/config', { modelChoice: { ask: { helpers: false } } })
-})
-
-test('a board start the manager would make: held once, one line in its log, a card with the questions', LINUX_ONLY, async () => {
-  await until('manager up', async () => (await api<Session[]>('GET', '/sessions')).data.some((s) => s.manager))
-  const start = { dir: plain, key: 'ACME-7', prompt: '/ticket ACME-7', title: 'Inventory, unclear layout', worktree: false, rule: { id: 'ticketStart', why: 'ACME-7 was moved to Ready' } }
-  const r = await api<HeldStart>('POST', '/sessions', start)
-  assert.equal(r.code, 202)
-  assert.equal(r.data.held, 'clarify')
-  assert.equal(r.data.questions.length, 1)
-  const all = (await api<Session[]>('GET', '/sessions')).data
-  assert.ok(!all.some((s) => s.key === 'ACME-7'), 'not started')
-  const log = (await api<ManagerAction[]>('GET', '/manager/actions')).data
-  const line = log.find((a) => a.rule === 'clarify')!
-  assert.equal(line.mark, 'clarify:ACME-7')
-  assert.match(line.why, /ACME-7 was moved to Ready; the ticket leaves one question open, so it was not started/)
-  const m = all.find((s) => s.manager)!
-  const card = m.proposals?.find((p) => p.key === 'ACME-7')
-  assert.ok(card)
-  assert.equal(card.title, 'ACME-7 needs clarification')
-  assert.equal(card.brief, '/ticket ACME-7')
-  assert.deepEqual(card.questions, [{ q: 'Which enemy type?', options: ['Melee', 'Ranged'] }])
-  // A clear ticket starts, on the check's pick.
-  const before = classified()
-  const ok = await api<Session>('POST', '/sessions', { ...start, key: 'ACME-8', prompt: '/ticket ACME-8', title: 'Fix the typo in the inventory label', rule: { id: 'ticketStart', why: 'ACME-8 was moved to Ready' } })
-  assert.equal(ok.code, 201)
-  assert.equal(ok.data.key, 'ACME-8')
-  assert.equal(classified(), before + 1)
-})
-
-test("Auto's own board start reads the ticket first too: held with the questions, a clear one starts", LINUX_ONLY, async () => {
-  await api('PATCH', '/config', { manager: { level: 'auto', auto: { start: true, column: 'Ready' } } })
-  const start = { dir: plain, key: 'ACME-9', prompt: '/ticket ACME-9', title: 'Shop, unclear scope', worktree: false, rule: { id: 'autoStart', why: 'ACME-9 is in Ready' } }
-  const r = await api<HeldStart>('POST', '/sessions', start)
-  assert.equal(r.code, 202)
-  assert.equal(r.data.questions.length, 1)
-  const log = (await api<ManagerAction[]>('GET', '/manager/actions')).data
-  assert.ok(log.some((a) => a.rule === 'clarify' && a.mark === 'clarify:ACME-9'))
-  assert.ok(!log.some((a) => a.rule === 'autoStart' && a.what.includes('ACME-9')), 'no Auto start logged')
-  const before = classified()
-  const ok = await api<Session>('POST', '/sessions', { ...start, key: 'ACME-10', prompt: '/ticket ACME-10', title: 'Fix the shop label typo', rule: { id: 'autoStart', why: 'ACME-10 is in Ready' } })
-  assert.equal(ok.code, 201)
-  assert.equal(ok.data.key, 'ACME-10')
-  assert.equal(classified(), before + 1)
-  await api('PATCH', '/config', { manager: { level: 'suggest' } })
 })

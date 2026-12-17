@@ -1,18 +1,11 @@
-// Automatic model choice, the daemon side (shared/model-choice.mts): the pick at a start (classifier, table,
-// fallbacks), the one escalation per session (a card on the session, or done by the manager's Auto level with an
-// entry in its log and Undo), and the local history of how picked sessions ended. Nothing here blocks a start: any
-// failure picks the standard tier. Idle costs nothing: it reacts to session events and transcript items only.
+// Choose a model before a session starts and offer a stronger model after repeated failures or a request.
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Account } from '../shared/accounts.mts'
 import { type AgentKind, agentOf, isAgentKind } from '../shared/agent-kind.mts'
-import { turnsIn } from '../shared/daily.mts'
-import { type Activity, stepErrors } from '../shared/manager.mts'
-import type { ManagerAction } from '../shared/manager.mts'
 import {
-  aggregate,
   asksStronger,
   type Available,
   briefOf,
@@ -24,13 +17,11 @@ import {
   type ModelChoiceConfig,
   type ModelPick,
   type ModelRecord,
-  type ModelStats,
   modelName,
   nextTier,
   outcomeOf,
   parseRecords,
   RECORDS_MAX,
-  recentByModel,
   resolveTier,
   type RepoSignals,
   type Tier
@@ -38,7 +29,6 @@ import {
 import type { Question } from '../shared/clarify.mts'
 import type { CheckResult, DaemonEvent, Session, StartRequest, TranscriptItem } from '../shared/protocol.ts'
 import { classify as runClassify, type ClassifyCall, type ClassifyResult, repoSignals, researchIndex } from './classify.mts'
-import type { CostLedger } from './costs.mts'
 import type { Sessions } from './sessions.mts'
 import { follow } from './transcript.mts'
 
@@ -55,15 +45,6 @@ export interface ModelChoiceHost {
   claude: string
   /** Where the history and the classifier's empty folder live. */
   dir: string
-  ledger: CostLedger
-  /** The project (its name) a session is in, for the history. */
-  projectOf: (s: Session) => string | null
-  /** The manager's Auto gate for an escalation: null when Auto may do it now, else why not. */
-  autoGate: () => string | null
-  /** An entry in the manager's log (toast, side tab, Undo). */
-  log: (a: Omit<ManagerAction, 'id' | 'at'>) => ManagerAction
-  /** Undo through the manager's log, so the entry and the card agree. */
-  undoAction: (id: string) => Promise<unknown>
   classify?: (c: ClassifyCall) => Promise<ClassifyResult>
   signals?: (dir: string) => Promise<RepoSignals | null>
   /** The folder's research notes (paths); default researchIndex. */
@@ -79,6 +60,22 @@ const FRESH_MS = 2 * 60_000
 /** How long a check's pick waits for its start: time to answer the questions, or for a lead to ask its user. */
 export const CHECK_MS = 30 * 60_000
 
+type RepeatedError = { text: string; n: number }
+
+function stepErrors(run: RepeatedError | null, items: TranscriptItem[], fresh: (at: string) => boolean): RepeatedError | null {
+  let repeated = run
+  for (const item of items) {
+    if (item.k !== 'result' || !fresh(item.at)) continue
+    if (item.ok) {
+      repeated = null
+      continue
+    }
+    const text = item.text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, '').replace(/\s+/g, ' ').trim().slice(0, 200)
+    repeated = { text, n: repeated?.text === text ? repeated.n + 1 : 1 }
+  }
+  return repeated
+}
+
 type Checked = { pick: ModelPick; questions: Question[]; notes: string[]; at: number; parent: string | null; dir: string; prompt: string }
 
 export class ModelChoice {
@@ -87,9 +84,9 @@ export class ModelChoice {
   private records: ModelRecord[] = []
   private saving: Promise<void> = Promise.resolve()
   /** Per session: the failure it repeats, and whether its user or lead asked for a stronger model. */
-  private runs = new Map<string, { errors: Activity['errors']; asked: boolean }>()
+  private runs = new Map<string, { errors: RepeatedError | null; asked: boolean }>()
   /** What each session was at its last event: archived, working, a copy for a removal. */
-  private seen = new Map<string, { archived: boolean; working: boolean; stuck: string | null; copy: Session }>()
+  private seen = new Map<string, { archived: boolean; working: boolean; copy: Session }>()
   private timers = new Set<NodeJS.Timeout>()
   private busy = new Set<string>()
   /** A Claude Code switch waiting for the session's turn to end (observe): the restart on the new model. */
@@ -119,14 +116,6 @@ export class ModelChoice {
     for (const t of this.timers) clearTimeout(t)
     this.timers.clear()
     this.held.clear()
-  }
-
-  history(): ModelRecord[] {
-    return this.records
-  }
-
-  stats(): ModelStats {
-    return { labels: aggregate(this.records), recent: recentByModel(this.records, this.now()), records: this.records.length }
   }
 
   private save(): void {
@@ -163,7 +152,6 @@ export class ModelChoice {
     let label = 'other'
     let reason = 'no brief to judge, so the standard tier'
     let by: ModelPick['by'] = 'fallback'
-    let usd: number | null = null
     let questions: Question[] = []
     let notes: string[] = []
     if (brief) {
@@ -182,8 +170,7 @@ export class ModelChoice {
         ...(index.length ? { notes: index } : {}),
         cwd: join(this.h.dir, 'classify'),
         timeoutMs: this.h.timeoutMs
-      }).catch((): ClassifyResult => ({ result: null, usd: null, model: null }))
-      usd = r.usd
+      }).catch((): ClassifyResult => ({ result: null }))
       if (r.result) {
         ;({ tier, label, reason } = r.result)
         questions = r.result.questions ?? []
@@ -201,7 +188,6 @@ export class ModelChoice {
       effort: c.effort,
       by,
       at: new Date(this.now()).toISOString(),
-      usd,
       note: c.note,
       ...(notes.length ? { notes } : {})
     }
@@ -240,17 +226,17 @@ export class ModelChoice {
 
   /** A running session's transcript items: a failure it repeats, a request for a stronger model. */
   items(s: Session, items: TranscriptItem[]): void {
-    if (!s.pick || s.manager || !items.length) return
+    if (!s.pick || !items.length) return
     const now = this.now()
     const fresh = (at: string): boolean => now - Date.parse(at) < FRESH_MS
     const was = this.runs.get(s.id) ?? { errors: null, asked: false }
-    const errors = stepErrors(was.errors, items, now, fresh)
+    const errors = stepErrors(was.errors, items, fresh)
     const asked = was.asked || items.some((i) => i.k === 'user' && fresh(i.at) && asksStronger(i.text))
     this.runs.set(s.id, { errors, asked })
     if (asked !== was.asked || (errors?.n ?? 0) !== (was.errors?.n ?? 0)) void this.consider(s)
   }
 
-  /** Every event the apps get: a new stuck mark, an archive or a removal (the history). */
+  /** Release queued switches and record the outcome when a session leaves. */
   observe(e: DaemonEvent): void {
     if (e.type === 'removed') {
       const last = this.seen.get(e.id)
@@ -267,11 +253,10 @@ export class ModelChoice {
     this.seen.set(s.id, now)
     if (s.archived && prev && !prev.archived) void this.record(s, prev.working)
     if (this.held.has(s.id)) this.release(s)
-    if (!s.archived && now.stuck && now.stuck !== prev?.stuck) void this.consider(s)
   }
 
-  private snap(s: Session): { archived: boolean; working: boolean; stuck: string | null; copy: Session } {
-    return { archived: !!s.archived, working: s.running && s.status === 'working', stuck: s.stuck ? `${s.stuck.k}:${s.stuck.since}` : null, copy: { ...s } }
+  private snap(s: Session): { archived: boolean; working: boolean; copy: Session } {
+    return { archived: !!s.archived, working: s.running && s.status === 'working', copy: { ...s } }
   }
 
   /** What an escalation of this session would switch to. */
@@ -293,7 +278,7 @@ export class ModelChoice {
     }
   }
 
-  /** Propose or (Auto) make the one escalation this session gets, when one is due. */
+  /** Offer the session an escalation when one is due. */
   async consider(s: Session): Promise<void> {
     if (this.busy.has(s.id)) return
     const run = this.runs.get(s.id)
@@ -306,15 +291,6 @@ export class ModelChoice {
       if (!e || !this.h.sessions.list().includes(s)) return
       // Asked for: the request is used up, a later one asks again.
       if (run) run.asked = false
-      if (s.escalation?.state !== 'dismissed' && !this.h.autoGate()) {
-        s.escalation = e
-        await this.apply(s, 'auto').catch((err: Error) => {
-          // Auto could not do it now (a prompt is up): the card stays for the user.
-          s.escalation = { ...e, why: `${e.why} (Auto could not switch: ${err.message})` }
-          this.changed(s)
-        })
-        return
-      }
       if (!cfg.escalate && due.kind !== 'asked') return
       s.escalation = e
       this.changed(s)
@@ -347,9 +323,9 @@ export class ModelChoice {
     return s.status === 'working' || (s.agents ?? 0) > 0 || !!s.waitsOn
   }
 
-  /** Run now, or hold until the turn ends; a stuck session does not wait for a turn end that may never come. */
+  /** Wait for active work before restarting the session. */
   private later(s: Session, run: () => void): boolean {
-    if (this.busyNow(s) && !s.stuck) {
+    if (this.busyNow(s)) {
       this.held.set(s.id, run)
       return true
     }
@@ -358,7 +334,7 @@ export class ModelChoice {
     return false
   }
 
-  /** The held switch of a session whose turn just ended or that got stuck. */
+  /** The held switch of a session whose turn just ended. */
   private release(s: Session): void {
     const run = this.held.get(s.id)
     if (!run) return
@@ -369,7 +345,7 @@ export class ModelChoice {
       if (s.escalation?.queued) s.escalation = { ...s.escalation, queued: false }
       return this.changed(s)
     }
-    if ((this.busyNow(s) && !s.stuck) || s.ask || this.h.sessions.menuOnScreen(s)) return
+    if (this.busyNow(s) || s.ask || this.h.sessions.menuOnScreen(s)) return
     this.held.delete(s.id)
     run()
   }
@@ -388,15 +364,14 @@ export class ModelChoice {
   }
 
   /** The switch itself: in place (/model, /effort), or a fresh session that takes over with a handoff brief. */
-  async apply(s: Session, by: 'user' | 'auto'): Promise<Session> {
+  async apply(s: Session): Promise<Session> {
     const e = s.escalation
     if (!e || (e.state !== 'proposed' && e.state !== 'dismissed')) throw new Error('no escalation to make')
     if (!s.running) throw new Error(`${s.key ?? s.name} is not running`)
     if (s.ask || this.h.sessions.menuOnScreen(s)) throw new Error(`${s.key ?? s.name} waits at a prompt: answer it first`)
-    const what = `${s.key ?? s.name} to ${choiceText(e)}`
     if (e.how === 'switch') {
       const was = { model: s.live?.model || s.pick?.model || null, effort: s.live?.effort ?? s.pick?.effort ?? null }
-      s.escalation = { ...e, state: 'done', by, was, queued: false }
+      s.escalation = { ...e, state: 'done', by: 'user', was, queued: false }
       if (agentOf(s) === 'claude') s.escalation.queued = this.later(s, () => void this.restartOn(s))
       // Codex reads this preference for its next turn on the same thread.
       else if (agentOf(s) === 'codex') this.h.sessions.setCodexModel(s, e.model, modelName(e.model, 'codex'), e.effort)
@@ -404,19 +379,7 @@ export class ModelChoice {
       else if (e.model) this.type(s, [`/model ${e.model}`])
     } else {
       const fresh = await this.takeOver(s, e)
-      s.escalation = { ...e, state: 'done', by, fresh: fresh.id }
-    }
-    if (by === 'auto') {
-      const a = this.h.log({
-        rule: 'autoModel',
-        what: `switched ${what}${e.how === 'fresh' ? ' in a fresh session' : ''}`,
-        why: e.why,
-        session: s.id,
-        undo: 'model',
-        mark: `autoModel:${s.id}`,
-        auto: true
-      })
-      s.escalation = { ...s.escalation, action: a.id }
+      s.escalation = { ...e, state: 'done', by: 'user', fresh: fresh.id }
     }
     this.changed(s)
     return s
@@ -439,19 +402,19 @@ export class ModelChoice {
       ...(s.parent ? { parent: s.parent } : {}),
       ...(e.agent === 'claude' && s.account ? { account: s.account } : {})
     })
-    // It is the escalation: it never escalates again, and the history counts it on the tier it runs on.
-    next.pick = { ...s.pick!, tier: e.to, agent: e.agent, model: e.model, effort: e.effort, reason: `took over from ${s.key ?? s.name}: ${e.why}`, at: new Date(this.now()).toISOString(), usd: null }
+    // Mark the replacement so it gets only one escalation.
+    next.pick = { ...s.pick!, tier: e.to, agent: e.agent, model: e.model, effort: e.effort, reason: `took over from ${s.key ?? s.name}: ${e.why}`, at: new Date(this.now()).toISOString() }
     next.escalation = { ...e, state: 'done', from_session: s.id, fresh: null }
     this.changed(next)
     await this.h.sessions.stopped(s)
     return next
   }
 
-  /** The card's buttons and Undo. An Auto escalation is taken back through the manager's log, so both agree. */
+  /** Handle the escalation card's buttons. */
   async act(s: Session, action: 'apply' | 'dismiss' | 'undo'): Promise<Session> {
     const e = s.escalation
     if (!e) throw new Error('no escalation')
-    if (action === 'apply') return this.apply(s, 'user')
+    if (action === 'apply') return this.apply(s)
     if (action === 'dismiss') {
       if (e.state !== 'proposed') throw new Error('nothing to dismiss')
       s.escalation = { ...e, state: 'dismissed' }
@@ -459,8 +422,7 @@ export class ModelChoice {
       return s
     }
     if (e.state !== 'done') throw new Error('nothing to take back')
-    if (e.action) await this.h.undoAction(e.action)
-    else await this.undo(s)
+    await this.undo(s)
     return s
   }
 
@@ -495,27 +457,19 @@ export class ModelChoice {
 
   // ---- Learning
 
-  /** A picked session was archived or removed: how it ended, on which tier, at what cost. One record per session. */
+  /** Keep each picked session’s outcome for the classifier. */
   async record(s: Session, workingAtEnd: boolean): Promise<void> {
     // A fallback pick has no label from the task, so it says nothing about what kind of task needs which tier.
-    if (!s.pick || s.manager || s.pick.by === 'fallback') return
+    if (!s.pick || s.pick.by === 'fallback') return
     const turns = await this.turns(s)
-    const usd = agentOf(s) === 'claude' ? await this.cost(s) : null
     const e = s.escalation
     const outcome = outcomeOf(s, turns, workingAtEnd)
     const r: ModelRecord = {
       id: s.id,
-      at: new Date(this.now()).toISOString(),
       label: s.pick.label,
       tier: s.pick.tier,
       ...(outcome === 'escalated' && e?.how === 'switch' ? { endTier: e.to, endOk: outcomeOf(s, turns, workingAtEnd, { ignoreEscalation: true }) === 'done' } : {}),
-      agent: s.pick.agent,
-      model: s.pick.model,
-      project: this.h.projectOf(s),
-      outcome,
-      turns,
-      usd,
-      ...(s.parent ? { helper: true } : {})
+      outcome
     }
     this.records = [...this.records.filter((x) => x.id !== s.id), r].slice(-RECORDS_MAX)
     this.save()
@@ -524,23 +478,18 @@ export class ModelChoice {
   private async turns(s: Session): Promise<number> {
     const path = this.h.sessions.cli(s).transcriptPath(s)
     if (!path) return 0
-    if (agentOf(s) === 'claude') return turnsIn((await readFile(path, 'utf8').catch(() => '')).split('\n'), 0, Infinity).turns
+    const parser = this.h.sessions.cli(s).parser()
+    const userTurns = (items: TranscriptItem[]): number => items.filter((i) => i.k === 'user' && !i.text.startsWith('<')).length
+    if (agentOf(s) === 'claude') {
+      const file = await readFile(path, 'utf8').catch(() => '')
+      return file.split('\n').reduce((n, line) => n + userTurns(parser(line)), 0)
+    }
     let n = 0
     await new Promise<void>((ok) => {
-      const stop = follow(path, (items) => (n += items.filter((i) => i.k === 'user' && !i.text.startsWith('<')).length), { parser: this.h.sessions.cli(s).parser() })
+      const stop = follow(path, (items) => (n += userTurns(items)), { parser })
       setTimeout(() => (stop(), ok()), 300)
     })
     return n
-  }
-
-  private async cost(s: Session): Promise<number | null> {
-    const path = this.h.sessions.cli(s).transcriptPath(s)
-    if (!path) return null
-    const days = await this.h.ledger.session(path, 0).catch(() => null)
-    if (!days) return null
-    let usd = 0
-    for (const t of days.values()) usd += t.usd
-    return Math.round(usd * 10_000) / 10_000
   }
 }
 

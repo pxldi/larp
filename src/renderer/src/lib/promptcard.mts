@@ -6,7 +6,6 @@ import type { Choice, Prompt } from '../../../../shared/screen.mts'
 import { promptKind, type PromptKind } from '../../../../shared/prompt-kind.mts'
 
 export type Kind = PromptKind
-// Shared with the daemon, which lets the manager's Auto level answer questions only.
 export { promptKind }
 
 const KIND_LABEL: Record<Kind, string> = { question: 'Question', permission: 'Permission', plan: 'Plan', trust: 'Folder trust', dialog: 'Claude Code' }

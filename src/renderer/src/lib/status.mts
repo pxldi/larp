@@ -11,7 +11,7 @@ export const RED = 'var(--bad)'
 
 export const COLOR: Record<Group, string> = {
   attention: YELLOW,
-  waiting: YELLOW,
+  waiting: 'var(--muted)',
   working: GREEN,
   held: GREEN,
   stopped: 'var(--muted)'

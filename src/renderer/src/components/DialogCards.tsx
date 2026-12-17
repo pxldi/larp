@@ -20,7 +20,7 @@ function Head({ icon, label, title }: { icon: ReactNode; label: string; title: s
   )
 }
 
-/** A select row: the recorded values in a menu, or a step either way when LARP does not know them. */
+/** A select row: the recorded values in a menu, or a step either way when Atlas ADE does not know them. */
 function Select({ r, disabled, onPick, onStep }: { r: FormRow; disabled: boolean; onPick: (v: string) => void; onStep: (d: 1 | -1) => void }) {
   const options = selectOptions(r)
   if (options.length < 2)
@@ -125,8 +125,8 @@ export function FormCard({
 }
 
 /**
- * A dialog of Claude Code's that LARP cannot read: its text and the way to the terminal, where the user answers it.
- * LARP types nothing into the session while it is up.
+ * A dialog of Claude Code's that Atlas ADE cannot read: its text and the way to the terminal, where the user answers it.
+ * Atlas ADE types nothing into the session while it is up.
  */
 export function DialogCard({ d, onTerminal }: { d: Dialog; onTerminal: () => void }) {
   const paras = dialogParagraphs(d)
@@ -148,7 +148,7 @@ export function DialogCard({ d, onTerminal }: { d: Dialog; onTerminal: () => voi
       )}
       <div className="flex min-h-9 items-center gap-3 px-3.5 pt-0.5 pb-2.5">
         <span className="min-w-0 flex-1 text-[11px] leading-[1.4] text-fg-3">
-          Answer it in the terminal: {d.hint}. LARP holds its own messages until it closes.
+          Answer it in the terminal: {d.hint}. Atlas ADE holds its own messages until it closes.
         </span>
         <button
           onClick={onTerminal}

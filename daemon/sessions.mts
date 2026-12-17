@@ -25,9 +25,8 @@ import { NO_RECENT, PERMISSION_TABS, RECENT_TAB, TurnBlocks } from '../shared/bl
 import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
 import { type AgentCalls, callDetail, matchCall } from '../shared/pending.mts'
-import { deadline, keysFor, modalUp, type Prompt, promptDetail, type ScreenState } from '../shared/screen.mts'
+import { deadline, modalUp, type Prompt, promptDetail, type ScreenState } from '../shared/screen.mts'
 import { promptKind } from '../shared/prompt-kind.mts'
-import { answerable, askId, choiceOf } from '../shared/manager-auto.mts'
 import { Dictation, voiceProbe } from './voice.mts'
 import {
   type Approval,
@@ -119,9 +118,7 @@ export interface Options extends ClaudeOptions, AgyOptions {
   titleTimeoutMs?: number
   /** Why sessions cannot dictate on this Claude Code and login (default voice.mts voiceProbe; tests pass fakes). */
   voiceProbe?: (claude: string, env: NodeJS.ProcessEnv) => Promise<string | null>
-  /** The manager's role on every start and resume (daemon/manager.mts). */
-  managerRole?: (s: Session) => Promise<Role>
-  /** Transcript items of a running session as they come (the manager's stuck rules). */
+  /** Transcript items of a running session as they come in. */
   onItems?: (s: Session, items: TranscriptItem[]) => void
   /**
    * Auto model choice (daemon/model-choice.mts): the pick for a start with model "auto", and whether a helper
@@ -314,7 +311,11 @@ function dialogAsk(st: ScreenState): Session['ask'] {
   return { title: d.title ?? 'Claude Code dialog', question, detail: d.body.find((l) => l.trim())?.trim().slice(0, 160) ?? null, kind: 'dialog', options: null, multi: false }
 }
 
+type SavedSession = Session & { manager?: boolean }
+
 export class Sessions {
+  /** Keep retired Manager records on disk for their transcript IDs and metadata. */
+  private retired: SavedSession[] = []
   private all: Session[] = []
   private live = new Map<string, Live>()
   private dictations = new Map<string, Dictation>()
@@ -322,7 +323,7 @@ export class Sessions {
   private emit: (e: DaemonEvent) => void
   /** Shutting down: sessions end because of us, so they stay marked running and resume on the next start. */
   private stopping = false
-  private readonly registry = new Registry<Session>(REGISTRY, () => this.all)
+  private readonly registry = new Registry<SavedSession>(REGISTRY, () => [...this.all, ...this.retired])
   private watcher: ReturnType<typeof watch> | null = null
   /** Notes for leads that could not take them yet: lead id -> helper id -> note (a newer one replaces it). */
   private notes = new Map<string, Map<string, string>>()
@@ -348,7 +349,7 @@ export class Sessions {
    * and how often they were typed. A dialog can swallow typed text whole; these go in again (see confirmNotes).
    */
   private sent = new Map<string, { notes: Map<string, string>; prompt: string | null; tries: number }>()
-  /** Session id -> LARP's own messages (the manager's, review comments) that wait for a dialog to close. */
+  /** Session id -> LARP's own messages (review comments) that wait for a dialog to close. */
   private outbox = new Map<string, string[]>()
   /** The last UserPromptSubmit payload read per session (its prompt id or file time), so each prompt counts once. */
   private prompts = new Map<string, string>()
@@ -374,7 +375,13 @@ export class Sessions {
 
   async load(): Promise<void> {
     await mkdir(STATE, { recursive: true })
-    this.all = await this.registry.load()
+    const saved = await this.registry.load()
+    this.retired = saved.filter((s) => s.manager === true)
+    this.all = saved.filter((s) => s.manager !== true)
+    if (this.retired.some((s) => s.running)) {
+      for (const s of this.retired) s.running = false
+      await this.registry.save()
+    }
     // Orchestrators from before 2026-12-11 are plain sessions now, with their helpers. Helpers that waited in
     // their lead's queue then (a lead ran at most six at once) start below.
     let migrated = false
@@ -989,7 +996,7 @@ export class Sessions {
   }
 
   /** Set what the session tools keep on a session (daemon/session-tools.mts), then save and send it. */
-  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals' | 'stuck' | 'managerIcon' | 'awayBrief' | 'auto' | 'pick' | 'escalation'>>): void {
+  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals' | 'pick' | 'escalation'>>): void {
     Object.assign(s, patch)
     this.changed(s)
   }
@@ -1346,12 +1353,12 @@ export class Sessions {
     if (parent && kindOf(parent) === 'helper') throw new Error('a helper cannot start helpers of its own')
     // "Auto" (New session, or start_helper without a model): a tier from a cheap classifier picks agent, model and
     // effort. It never stops a start: without the option, or when the pick fails, the defaults apply as before.
-    const auto = req.model === AUTO_MODEL || (!!parent && !req.model && !req.manager && !!this.opts.models && (await this.opts.models.helpers().catch(() => false)))
+    const auto = req.model === AUTO_MODEL || (!!parent && !req.model && !!this.opts.models && (await this.opts.models.helpers().catch(() => false)))
     if (req.model === AUTO_MODEL) req = { ...req, model: undefined }
     // A start checked before (clarify): that call's pick and notes. A start that chose its model keeps no pick, so
     // the escalation and the history leave it alone.
-    const pre = !req.manager ? (this.opts.models?.checked?.({ ...req, dir }) ?? null) : null
-    const pick = auto && this.opts.models && !req.manager ? (pre?.pick ?? (await this.opts.models.pick({ ...req, dir }, parent).catch(() => null))) : null
+    const pre = this.opts.models?.checked?.({ ...req, dir }) ?? null
+    const pick = auto && this.opts.models ? (pre?.pick ?? (await this.opts.models.pick({ ...req, dir }, parent).catch(() => null))) : null
     const notes = pre?.notes ?? pick?.notes ?? []
     const agent: AgentKind = isAgentKind(req.agent) ? req.agent : pick ? pick.agent : parent ? agentOf(parent) : 'claude'
     const profileId = req.codexProfile
@@ -1398,7 +1405,6 @@ export class Sessions {
       ...(agent === 'codex' && (model || effort)
         ? { live: { model: model ?? '', modelName: model ?? '', effort, context: 0, window: 0 } }
         : {}),
-      ...(req.manager ? { manager: true } : {}),
       ...(pick ? { pick: { ...pick, agent, model, effort } } : {}),
       // Every session may lead helpers. Read once: a helper that edits the file later does not change its lead's rules.
       ...(parent ? { kind: 'helper' as const } : { repoRules: await repoRules(dir) }),
@@ -1456,7 +1462,6 @@ export class Sessions {
    * nothing while it has none).
    */
   async role(s: Session): Promise<Role | null> {
-    if (s.manager) return this.opts.managerRole ? this.opts.managerRole(s) : null
     const kind = kindOf(s)
     const claude = agentOf(s) === 'claude'
     if (kind !== 'helper') {
@@ -1844,8 +1849,7 @@ export class Sessions {
    */
   private autoTitle(s: Session, message: string): void {
     const on = this.opts.autoTitles
-    // The manager's name comes from Settings → Manager.
-    if (!on || s.manager || !wantsTitle(s, message) || !this.all.includes(s)) return
+    if (!on || !wantsTitle(s, message) || !this.all.includes(s)) return
     s.titleAsked = new Date().toISOString()
     this.changed(s)
     const asked = s.name
@@ -2052,37 +2056,6 @@ export class Sessions {
     return lines
   }
 
-  /**
-   * Answer a question prompt (AskUserQuestion) the way the prompt card does, for the manager's Auto level. The screen
-   * is read again now: it must still show the question the manager was told of (`ask`, shared/manager-auto.mts
-   * askId), and that must be a question with one answer from Claude Code. A permission, plan approval or folder trust
-   * is refused here, whatever asked for it. `choice` names an option; `text` goes into "Type something".
-   */
-  async answerQuestion(s: Session, o: { ask: string; choice?: string | null; text?: string | null }): Promise<{ question: string; answer: string }> {
-    const live = this.live.get(s.id)
-    if (!live) throw new Error('session is not running')
-    const p = this.cli(s).readScreen(this.screenNow(live)).prompt
-    if (!p) throw new Error('no prompt waits')
-    const kind = p.cut ? 'permission' : promptKind(p)
-    const options = p.choices.filter((c) => !c.submit).map((c) => c.label)
-    const no = answerable({ title: p.title, question: p.question, kind, multi: p.multi, options }, s.agent)
-    if (no) throw new Error(no)
-    if (askId({ title: p.title, question: p.question, options }) !== o.ask) throw new Error('that question is no longer on screen')
-    const text = o.text?.trim() ?? ''
-    const named = o.choice?.trim() ? choiceOf(p.choices, o.choice) : null
-    if (o.choice?.trim() && !named) throw new Error(`no option "${o.choice.slice(0, 60)}"; one of ${options.join(' | ')}`)
-    const other = p.choices.find((c) => c.other)
-    const c = named ?? (text && other ? other : null)
-    if (!c) throw new Error(text ? 'this question takes no typed answer: name an option' : 'choice or text missing')
-    const seq = keysFor(p, c, c.other ? text : undefined)
-    for (const [i, k] of seq.entries()) {
-      if (i) await new Promise((r) => setTimeout(r, 70))
-      if (this.live.get(s.id) !== live) throw new Error('session stopped')
-      this.input(s, k)
-    }
-    return { question: [p.title, p.question].filter(Boolean).join(' · ') || 'a question', answer: c.other ? text : c.label }
-  }
-
   /** Stop its process and wait until it is gone (at most `ms`), so what comes next finds it stopped. */
   async stopped(s: Session, ms = 4000): Promise<void> {
     const live = this.live.get(s.id)
@@ -2093,30 +2066,6 @@ export class Sessions {
     })
     this.kill(s)
     await gone
-  }
-
-  /**
-   * Switch Claude Code's permission mode by Shift+Tab until the footer shows `target`, as the composer's mode menu
-   * does; stops at once when a prompt comes up (Shift+Tab would answer it). For the manager's "auto mode" card,
-   * which only the user clicks.
-   */
-  async cycleMode(s: Session, target: string): Promise<boolean> {
-    const live = this.live.get(s.id)
-    if (!live || this.cli(s).kind !== 'claude') throw new Error('only a running Claude Code session')
-    const read = (): { mode: string | null; prompt: boolean } => {
-      const st = this.cli(s).readScreen(this.screenNow(live))
-      return { mode: st.mode, prompt: !!st.prompt }
-    }
-    let last = read().mode ?? 'manual'
-    for (let i = 0; i < 6; i++) {
-      const now = read()
-      if (now.prompt) return false
-      last = now.mode ?? last
-      if (last === target) return true
-      this.input(s, '\x1b[Z')
-      for (let t = 0; t < 9 && (read().mode ?? last) === last; t++) await new Promise((r) => setTimeout(r, 100))
-    }
-    return (read().mode ?? last) === target
   }
 
   /**
@@ -2192,7 +2141,7 @@ export class Sessions {
   }
 
   /**
-   * Type text and Enter. `unlessAsking` (LARP's own messages: the manager's, review comments, nudges): while a prompt
+   * Type text and Enter. `unlessAsking` (LARP's own messages: review comments and nudges): while a prompt
    * or dialog is up nothing is typed; the text waits in the session's outbox and goes in once the dialog closes.
    * `held`: the caller keeps the text itself (helper notes) and hears of it instead. Both read the screen again
    * before the text and before its Enter, so the Enter can never pick an answer.

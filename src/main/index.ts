@@ -12,7 +12,6 @@ import {
   nativeTheme,
   net,
   Notification,
-  powerMonitor,
   protocol,
   shell
 } from 'electron'
@@ -32,12 +31,13 @@ import { type AccountUsage, DEFAULT_ACCOUNTS } from '../../shared/accounts.mts'
 import { api, ensureDaemon, followEvents, SOCKET, socket } from './daemon-client'
 import { listAgyCommands, listCommands } from './commands'
 import { missingDirs, noFolder, otherFolders, pickerStart } from './repos.mts'
+import { readResources } from './resources.mts'
 import { demoUsage, UsagePoller } from './usage.mts'
 import { DEMO } from './jira/demo'
-import { boardTickets, checkTicketBrief, dailyTickets, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
+import { boardTickets, checkTicketBrief, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
 import { keyringName, listening, migrateFromAgentdash, migrateFromWusel, oldAppRunning, oldSocket, renamePairs } from '../../shared/migrate.mts'
 import { baseDirs, cacheDir, configDir, stateDir } from '../../shared/paths.mts'
-import { APP_NAME } from '../../shared/brand.mts'
+import { APP_NAME, KEYRING_NAME } from '../../shared/brand.mts'
 import { codexDesktopLink } from '../../shared/codex-desktop.mts'
 import { appEnv } from '../../shared/env.mts'
 import { loopbackLogin, revoke } from '../../shared/quest-oauth.mts'
@@ -51,7 +51,6 @@ import { adapterOf, findRepo, hgWorktree, isNode, rangeChanges, type Repo, repoT
 import { ReviewStore } from '../../shared/review-store.mts'
 import { SessionMirror, unknownSession } from '../../shared/session-mirror.mts'
 import { checkRoot, repoChoices } from './repo-choices.mts'
-import { setupForge } from './forge'
 import type { HeldReview, RangePick, Review } from '../../shared/review.mts'
 import { ReviewOutbox } from '../../shared/review-outbox.mts'
 import { setupReviewQueue } from './review-queue.mts'
@@ -93,10 +92,10 @@ if (!oldAppUp) {
 }
 // Electron's own data lives in the config folder, whatever the app's name.
 app.setPath('userData', configDir())
-// safeStorage finds its key in the keyring under the app's name at startup. An install that came from LARP
+// safeStorage finds its key in the keyring under the app's name at startup. An install that came from wusel
 // made that key as "wusel", so the name stays that until Electron has read it; the window, notifications and
 // WM_CLASS get the real name once the app is ready.
-app.setName(keyringName(configDir(), APP_NAME))
+app.setName(keyringName(configDir(), KEYRING_NAME))
 
 if (oldAppUp) {
   void app.whenReady().then(() => {
@@ -141,8 +140,7 @@ const ringGap = new RingGap()
 function notify(prev: Session | undefined, s: Session): void {
   const prefs = notifyPrefs()
   const kind = ringFor(prev, s, prefs.wakeups)
-  // The manager's turn ends after every update it gets: only a prompt waiting on it rings.
-  if (!kind || (s.manager && kind !== 'attention') || !prefs[kind] || win?.isFocused()) return
+  if (!kind || !prefs[kind] || win?.isFocused()) return
   if (!ringGap.take(s.id, kind, Date.now())) return
   const blocked = kind === 'waiting' ? endedBlocked(s) : null
   desktop(
@@ -198,29 +196,6 @@ function appKey(input: Electron.Input): boolean {
   return true
 }
 
-/**
- * When the user left (the window lost focus, the screen locked or the machine slept) and came back. The daemon
- * decides whether that earns the manager's away brief (long enough, something happened); the app only reports.
- */
-const away = {
-  since: null as number | null,
-  leave(): void {
-    this.since ??= Date.now()
-  },
-  back(): void {
-    const since = this.since
-    this.since = null
-    if (since == null || Date.now() - since < 60_000) return
-    void api('POST', '/manager/away', { since }).catch(() => {})
-  }
-}
-app.whenReady().then(() => {
-  powerMonitor.on('lock-screen', () => away.leave())
-  powerMonitor.on('suspend', () => away.leave())
-  powerMonitor.on('unlock-screen', () => win?.isFocused() && away.back())
-  powerMonitor.on('resume', () => win?.isFocused() && away.back())
-})
-
 function createWindow(): void {
   const dark = state.theme === 'dark' || (state.theme === 'system' && nativeTheme.shouldUseDarkColors)
   win = new BrowserWindow({
@@ -254,12 +229,7 @@ function createWindow(): void {
   })
   win.once('ready-to-show', () => win?.show())
   win.on('focus', onWindowFocus)
-  // The manager's away brief: the window lost focus (or the screen locked) and came back.
-  win.on('blur', () => away.leave())
-  win.on('focus', () => {
-    away.back()
-    ringGap.reset()
-  })
+  win.on('focus', () => ringGap.reset())
   win.on('close', () => {
     if (win) state.bounds = win.getBounds()
     void saveState()
@@ -379,30 +349,10 @@ ipcMain.handle('tool-drop', (_e, id: string, what: string, item: string) => {
 })
 // The review queue and the end-of-day report (src/main/review-queue.mts).
 setupReviewQueue()
-// The manager (daemon/manager.mts): the app acts for the user.
-ipcMain.handle('manager-brief', () => api('POST', '/manager/brief'))
-ipcMain.handle('manager-actions', () => api('GET', '/manager/actions'))
-ipcMain.handle('manager-undo', (_e, id: string) => api('POST', `/manager/actions/${encodeURIComponent(String(id))}/undo`))
-// Auto model choice: the escalation card's buttons and the history table in Settings.
 ipcMain.handle('escalate', (_e, id: string, action: string) => {
   if (!['apply', 'dismiss', 'undo'].includes(action)) throw new Error(`not an escalation action: ${action}`)
   return api('POST', `${sid(id)}/escalate`, { action })
 })
-ipcMain.handle('model-stats', () => api('GET', '/models'))
-ipcMain.handle('manager-costs', (_e, days: number) => api('GET', `/manager/costs/${Math.max(1, Math.min(31, Math.round(Number(days) || 7)))}`))
-ipcMain.handle('manager-away-dismiss', () => api('DELETE', '/manager/away'))
-ipcMain.handle('manager-pause', (_e, paused: unknown) => api('POST', '/manager/auto/pause', { paused: paused === true }))
-ipcMain.handle('manager-daily', (_e, refresh: unknown) => api('POST', '/manager/daily', { tickets: dailyTickets(), refresh: refresh === true }))
-ipcMain.handle('manager-daily-plan', () => api('POST', '/manager/daily/plan'))
-ipcMain.handle('manager-daily-read', () => api('GET', '/manager/daily'))
-ipcMain.handle('manager-soul', () => api('GET', '/manager/soul'))
-ipcMain.handle('manager-soul-save', (_e, text: unknown) => api('PUT', '/manager/soul', { text: String(text) }))
-ipcMain.handle('manager-soul-open', async () => {
-  const { path } = await api<{ path: string }>('POST', '/manager/soul/file')
-  const err = await shell.openPath(path)
-  if (err) throw new Error(err)
-})
-ipcMain.handle('proposal-run', (_e, id: string) => api('POST', `/manager/proposals/${encodeURIComponent(id)}/run`))
 ipcMain.handle('say', (_e, id: string, text: string, images?: string[], queue?: boolean) =>
   api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text, images, queue }))
 ipcMain.handle('interrupt', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/interrupt`))
@@ -430,7 +380,7 @@ ipcMain.handle('local-voice-check', async () => {
   return { show: voice === true, reason: voice ? (await localDictationSetup(state.localVoiceModel)).reason : null }
 })
 ipcMain.handle('local-voice-setup', async (e, action: unknown) => {
-  if (!win || e.senderFrame !== win.webContents.mainFrame) throw new Error('Dictation settings need the LARP window.')
+  if (!win || e.senderFrame !== win.webContents.mainFrame) throw new Error('Dictation settings need the Atlas ADE window.')
   if (action === 'choose') {
     const picked = await dialog.showOpenDialog(win, {
       title: 'Choose a Whisper model',
@@ -449,7 +399,7 @@ ipcMain.handle('local-voice-setup', async (e, action: unknown) => {
   return { model: state.localVoiceModel ?? null, reason: (await localDictationSetup(state.localVoiceModel)).reason }
 })
 ipcMain.handle('local-voice-capture', async (e, id: unknown) => {
-  if (!win || e.senderFrame !== win.webContents.mainFrame || !recordingId(id)) throw new Error('Dictation needs the LARP window.')
+  if (!win || e.senderFrame !== win.webContents.mainFrame || !recordingId(id)) throw new Error('Dictation needs the Atlas ADE window.')
   const { voice } = await api<DaemonConfig>('GET', '/config')
   if (!voice) throw new Error('Enable Voice dictation in Settings → Agents.')
   const { reason } = await localDictationSetup(state.localVoiceModel)
@@ -461,9 +411,9 @@ ipcMain.on('local-voice-capture-ended', (e, id: unknown) => {
 })
 ipcMain.handle('local-voice-transcribe', async (e, id: unknown, bytes: unknown) => {
   if (!win || e.senderFrame !== win.webContents.mainFrame || !recordingId(id)) {
-    throw new Error('Dictation needs the LARP window.')
+    throw new Error('Dictation needs the Atlas ADE window.')
   }
-  if (transcribing) throw new Error('LARP is already transcribing a recording.')
+  if (transcribing) throw new Error('Atlas ADE is already transcribing a recording.')
   const current = { id, abort: new AbortController() }
   transcribing = current
   try {
@@ -651,7 +601,7 @@ ipcMain.handle('files:pick-repo', async () => {
   return r.canceled ? null : (r.filePaths[0] ?? null)
 })
 const reviews = new ReviewStore(join(DATA, 'reviews'))
-// A session's LARP MCP server writes reviews too (review_reply, review_show): the panel hears of those here.
+// A session's Atlas ADE MCP server writes reviews too (review_reply, review_show): the panel hears of those here.
 reviews.watch((session) => send('reviews', session))
 ipcMain.handle('reviews:list', (_e, session: string) => reviews.list(String(session)))
 ipcMain.handle('reviews:put', async (_e, review: Review) => {
@@ -717,7 +667,6 @@ ipcMain.handle('files:open-editor', async (_e, id: string, ref: string, line: nu
     })
   })
 })
-setupForge(known)
 ipcMain.handle('search', (_e, q: string) => api('GET', `/search?q=${encodeURIComponent(String(q))}`))
 ipcMain.handle('folders:other', async (_e, seen: unknown, check: unknown) => ({
   other: await otherFolders(Array.isArray(seen) ? seen.slice(0, 200) : [], { skip: [app.getPath('userData')] }),
@@ -726,8 +675,6 @@ ipcMain.handle('folders:other', async (_e, seen: unknown, check: unknown) => ({
 ipcMain.handle('no-folder', () => noFolder())
 // Usage per account: the last numbers right away, fresh ones through 'usage' when they arrive.
 const USAGE_CACHE = join(cacheDir(), 'usage.json')
-/** The readings behind the forecasts (percentages and times only), so a restart keeps the pace. */
-const SAMPLES_CACHE = join(cacheDir(), 'usage-samples.json')
 const usage = new UsagePoller(
   {
     // A daemon from before accounts has none in its config: then there is the one on ~/.claude.
@@ -746,12 +693,12 @@ const usage = new UsagePoller(
     send('usage', u)
     void mkdir(dirname(USAGE_CACHE), { recursive: true }).then(async () => {
       await writeFile(USAGE_CACHE, JSON.stringify(u))
-      await writeFile(SAMPLES_CACHE, JSON.stringify(usage.samples()))
     })
-    // The daemon picks helper accounts and warns the manager from these. An older daemon has no such route.
+    // The daemon uses these readings to pick helper accounts. An older daemon has no such route.
     void api('PUT', '/usage', { list: u }).catch(() => {})
   }
 )
+ipcMain.handle('resources', () => readResources())
 ipcMain.handle('usage', (): AccountUsage[] => {
   if (DEMO) return demoUsage()
   void usage.poll(true)
@@ -770,7 +717,7 @@ ipcMain.handle('agents', () =>
 ipcMain.handle('tickets', () => boardTickets())
 
 // ---- The setup steps.
-const OLD_DAEMON = 'The running LARP daemon is older than this app. Restart it (systemctl --user restart larp) when no session is busy, then try again.'
+const OLD_DAEMON = 'The running Atlas ADE daemon is older than this app. Restart it (systemctl --user restart larp) when no session is busy, then try again.'
 const mcpApi = <T,>(method: string, body?: unknown): Promise<T> =>
   api<T>(method, '/quest-mcp', body).catch((e: Error) => {
     throw new Error(e.message === 'not found' ? OLD_DAEMON : e.message)
@@ -946,7 +893,6 @@ app.whenReady().then(async () => {
   createWindow()
   if (!DEMO) {
     usage.seed(await readFile(USAGE_CACHE, 'utf8').then((t) => JSON.parse(t) as AccountUsage[]).catch(() => []))
-    usage.seedSamples(await readFile(SAMPLES_CACHE, 'utf8').then((t) => JSON.parse(t) as unknown).catch(() => null))
     usage.start()
   }
   followEvents(
@@ -954,7 +900,6 @@ app.whenReady().then(async () => {
       if (e.type === 'session-tool') toolEvent(e)
       else if (e.type === 'projects') send('projects', e.projects)
       else if (e.type === 'project-change') send('project-change', e)
-      else if (e.type === 'manager-action') send('manager-action', e)
       else if (e.type === 'ticket-change') send('ticket-change', e)
       else if (e.type === 'review-queue') send('review-queue', e)
       else if (e.type === 'session') {

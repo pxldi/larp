@@ -3,7 +3,6 @@
 import { execFile } from 'node:child_process'
 import { basename, dirname } from 'node:path'
 import type { CiState, HelperFacts, PullRequest } from '../shared/protocol.ts'
-import { checkStatus } from '../shared/forge.mts'
 import { gitPath } from '../shared/paths.mts'
 
 export type { HelperFacts }
@@ -26,16 +25,29 @@ export const TRUNK = new Set(['main', 'master', 'develop', 'trunk'])
 
 type Rollup = { __typename?: string; name?: string; context?: string; status?: string; conclusion?: string; state?: string }[]
 
-/**
- * A PR's checks from statusCheckRollup, coarse: anything still running is pending, else any failure is failed,
- * else passed. Null without checks. Skipped checks count as passed, as on the Forge tab; one waiting for a person
- * (manual) does not hold the rest at pending.
- */
+/** GitHub returns either a CheckRun (status and conclusion) or a StatusContext (state). */
+function checkState(check: Rollup[number]): CiState['state'] {
+  if (check.__typename === 'StatusContext' || (check.state && !check.status)) {
+    const state = (check.state ?? '').toUpperCase()
+    if (state === 'SUCCESS') return 'passed'
+    if (state === 'FAILURE' || state === 'ERROR') return 'failed'
+    return 'pending'
+  }
+  const status = (check.status ?? '').toUpperCase()
+  if (status === 'WAITING') return 'passed'
+  if (status && status !== 'COMPLETED') return 'pending'
+  const conclusion = (check.conclusion ?? '').toUpperCase()
+  if (['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'CANCELLED'].includes(conclusion)) return 'failed'
+  if (['ACTION_REQUIRED', 'SUCCESS', 'SKIPPED', 'NEUTRAL', 'STALE'].includes(conclusion)) return 'passed'
+  return status === 'COMPLETED' ? 'passed' : 'pending'
+}
+
+/** Pending checks take precedence over failures. Skipped checks and manual approvals count as passed. */
 export function ciOf(rollup: Rollup | undefined): CiState | null {
   if (!rollup?.length) return null
-  const all = rollup.map((c) => ({ name: c.name ?? c.context ?? '', st: checkStatus(c) }))
-  if (all.some((c) => c.st === 'running' || c.st === 'pending')) return { state: 'pending', failing: [] }
-  const bad = all.filter((c) => c.st === 'failed' || c.st === 'canceled')
+  const all = rollup.map((c) => ({ name: c.name ?? c.context ?? '', state: checkState(c) }))
+  if (all.some((c) => c.state === 'pending')) return { state: 'pending', failing: [] }
+  const bad = all.filter((c) => c.state === 'failed')
   return bad.length ? { state: 'failed', failing: [...new Set(bad.map((c) => c.name).filter(Boolean))].sort() } : { state: 'passed', failing: [] }
 }
 
@@ -53,7 +65,7 @@ export function toPullRequest(j: { number?: number; url?: string; state?: string
   return { number: j.number, url: j.url, state, ...(ci ? { ci } : {}), ...when }
 }
 
-/** The branch's PR and its checks in one gh call (the sidebar's PR and the manager's CI events share it). */
+/** The branch's PR and its checks in one gh call for the sidebar and review queue. */
 export async function pullRequest(dir: string, branch: string): Promise<PullRequest | null> {
   if (TRUNK.has(branch)) return null
   const out = await run('gh', ['pr', 'view', branch, '--json', 'number,url,state,isDraft,statusCheckRollup,title,createdAt,mergedAt'], dir, 10_000)

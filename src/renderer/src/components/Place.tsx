@@ -21,7 +21,7 @@ import { mainFolder, otherFolders, parsePlace, type Place, PLACE_KEY, rankProjec
 import { base, home } from '@/lib/session'
 import { ProjectMark } from './ProjectSections'
 
-/** The place of the last start in this window (one LARP window, one localStorage). */
+/** The place of the last start in this window (one Atlas ADE window, one localStorage). */
 export function lastPlace(): Partial<Place> | null {
   try {
     return parsePlace(localStorage.getItem(PLACE_KEY))
