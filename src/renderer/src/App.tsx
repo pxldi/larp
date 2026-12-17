@@ -1598,7 +1598,7 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
       .flatMap((n) => navTabs(n, all.trackers).map(({ tab, label }) => ({ id: tab, label, icon: <n.Icon size={14} />, badge: badgeOf(n.id, tab) })))
   ]
   return (
-    <div className="mb-1 max-h-[45%] shrink-0 overflow-y-auto pt-1 pb-1">
+    <div className="mb-1 max-h-[45%] shrink-0 overflow-x-hidden overflow-y-auto pt-1 pb-1">
       {items.map((it) => (
         // In the rail only the icons show, and several boards or web apps can share one: the name on hover. Not for +.
         // The label stays set and `cut` keeps it shut in the full sidebar: a label that came and went would swap the
