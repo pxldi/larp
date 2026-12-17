@@ -1,22 +1,22 @@
 // The ticket tools as the LARP MCP server offers them (shared/tickets.mts): only when a board in trackers.json is open
 // to sessions, and the descriptions name those boards. Every call goes to the daemon, which relays it to the app.
 import type { TicketBoard } from '../shared/trackers-config.mts'
-import { boardsLine, LIST_MAX, TICKET_READS } from '../shared/tickets.mts'
+import { boardsLine, LIST_MAX } from '../shared/tickets.mts'
 
 type Tool = { name: string; description: string; inputSchema: { type: string; required?: string[]; properties: Record<string, unknown> } }
 type Api = <T>(method: string, path: string, body?: unknown) => Promise<T>
 
 const s = (description: string) => ({ type: 'string', description })
 
-/** The tools for these boards; none without a board. `reads`: only the ones that change nothing (the manager). */
-export function ticketTools(boards: readonly TicketBoard[], reads = false): Tool[] {
+/** The tools for these boards; none without a board. */
+export function ticketTools(boards: readonly TicketBoard[]): Tool[] {
   if (!boards.length) return []
   const on = boardsLine(boards)
   // Only QUEST has checklists; Jira boards answer that they have none.
   const quest = boards.filter((b) => b.kind === 'quest')
   const item = { type: ['string', 'number'], description: 'An item id, or its text.' }
   const board = s(`The board: its name. ${boards.length === 1 ? `Default: ${boards[0].name}.` : 'Default: all (tickets), the key\'s board (others).'}`)
-  const all: Tool[] = [
+  return [
     {
       name: 'tickets',
       description: `Find tickets on the boards LARP holds for the user: ${on}. By words, column and "mine". Gives key, title, column, assignee, and the board's columns.`,
@@ -133,7 +133,6 @@ export function ticketTools(boards: readonly TicketBoard[], reads = false): Tool
       inputSchema: { type: 'object', required: ['key', 'text'], properties: { key: s('Like ABC-12.'), text: s('The comment.') } }
     }
   ]
-  return reads ? all.filter((t) => (TICKET_READS as readonly string[]).includes(t.name)) : all
 }
 
 export const ticketCall = (api: Api, name: string, args: Record<string, unknown>): Promise<unknown> => api('POST', '/tickets/call', { tool: name, args })

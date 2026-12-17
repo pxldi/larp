@@ -115,5 +115,5 @@ test('the schemes stylesheet gives every --s- value styles.css reads, and none f
   for (const t of [...FROM_ACCENT, ...FROM_MODE]) assert.ok(!wanted.has(t), `--s-${t} should not be read`)
   // The intro and the setup keep LARP's own colours.
   assert.match(css, /:where\(:root\[data-scheme\]\) \[data-arrival\]\{--bg:#f6f6f7;/)
-  assert.match(css, /:where\(:root\.dark\[data-scheme\]\) \[data-arrival\]\{--bg:#0c0d0f;/)
+  assert.match(css, /:where\(:root\.dark\[data-scheme\]\) \[data-arrival\]\{--bg:#131416;/)
 })

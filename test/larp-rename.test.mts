@@ -17,6 +17,7 @@ import { panelCallArgs } from '../shared/panel.mts'
 import type { Session } from '../shared/protocol.ts'
 import { reviewShowArgs } from '../shared/review.mts'
 import { isHelperNote, NOTE_PREFIX } from '../shared/subsessions.mts'
+import { KEYRING_NAME, APP_NAME, APP_ID } from '../shared/brand.mts'
 import { renameKeys } from '../src/renderer/src/lib/larp-rename.mts'
 import { repoRules } from '../daemon/sessions.mts'
 import { rmTmp } from './rm-tmp.mts'
@@ -122,7 +123,7 @@ test('an old home moves to larp once, with partitions, token files and the keyri
   assert.equal(readFileSync(join(c, 'Partitions/larp-browser/Cookies'), 'utf8'), 'cookie-db')
   assert.equal(readFileSync(join(c, 'Partitions/larp-app-microsoft/Cookies'), 'utf8'), 'ms-cookie-db')
   assert.equal(readFileSync(join(c, 'Partitions/other/Cookies'), 'utf8'), 'other')
-  assert.equal(keyringName(c, 'LARP'), 'wusel', 'safeStorage keeps reading the key it made as wusel')
+  assert.equal(keyringName(c, KEYRING_NAME), 'wusel', 'safeStorage keeps reading the key it made as wusel')
   const trackers = JSON.parse(readFileSync(join(c, 'trackers.json'), 'utf8')).trackers
   assert.equal(trackers[0].tokenFile, join(c, 'jira.token'))
   assert.equal(trackers[1].tokenFile, join(c, 'quest.token'))
@@ -141,7 +142,7 @@ test('an old home moves to larp once, with partitions, token files and the keyri
 test('a fresh home moves nothing and keeps the keyring under the new name', () => {
   const h = makeHome('fresh')
   assert.deepEqual(migrateFromWusel({ env: h.env, home: h.home, log: () => {} }), { moved: [], both: [], held: [] })
-  assert.equal(keyringName(join(h.config, 'larp'), 'LARP'), 'LARP')
+  assert.equal(keyringName(join(h.config, APP_ID), KEYRING_NAME), 'LARP')
 })
 
 test('both old and new: the new one is used, the old one stays, with a warning', () => {
@@ -376,4 +377,10 @@ test('daemon: refuses to start while the old daemon still listens', LINUX_ONLY, 
   } finally {
     old.close()
   }
+})
+
+test('Atlas ADE retains the LARP storage and keyring identifiers', () => {
+  assert.equal(APP_NAME, 'Atlas ADE')
+  assert.equal(APP_ID, 'larp')
+  assert.equal(KEYRING_NAME, 'LARP')
 })

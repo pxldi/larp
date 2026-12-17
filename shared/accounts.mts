@@ -1,7 +1,6 @@
 // Agent accounts: which login a session runs on. Kept in ~/.config/larp/config.json as `accounts`, a list
 // of { id, name, provider, configDir, model?, effort? }. Only the `claude` provider exists so far: a Claude Code config dir
 // (CLAUDE_CONFIG_DIR) with its own login, settings and transcripts.
-import type { Forecast } from './usage-forecast.mts'
 
 export type Provider = 'claude'
 
@@ -123,8 +122,6 @@ export interface UsageWindow {
   label: string
   pct: number
   resetsAt: string | null
-  /** When it runs out at the current pace (shared/usage-forecast.mts); main adds it, the endpoint does not. */
-  forecast?: Forecast
 }
 
 /** One account's meter in the sidebar. Antigravity and Codex each expose their current login. */

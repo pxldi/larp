@@ -5,7 +5,6 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { WebSocketServer, type WebSocket } from 'ws'
 import type { ClientFrame, CodexChildAction, CodexDefaults, DaemonConfig, DaemonEvent, HeldStart, Session, StartRequest, UndoStep } from '../shared/protocol.ts'
-import { isHeld } from '../shared/clarify.mts'
 import { Sessions, STATE } from './sessions.mts'
 import { SOCKET } from './state.mts'
 import { HELPER_MODES, isApproval, isHelperMode, isSharedGates, parseApprovals, parseHelperConfig, SHARED_GATES } from '../shared/helpers.mts'
@@ -25,14 +24,11 @@ import { APP_ID } from '../shared/brand.mts'
 import { SessionTools } from './session-tools.mts'
 import { isSessionTool } from '../shared/session-tools.mts'
 import { AUTO, findProject, membership, type TopicGroup } from '../shared/projects.mts'
-import { groupHooks, Projects } from './projects.mts'
-import { Manager } from './manager.mts'
+import { Projects } from './projects.mts'
 import { UsageBoard } from './usage.mts'
 import { reportText, usageReport } from '../shared/usage-report.mts'
-import { zero } from '../shared/costs.mts'
-import { parseManagerConfig, patchManagerConfig } from '../shared/manager.mts'
 import { checkFiles, TicketRelay } from './tickets.mts'
-import { isTicketTool, isTicketWrite } from '../shared/tickets.mts'
+import { isTicketTool } from '../shared/tickets.mts'
 import { ReviewQueue, reviewSettingsOf } from './review-queue.mts'
 import { CODEX_EFFORT_RE, type Available, parseModelChoice, patchModelChoice } from '../shared/model-choice.mts'
 import { ModelChoice } from './model-choice.mts'
@@ -85,8 +81,6 @@ interface Config {
   voice?: boolean
   /** Session tools turned off for every session (shared/session-tools.mts SESSION_TOOL_NAMES). */
   toolsOff?: string[]
-  /** The manager session (shared/manager.mts ManagerConfig); off by default. */
-  manager?: unknown
   /** The review queue's settings (shared/review-queue.mts ReviewSettings). */
   review?: unknown
   /** Auto model choice (shared/model-choice.mts ModelChoiceConfig): tier table, Auto for helpers, escalation cards. */
@@ -166,7 +160,6 @@ const configView = async (c: Config): Promise<DaemonConfig> => ({
   autoTitles: c.autoTitles !== false,
   voice: c.voice === true,
   toolsOff: toolsOffOf(c),
-  manager: parseManagerConfig(c.manager),
   modelChoice: parseModelChoice(c.modelChoice)
 })
 
@@ -215,15 +208,11 @@ export async function runDaemon(): Promise<void> {
   renameOnStart()
   const cfg = await config()
   const events = new Set<WebSocket>()
-  // The manager hears every event the apps hear (daemon/manager.mts); it is made right after the sessions.
-  let manager: Manager | null = null
-  // The review queue hears them too, with the manager on or off (daemon/review-queue.mts).
   let review: ReviewQueue | null = null
   let models: ModelChoice | null = null
   const emit = (e: DaemonEvent): void => {
     const msg = JSON.stringify(e)
     for (const ws of events) ws.send(msg)
-    manager?.observe(e)
     review?.observe(e)
     models?.observe(e)
   }
@@ -251,9 +240,7 @@ export async function runDaemon(): Promise<void> {
       helpers: async () => parseHelperConfig((await config()) as Record<string, unknown>),
       autoTitles: async () => (await config()).autoTitles !== false,
       voice: async () => (await config()).voice === true,
-      managerRole: (s) => manager!.role(s),
       onItems: (s, items) => {
-        manager?.items(s, items)
         review?.itemsOf(s, items)
         models?.items(s, items)
       },
@@ -267,26 +254,6 @@ export async function runDaemon(): Promise<void> {
   )
   const projects = new Projects(join(configDir(), 'projects.json'), (list) => emit({ type: 'projects', projects: list }))
   await projects.load()
-  manager = new Manager(sessions, {
-    config: async () => parseManagerConfig((await config()).manager),
-    save: async (patch) => {
-      const c = await config()
-      c.manager = { ...parseManagerConfig(c.manager), ...patch }
-      await mkdir(dirname(CONFIG), { recursive: true })
-      await writeFile(CONFIG, JSON.stringify(c, null, 2))
-    },
-    project: (ref) => {
-      const p = findProject(projects.all(), ref)
-      return { id: p.id, folders: p.folders }
-    },
-    projects: () => projects.all(),
-    told: (action, byName) => emit({ type: 'manager-action', action, byName }),
-    carried: (day) => review!.priorities(day),
-    reviewNote: (s, text) => void review!.note(s, text),
-    groups: groupHooks(projects, (by, text, undo) => told(by, text, undo)),
-    undoModel: (s) => models!.undo(s),
-    check: async (req) => (parseModelChoice((await config()).modelChoice).ask.board && req.prompt?.trim() ? models!.check({ ...req, dir: startDir(req.dir) }) : null)
-  })
   review = new ReviewQueue(sessions, emit, {
     settings: async () => reviewSettingsOf(await config()),
     saveSettings: async (r) => {
@@ -294,12 +261,6 @@ export async function runDaemon(): Promise<void> {
       c.review = r
       await mkdir(dirname(CONFIG), { recursive: true })
       await writeFile(CONFIG, JSON.stringify(c, null, 2))
-    },
-    manager: { on: () => manager!.config().on, hear: (e) => manager!.hear(e), ask: (t, done) => manager!.ask(t, done), soul: () => manager!.soulOn },
-    costsToday: async () => {
-      const c = await manager!.costs(1)
-      const t = c.total[c.days[0]]
-      return t ? { usd: t.usd, tokens: t.tokens } : { usd: 0, tokens: 0 }
     }
   })
   // The catalogs can take a moment to load. Reuse them when answering Auto without blocking on a probe.
@@ -321,21 +282,12 @@ export async function runDaemon(): Promise<void> {
     configDirOf: (a) => sessionConfigDir(a),
     signedIn: (list) => signedInDir(list),
     claude: cfg.claude ?? defaultClaude(),
-    dir: join(STATE, 'models'),
-    ledger: manager.ledger,
-    projectOf: (s) => {
-      const id = membership(sessions.list(), projects.all()).get(s.id) ?? null
-      return id ? (projects.find(id)?.name ?? null) : null
-    },
-    autoGate: () => manager!.auto.gate('escalate'),
-    log: (a) => manager!.log(a),
-    undoAction: (id) => manager!.undo(id)
+    dir: join(STATE, 'models')
   })
   await sessions.load()
   await review.load()
-  await manager.load()
   await models.load()
-  const usage = new UsageBoard({ sessions: () => sessions.list(), manager: { on: () => manager!.config().on, tell: (t) => manager!.tell(t), limits: (a) => manager!.limits(a) } })
+  const usage = new UsageBoard()
   /** The session a request comes from (the MCP server's x-larp-caller), for changes the apps attribute to it. */
   const byCaller = (req: IncomingMessage): Session | undefined => {
     const h = req.headers['x-larp-caller']
@@ -352,7 +304,6 @@ export async function runDaemon(): Promise<void> {
     return refs.map((r) => {
       const s = typeof r === 'string' ? sessions.find(r) : undefined
       if (!s) throw new Error(`no session ${JSON.stringify(r)}`)
-      if (s.manager) throw new Error('the manager is in no project')
       const lead = s.parent ? sessions.find(s.parent) : undefined
       if (lead) throw new Error(`${s.key ?? s.name} is a helper of ${lead.key ?? lead.name} and goes with its lead's group`)
       return s
@@ -449,7 +400,7 @@ export async function runDaemon(): Promise<void> {
       const parts = url.pathname.split('/').filter(Boolean)
       if (parts[0] === 'version' && req.method === 'GET') return send(res, 200, { version: VERSION, startedAt: STARTED, pid: process.pid })
       if (parts[0] === 'config') {
-        // Settings are the user's: no session (the manager included) changes them through its tools.
+        // Settings are the user's: sessions cannot change them through its tools.
         if (req.method === 'PATCH' && typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the user changes settings' })
         if (req.method === 'PATCH') {
           const b = await body(req)
@@ -513,15 +464,6 @@ export async function runDaemon(): Promise<void> {
             if (typeof b.voice !== 'boolean') return send(res, 400, { error: 'voice: true or false' })
             next.voice = b.voice
           }
-          let managerNext = null
-          if ('manager' in b) {
-            try {
-              managerNext = patchManagerConfig(parseManagerConfig(next.manager), b.manager)
-            } catch (e) {
-              return send(res, 400, { error: (e as Error).message })
-            }
-            next.manager = managerNext
-          }
           if ('modelChoice' in b) {
             try {
               next.modelChoice = patchModelChoice(parseModelChoice(next.modelChoice), b.modelChoice)
@@ -549,7 +491,6 @@ export async function runDaemon(): Promise<void> {
           await writeFile(CONFIG, JSON.stringify(next, null, 2))
           sessions.setCompactWindow(compactOf(next))
           sessions.setDefaults(next.model ?? 'opus', next.effort ?? 'medium', agyModelOf(next), codexDefaultsOf(next))
-          if (managerNext) await manager.apply(managerNext).catch((e: Error) => console.error(`larp: manager: ${e.message}`))
           return send(res, 200, await configView(next))
         }
         return send(res, 200, await configView(await config()))
@@ -566,8 +507,6 @@ export async function runDaemon(): Promise<void> {
         const best = usage.best({ model: c.model ?? 'opus', effort: c.effort ?? 'medium', accounts: list }, { model: url.searchParams.get('model'), prefer: suggested })
         return send(res, 200, { accounts: list, suggested, best })
       }
-      // The model choice's history: the app's table and the manager's costs tool.
-      if (parts[0] === 'models' && parts.length === 1 && req.method === 'GET') return send(res, 200, models!.stats())
       // The `usage` MCP tool: any session reads it; it holds names only, no ids or config folders.
       if (parts[0] === 'usage' && parts[1] === 'report' && req.method === 'GET') {
         const list = (await accounts()).filter((a) => a.provider === 'claude')
@@ -576,11 +515,9 @@ export async function runDaemon(): Promise<void> {
         // A tie goes to the caller's account, as start_helper's pick does for its lead.
         const prefer = pickAccount(list, sessions.list(), { dir: '', parent: caller?.id ?? null }).id
         const best = usage.best({ model: c.model ?? 'opus', effort: c.effort ?? 'medium', accounts: list }, { prefer })
-        const spent = await manager!.costs(1).catch(() => null)
-        const costs = spent ? Object.fromEntries(list.map((a) => [a.id, spent.accounts[a.id]?.[spent.days[0]] ?? zero()])) : null
         try {
           const now = Date.now()
-          const rep = usageReport({ accounts: list, list: usage.get(), agyInstalled: existsSync(agyPath({ agy: cfg.agy })), best, costs, only: url.searchParams.get('account'), now })
+          const rep = usageReport({ accounts: list, list: usage.get(), agyInstalled: existsSync(agyPath({ agy: cfg.agy })), best, only: url.searchParams.get('account'), now })
           return send(res, 200, { report: rep, text: reportText(rep, now) })
         } catch (e) {
           return send(res, 404, { error: (e as Error).message })
@@ -641,7 +578,6 @@ export async function runDaemon(): Promise<void> {
           if (!by) return send(res, 403, { error: 'ticket tools are for sessions LARP started' })
           const b = await body(req)
           if (!isTicketTool(b.tool)) return send(res, 400, { error: 'tool: a ticket tool' })
-          if (by.manager && isTicketWrite(b.tool)) return send(res, 403, { error: 'the manager only reads the board' })
           const args = b.args && typeof b.args === 'object' && !Array.isArray(b.args) ? (b.args as Record<string, unknown>) : {}
           try {
             if (b.tool === 'ticket_attach') args.files = await checkFiles(args.paths, by.worktree?.path ?? by.dir)
@@ -715,16 +651,6 @@ export async function runDaemon(): Promise<void> {
           return send(res, 400, { error: (e as Error).message })
         }
       }
-      if (parts[0] === 'manager') {
-        const h = req.headers['x-larp-caller']
-        const from = { app: typeof h !== 'string', caller: byCaller(req) }
-        try {
-          const r = await manager.http(parts.slice(1), req.method ?? '', () => body(req), from)
-          return send(res, r.code, r.data)
-        } catch (e) {
-          return send(res, 400, { error: (e as Error).message })
-        }
-      }
       if (parts[0] !== 'sessions') return send(res, 404, { error: 'not found' })
       // The LARP MCP server says which session asks: a lead that reads its helpers has seen their news.
       const viewer = req.headers['x-larp-session']
@@ -737,7 +663,7 @@ export async function runDaemon(): Promise<void> {
       }
       if (parts.length === 2 && parts[1] === 'check' && req.method === 'POST') {
         try {
-          const { manager: _m, rule: _r, ...start } = (await body(req)) as unknown as StartRequest
+          const start = (await body(req)) as unknown as StartRequest
           const parent = start.parent ? sessions.find(start.parent) : undefined
           return send(res, 200, await models!.check({ ...start, dir: startDir(start.dir) }, parent))
         } catch (e) {
@@ -746,14 +672,8 @@ export async function runDaemon(): Promise<void> {
       }
       if (parts.length === 1 && req.method === 'POST') {
         try {
-          // Only the daemon makes the manager (daemon/manager.mts): there is one per install.
-          const { manager: _m, rule, ...start } = (await body(req)) as unknown as StartRequest
-          // A start by one of the manager's rules (the app's board feed): the manager checks the rule and logs it.
-          if (rule) {
-            if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the app starts for a rule' })
-            const r = await manager.startByRule(start, typeof rule.why === 'string' ? rule.why.slice(0, 200) : 'a board rule', rule.id === 'autoStart' ? 'autoStart' : 'ticketStart')
-            return send(res, isHeld(r) ? 202 : 201, r)
-          }
+          const start = (await body(req)) as unknown as StartRequest & { rule?: unknown }
+          if (start.rule) return send(res, 400, { error: 'automatic board starts have been removed' })
           // Asked to read the brief first (a lead's start_helper, or Settings for helpers): held when it leaves
           // questions open, so the lead answers them or asks its user; never a helper waiting on the user.
           const parent = start.parent ? sessions.find(start.parent) : undefined
@@ -1136,7 +1056,6 @@ export async function runDaemon(): Promise<void> {
     } catch (e) {
       console.error(`larp: could not save projects.json: ${(e as Error).message}`)
     }
-    manager.stop()
     review?.stop()
     models?.stop()
     sessions.stopAll()

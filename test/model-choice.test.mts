@@ -1,5 +1,5 @@
 // Auto model choice, the pure part (shared/model-choice.mts): reading the classifier's answer, the labels, the tier
-// table with agents that are missing, when a session escalates (once), how a session ended, and the history table.
+// table with agents that are missing, when a session gets an escalation (once), how a session ended, and the feedback that guides the classifier.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
@@ -20,7 +20,6 @@ import {
   parseRecords,
   patchModelChoice,
   pickLine,
-  recentByModel,
   resolveTier,
   signalsFrom
 } from '../shared/model-choice.mts'
@@ -127,21 +126,18 @@ test('config: broken values fall back, a patch is checked', () => {
 })
 
 const pick = (tier: ModelPick['tier']): ModelPick => ({ tier, label: 'docs', reason: 'r', agent: 'claude', model: 'sonnet', effort: 'medium', by: 'classifier', at: '2026-12-11T10:00:00Z' })
-const esc = (state: Escalation['state']): Escalation => ({ state, kind: 'stuck', why: 'w', from: 'light', to: 'standard', agent: 'claude', model: 'opus', effort: 'medium', how: 'switch', at: '2026-12-11T10:00:00Z' })
+const esc = (state: Escalation['state']): Escalation => ({ state, kind: 'errors', why: 'w', from: 'light', to: 'standard', agent: 'claude', model: 'opus', effort: 'medium', how: 'switch', at: '2026-12-11T10:00:00Z' })
 
-test('escalation: only a picked lower tier, at two repeats, stuck or asked; never twice on its own', () => {
+test('escalation: only a picked lower tier, at two repeats or when asked; never twice on its own', () => {
   const s = { pick: pick('light'), running: true }
   assert.equal(escalationDue(s, { errors: 1, asked: false }), null)
   assert.equal(escalationDue(s, { errors: 2, errorText: 'npm test failed', asked: false })!.kind, 'errors')
-  assert.equal(escalationDue({ ...s, stuck: { k: 'quiet', text: 'working, nothing new for 15+ min' } }, { errors: 0, asked: false })!.kind, 'stuck')
   // A full context is not something a stronger model fixes.
-  assert.equal(escalationDue({ ...s, stuck: { k: 'context', text: 'context 95 % full' } }, { errors: 0, asked: false }), null)
   assert.equal(escalationDue(s, { errors: 0, asked: true })!.kind, 'asked')
-  // Heavy has nowhere to go; no pick, the manager, stopped or archived sessions never.
+  // Heavy has nowhere to go; no pick, stopped or archived sessions never.
   assert.equal(escalationDue({ ...s, pick: pick('heavy') }, { errors: 5, asked: true }), null)
   assert.equal(escalationDue({ running: true }, { errors: 5, asked: true }), null)
   assert.equal(escalationDue({ ...s, running: false }, { errors: 5, asked: false }), null)
-  assert.equal(escalationDue({ ...s, manager: true }, { errors: 5, asked: false }), null)
   // Once: proposed, done or taken back stops it for good.
   for (const st of ['proposed', 'done', 'undone'] as const) assert.equal(escalationDue({ ...s, escalation: esc(st) }, { errors: 5, asked: true }), null, st)
   // Dismissed: only an explicit ask brings it back.
@@ -167,42 +163,33 @@ test('how a session ended', () => {
   assert.equal(outcomeOf({ pr: { state: 'closed' } }, 3, false), 'abandoned')
   assert.equal(outcomeOf({ pr: { state: 'merged' } }, 3, false), 'done')
   assert.equal(outcomeOf({ archiveReason: 'gave up' }, 3, false), 'abandoned')
-  assert.equal(outcomeOf({ stuck: { k: 'quiet' } }, 3, false), 'abandoned')
   assert.equal(outcomeOf({ escalation: esc('done') }, 3, false), 'escalated')
   assert.equal(outcomeOf({ escalation: esc('done') }, 3, false, { ignoreEscalation: true }), 'done')
   assert.equal(outcomeOf({ escalation: esc('undone') }, 3, false), 'done')
 })
 
-const rec = (id: string, label: string, tier: ModelRecord['tier'], outcome: ModelRecord['outcome'], usd: number | null, extra: Partial<ModelRecord> = {}): ModelRecord => ({
+const rec = (id: string, label: string, tier: ModelRecord['tier'], outcome: ModelRecord['outcome'], extra: Partial<ModelRecord> = {}): ModelRecord => ({
   id,
-  at: '2026-12-11T10:00:00Z',
   label,
   tier,
-  agent: 'claude',
-  model: tier === 'light' ? 'sonnet' : 'opus',
-  project: null,
   outcome,
-  turns: 3,
-  usd,
   ...extra
 })
 
-test('the history table: tier that worked, first-time rate, average cost; escalations count for both tiers', () => {
+test('routing feedback selects the tier that worked and counts escalations for both tiers', () => {
   const records = [
-    rec('1', 'docs', 'light', 'done', 0.1),
-    rec('2', 'docs', 'light', 'done', 0.3),
-    rec('3', 'docs', 'light', 'abandoned', 0.2),
-    rec('4', 'bugfix', 'light', 'escalated', 0.4, { endTier: 'standard', endOk: true }),
-    rec('5', 'bugfix', 'standard', 'done', 1.0),
-    rec('6', 'bugfix', 'standard', 'done', null, { agent: 'agy', model: null }),
-    rec('7', 'refactor', 'heavy', 'abandoned', 2)
+    rec('1', 'docs', 'light', 'done'),
+    rec('2', 'docs', 'light', 'done'),
+    rec('3', 'docs', 'light', 'abandoned'),
+    rec('4', 'bugfix', 'light', 'escalated', { endTier: 'standard', endOk: true }),
+    rec('5', 'bugfix', 'standard', 'done'),
+    rec('6', 'bugfix', 'standard', 'done'),
+    rec('7', 'refactor', 'heavy', 'abandoned')
   ]
   const t = aggregate(records)
   const docs = t.find((l) => l.label === 'docs')!
   assert.equal(docs.runs, 3)
   assert.equal(docs.worked, 'light')
-  assert.equal(Math.round(docs.rate * 100), 67)
-  assert.equal(Math.round(docs.avgUsd! * 100), 20)
   const bug = t.find((l) => l.label === 'bugfix')!
   assert.equal(bug.runs, 3)
   assert.equal(bug.worked, 'standard')
@@ -213,20 +200,15 @@ test('the history table: tier that worked, first-time rate, average cost; escala
       ['standard', 3, 3]
     ]
   )
-  // The agy run has no cost: left out of the average.
-  assert.equal(Math.round(bug.avgUsd! * 100), 70)
   assert.equal(t.find((l) => l.label === 'refactor')!.worked, null)
   // Light finished 5 of 6, standard 1 of 1: light worked (the cheapest tier at 75 % or more).
-  const docs6 = aggregate([...[1, 2, 3, 4, 5].map((i) => rec(`d${i}`, 'docs', 'light', 'done', 0.1)), rec('d6', 'docs', 'light', 'escalated', 0.1, { endTier: 'standard', endOk: true })])
+  const docs6 = aggregate([...[1, 2, 3, 4, 5].map((i) => rec(`d${i}`, 'docs', 'light', 'done')), rec('d6', 'docs', 'light', 'escalated', { endTier: 'standard', endOk: true })])
   assert.equal(docs6[0].worked, 'light')
   // Below 75 % everywhere: the best rate.
-  assert.equal(aggregate([rec('x1', 'x', 'light', 'done', 0), rec('x2', 'x', 'light', 'abandoned', 0), rec('x3', 'x', 'standard', 'done', 0), rec('x4', 'x', 'standard', 'done', 0), rec('x5', 'x', 'standard', 'abandoned', 0)])[0].worked, 'standard')
+  assert.equal(aggregate([rec('x1', 'x', 'light', 'done'), rec('x2', 'x', 'light', 'abandoned'), rec('x3', 'x', 'standard', 'done'), rec('x4', 'x', 'standard', 'done'), rec('x5', 'x', 'standard', 'abandoned')])[0].worked, 'standard')
   // Most runs first.
   assert.deepEqual(t.map((l) => l.label), ['bugfix', 'docs', 'refactor'])
   assert.deepEqual(historyLines(records, 2), ['bugfix: light 0 of 1, standard 3 of 3; worked: standard', 'docs: light 2 of 3; worked: light'])
-  const recent = recentByModel(records, Date.parse('2026-12-12T10:00:00Z'))
-  assert.deepEqual(recent.find((m) => m.model === 'Sonnet'), { model: 'Sonnet', sessions: 4, done: 2, escalated: 1, abandoned: 1, usd: 1 })
-  assert.equal(recentByModel(records, Date.parse('2027-01-30T10:00:00Z')).length, 0)
   assert.equal(parseRecords([...records, { id: 'x' }, null, 'y']).length, records.length)
 })
 

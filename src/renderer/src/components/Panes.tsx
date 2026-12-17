@@ -7,6 +7,7 @@ import { dockInstant, SLIDE } from "@/lib/sidedock.mts";
 import {
   ArrowUp,
   Check,
+  ClipboardCheck,
   ClipboardList,
   Columns3,
   FastForward,
@@ -33,20 +34,13 @@ import { memo, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, 
 import type {
   Session,
   StartRequest,
-  TranscriptItem,
 } from "../../../../shared/protocol";
+import { ReviewSection } from "./ReviewQueue";
 import { ChatView } from "./ChatView";
 import { SessionBar } from "./SessionTools";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
 import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
-import { Armchair, Moon, Sunrise, Workflow } from "lucide-react";
-import { Office } from "../office/Office";
-import { ForgePage } from "./ForgePage";
-import { DailyPane } from "./DailyPane";
-import { EveningPane } from "./ReviewEvening";
 import { LocalVoiceButton, VoiceButton } from "./VoiceButton";
-import { ForgeDot } from "./ForgeDot";
-import { ManagerGlyph } from './ManagerIcon';
 import { StatusIcon } from "./StatusIcon";
 import { BoardPane, PagePane, TicketPane } from "../board/Panes";
 import { ExtensionPane, useExtensions } from "../extensions";
@@ -91,10 +85,7 @@ import {
   PAGE,
   type Split,
   TICKET,
-  OFFICE,
-  FORGE,
-  DAILY,
-  EVENING,
+  REVIEW,
   type View,
   TICKET_TAB,
 } from "@/lib/layout";
@@ -341,10 +332,7 @@ function SplitView({ split, a, stamp }: { split: Split; a: PaneActions; stamp: o
 const TOOL: Record<string, { label: string; icon: React.ReactNode }> = {
   [BOARD]: { label: "Board", icon: <Columns3 size={12} /> },
   [TICKET]: { label: "Ticket", icon: <FileText size={12} /> },
-  [OFFICE]: { label: "Office", icon: <Armchair size={12} /> },
-  [FORGE]: { label: "Forge", icon: <Workflow size={12} /> },
-  [DAILY]: { label: "Daily", icon: <Sunrise size={12} /> },
-  [EVENING]: { label: "End of day", icon: <Moon size={12} /> },
+  [REVIEW]: { label: "To review", icon: <ClipboardCheck size={12} /> },
 };
 
 /** Tabs slide when one is moved, inserted or closed. */
@@ -450,7 +438,7 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
   const docked = !!s && !!side?.open && !popped;
   // The pane of a popped-out panel has the button that puts it back next to its chat.
   const sideOf = tool && isSideTab(tool) ? a.sessions[ownerOf(tool)] : undefined;
-  // What this pane's content opens (a helper from its lead, a session from the office) is a tab opened from
+  // What this pane's content opens (a helper from its lead) is a tab opened from
   // the current one. The same object for the pane's life: its other fields read App's latest actions when used.
   const paneId = useLatest({ id: pane.id });
   const bodyA = useMemo(() => overlay(a, { show: (id: string) => a.show(id, paneId.id) }), [a, paneId]);
@@ -502,7 +490,7 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
         onDoubleClick={(e) => {
           if (presses.current.every(Boolean) && maxSpot(e)) a.toggleMax(pane.id);
         }}
-        className="relative flex h-9 shrink-0 items-center gap-0.5 px-1.5 select-none"
+        className="relative flex h-12 shrink-0 items-center gap-1 border-b border-line px-3 select-none"
       >
         <div
           ref={strip}
@@ -762,7 +750,7 @@ const SessionBody = memo(
 );
 
 /**
- * A tool tab's content (a board, the ticket, the office, the Forge, a page, a web app, a popped-out
+ * A tool tab's content (a board, the ticket, a page, a web app, a popped-out
  * side panel, a new-session form), kept mounted like a session tab: hidden, it does not render from its pane,
  * and what runs in it holds still through `Shown` (polls, cursors, the web page's native view, loops).
  */
@@ -814,14 +802,12 @@ const ToolBody = memo(
             <BoardPane tracker={trackerOfBoardTab(tool)} />
           ) : tool === TICKET ? (
             <TicketPane />
-          ) : tool === OFFICE ? (
-            <Office sessions={a.sessions} online={a.online} onOpen={a.show} />
-          ) : tool === FORGE ? (
-            <ForgePage sessions={a.sessions} onOpen={a.show} />
-          ) : tool === DAILY ? (
-            <DailyPane onOpen={a.show} sessions={a.sessions} />
-          ) : tool === EVENING ? (
-            <EveningPane onOpen={a.show} />
+          ) : tool === REVIEW ? (
+            <div className="h-full overflow-y-auto">
+              <div className="mx-auto max-w-3xl px-6 py-8">
+                <ReviewSection onOpen={a.show} sessions={a.sessions} />
+              </div>
+            </div>
           ) : ext ? (
             <ExtensionPane ext={ext} />
           ) : isTicketTab(tool) ? (
@@ -960,32 +946,7 @@ function ChatPane({
   const childDraftEmpty = childTarget && !text.trim() && !atts.length;
   useEffect(() => onQuoteAdded(s.id, () => input.current?.focus()), [s.id]);
   const items = useTranscript(s.id);
-  // The latest of each: context use, cost so far.
-  const history = useMemo(() => {
-    // One point per API call, but not twice for the same call (a message with several blocks).
-    const out: number[] = [];
-    let lastAt = "";
-    for (const it of items)
-      if (it.k === "usage" && it.at !== lastAt) {
-        out.push(it.context);
-        lastAt = it.at;
-      }
-    return out;
-  }, [items]);
-  const { usage, cost } = useMemo(() => {
-    let usage: Extract<TranscriptItem, { k: "usage" }> | null = null;
-    let cost: number | null = null;
-    for (
-      let i = items.length - 1;
-      i >= 0 && (!usage || cost == null);
-      i--
-    ) {
-      const it = items[i];
-      if (it.k === "usage" && !usage) usage = it;
-      else if (it.k === "cost" && cost == null) cost = it.usd;
-    }
-    return { usage, cost };
-  }, [items]);
+  const usage = useMemo(() => items.findLast((it) => it.k === "usage") ?? null, [items]);
   // Slash commands: skills and commands of the user and the repo, plus built-ins.
   const [cmds, setCmds] = useState<
     { name: string; description: string; source: string }[] | null
@@ -1426,7 +1387,6 @@ function ChatPane({
           agent={agent}
           exit={!running && failedExit(s.exit) ? s.exit : null}
           endNote={s.archived && s.archivedBySelf ? SELF_ARCHIVED_LINE : null}
-          foldLastTurn={running && !anyCard}
           background={running && !anyCard && can.runInBackground ? s.id : null}
           blockActions={
             running && !busy && !modal && s.status === "waiting" && agent === "claude"
@@ -1543,7 +1503,7 @@ function ChatPane({
             <div
               data-composer
               className={[
-                "rounded-2xl border bg-surface-2/50 shadow-[0_1px_2px_rgb(0_0_0/0.06)] transition-[border-color,box-shadow] focus-within:border-[var(--ring)]",
+                "rounded-2xl border bg-surface p-1 shadow-[var(--shadow-hover)] transition-[border-color,box-shadow] focus-within:border-fg/25",
                 cue && ask ? "border-[var(--ring)] ring-3 ring-[var(--ring)]/35" : "border-line",
               ].join(" ")}
             >
@@ -1673,7 +1633,7 @@ function ChatPane({
                             : `${AGENT_SHORT[agent]} is working … ${sendKeys().join(" ")} queues the message`
                           : "Describe a task or ask a question"
                   }
-                  className="field-sizing-content block max-h-56 min-h-8 w-full min-w-0 flex-1 resize-none bg-transparent px-2.5 py-[6px] text-[13.5px] leading-[1.5] text-fg outline-none placeholder:text-fg-3 select-text focus-visible:outline-none"
+                  className="field-sizing-content block max-h-56 min-h-8 w-full min-w-0 flex-1 resize-none bg-transparent px-2.5 py-[6px] text-[14px] leading-[1.5] text-fg outline-none placeholder:text-fg-3 select-text focus-visible:outline-none"
                 />
                 {agent === "claude" && (
                   <VoiceButton id={s.id} voice={!!s.voice} running={running} disabled={!!ask} input={input} setText={setText} />
@@ -1739,8 +1699,6 @@ function ChatPane({
                 {usage && can.compact && (
                   <ContextUsage
                     usage={usage}
-                    history={history}
-                    cost={can.autoCompact ? cost : null}
                     compactAt={s.compactAt ?? null}
                     window={agent === "claude" ? null : s.live?.window || null}
                     autoCompact={can.autoCompact}
@@ -1921,7 +1879,7 @@ function QuickStart({
     const from = splitOrigin(paneId);
     const s = from ? a.sessions[from] : undefined;
     // Only a session in a project lends its place: a loose one may run in the "No folder" folder, a worktree or
-    // LARP's own state folder, which the folder lists leave out.
+    // Atlas ADE's own state folder, which the folder lists leave out.
     setPlace(
       firstPlace(
         [s && places.of.get(s.id) ? placeOfSession(s, places.of, places.groups) : null, lastPlace()],
@@ -1931,7 +1889,7 @@ function QuickStart({
     );
   }, [places.checked, places.projects.map((p) => p.id).join()]);
   const repo = place.dir ?? places.noFolder;
-  const typedKey = TICKET_KEY.test(text.trim().toUpperCase()) ? text.trim().toUpperCase() : "";
+  const typedKey = boards.trackers.length && TICKET_KEY.test(text.trim().toUpperCase()) ? text.trim().toUpperCase() : "";
   // A ticket key typed in: the project (and group) its ticket or its board works in, unless one was picked by hand.
   useEffect(() => {
     if (!typedKey || byHand) return;
@@ -1954,14 +1912,14 @@ function QuickStart({
       setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}${plain.join(" ")} `);
   };
   const elsewhere = Object.values(a.sessions)
-    .filter((x) => x.running && !x.manager)
+    .filter((x) => x.running)
     .slice(0, 6);
   const go = async (): Promise<void> => {
     const t = text.trim();
     if (!repo || busy) return;
     setBusy(true);
     // "PROJ-123" alone starts the ticket workflow; anything else is the first prompt.
-    const key = TICKET_KEY.test(t.toUpperCase()) ? t.toUpperCase() : undefined;
+    const key = typedKey || undefined;
     // With "No folder" a ticket goes to the folder it was last started in, if there is one.
     const suggested =
       key && !place.dir
@@ -2000,17 +1958,16 @@ function QuickStart({
       >
         {big && (
           <div className="mb-6 text-center">
-            <h2 className="text-[20px] font-semibold tracking-[-0.02em] text-fg">
-              What should Claude do?
+            <h2 className="text-[25px] font-medium tracking-[-0.035em] text-fg">
+              What are you working on?
             </h2>
-            <p className="mt-1 text-[12.5px] text-fg-3">
-              A ticket key like PROJ-123 starts the ticket workflow, in its
-              own worktree once its repo is picked or known.
-            </p>
+            {boards.trackers.length > 0 && (
+              <p className="mt-2 text-[13px] text-fg-3">Enter a ticket key to start work on a board item.</p>
+            )}
           </div>
         )}
         <div
-          className="rounded-2xl border border-line bg-surface-2/60 p-1.5 pl-3.5 transition-colors focus-within:border-[var(--ring)]"
+          className="rounded-2xl border border-line-strong bg-surface p-2.5 pl-4 shadow-[var(--shadow-hover)] transition-colors focus-within:border-fg/25"
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes("Files")) e.preventDefault();
           }}
@@ -2044,12 +2001,8 @@ function QuickStart({
               }
             }}
             rows={big ? 2 : 1}
-            placeholder={
-              big
-                ? "Describe the task, or type a ticket key …"
-                : "New session here: task or ticket key …"
-            }
-            className="field-sizing-content block max-h-40 min-h-[34px] w-full resize-none bg-transparent py-2 text-[13.5px] leading-[1.45] text-fg outline-none placeholder:text-fg-3 select-text"
+            placeholder={boards.trackers.length ? "Describe a task or enter a ticket key" : "Ask a question or describe a task"}
+            className="field-sizing-content block max-h-40 min-h-[34px] w-full resize-none bg-transparent py-2 text-[14px] leading-[1.45] text-fg outline-none placeholder:text-fg-3 select-text"
           />
           {/* Too narrow for the chips beside Start: Start moves under them, to the right. */}
           <div className="flex flex-wrap items-center gap-1.5 pt-1 pb-0.5">
@@ -2073,7 +2026,7 @@ function QuickStart({
             </button>
           </div>
         </div>
-        {elsewhere.length > 0 && (
+        {!big && elsewhere.length > 0 && (
           <div className="mt-4">
             <div className="mb-1.5 px-1 text-[12px] text-fg-3">
               Or open a running one
@@ -2300,10 +2253,10 @@ const TabFor = memo(function TabFor({
       id={id}
       paneId={paneId} active={active} tabs={tabs}
       a={a}
-      icon={t.manager ? <ManagerGlyph s={t} size={12} /> : <StatusIcon group={g} size={10} background={backgroundOf(t)} />}
+      icon={<StatusIcon group={g} size={10} background={backgroundOf(t)} />}
       label={t.key ?? t.name}
       keyLike={!!t.key}
-      sub={t.manager ? '' : (a.title(t) ?? base(t.dir))}
+      sub={a.title(t) ?? base(t.dir)}
       step={step}
       color={COLOR[g]}
       agents={t.agents ?? 0}
@@ -2397,9 +2350,9 @@ function Tab({
             // the active tab is as wide as the others. Size containment keeps the content out of the sizing. The
             // minimum still fits a ticket key; below it the strip scrolls, as tabs cut to a few letters of their
             // key cannot be told apart.
-            "group/tab @container/tab relative flex h-7 max-w-[240px] min-w-[96px] shrink grow-0 basis-[240px] cursor-default items-center gap-1.5 overflow-hidden rounded-lg pr-1 pl-2.5 transition-[background-color,color] duration-150",
+            "group/tab @container/tab relative flex h-8 max-w-[240px] min-w-[96px] shrink grow-0 basis-[240px] cursor-default items-center gap-1.5 overflow-hidden rounded-lg pr-1 pl-2.5 transition-[background-color,color] duration-150",
             active
-              ? "bg-surface-2 text-fg shadow-[inset_0_0_0_1px_var(--border)]"
+              ? "bg-fg/[0.055] text-fg"
               : "text-fg-3 hover:bg-surface-2/60 hover:text-fg-2",
           ].join(" ")}
         >
@@ -2435,7 +2388,6 @@ function Tab({
               </span>
             )}
           </span>
-          {session && <ForgeDot session={id} size={6} />}
           {/* A narrow tab gives the room of its account and agent tags to the key. */}
           <span data-zen-hide className="flex shrink-0 items-center gap-1.5 empty:hidden @max-[200px]/tab:hidden">
             <AccountTag name={accountName(session, accounts)} />

@@ -1,11 +1,10 @@
-// The entries at the top of the sidebar, under "New session": the boards, the ticket, the office, the Forge, the
-// extension panels and the pinned web apps. Each one can be switched off (Settings → Sidebar, and a step of the setup); "New session"
-// cannot. A choice is kept in localStorage as `pref:nav.<id>` ("true" or "false"), like the prefs in prefs.ts,
+// The boards, ticket, extension panels and pinned web apps all have switches in Settings → Sidebar and setup.
+// A choice is kept in localStorage as `pref:nav.<id>` ("true" or "false"), like the prefs in prefs.ts,
 // but outside its DEFAULTS: extension ids are not known in advance, and the board's default depends on whether
 // a board is set up. No stored value means the entry's default.
-import { Armchair, Columns3, FileText, Workflow } from 'lucide-react'
+import { Columns3, FileText } from 'lucide-react'
 import { type ComponentType, useSyncExternalStore } from 'react'
-import { BOARD, boardTab, FORGE, OFFICE, TICKET } from './layout.ts'
+import { BOARD, boardTab, TICKET } from './layout.ts'
 
 /** What a default can depend on. */
 export interface NavFacts {
@@ -14,7 +13,7 @@ export interface NavFacts {
 }
 
 export interface NavItem {
-  /** `board`, `ticket`, `office`, `forge`, or an extension's id. */
+  /** `board`, `ticket`, an extension's id, or `app:<id>`. */
   id: string
   label: string
   /** One line for its switch in Settings and in the setup. */
@@ -22,11 +21,9 @@ export interface NavItem {
   Icon: ComponentType<{ size?: number }>
   /** Shown on a fresh install while the person has not chosen. */
   on: boolean | ((f: NavFacts) => boolean)
-  /** Came after the switches: a profile from before them does not get it turned on (see migrateNav). */
-  late?: boolean
 }
 
-export const BUILTIN: NavItem[] = [
+const BUILTIN: NavItem[] = [
   {
     id: 'board',
     label: 'Board',
@@ -41,21 +38,6 @@ export const BUILTIN: NavItem[] = [
     text: 'The ticket picked on the board. A card click opens it anyway.',
     Icon: FileText,
     on: false
-  },
-  {
-    id: 'office',
-    label: 'Office',
-    text: 'Your sessions at their desks: who works and who waits for you.',
-    Icon: Armchair,
-    on: true
-  },
-  {
-    id: 'forge',
-    label: 'Forge',
-    text: 'Your open pull and merge requests on GitHub and GitLab, and the reviews asked of you.',
-    Icon: Workflow,
-    on: false,
-    late: true
   }
 ]
 
@@ -88,8 +70,6 @@ export function navTabs(item: NavItem, trackers: { id: string; name: string }[])
   if (item.id === 'board')
     return trackers.length > 1 ? trackers.map((t, i) => ({ tab: boardTab(t.id, i === 0), label: t.name })) : [{ tab: BOARD, label: 'Board' }]
   if (item.id === 'ticket') return [{ tab: TICKET, label: item.label }]
-  if (item.id === 'office') return [{ tab: OFFICE, label: item.label }]
-  if (item.id === 'forge') return [{ tab: FORGE, label: item.label }]
   return [{ tab: `@${item.id}`, label: item.label }]
 }
 
@@ -153,7 +133,7 @@ export function resetNav(s: Store | null = storage()): void {
 export function migrateNav(s: Store | null = storage()): void {
   if (!s || s.getItem(NAV_MARK) != null) return
   const before = s.getItem('board-added') != null
-  if (before) for (const it of BUILTIN) if (!it.late && chosen(it.id, s) === undefined) s.setItem(KEY(it.id), 'true')
+  if (before) for (const it of BUILTIN) if (chosen(it.id, s) === undefined) s.setItem(KEY(it.id), 'true')
   s.setItem(NAV_MARK, before ? 'legacy' : 'done')
 }
 

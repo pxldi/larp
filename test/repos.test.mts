@@ -132,14 +132,14 @@ test('"Other folder …" offers checkouts and session folders, never worktrees, 
     git(join(p, 'acme-api'), 'worktree', 'add', '-q', '-b', 'b2', join(p, 'acme-api-acme7-wt'))
     mkdirSync(join(p, 'acme-api-acme7-wt/src'))
     mkdirSync(join(p, 'notes'))
-    mkdirSync(join(h, '.local/state/larp/manager'), { recursive: true })
+    mkdirSync(join(h, '.local/state/larp/internal'), { recursive: true })
     mkdirSync(join(h, 'rig'))
     const seen = [
       { dir: join(p, 'notes'), at: 5_000_000 },
       // A session that ran in a folder inside a worktree.
       { dir: join(p, 'acme-api-acme7-wt/src'), at: 6_000_000 },
-      // LARP's manager runs in its state folder.
-      { dir: join(h, '.local/state/larp/manager'), at: 7_000_000 },
+      // Internal state is outside the project folders.
+      { dir: join(h, '.local/state/larp/internal'), at: 7_000_000 },
       { dir: join(p, 'gone'), at: 8_000_000 },
       { dir: join(h, 'rig'), at: 9_000_000 },
       // Seen again, later than its index: the later time counts.

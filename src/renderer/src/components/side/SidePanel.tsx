@@ -5,9 +5,7 @@ import {
   FileText,
   Globe,
   Plus,
-  ScrollText,
   SquareTerminal,
-  Workflow,
   X
 } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
@@ -27,10 +25,8 @@ import { FADE, MOVE, quiet } from '@/lib/viewmotion.mts'
 import { BrowserTab } from './Browser'
 import { Changes } from './Changes'
 import { FilesTab } from './Files'
-import { ForgeTab } from './Forge'
 import { ReaderButton } from './Reader'
 import { TasksBadge, TasksTab } from './Tasks'
-import { ManagerTab } from '../ManagerTab'
 import { TerminalTab } from './Terminal'
 import { AgentSideTab, AgentTabLabel } from '../AgentView'
 
@@ -67,7 +63,6 @@ export interface SideEntry {
  */
 export const SIDE_TABS: SideEntry[] = [
   { id: 'changes', label: 'Changes', Icon: FileDiff, keys: KEYS.sideChanges, Body: ({ s, state }) => <Changes s={s} state={state} /> },
-  { id: 'forge', label: 'Forge', Icon: Workflow, Body: ({ s }) => <ForgeTab s={s} /> },
   { id: 'browser', label: 'Browser', Icon: Globe, keys: KEYS.sideBrowser, Body: BrowserTab },
   {
     id: 'files',
@@ -78,9 +73,7 @@ export const SIDE_TABS: SideEntry[] = [
   },
   { id: 'terminal', label: 'Terminal', Icon: SquareTerminal, keys: KEYS.sideTerminal, Body: TerminalTab },
   { id: 'tasks', label: 'Background tasks', Icon: Activity, Body: TasksTab, Badge: TasksBadge },
-  { id: 'agent', label: 'Agent', Icon: Bot, Body: AgentSideTab, Label: AgentTabLabel, hidden: true },
-  // The manager's log and costs: opened from its pinned row, never from the launcher.
-  { id: 'manager', label: 'Manager', Icon: ScrollText, Body: ({ s }) => <ManagerTab s={s} />, hidden: true }
+  { id: 'agent', label: 'Agent', Icon: Bot, Body: AgentSideTab, Label: AgentTabLabel, hidden: true }
 ]
 
 export const sideEntry = (id: SideTab): SideEntry => SIDE_TABS.find((t) => t.id === id) ?? SIDE_TABS[0]

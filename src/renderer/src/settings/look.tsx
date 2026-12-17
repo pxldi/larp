@@ -1,5 +1,5 @@
-// The settings for how LARP looks and behaves: appearance, sidebar, sessions, board, notifications. Every
-// default is how LARP worked before these settings existed.
+// The settings for how Atlas ADE looks and behaves: appearance, sidebar, sessions, board, notifications. Every
+// default is how Atlas ADE worked before these settings existed.
 import { useEffect, useState } from 'react'
 import type { NotifyPrefs, ThemeMode, WindowPrefs } from '../../../../shared/app'
 import type { Issue } from '../../../../shared/board'
@@ -77,7 +77,7 @@ export function General({ theme, onTheme }: SettingsProps) {
         <ZenRow />
       </Group>
       <Group title="Start over">
-        <Item label="Reset the look" text="Every setting on Sidebar, Sessions and Board goes back to how LARP came. Theme, zoom, notifications and your boards stay.">
+        <Item label="Reset the look" text="Every setting on Sidebar, Sessions and Board goes back to how Atlas ADE came. Theme, zoom, notifications and your boards stay.">
           {reset ? (
             <div className="flex items-center gap-1.5">
               <Btn kind="ghost" className="h-7 px-2 text-[11.5px]" onClick={() => setReset(false)}>

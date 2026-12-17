@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { TranscriptItem } from '../../../../shared/protocol'
 import { AnimatePresence, motion } from 'motion/react'
 import { ActivityLoader, kindOf, type ActivityKind } from './Activity'
-import { currentTurn, endedTurn, turnStartTime } from '../../../../shared/chat.mts'
+import { currentTurn, turnStartTime } from '../../../../shared/chat.mts'
 import { toolWords } from '../../../../shared/tool-phrases.mts'
 import { background } from '../../../../shared/background.mts'
 import { waitingAgents } from '../../../../shared/waiting.mts'
@@ -73,7 +73,6 @@ export function detail(t: Tool): string | null {
   return str(a.command) ?? str(a.description) ?? str(a.prompt) ?? str(a.file_path) ?? str(a.pattern) ?? str(a.query) ?? str(a.url) ?? (t.summary || null)
 }
 
-const dayClock = (iso: string): string => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
 /** A duration as the working line and the subagent cards show it: "38s", "2m 05s", "1h 03m". */
 export const clock = (ms: number): string => {
@@ -167,10 +166,7 @@ export function WorkingLine({
     const t = setTimeout(() => setSettling(false), 3000)
     return () => clearTimeout(t)
   }, [working])
-  // A turn the transcript ends with stays as this line's done state: the tick next to how long it took. The
-  // chat leaves that row out, and the next turn morphs the tick back into the working dots.
-  const ended = useMemo(() => (working ? null : endedTurn(items)), [working, items])
-  const show = working || settling || ended != null
+  const show = working || settling
   // The done line that comes with the history (the chat just mounted) is there at once, like the rows above it.
   const hadItems = useRef(items.length > 0)
   const quiet = zen || (!hadItems.current && !working)
@@ -184,9 +180,7 @@ export function WorkingLine({
   const t0 = !fg ? Math.min(...bg.map((b) => b.at)) : turnStartTime(items, since.current, now)
   const claudeWord = word?.match(/^([^(…]+…)/)?.[1] ?? null
   const label = !working
-    ? ended
-      ? `Worked for ${clock(ended.ms)}`
-      : 'Done'
+    ? 'Done'
     : waiting > 0
     ? `Waiting for ${waiting} background agent${waiting === 1 ? '' : 's'}`
     : !fg
@@ -208,7 +202,6 @@ export function WorkingLine({
           animate={{ opacity: 1, height: 'auto', y: 0 }}
           exit={zen ? undefined : { opacity: 0, height: 0, y: 6 }}
           transition={{ duration: 0.26, ease: [0.2, 0, 0, 1] }}
-          // Its done state ("Worked for …") is a meta row like the turns above it.
           data-zen-meta={working ? undefined : ''}
           className="overflow-hidden px-1 text-[14px]"
         >
@@ -234,7 +227,7 @@ export function WorkingLine({
                 </AnimatePresence>
               </span>
               <span className="shrink-0 text-fg-3 tabular-nums">
-                {working ? (zen ? '' : clock(now - t0)) : ended ? (ended.at ? `done ${dayClock(ended.at)}` : '') : zen ? '' : clock(lastClock.current)}
+                {!zen && clock(working ? now - t0 : lastClock.current)}
               </span>
               {more && <ChevronRight size={13} className={['shrink-0 text-fg-3 transition-transform', open ? 'rotate-90' : ''].join(' ')} />}
             </button>

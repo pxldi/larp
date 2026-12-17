@@ -18,7 +18,6 @@ test('a Codex desktop link needs an unambiguous default profile thread without a
     { ...session, running: true },
     { ...session, parent: thread },
     { ...session, kind: 'helper' as const },
-    { ...session, manager: true },
     { ...session, codexProfile: { id: 'team', name: 'Team', home: '/home/user/team' } }
   ]) assert.equal(codexDesktopLink(other), null)
 })

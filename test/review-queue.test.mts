@@ -1,6 +1,4 @@
-// The review queue and the end-of-day report: the entry rules as pure functions, the diff stats against a real
-// git repository, the queue's decisions with their undo against a stub of the sessions, the routes only the app
-// may call, the report's data and the manager's part (its batch line, the summary verb, the carried priorities).
+// Review entry rules, decisions and undo, and route permissions.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -10,28 +8,18 @@ import { test } from 'node:test'
 import type { DaemonEvent, Session, TranscriptItem } from '../shared/protocol.ts'
 import {
   entryOf,
-  eveningAsk,
-  eveningData,
-  eveningDue,
   type Footprint,
   footKey,
   hasWork,
   leaves,
-  msUntil,
-  parseEvening,
   parseReviewSettings,
   patchReviewSettings,
-  type ReviewDecision,
   type ReviewSettings,
   settled,
   trimSummary,
   undoable,
   workIn
 } from '../shared/review-queue.mts'
-import { batchText, stillTrue } from '../shared/manager.mts'
-import { managerVerb } from '../shared/manager-auto.mts'
-import { type Daily, localDay, planAsk } from '../shared/daily.mts'
-import { larpNote, noteTitle } from '../shared/manager-note.mts'
 
 const { footprint, numstat, ReviewQueue } = await import('../daemon/review-queue.mts')
 
@@ -68,8 +56,8 @@ test('entry: a settled session with work enters; one that only chatted does not'
   // The archive can land before the queue looks.
   assert.equal(entryOf({ s: sess({ archived: true, running: false, archivedBySelf: 'x' } as Partial<Session>), foot: foot(), base: footKey(foot()), worked: true, queued: false }), 'done')
   assert.equal(entryOf({ s: sess({ archived: true, running: false }), foot: foot(), base: null, worked: true, queued: false }), null)
-  // Not settled: working, a prompt, helpers to wait for, the manager, a helper.
-  for (const o of [{ status: 'working' }, { ask: { kind: 'question' } }, { waitsOn: { helpers: 1 } }, { agents: 1 }, { manager: true }, { parent: 'lead' }, { running: false }] as Partial<Session>[])
+  // Not settled: working, a prompt, helpers to wait for, or a helper.
+  for (const o of [{ status: 'working' }, { ask: { kind: 'question' } }, { waitsOn: { helpers: 1 } }, { agents: 1 }, { parent: 'lead' }, { running: false }] as Partial<Session>[])
     assert.equal(entryOf({ s: sess(o), foot: foot(), base: null, worked: true, queued: false }), null, JSON.stringify(o))
   assert.equal(entryOf({ s, foot: foot(), base: null, worked: true, queued: true }), null)
   assert.ok(settled(s))
@@ -123,13 +111,10 @@ function rig(settings: Partial<ReviewSettings> = {}) {
   const sessions = new Map<string, Session>()
   const said: { id: string; text: string; o: unknown }[] = []
   const events: DaemonEvent[] = []
-  const heard: unknown[] = []
   let menu = false
   let feet: Footprint = foot()
   let now = T0
-  let st: ReviewSettings = { archive: false, columns: {}, eveningAt: null, ...settings }
-  const asks: { text: string; done: (r: string, at: string) => void }[] = []
-  let managerOn = false
+  let st: ReviewSettings = { archive: false, columns: {}, ...settings }
   const host = {
     list: () => [...sessions.values()],
     find: (id: string) => sessions.get(id),
@@ -140,7 +125,6 @@ function rig(settings: Partial<ReviewSettings> = {}) {
     },
     resume: async (s: Session) => void Object.assign(s, { running: true, status: 'waiting' }),
     cancelSelfArchive: () => {},
-    refreshGit: async () => {},
     cli: () => ({ lastReply: async () => ({ text: 'Fixed the login redirect.\nAdded two tests.\nCI is green.\nMore.' }) })
   }
   const q = new ReviewQueue(host as never, (e) => void events.push(e), {
@@ -150,8 +134,6 @@ function rig(settings: Partial<ReviewSettings> = {}) {
     settings: async () => st,
     saveSettings: async (n) => void (st = n),
     footprint: async () => feet,
-    manager: { on: () => managerOn, hear: (e) => void heard.push(...e), ask: (text, done) => (managerOn ? (asks.push({ text, done }), true) : false), soul: () => false },
-    costsToday: async () => ({ usd: 1.25, tokens: 120_000 })
   })
   const add = (o: Partial<Session> = {}): Session => {
     const s = sess(o)
@@ -170,19 +152,17 @@ function rig(settings: Partial<ReviewSettings> = {}) {
     await q.check(s.id)
   }
   return {
-    q, add, turn, said, events, heard, asks,
+    q, add, turn, said, events,
     setMenu: (v: boolean) => void (menu = v),
     setFoot: (f: Footprint) => void (feet = f),
-    manager: (on: boolean) => void (managerOn = on),
     tick: (ms: number) => void (now += ms)
   }
 }
 
 const empty = foot({ stats: { files: 0, added: 0, removed: 0 }, head: 'base' })
 
-test('queue: work enters with stats and summary; chat only does not; the manager hears it when on', async () => {
+test('queue: work enters with stats and summary; chat alone leaves the queue empty', async () => {
   const r = rig()
-  r.manager(true)
   const a = r.add({ id: 'a' })
   const b = r.add({ id: 'b' })
   r.setFoot(empty)
@@ -193,8 +173,6 @@ test('queue: work enters with stats and summary; chat only does not; the manager
   assert.equal(item.session, 'a')
   assert.deepEqual(item.stats, { files: 2, added: 10, removed: 3 })
   assert.equal(item.summary, 'Fixed the login redirect.\nAdded two tests.\nCI is green.')
-  assert.equal(r.heard.length, 1)
-  assert.equal((r.heard[0] as { k: string }).k, 'review')
   assert.ok(r.events.some((e) => e.type === 'review-queue'))
   // A dirty repository before its first turn is not its work.
   const c = r.add({ id: 'c' })
@@ -213,7 +191,7 @@ test('queue: Accept archives per setting and records the columns; Undo brings th
   assert.equal(s.archived, true)
   assert.deepEqual(columns, { demo: 'Done' })
   assert.ok(undoable(decision))
-  // The ticket main moved, recorded for Undo and the report.
+  // The ticket main moved, recorded for Undo.
   r.q.ticket(decision.id, { ticket: { tracker: 'demo', key: 'ACME-7', from: { statusId: 'ip', name: 'In Progress' }, to: { statusId: 'done', name: 'Done' } } })
   assert.equal(r.q.decisions().at(-1)!.ticket!.to.name, 'Done')
   // The same work does not come back after Accept.
@@ -287,13 +265,11 @@ test('queue: Needs work types the comment exactly once, waits while a prompt or 
   await assert.rejects(r.q.again(s, ' '), /text missing/)
 })
 
-test('queue: the manager writes a card summary; a session removed leaves', async () => {
+test('queue: a removed session leaves', async () => {
   const r = rig()
   const s = r.add({ id: 'a' })
   r.setFoot(empty)
   await r.turn(s, ['Edit'], foot())
-  r.q.note(s, 'Login redirect fixed.\nCheck: sign in with an expired token.')
-  assert.equal(r.q.items()[0].note!.text, 'Login redirect fixed.\nCheck: sign in with an expired token.')
   r.q.observe({ type: 'removed', id: 'a' })
   assert.equal(r.q.items().length, 0)
 })
@@ -305,7 +281,7 @@ test('routes: reads for anyone, every change only from the app', async () => {
   await r.turn(s, ['Edit'], foot())
   const body = async () => ({ text: 'x' })
   assert.equal((await r.q.http([], 'GET', body, { app: false })).code, 200)
-  for (const [rest, m] of [[['a', 'accept'], 'POST'], [['a', 'again'], 'POST'], [['a', 'discard'], 'POST'], [['settings'], 'PUT'], [['decisions', 'x', 'undo'], 'POST'], [['evening'], 'POST']] as [string[], string][])
+  for (const [rest, m] of [[['a', 'accept'], 'POST'], [['a', 'again'], 'POST'], [['a', 'discard'], 'POST'], [['settings'], 'PUT'], [['decisions', 'x', 'undo'], 'POST']] as [string[], string][])
     assert.equal((await r.q.http(rest, m, body, { app: false })).code, 403, rest.join('/'))
   assert.equal(r.q.items().length, 1)
   const ok = await r.q.http(['a', 'accept'], 'POST', body, { app: true })
@@ -314,87 +290,11 @@ test('routes: reads for anyone, every change only from the app', async () => {
 })
 
 test('settings: parsed and patched; bad values refused', () => {
-  assert.deepEqual(parseReviewSettings(undefined), { archive: false, columns: {}, eveningAt: null })
-  const p = patchReviewSettings(parseReviewSettings({}), { archive: true, columns: { demo: 'Done' }, eveningAt: '18:30' })
-  assert.deepEqual(p, { archive: true, columns: { demo: 'Done' }, eveningAt: '18:30' })
+  assert.deepEqual(parseReviewSettings(undefined), { archive: false, columns: {} })
+  const p = patchReviewSettings(parseReviewSettings({ eveningAt: '18:30' }), { archive: true, columns: { demo: 'Done' } })
+  assert.deepEqual(p, { archive: true, columns: { demo: 'Done' } })
   assert.deepEqual(patchReviewSettings(p, { columns: { demo: null } }).columns, {})
-  assert.throws(() => patchReviewSettings(p, { eveningAt: '25:00' }))
-})
-
-test('evening: data from sessions, decisions and tickets; due once a day', () => {
-  const now = Date.parse('2026-12-11T17:00:00')
-  const iso = new Date(now - 3600_000).toISOString()
-  const d: ReviewDecision = { id: 'd1', at: iso, session: 'a', name: 'Fix login', key: 'ACME-7', action: 'accept', item: { session: 'a', at: iso, why: 'work', stats: null, summary: null, note: null, foot: 'k' }, base: null, archived: true, wasRunning: true, ticket: { tracker: 'demo', key: 'ACME-7', from: { statusId: 'ip', name: 'In Progress' }, to: { statusId: 'done', name: 'Done' } } }
-  const sessions = [
-    sess({ id: 'a', key: 'ACME-7', archived: true }),
-    sess({ id: 'b', name: 'Docs', pr: { number: 9, url: 'u', state: 'merged', mergedAt: iso, title: 'Docs: setup' } }),
-    sess({ id: 'c', name: 'Report', status: 'working' }),
-    sess({ id: 'd', name: 'Ask', ask: { kind: 'question', title: 'Which plan?' } } as unknown as Partial<Session>),
-    sess({ id: 'e', name: 'Queued' }),
-    sess({ id: 'm', name: 'Manager', manager: true } as Partial<Session>)
-  ]
-  const e = eveningData({ now, sessions, queue: [{ session: 'e', at: iso, why: 'work', stats: null, summary: null, note: null, foot: 'k' }], decisions: [d], tickets: [{ tracker: 'demo', key: 'ACME-9', summary: 'Moved by hand', status: 'Done', category: 'done', updated: iso }] })
-  assert.deepEqual(e.done.accepted.map((x) => x.id), ['a'])
-  assert.deepEqual(e.done.merged.map((x) => x.number), [9])
-  assert.deepEqual(e.done.tickets.map((t) => [t.key, t.by]), [['ACME-7', 'larp'], ['ACME-9', 'board']])
-  assert.deepEqual(e.open.running.map((x) => x.id), ['c'])
-  assert.deepEqual(e.open.waiting.map((x) => x.id).sort(), ['b', 'd'])
-  assert.deepEqual(e.review.map((x) => x.id), ['e'])
-  const ask = eveningAsk({ ...e, cost: { usd: 2, tokens: 1 }, summary: null, summaryState: 'none' })
-  assert.ok(ask.startsWith('[larp manager]'))
-  assert.match(ask, /accepted "ACME-7 Fix login"/)
-  assert.match(ask, /Spent today: about \$2\.00/)
-  const s = parseEvening('Summary: Login fixed, docs merged.\n\n1. Review Queued: waits since noon\n2. Answer Ask: blocks it\n3. Start ACME-10: next\n4. extra', iso)
-  assert.equal(s.text, 'Login fixed, docs merged.')
-  assert.deepEqual(s.priorities.map((p) => p.text), ['Review Queued', 'Answer Ask', 'Start ACME-10'])
-  assert.equal(parseEvening('just words', iso).text, 'just words')
-  assert.ok(eveningDue('16:00', now, null))
-  assert.ok(!eveningDue('16:00', now, '2026-12-11'))
-  assert.ok(!eveningDue('18:00', now, null))
-  assert.ok(!eveningDue(null, now, null))
-  assert.equal(msUntil('18:00', now), 3600_000)
-})
-
-test('evening report: one manager turn with it on, none off; priorities feed the next plan', async () => {
-  const r = rig()
-  const off = await r.q.eveningReport([])
-  assert.equal(off.summaryState, 'off')
-  assert.equal(off.cost!.usd, 1.25)
-  assert.equal(r.asks.length, 0)
-  r.manager(true)
-  const on = await r.q.eveningReport([])
-  assert.equal(on.summaryState, 'asked')
-  assert.equal(r.asks.length, 1)
-  // Opened again while it writes: no second turn.
-  await r.q.eveningReport([])
-  assert.equal(r.asks.length, 1)
-  r.asks[0].done('Summary: A good day.\n1. Ship it: ready\n2. Write docs: missing\n3. Rest: earned', new Date(T0).toISOString())
-  const got = r.q.eveningNow()!
-  assert.equal(got.summary!.text, 'A good day.')
-  await new Promise((res) => setTimeout(res, 20))
-  // Cached for the day: opening it again costs nothing.
-  await r.q.eveningReport([])
-  assert.equal(r.asks.length, 1)
-  // Regenerate asks once more.
-  await r.q.eveningSummary()
-  assert.equal(r.asks.length, 2)
-  assert.deepEqual(await r.q.priorities(got.day), [])
-  // The newest earlier report counts (Friday's on Monday).
-  const later = localDay(Date.parse(`${got.day}T12:00:00`) + 3 * 86_400_000)
-  const pri = await r.q.priorities(later)
-  assert.deepEqual(pri.map((p) => p.text), ['Ship it', 'Write docs', 'Rest'])
-  const daily: Daily = { day: '2026-12-12', builtAt: '', yesterday: { day: got.day, groups: [], tickets: [] }, today: { inbox: [], waiting: [], prs: [], stuck: [], tickets: [] }, plan: null, planState: 'none', carried: pri }
-  assert.match(planAsk(daily), /Priorities the user set for today last evening:\n1\. Ship it: ready/)
-})
-
-test('manager: the review line in a batch, the summary verb, and a card back at work drops out', () => {
-  const s = sess({ id: 'a' })
-  const e = { id: 'a', k: 'review' as const, at: T0, text: '2 files +10 −3' }
-  assert.match(batchText([e], () => s, null), /is in the user's review queue: 2 files \+10 −3\. Only the user accepts it or sends it back\./)
-  assert.ok(stillTrue(e, s))
-  assert.ok(!stillTrue(e, sess({ id: 'a', status: 'working' })))
-  assert.deepEqual(managerVerb('summary'), { verb: 'summary' })
-  assert.ok('refused' in managerVerb('accept'))
+  assert.throws(() => patchReviewSettings(p, { archive: 'off' }))
 })
 
 test('footprint: a session committing on the base branch is diffed against where it started', async () => {
@@ -441,20 +341,4 @@ test('queue: archive_self after work enters even when the archive landed first',
   Object.assign(s, { archived: true, running: false, archivedBySelf: new Date(T0).toISOString() })
   await r.q.check('a')
   assert.equal(r.q.items()[0]?.why, 'done')
-})
-
-test('manager chat: the review line and the evening ask read back as LARP notes', () => {
-  const id = '0f3c9a52-1d2e-4b7a-9c11-5e6f7a8b9c0d'
-  const s = sess({ id, name: 'Fix login', key: 'ACME-7' })
-  const batch = batchText([{ id, k: 'review', at: T0, text: 'finished work (2 files +10 −3)' }], () => s, null)
-  const note = larpNote(batch)
-  assert.ok(note, batch)
-  const ev = note!.parts[0].events[0]
-  assert.equal(ev.k, 'review')
-  assert.equal(ev.detail, 'finished work (2 files +10 −3)')
-  assert.equal(ev.session, id)
-  const e = eveningData({ now: T0, sessions: [], queue: [], decisions: [], tickets: [] })
-  const ask = larpNote(eveningAsk({ ...e, cost: null, summary: null, summaryState: 'none' }))
-  assert.ok(ask)
-  assert.equal(noteTitle(ask!), 'Asked for the end-of-day summary')
 })

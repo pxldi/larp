@@ -1,6 +1,6 @@
 // A helper in its lead's chat: the card of the lead's start_helper call, with the look of a subagent's card (task,
 // agent, state, one line of what it does now). A click opens the helper's own session. A gate it asks to run shows
-// on the card with Go and Hold; the gate log, the lead's verified mark and what LARP observes sit in its details,
+// on the card with Go and Hold; the gate log, the lead's verified mark and what Atlas ADE observes sit in its details,
 // so the user can read them after the fact.
 import { Archive, Check, ChevronRight, CircleAlert, CircleHelp, Hand, KeyRound, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -32,7 +32,7 @@ export function HelperCallCard({ call, fallback }: { call: CallData; fallback: R
   return <HelperCard h={h} />
 }
 
-/** A helper LARP did not start because its brief left questions open: the lead answers them or asks the user. */
+/** A helper Atlas ADE did not start because its brief left questions open: the lead answers them or asks the user. */
 function HeldHelperCard({ name, questions }: { name: string | null; questions: Question[] }) {
   return (
     <div data-helper-held="" data-zen-card className="rounded-xl border border-line bg-surface px-3 py-2.5">
@@ -140,7 +140,7 @@ export function HelperCard({ h }: { h: Session }) {
   )
 }
 
-/** LARP's own look at a helper's worktree and GitHub, fetched when the details open: it runs git and gh. */
+/** Atlas ADE's own look at a helper's worktree and GitHub, fetched when the details open: it runs git and gh. */
 function useFacts(h: Session): HelperFacts | null {
   const [facts, setFacts] = useState<HelperFacts | null>(null)
   useEffect(() => {
@@ -157,7 +157,7 @@ function useFacts(h: Session): HelperFacts | null {
   return facts
 }
 
-/** What LARP observed beside what the lead asserted, the gate log, and archive. */
+/** What Atlas ADE observed beside what the lead asserted, the gate log, and archive. */
 function Details({ h, run }: { h: Session; run: (p: Promise<unknown>) => void }) {
   const facts = useFacts(h)
   const [reason, setReason] = useState<string | null>(null)
@@ -167,7 +167,7 @@ function Details({ h, run }: { h: Session; run: (p: Promise<unknown>) => void })
     <div data-helper-details className="mt-1 space-y-1.5 text-[11.5px]">
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <div className="mb-0.5 text-fg-3">Observed by LARP</div>
+          <div className="mb-0.5 text-fg-3">Observed by Atlas ADE</div>
           <div className={mismatch ? 'text-[var(--bad-text)]' : 'text-fg-2'}>
             {pr ? `PR #${pr.number} ${pr.state}` : 'No pull request'}
             {facts?.checks ? ` · CI ${checksText(facts.checks)}` : ''}

@@ -61,9 +61,8 @@ export function NewSession({
   ticket?: { key: string; epic: string | null } | null
   /** Opened from a project's or a group's "+", or from a proposal: that project, group or folder comes preselected. */
   place?: Partial<Place> | null
-  /** Opened from a session's proposal (propose_session): its brief and title come filled in (its folder as `place`).
-   * A board start the manager held brings its questions: the dialog opens on them. */
-  draft?: { prompt: string; name: string; questions?: Question[] } | null
+  /** Opened from a session's proposal (propose_session): its brief and title come filled in (its folder as `place`). */
+  draft?: { prompt: string; name: string } | null
 }) {
   const boards = useBoards()
   const agents = useAgents(open)
@@ -116,7 +115,7 @@ export function NewSession({
   const [askFirst, setAskFirst] = useState(true)
   /** form; reading: the check runs (a second Start starts at once); questions: the card is up. */
   const [phase, setPhase] = useState<'form' | 'reading' | 'questions'>('form')
-  const [check, setCheck] = useState<{ id: string | null; questions: Question[] } | null>(null)
+  const [check, setCheck] = useState<{ id: string; questions: Question[] } | null>(null)
   const [answers, setAnswers] = useState<string[]>([])
   /** Bumped when a check's answer no longer matters: the user started anyway, went back or closed the dialog. */
   const reading = useRef(0)
@@ -143,10 +142,9 @@ export function NewSession({
     setModelByHand(false)
     setAgyByHand(false)
     setPlaceByHand(false)
-    const held = draft?.questions?.length ? draft.questions : null
-    setCheck(held ? { id: null, questions: held } : null)
-    setAnswers(held ? held.map(() => '') : [])
-    setPhase(held ? 'questions' : 'form')
+    setCheck(null)
+    setAnswers([])
+    setPhase('form')
     let alive = true
     void window.larp.config().then((c) => {
       if (!alive) return
@@ -527,7 +525,7 @@ export function NewSession({
                       <span className="min-w-0 flex-1">
                         <span className="block font-medium">{AGENT_NAMES[k]}</span>
                         <span className="block text-[11.5px] text-fg-3">
-                          {!installed(k) ? 'Not installed' : k === 'claude' ? 'Every LARP feature' : k === 'codex' ? 'Uses your Codex login' : 'Model fixed at start, own login'}
+                          {!installed(k) ? 'Not installed' : k === 'claude' ? 'Every Atlas ADE feature' : k === 'codex' ? 'Uses your Codex login' : 'Model fixed at start, own login'}
                         </span>
                       </span>
                     </Item>

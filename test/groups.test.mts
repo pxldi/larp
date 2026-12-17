@@ -2,7 +2,7 @@
 // how long a done session stays, and what a move or a proposal does to the lists.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyPlan, doneUntil, findGroup, foldedGroup, groupMembership, lingers, moveSessions, nextExpiry, ungroupedLeads } from '../shared/groups.mts'
+import { doneUntil, findGroup, foldedGroup, groupMembership, lingers, moveSessions, nextExpiry, ungroupedLeads } from '../shared/groups.mts'
 import { membership, parseGroups, parseProjects, type Project } from '../shared/projects.mts'
 
 const WEB = '/home/dev/acme-web'
@@ -42,8 +42,7 @@ const sessions = [
   // In Builds' list, but its folder puts it in ACME Web: it shows in no group until it is in ACME API again.
   { id: 's3', dir: WEB },
   { id: 's4', dir: WEB },
-  { id: 's5', dir: API, archived: true },
-  { id: 'm', dir: '/state/manager', manager: true }
+  { id: 's5', dir: API, archived: true }
 ]
 
 test('membership: a lead shows in its group only while it is in that project; helpers go with their lead', () => {
@@ -61,6 +60,13 @@ test('membership: a lead shows in its group only while it is in that project; he
   assert.equal(groupMembership(sessions, [{ ...projects[0], groups: undefined }], of).size, 0)
 })
 
+test('look up groups by name or id', () => {
+  const groups = projects[0].groups!
+  assert.equal(findGroup(groups, 'HARBOUR').id, 'gharbour')
+  assert.equal(findGroup(groups, 'gbow').name, 'Bow weapons')
+  assert.throws(() => findGroup(groups, 'Docs'), /no group named Docs/)
+})
+
 test('moves: a session is in one group at most, across projects; out of a group; an unknown group throws', () => {
   const into = moveSessions(projects, ['s3', 's2'], 'pweb', 'gbow')
   assert.deepEqual(into.get('pweb'), [
@@ -73,30 +79,6 @@ test('moves: a session is in one group at most, across projects; out of a group;
   assert.deepEqual(out.get('pweb')![0].sessions, ['s9'])
   assert.equal(moveSessions(projects, ['s4'], 'pweb', null).size, 0, 'nothing to change')
   assert.throws(() => moveSessions(projects, ['s4'], 'pweb', 'gnope'), /no such group/)
-})
-
-test('a proposal: an existing name fills that group, a new name makes one, sessions leave their old group', () => {
-  let n = 0
-  const out = applyPlan(
-    projects[0].groups!,
-    [
-      { name: 'harbour', sessions: ['s4', 's1'] },
-      { name: 'Builds', sessions: ['s3'] },
-      { name: '  ', sessions: ['s7'] },
-      { name: 'Empty', sessions: [] }
-    ],
-    () => `gnew${++n}`
-  )
-  assert.deepEqual(out, [
-    { id: 'gbow', name: 'Bow weapons', sessions: ['s9'] },
-    { id: 'gharbour', name: 'Harbour', sessions: ['s2', 's4', 's1'] },
-    { id: 'gnew1', name: 'Builds', sessions: ['s3'] }
-  ])
-  assert.equal(projects[0].groups![0].sessions.length, 2, 'the input stays as it was')
-  assert.equal(findGroup(out, 'HARBOUR').id, 'gharbour')
-  assert.equal(findGroup(out, 'gnew1').name, 'Builds')
-  assert.throws(() => findGroup(out, 'Docs'), /no group named Docs \(groups: Bow weapons, Harbour, Builds\)/)
-  assert.throws(() => findGroup([...out, { id: 'gx', name: 'builds', sessions: [] }], 'Builds'), /more than one group is named Builds/)
 })
 
 test('done: archived with a time stays until the end of the next day by default; old archives never come back', () => {

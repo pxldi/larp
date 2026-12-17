@@ -8,8 +8,6 @@ import { test } from 'node:test'
 import { ASK_DEFAULTS, clarifiedLines, isHeld, notesLine, parseAsk, parseNotes, parseQuestions, ticketWords, withClarified } from '../shared/clarify.mts'
 import { classifyInput, MODEL_CHOICE_DEFAULTS, parseClassified, parseModelChoice, patchModelChoice } from '../shared/model-choice.mts'
 import { heldHelper, startedHelper } from '../shared/helper-card.mts'
-import { startsDue } from '../shared/manager-auto.mts'
-import { ticketStartDue } from '../shared/manager.mts'
 import { researchIndex, sectionLinks } from '../daemon/classify.mts'
 
 test('questions: at most four, cleaned, options capped; anything broken is left out', () => {
@@ -69,12 +67,12 @@ test('answers become a Clarified block under the brief; empty ones are left out'
   assert.equal(notesLine([]), '')
 })
 
-test('settings: on for New session and board starts, off for helpers; patch checks names and values', () => {
-  assert.deepEqual(ASK_DEFAULTS, { newSession: true, helpers: false, board: true })
-  assert.deepEqual(parseAsk({ helpers: true, newSession: 'yes' }), { newSession: true, helpers: true, board: true })
+test('settings: on for New session, off for helpers; patch checks names and values', () => {
+  assert.deepEqual(ASK_DEFAULTS, { newSession: true, helpers: false })
+  assert.deepEqual(parseAsk({ helpers: true, newSession: 'yes' }), { newSession: true, helpers: true })
   assert.deepEqual(parseModelChoice({}).ask, ASK_DEFAULTS)
   const p = patchModelChoice(MODEL_CHOICE_DEFAULTS, { ask: { newSession: false } })
-  assert.deepEqual(p.ask, { newSession: false, helpers: false, board: true })
+  assert.deepEqual(p.ask, { newSession: false, helpers: false })
   assert.deepEqual(MODEL_CHOICE_DEFAULTS.ask, ASK_DEFAULTS, 'the defaults are not changed by a patch')
   assert.throws(() => patchModelChoice(p, { ask: { everywhere: true } }), /no setting everywhere/)
   assert.throws(() => patchModelChoice(p, { ask: { helpers: 1 } }), /true or false/)
@@ -90,15 +88,6 @@ test('a held start_helper result: questions for the card, no helper id', () => {
   assert.equal(heldHelper({ ok: false, text }), null)
   assert.ok(isHeld({ held: 'clarify', check: 'c1', questions: [] }))
   assert.ok(!isHeld({ id: 'x' }))
-})
-
-test('a ticket held for its questions is not offered again by Auto or the column rule', () => {
-  const t = { key: 'ACME-7', summary: 'Inventory', column: 'Ready', tracker: 'acme' }
-  assert.equal(startsDue([t], 'Ready', [], new Set(), new Set(), 3).length, 1)
-  assert.equal(startsDue([t], 'Ready', [], new Set(['clarify:ACME-7']), new Set(), 3).length, 0)
-  const moved = { kind: 'moved' as const, key: 'ACME-7', summary: 'Inventory', column: 'Ready', dir: '/tmp/acme', tracker: 'acme', from: 'Backlog', at: 0 }
-  assert.equal(ticketStartDue(moved as never, 'Ready', [], new Set()), 'ticketStart:ACME-7')
-  assert.equal(ticketStartDue(moved as never, 'Ready', [], new Set(['clarify:ACME-7'])), null)
 })
 
 test('research notes: files under a research folder and the links of a README research section, names only', async () => {

@@ -1,9 +1,6 @@
-// The `usage` MCP tool's answer: every account's plan limits as the app last sent them (daemon/usage.mts), with
-// the forecast, how old each reading is, the account a new helper would get, and today's estimated spend. Pure, so
-// tests can feed it made-up readings. Names only: no account ids, config folders or sign-in hints, which carry paths.
+// Current plan limits for the usage tool. Account names are safe to show alongside the readings.
 import type { AccountUsage, UsageWindow } from './accounts.mts'
-import type { Tally } from './costs.mts'
-import { type BestAccount, PICK_STALE_MS, whenText } from './usage-forecast.mts'
+import { type BestAccount, PICK_STALE_MS } from './usage-routing.mts'
 
 export interface ReportInput {
   /** The Claude Code accounts in config.json, in its order. */
@@ -14,8 +11,6 @@ export interface ReportInput {
   agyInstalled: boolean
   /** bestAccount's pick for a new session of the caller (its account wins a tie). */
   best: BestAccount | null
-  /** Today's spend per account id; null when it is not known. */
-  costs: Readonly<Record<string, Tally>> | null
   /** One account by name (any case); empty: all. */
   only?: string | null
   now: number
@@ -26,9 +21,6 @@ export interface ReportLimit {
   used: number
   resets: string | null
   resetsText?: string
-  forecast: string
-  runsOut?: string
-  runsOutText?: string
 }
 
 export interface ReportAccount {
@@ -38,7 +30,6 @@ export interface ReportAccount {
   reading: { at: string; age: string; stale?: true } | null
   problem?: string
   limits: ReportLimit[]
-  today?: { usd: number; tokens: number }
 }
 
 export interface UsageReport {
@@ -50,7 +41,7 @@ export interface UsageReport {
 
 const AGY_NAME = 'Antigravity'
 const NOTE =
-  'Percent used per plan limit, as the LARP app last fetched it (every 5 min per account while it runs). A reading older than 20 min is stale and gets no forecast. today: estimated from transcripts at API list prices, not what a plan pays.'
+  'Percent used per plan limit, as the LARP app last fetched it (every 5 min per account while it runs). A reading older than 20 min is stale.'
 
 /** "in 12 min", "in 3 h 20 min", "in 2 d 4 h"; "now" for a time past. */
 export function inText(iso: string, now: number): string {
@@ -70,30 +61,22 @@ function ageText(ms: number): string {
   return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} d ago`
 }
 
+/** Local clock time today, or weekday and time for a later day. */
+function whenText(iso: string, now: number): string {
+  const d = new Date(iso)
+  const clock = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  return d.toDateString() === new Date(now).toDateString() ? clock : `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${clock}`
+}
+
 const at = (iso: string, now: number): string => `${whenText(iso, now)}, ${inText(iso, now)}`
 
-function limitOf(w: UsageWindow, stale: boolean, now: number): ReportLimit {
-  const resetPast = !!w.resetsAt && Date.parse(w.resetsAt) <= now
-  const out: ReportLimit = {
+function limitOf(w: UsageWindow, now: number): ReportLimit {
+  return {
     limit: w.label,
     used: Math.round(w.pct),
     resets: w.resetsAt,
-    ...(w.resetsAt && !resetPast ? { resetsText: at(w.resetsAt, now) } : {}),
-    forecast: ''
+    ...(w.resetsAt && Date.parse(w.resetsAt) > now ? { resetsText: at(w.resetsAt, now) } : {})
   }
-  const f = w.forecast
-  // The forecast was made when the app sent it; a stale one would repeat an old "runs out at".
-  if (resetPast) out.forecast = 'reset since this reading'
-  else if (w.pct >= 100 || f?.k === 'full') out.forecast = 'used up'
-  else if (stale || !f) out.forecast = 'unknown: no fresh reading'
-  else if (f.k === 'sparse') out.forecast = 'not enough readings yet'
-  else if (f.k === 'safe') out.forecast = 'resets before it runs out'
-  else {
-    out.forecast = 'runs out before reset'
-    out.runsOut = f.at
-    out.runsOutText = at(f.at, now)
-  }
-  return out
 }
 
 function accountOf(name: string, kind: ReportAccount['kind'], u: AccountUsage | undefined, now: number): ReportAccount {
@@ -105,25 +88,25 @@ function accountOf(name: string, kind: ReportAccount['kind'], u: AccountUsage | 
     kind,
     reading,
     ...(u?.problem ? { problem: u.problem } : !u ? { problem: 'no numbers from the LARP app yet' } : !reading ? { problem: 'no reading yet' } : {}),
-    limits: (u?.windows ?? []).map((w) => limitOf(w, !fresh, now))
+    limits: (u?.windows ?? []).map((w) => limitOf(w, now))
   }
 }
 
-/** One line per account: "Work (best for new work): Week 79%, resets Mon 09:00; 5h 12%, resets 16:00; ~$3.10 today". */
+/** One line per account: with its usage and reset times. */
 export function reportLine(a: ReportAccount, now: number): string {
   const head = [a.best ? 'best for new work' : '', a.reading?.stale ? `stale reading, ${a.reading.age}` : ''].filter(Boolean).join('; ')
   const parts: string[] = []
   if (a.problem) parts.push(a.problem)
   for (const l of a.limits) {
     let s = `${l.limit} ${l.used}%`
-    if (l.forecast === 'used up') s += ' (used up)'
-    if (l.runsOut) s += `, runs out ${whenText(l.runsOut, now)} at this pace`
-    if (l.forecast === 'reset since this reading') s += ', reset since'
-    else if (l.resets) s += `, resets ${whenText(l.resets, now)}`
+    if (l.resets && Date.parse(l.resets) <= now) s += ', reset since this reading'
+    else {
+      if (l.used >= 100) s += ' (used up)'
+      if (l.resets) s += `, resets ${whenText(l.resets, now)}`
+    }
     parts.push(s)
   }
   if (!a.problem && !a.limits.length) parts.push('no limits reported')
-  if (a.today) parts.push(`~$${a.today.usd.toFixed(2)} today`)
   return `${a.name}${head ? ` (${head})` : ''}: ${parts.join('; ')}`
 }
 
@@ -132,10 +115,6 @@ export function usageReport(r: ReportInput): UsageReport {
   const out: ReportAccount[] = r.accounts.map((acc) => {
     const a = accountOf(acc.name, 'claude', r.list.find((u) => u.account.provider === 'claude' && u.account.id === acc.id), r.now)
     if (r.best?.id === acc.id) a.best = true
-    if (r.costs) {
-      const t = r.costs[acc.id]
-      a.today = { usd: Math.round((t?.usd ?? 0) * 100) / 100, tokens: t?.tokens ?? 0 }
-    }
     return a
   })
   const agy = r.list.find((u) => u.account.provider === 'agy')

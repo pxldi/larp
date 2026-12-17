@@ -47,21 +47,6 @@ export interface Proposal {
   dir: string
   project: string | null
   at: string
-  /** The manager's proposals (shared/manager.mts): what a click does. Missing: start a session with the brief. */
-  action?: import('./manager.mts').ProposalAction
-  /** message, archive, open: the session it is about. */
-  target?: string | null
-  /** message: the text typed into the target once the user clicks Send. */
-  text?: string | null
-  /** start: the board ticket it is for; Start links the session to it (its own worktree, /ticket). */
-  key?: string | null
-  /** soul: the text of the soul file it replaces (empty: the new text is added at the end), and why. */
-  old?: string | null
-  why?: string | null
-  /** start: a board start the manager held because the ticket leaves these open; New session opens with them. */
-  questions?: import('./clarify.mts').Question[]
-  /** group: the groups of `project` it makes or fills, each with the lead sessions that go in it (ids). */
-  groups?: import('./groups.mts').GroupPlan[] | null
 }
 
 /** A view opened next to the session: what the app's side panel does with it. */

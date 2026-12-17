@@ -46,7 +46,6 @@ type Rec = {
   content?: unknown
   durationMs?: number
   url?: string
-  totalCostUSD?: number
   uuid?: string
   timestamp?: string
   isSidechain?: boolean
@@ -167,12 +166,10 @@ function compactSummary(r: Rec): string | null {
     .trim()
 }
 
-/** System records worth showing: turn time, recap, Remote Control link, cost. */
+/** System records worth showing: turn time, recap, and a Remote Control link. */
 function system(r: Rec): TranscriptItem[] {
   const id = r.uuid ?? ''
   const at = r.timestamp ?? ''
-  if (r.type === 'cost-state' && typeof r.totalCostUSD === 'number')
-    return [{ k: 'cost', id: 'cost', at, usd: r.totalCostUSD }]
   if (r.type !== 'system' || r.isSidechain) return []
   if (r.subtype === 'turn_duration' && typeof r.durationMs === 'number') return [{ k: 'turn', id, at, ms: r.durationMs }]
   if (r.subtype === 'away_summary' && typeof r.content === 'string' && r.content.trim())
@@ -230,7 +227,7 @@ function leadMessage(r: Rec): TranscriptItem[] {
 }
 
 export function parse(r: Rec, opts: { sidechain?: boolean } = {}): TranscriptItem[] {
-  if (r.type === 'system' || r.type === 'cost-state') return system(r)
+  if (r.type === 'system') return system(r)
   if (r.type === 'queue-operation') return opts.sidechain ? [] : queueOp(r)
   if (r.type === 'attachment') return queuedCommand(r, opts)
   if (opts.sidechain && r.type === 'user' && r.isMeta && r.origin?.kind === 'coordinator') return leadMessage(r)

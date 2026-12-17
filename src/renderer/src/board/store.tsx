@@ -1,7 +1,7 @@
 // The boards' state, shared by their panes (board, ticket, pages). One store per tracker: its snapshot,
 // columns with local order, optimistic moves, sub-tasks, unread activity by others, which ticket is in
 // focus, and the sessions per ticket. The stores are chained, so any pane reaches any board; a bare key
-// (chat, a panel, a link) finds its board by prefix. Ported from jiradash's App; the layout is LARP's now.
+// (chat, a panel, a link) finds its board by prefix. Ported from jiradash's App; the layout is Atlas ADE's now.
 import { useShown } from '@/lib/shown'
 import {
   closestCenter,

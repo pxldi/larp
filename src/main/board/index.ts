@@ -1,13 +1,12 @@
 // The board side of LARP: every tracker in a registry, polled and cached, with change notifications,
 // comments, sub-tasks and sessions per ticket. IPC: `board:*` for any tracker (the renderer's
 // window.board, each call names its tracker), `jira:*` for Confluence pages (window.jira).
-import type { DailyTicket } from '../../../shared/daily.mts'
 import { notifyPrefs } from '../notify-prefs'
 import { type BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
-import type { Activity, Boot, Issue, JiraAddRequest, QuestAddRequest, Snapshot, Tracker, TrackerList } from '../../../shared/board'
+import type { Activity, Boot, Issue, JiraAddRequest, QuestAddRequest, Tracker, TrackerList } from '../../../shared/board'
 import { isTicketKey, issueUrl, keyInHref } from '../../../shared/keys.mts'
 import type { CheckResult, HeldStart, Session, StartRequest } from '../../../shared/protocol'
 import { isHeld, ticketWords } from '../../../shared/clarify.mts'
@@ -24,7 +23,6 @@ import { TrackerRegistry } from './registry.mts'
 import { setupAttachments } from './attachments'
 import { readFrame } from '../../../shared/cursors.mts'
 import { rememberDir, suggestDir } from '../../../shared/ticket-dir.mts'
-import { boardDiff, type BoardChange, type BoardSeen } from '../../../shared/manager.mts'
 import { APP_NAME } from '../../../shared/brand.mts'
 import { appEnv } from '../../../shared/env.mts'
 import { expandHome } from '../../../shared/paths.mts'
@@ -91,42 +89,6 @@ function reportActivity(tracker: string, events: Activity[]): void {
   }
 }
 
-/** Each board as the manager's feed last saw it (shared/manager.mts boardDiff). */
-const fed = new Map<string, BoardSeen>()
-
-/** The folder a ticket's session would start in, when the app knows one (never guessed). */
-async function dirForKey(key: string): Promise<string | null> {
-  const epic = registry?.find(key)?.issue.parent?.key ?? null
-  return suggestDir(state.claudeDirs ?? {}, key, epic && isTicketKey(epic) ? epic : null, await repoForKey(key))
-}
-
-/**
- * The manager hears of tickets created, moved and assigned (daemon/manager.mts board). The first snapshot of a
- * board brings nothing. A move the app made itself (the board's own status menu) counts as well. While the manager is
- * off the daemon drops them. Every snapshot also lists where each ticket is now: at the Auto level the manager starts
- * the ones in its column (shared/manager-auto.mts). The tickets it answers with start here like any ticket.
- */
-async function feedManager(id: string, snap: Snapshot | null): Promise<void> {
-  if (!snap) return
-  const { seen, changes } = boardDiff(fed.get(id), { tracker: id, columns: snap.columns, issues: snap.issues })
-  fed.set(id, seen)
-  const withDir: BoardChange[] = []
-  for (const c of changes) withDir.push(c.kind === 'moved' ? { ...c, dir: await dirForKey(c.key) } : c)
-  const present = snap.issues.map((i) => ({ tracker: id, key: i.key, summary: i.summary, column: seen.get(i.key)?.column ?? i.statusName }))
-  type Start = { key: string; dir?: string; title: string; why: string; rule?: 'ticketStart' | 'autoStart' }
-  const r = await api<{ start: Start[] }>('POST', '/manager/board', { changes: withDir, present }).catch(() => ({ start: [] as Start[] }))
-  for (const x of r.start) {
-    const dir = x.dir ?? (await dirForKey(x.key))
-    if (!dir) {
-      console.log(`board: no folder known for ${x.key}; the manager does not start it`)
-      continue
-    }
-    await startTicketSession({ dir, key: x.key, prompt: `/ticket ${x.key}`, worktree: true, title: x.title, rule: { id: x.rule ?? 'ticketStart', why: x.why } }).catch((e: Error) =>
-      console.log(`board: the manager could not start ${x.key}: ${e.message}`)
-    )
-  }
-}
-
 /**
  * Accept in the review queue (shared/review-queue.mts): move the session's ticket into the column the user set for
  * its board. Only a key one of LARP's boards knows counts as a ticket; anything else is left alone. The board in the
@@ -163,17 +125,6 @@ export async function moveTicketBack(t: TicketMove): Promise<string | null> {
   }
 }
 
-/** Every board's tickets as the Daily overview lists them. */
-export function dailyTickets(): DailyTicket[] {
-  if (!registry) return []
-  const out: DailyTicket[] = []
-  for (const id of registry.ids())
-    for (const i of registry.last(id)?.issues ?? [])
-      out.push({ tracker: id, key: i.key, summary: i.summary, status: i.statusName, category: i.statusCategory, priority: i.priority, updated: i.updated, mine: i.mine })
-  return out
-}
-
-/** Ticket titles and statuses of all boards, and where each prefix's tickets open (chat links, session titles). */
 export function boardTickets(): { links: Record<string, string>; tickets: Record<string, { summary: string; status: string }> } {
   const tickets: Record<string, { summary: string; status: string }> = {}
   const links: Record<string, string> = {}
@@ -236,7 +187,6 @@ export async function startTicketSession(req: StartRequest): Promise<Session> {
   const t = trackerFor(req.key)
   const prompt = await ticketBrief(req, t)
   const r = await api<Session | HeldStart>('POST', '/sessions', { ...req, prompt })
-  // A board start the manager held for its questions: nothing to link; its card has them.
   if (isHeld(r)) throw new Error(`not started: ${r.questions.length} open question${r.questions.length === 1 ? '' : 's'}`)
   const s = r
   if (t?.linkSession && req.key && !READONLY) {
@@ -276,8 +226,7 @@ function serveTickets(r: TrackerRegistry): void {
       const off = await sessionsOff()
       return new Set(off.all ? [] : r.ids().filter((id) => !off.ids.has(id)))
     },
-    readonly: READONLY,
-    changed: (id) => void feedManager(id, r.last(id))
+    readonly: READONLY
   })
   let wait = 1000
   const connect = (): void => {
@@ -336,7 +285,6 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
       snapshot: (id, s) => {
         send('board:snapshot', id, s)
         onTickets()
-        void feedManager(id, s)
       },
       refreshing: (id, busy) => send('board:refreshing', id, busy),
       activity: reportActivity
@@ -407,14 +355,12 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
     guard('Assignment')
     checkKey(key)
     const issue = r.update(id, await r.get(id).assign(key, accountId))
-    void feedManager(id, r.last(id))
     return issue
   })
   ipcMain.handle('board:transition', async (_e, id: string, key: string, statusId: string): Promise<Issue> => {
     guard('Status change')
     checkKey(key)
     const issue = r.update(id, await r.get(id).transition(key, String(statusId)))
-    void feedManager(id, r.last(id))
     return issue
   })
   // Only the explicit "Open in …" goes to the browser; everything else stays in the app.

@@ -14,16 +14,15 @@
 //        GET    /quest-mcp/tools      -> {tools}   POST /quest-mcp/call {name, arguments} -> MCP result
 //        GET    /version                  -> {version, startedAt}   (the install it runs from)
 //        GET    /config                   -> DaemonConfig
-//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, sharedGates?, approve?, autoTitles?, voice?, manager?, modelChoice?} -> DaemonConfig
+//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, sharedGates?, approve?, autoTitles?, voice?, modelChoice?} -> DaemonConfig
 //        GET    /models                   -> ModelStats   (the model choice's history: per label, recent per model)
 //        POST   /sessions/:id/escalate    {action: apply|dismiss|undo} -> Session   (the app: its escalation card)
-//        /manager/...                      the manager session's routes, see daemon/manager.mts
 //        /review/...                       the review queue and the end-of-day report, see daemon/review-queue.mts
 //        GET    /accounts?dir=&key=&parent=&model=  -> AccountChoice   (the accounts, the one a start there would get,
 //                                         and the one with the most headroom on its plan limits)
-//        PUT    /usage                    {list: AccountUsage[]} -> {}   (the app's meters with forecasts, daemon/usage.mts)
+//        PUT    /usage                    {list: AccountUsage[]} -> {}   (the app's quota readings, daemon/usage.mts)
 //        GET    /usage                    -> AccountUsage[]   (what the app sent last)
-//        GET    /usage/report?account=    -> {report, text}   (the `usage` MCP tool: names, limits, forecasts, best, spend today; shared/usage-report.mts)
+//        GET    /usage/report?account=    -> {report, text}   (the `usage` MCP tool: account names, limits, and available headroom; shared/usage-report.mts)
 //        POST   /sessions/:id/send        {text} -> {}   (typed in and sent, as at the prompt)
 //        GET    /sessions/:id/voice       -> VoiceCheck   (whether the chat view shows the mic, and why it is off)
 //        POST   /sessions/:id/voice       {action: start|keep|stop|cancel} -> {text}   (dictation, see daemon/voice.mts)
@@ -52,18 +51,16 @@
 
 import type { Account } from './accounts.mts'
 import type { CodexProfile } from './codex-profiles.mts'
-import type { BestAccount } from './usage-forecast.mts'
+import type { BestAccount } from './usage-routing.mts'
 import type { AgentKind } from './agent-kind.mts'
 import type { NameFrom } from './auto-title.mts'
 import type { NoWorktree } from './branch.mts'
 import type { Approval, Gate, GateEvent, HelperMode, Kind, RepoRules, SharedGates } from './helpers.mts'
 import type { PendingArchive } from './self-archive.mts'
 import type { Proposal, Result, SessionToolEvent } from './session-tools.mts'
-import type { ManagerConfig, Stuck } from './manager.mts'
 import type { Project } from './projects.mts'
 import type { Task } from './tasks.mts'
 import type { PromptKind } from './prompt-kind.mts'
-import type { AutoBadge } from './manager-auto.mts'
 import type { Escalation, ModelChoiceConfig, ModelPick } from './model-choice.mts'
 import type { Question } from './clarify.mts'
 
@@ -136,7 +133,7 @@ export interface Session {
     blocks?: { at: number; about: boolean } | null
     /** The command the prompt is about, whole, from the transcript (the screen may hold only its end). */
     call?: { description: string | null; command: string; agent: string | null } | null
-    /** What it asks for (shared/prompt-kind.mts); only a `question` may ever be answered by the manager's Auto level. */
+    /** What it asks for (shared/prompt-kind.mts). */
     kind?: PromptKind
     /** A question's choices as Claude Code draws them, and whether several can be ticked. */
     options?: string[] | null
@@ -246,34 +243,15 @@ export interface Session {
   results?: Result[]
   /** New sessions it proposes (propose_session), until I start or dismiss them. */
   proposals?: Proposal[]
-  /** The manager (shared/manager.mts): one per install, pinned apart in the sidebar and counted nowhere else. */
-  manager?: boolean
-  /** It looks stuck, as the daemon judges it without a model (shared/manager.mts stuckOf). */
-  stuck?: Stuck | null
   /**
    * Auto mode blocked a call in the turn under way or the last one: the newest such call and how many there were.
    * Cleared when the next turn starts. Views show it once the turn is over (shared/blocked.mts endedBlocked).
    */
   blocked?: { at: string; category: string; tool: string; command: string; count: number } | null
-  /** The manager's icon, from Settings → Manager (a lucide name, shared/manager.mts MANAGER_ICONS). */
-  managerIcon?: string
-  /** The manager only: its short brief for the user back from away, shown at the top of its row until dismissed. */
-  awayBrief?: AwayBrief | null
-  /** The manager only, at the Auto level: whether it is paused or fell back to Suggest for today (shared/manager-auto.mts). */
-  auto?: AutoBadge | null
   /** Started with "Auto" (shared/model-choice.mts): the tier, the model and effort it got, and why. */
   pick?: ModelPick | null
   /** Its one escalation to a stronger model: proposed as a card, done, dismissed or taken back. */
   escalation?: Escalation | null
-}
-
-/** What the manager wrote for the user back after a while away (shared/manager.mts). */
-export interface AwayBrief {
-  text: string
-  /** When it wrote it. */
-  at: string
-  /** Since when the user was away. */
-  since: string
 }
 
 /** What a session whose turn ended still waits for (see Session.waitsOn). */
@@ -302,7 +280,7 @@ export interface PullRequest {
   state: 'open' | 'draft' | 'merged' | 'closed'
   /** Its CI checks in short, from the same `gh pr view` (statusCheckRollup); missing when the PR has none. */
   ci?: CiState | null
-  /** Its title and when it was opened and merged (ISO), from the same call; the Daily overview lists them. */
+  /** Its title and when it was opened and merged (ISO), from the same call. */
   title?: string
   createdAt?: string
   mergedAt?: string | null
@@ -359,10 +337,6 @@ export interface StartRequest {
   prompt?: string
   cols?: number
   rows?: number
-  /** The manager: only the daemon's own start (daemon/manager.mts) may set it; POST /sessions drops it. */
-  manager?: boolean
-  /** Started by a standing rule of the manager (the app's board feed): the daemon checks the rule is on and logs it. */
-  rule?: { id: 'ticketStart' | 'autoStart'; why: string }
   /**
    * Read the brief first and start only when it leaves nothing open; otherwise the answer is a HeldStart. Left
    * out: a helper follows Settings (modelChoice.ask.helpers), any other start does not ask.
@@ -383,7 +357,7 @@ export interface CheckResult {
   pick?: ModelPick
 }
 
-/** POST /sessions with `ask` (or a board start by the manager), when the brief leaves something open: nothing started. */
+/** POST /sessions with `ask`, when the brief leaves something open: nothing started. */
 export interface HeldStart {
   held: 'clarify'
   check: string
@@ -426,8 +400,6 @@ export type TranscriptItem =
   | { k: 'compact'; id: string; at: string; text: string }
   /** Remote Control is on: the session on claude.ai / in the Claude app. */
   | { k: 'remote'; id: string; at: string; url: string }
-  /** What the session has cost so far (API prices). */
-  | { k: 'cost'; id: string; at: string; usd: number }
   /** A subagent (Agent/Task tool): sent again whenever it changes; the latest with the same id counts. */
   | {
       k: 'agent'
@@ -460,8 +432,7 @@ export interface SearchHit {
   at: string
   k: 'user' | 'assistant'
   snippet: string
-  /** A message LARP typed into the manager (shared/manager-note.mts), not one of mine. */
-  larp?: true
+
 }
 
 /** What the daemon starts claude with (~/.config/larp/config.json). */
@@ -495,8 +466,6 @@ export interface DaemonConfig {
   voice: boolean
   /** Session tools turned off for every session (shared/session-tools.mts): not offered at all. */
   toolsOff: string[]
-  /** The manager session (shared/manager.mts); off by default. */
-  manager: ManagerConfig
   /** Auto model choice: the tier table, Auto for helpers, escalation cards (shared/model-choice.mts). */
   modelChoice: ModelChoiceConfig
 }
@@ -511,7 +480,7 @@ export interface AccountChoice {
   accounts: Account[]
   /** The account a session started in that folder (for that key) gets when none is named. */
   suggested: string
-  /** The account with the most headroom against its nearest limit (shared/usage-forecast.mts); null without fresh numbers. */
+  /** The account with the most headroom against its nearest limit (shared/usage-routing.mts); null without fresh numbers. */
   best?: BestAccount | null
 }
 
@@ -539,8 +508,6 @@ export type DaemonEvent =
    * (the daemon calls that put the state from before back; empty: no undo).
    */
   | { type: 'project-change'; by: string; byName: string; text: string; undo: UndoStep[] }
-  /** The manager acted by a standing rule (shared/manager.mts ManagerAction): the app toasts it with Undo. */
-  | { type: 'manager-action'; action: import('./manager.mts').ManagerAction; byName: string }
   /** A session changed a ticket through LARP's ticket tools: the app names the session in a toast. */
   | { type: 'ticket-change'; by: string; byName: string; board: string; key: string; what: string }
   /** The review queue changed (shared/review-queue.mts): its cards in order, and the latest decisions. */

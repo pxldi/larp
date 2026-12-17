@@ -1,4 +1,4 @@
-// The motion the views share (board, crew, office, side panel lists): the same curves as the working line, the
+// The motion the views share (board, crew, side panel lists): the same curves as the working line, the
 // side panel's slide and the tab bar, so nothing here moves in a way of its own. Kept apart from React, so the
 // tests can run it.
 import { actedWithin } from './zen.mts'

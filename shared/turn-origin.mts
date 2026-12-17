@@ -1,5 +1,5 @@
 // Who started a Claude Code turn: the user, or a background event. The user's side is a prompt typed in the terminal
-// or sent from LARP, a helper's note to its lead, a manager's message. Background events are a Monitor event, a
+// or sent from LARP, or a helper's note to its lead. Background events are a Monitor event, a
 // finished background command or agent, an agent's hand-back and a scheduled wake-up (ScheduleWakeup, /loop, cron).
 // Claude Code 2.1.345 fires UserPromptSubmit for all of them; LARP's hook keeps the payload, and its Stop hook keeps
 // the Stop payload, which lists the session's scheduled prompts. Free of node imports, so tests can load it.

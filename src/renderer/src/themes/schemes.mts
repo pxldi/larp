@@ -1,6 +1,6 @@
-// Colour schemes: published editor palettes mapped onto LARP's own tokens (styles.css), the terminal and code
+// Colour schemes: published editor palettes mapped onto Atlas ADE's own tokens (styles.css), the terminal and code
 // highlighting. A scheme with a light and a dark variant follows the Theme; a dark-only scheme in a light window
-// shows LARP's own light palette. Sources and licences per scheme are in README.md next to this file.
+// shows Atlas ADE's own light palette. Sources and licences per scheme are in README.md next to this file.
 //
 // Each variant starts from a small palette (`Source`) taken from the scheme's own files; `variant()` derives the
 // full token set from it. Where a palette value failed the contrast check (test/schemes.test.mts) the source
@@ -16,7 +16,7 @@ const ANSI = [
 
 export type TermTheme = Record<(typeof ANSI)[number] | 'background' | 'foreground' | 'cursor' | 'cursorAccent' | 'selectionBackground', string>
 
-/** Every token a scheme sets, by its CSS name without the leading `--`. styles.css holds LARP's values. */
+/** Every token a scheme sets, by its CSS name without the leading `--`. styles.css holds Atlas ADE's values. */
 export const TOKENS = [
   'bg', 'surface', 'surface-2', 'surface-hover', 'border', 'border-strong', 'text', 'text-2', 'muted',
   'accent', 'accent-soft', 'amber', 'blue', 'ok-text', 'warn-text', 'bad-text', 'ok', 'warn', 'bad', 'ring',
@@ -28,7 +28,7 @@ export type Token = (typeof TOKENS)[number]
 
 /** Tokens styles.css derives from --accent (so zen's grey accent carries into them); the CSS sets no --s- value. */
 export const FROM_ACCENT: readonly Token[] = ['accent-soft', 'ring', 'glow']
-/** Tokens that belong to the mode, not the scheme: every scheme keeps LARP's light or dark value. */
+/** Tokens that belong to the mode, not the scheme: every scheme keeps Atlas ADE's light or dark value. */
 export const FROM_MODE: readonly Token[] = ['shadow-card', 'shadow-hover', 'shadow-lift', 'backdrop']
 
 export interface Variant {
@@ -37,8 +37,6 @@ export interface Variant {
   name: string
   tokens: Record<Token, string>
   terminal: TermTheme
-  /** The office window's sky: top and bottom of the gradient. */
-  sky: [string, string]
 }
 
 export interface Scheme {
@@ -79,7 +77,7 @@ export function contrast(a: string, b: string): number {
   return (x + 0.05) / (y + 0.05)
 }
 
-// ---- LARP's own palette, as styles.css has it (test/schemes.test.mts checks the two agree)
+// ---- Atlas ADE's own palette, as styles.css has it (test/schemes.test.mts checks the two agree)
 
 const LARP_LIGHT: Record<Token, string> = {
   'bg': '#f6f6f7',
@@ -91,8 +89,8 @@ const LARP_LIGHT: Record<Token, string> = {
   'text': '#16171b',
   'text-2': '#4c4f57',
   'muted': '#6f727b',
-  'accent': '#c2603f',
-  'accent-soft': 'rgb(194 96 63 / 0.1)',
+  'accent': '#515dbe',
+  'accent-soft': 'rgb(81 93 190 / 0.1)',
   'amber': '#c98a12',
   'blue': '#5577e0',
   'ok-text': '#1f7a4f',
@@ -101,9 +99,9 @@ const LARP_LIGHT: Record<Token, string> = {
   'ok': '#3fae78',
   'warn': '#e9b02c',
   'bad': '#e5484d',
-  'ring': 'rgb(194 96 63 / 0.45)',
+  'ring': 'rgb(81 93 190 / 0.45)',
   'hover': '#f0f0f3',
-  'glow': 'rgb(217 119 87 / 0.07)',
+  'glow': 'rgb(81 93 190 / 0.07)',
   'shadow-card': '0 1px 1px rgb(16 17 20 / 0.03), 0 1px 3px rgb(16 17 20 / 0.04)',
   'shadow-hover': '0 2px 4px rgb(16 17 20 / 0.04), 0 6px 16px -6px rgb(16 17 20 / 0.12)',
   'shadow-lift': '0 22px 44px -12px rgb(16 17 20 / 0.28), 0 8px 16px -8px rgb(16 17 20 / 0.14)',
@@ -122,25 +120,25 @@ const LARP_LIGHT: Record<Token, string> = {
 
 const LARP_DARK: Record<Token, string> = {
   ...LARP_LIGHT,
-  'bg': '#0c0d0f',
-  'surface': '#17181b',
-  'surface-2': '#121315',
+  'bg': '#131416',
+  'surface': '#191a1d',
+  'surface-2': '#242529',
   'surface-hover': '#1c1d21',
   'border': 'rgb(255 255 255 / 0.06)',
   'border-strong': 'rgb(255 255 255 / 0.12)',
   'text': '#ececef',
   'text-2': '#b2b4bb',
-  'muted': '#72757d',
-  'accent': '#e08a65',
-  'accent-soft': 'rgb(224 138 101 / 0.13)',
+  'muted': '#92949e',
+  'accent': '#96a5f8',
+  'accent-soft': 'rgb(150 165 248 / 0.13)',
   'amber': '#e9b02c',
   'blue': '#7f9ff5',
   'ok-text': '#3fae78',
   'warn-text': '#d49a1c',
   'bad-text': '#e5484d',
-  'ring': 'rgb(224 138 101 / 0.5)',
+  'ring': 'rgb(150 165 248 / 0.5)',
   'hover': '#222328',
-  'glow': 'rgb(224 138 101 / 0.08)',
+  'glow': 'rgb(150 165 248 / 0.08)',
   'shadow-card': '0 1px 2px rgb(0 0 0 / 0.3)',
   'shadow-hover': '0 4px 14px -4px rgb(0 0 0 / 0.55)',
   'shadow-lift': '0 28px 56px -12px rgb(0 0 0 / 0.75), 0 10px 20px -8px rgb(0 0 0 / 0.5)',
@@ -148,7 +146,7 @@ const LARP_DARK: Record<Token, string> = {
   'shimmer-band': 'color-mix(in oklab, currentColor 15%, white)'
 }
 
-/** LARP's terminal colours (what lib/terms.ts had before schemes). */
+/** Atlas ADE's terminal colours (what lib/terms.ts had before schemes). */
 function larpTerminal(dark: boolean, t: Record<Token, string>): TermTheme {
   return {
     background: t.surface,
@@ -239,7 +237,7 @@ function variant(mode: Mode, s: Source): Variant {
     'shadow-hover': base['shadow-hover'],
     'shadow-lift': base['shadow-lift'],
     'backdrop': base.backdrop,
-    // The band that sweeps over running text: towards the scheme's brightest colour, as LARP's goes to white.
+    // The band that sweeps over running text: towards the scheme's brightest colour, as Atlas ADE's goes to white.
     'shimmer-band': `color-mix(in oklab, currentColor ${dark ? 15 : 55}%, ${bright})`,
     'code-keyword': s.code[0],
     'code-string': s.code[1],
@@ -262,8 +260,7 @@ function variant(mode: Mode, s: Source): Variant {
     selectionBackground: s.selection,
     ...Object.fromEntries(ANSI.map((k, i) => [k, a[i]]))
   } as TermTheme
-  const sky: [string, string] = dark ? [mix(s.bg, s.blue, 0.12), mix(s.bg, s.blue, 0.28)] : [mix(s.surface, s.blue, 0.3), mix(s.surface, s.blue, 0.08)]
-  return { mode, name: s.name, tokens, terminal, sky }
+  return { mode, name: s.name, tokens, terminal }
 }
 
 const larp = (mode: Mode): Variant => {
@@ -272,15 +269,14 @@ const larp = (mode: Mode): Variant => {
     mode,
     name: mode === 'dark' ? 'Dark' : 'Light',
     tokens: t,
-    terminal: larpTerminal(mode === 'dark', t),
-    sky: mode === 'dark' ? ['#141c33', '#26304d'] : ['#cfe0f7', '#eef3fb']
+    terminal: larpTerminal(mode === 'dark', t)
   }
 }
 
 // ---- The schemes
 
 export const SCHEMES: Scheme[] = [
-  { id: 'larp', name: 'LARP', light: larp('light'), dark: larp('dark') },
+  { id: 'larp', name: 'Atlas ADE', light: larp('light'), dark: larp('dark') },
   {
     id: 'dracula',
     name: 'Dracula',
@@ -696,11 +692,11 @@ export const DEFAULT_SCHEME = 'larp'
 /** What a scheme choice shows in a light or dark window. */
 export interface Resolved {
   scheme: Scheme
-  /** The variant shown; LARP's own when the scheme has no variant for this mode. */
+  /** The variant shown; Atlas ADE's own when the scheme has no variant for this mode. */
   variant: Variant
-  /** The scheme is dark-only and the window is light: LARP's light palette shows instead. */
+  /** The scheme is dark-only and the window is light: Atlas ADE's light palette shows instead. */
   fallback: boolean
-  /** `<id>-<mode>`, the value of <html data-scheme>; null for LARP's own palette. */
+  /** `<id>-<mode>`, the value of <html data-scheme>; null for Atlas ADE's own palette. */
   attr: string | null
 }
 
@@ -717,7 +713,7 @@ const block = (sel: string, vars: [string, string][]): string => `${sel}{${vars.
 /**
  * The stylesheet theme-boot.ts puts in the page: each variant's values as private `--s-` properties under
  * `<html data-scheme="<id>-<mode>">`. styles.css maps them onto the real tokens. The intro and the setup
- * (`[data-arrival]`) keep LARP's own colours whatever the scheme.
+ * (`[data-arrival]`) keep Atlas ADE's own colours whatever the scheme.
  */
 export function schemeCss(): string {
   const out: string[] = []
@@ -726,7 +722,6 @@ export function schemeCss(): string {
     for (const v of [s.light, s.dark]) {
       if (!v) continue
       const vars: [string, string][] = TOKENS.filter((t) => !FROM_ACCENT.includes(t) && !FROM_MODE.includes(t)).map((t) => [`--s-${t}`, v.tokens[t]])
-      vars.push(['--s-sky', `linear-gradient(${v.sky[0]}, ${v.sky[1]})`], ['--s-sky-flat', v.sky[1]])
       out.push(block(`:root[data-scheme='${s.id}-${v.mode}']`, vars))
     }
   }

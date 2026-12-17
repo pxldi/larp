@@ -36,7 +36,8 @@ test('an account without numbers is loading, has a problem, or has no limits', (
 test('reset times read as minutes, hours, or a weekday', () => {
   assert.equal(until(at(0.5), now), '30 min')
   assert.equal(until(at(2.6), now), '2 h 36 min')
-  assert.equal(until(at(90), now), new Date(at(90)).toLocaleDateString('en-GB', { weekday: 'short' }))
+  assert.match(until(at(90), now), /^\w{3} \d\d:\d\d$/)
   assert.match(resetText(at(2.6), now), /^Resets in 2 h 36 min, at \d\d:\d\d$/)
   assert.match(resetText(at(90), now), /^Resets \w{3} \d\d:\d\d$/)
+  assert.match(resetText(at(-1), now), /^Reset passed \(\w{3} \d\d:\d\d\)$/)
 })

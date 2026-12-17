@@ -2,7 +2,7 @@
 // the auto-compact window), and which model at which effort.
 import { Check, ChevronDown, Minimize2, RotateCcw, Sparkles } from 'lucide-react'
 import { Popover } from 'radix-ui'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { TranscriptItem } from '../../../../shared/protocol'
 
 type Usage = Extract<TranscriptItem, { k: 'usage' }>
@@ -53,8 +53,6 @@ export const COMPACT: { v: number | null; label: string }[] = [
 /** Context use as a ring; a click opens what it is made of, how it grew, and when it compacts. */
 export function ContextMenu({
   usage,
-  history,
-  cost,
   compactAt,
   window: size = null,
   autoCompact = true,
@@ -62,13 +60,11 @@ export function ContextMenu({
   onRestart
 }: {
   usage: Usage
-  history: number[]
-  cost: number | null
   /** The window this session runs with (null: Claude Code's default). */
   compactAt: number | null
   /** The model's context window as the CLI reports it (agy); null: from the model name (Claude). */
   window?: number | null
-  /** LARP's auto-compact setting applies (Claude Code only). */
+  /** Atlas ADE's auto-compact setting applies (Claude Code only). */
   autoCompact?: boolean
   onCompact: () => void
   onRestart: () => void
@@ -131,7 +127,6 @@ export function ContextMenu({
               ))}
             </div>
           )}
-          {history.length > 2 && <Growth history={history} limit={limit} />}
 
           {autoCompact && (
           <div className="mt-3.5 border-t border-line pt-3">
@@ -165,8 +160,7 @@ export function ContextMenu({
           </div>
           )}
 
-          <div className="mt-3 flex items-center justify-between border-t border-line pt-3">
-            <span className="text-[11.5px] text-fg-3">{cost != null ? `$${cost.toFixed(2)} so far at API prices` : ''}</span>
+          <div className="mt-3 flex items-center justify-end border-t border-line pt-3">
             <button
               onClick={() => {
                 onCompact()
@@ -180,29 +174,6 @@ export function ContextMenu({
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
-  )
-}
-
-/** Context per turn as a small area chart; drops are compactions. */
-function Growth({ history, limit }: { history: number[]; limit: number }) {
-  const W = 290
-  const H = 44
-  const max = Math.max(limit, ...history)
-  const pts = useMemo(
-    () => history.map((v, i) => [(i / (history.length - 1)) * W, H - (v / max) * (H - 4) - 2] as const),
-    [history, max]
-  )
-  const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
-  const ly = H - (limit / max) * (H - 4) - 2
-  return (
-    <div className="mt-3">
-      <div className="mb-1 text-[11px] text-fg-3">Over this session</div>
-      <svg width={W} height={H} className="block overflow-visible">
-        <line x1="0" x2={W} y1={ly} y2={ly} stroke="var(--border-strong)" strokeDasharray="3 3" />
-        <path d={`${line} L${W},${H} L0,${H} Z`} fill="var(--accent-soft)" />
-        <path d={line} fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinejoin="round" />
-      </svg>
-    </div>
   )
 }
 

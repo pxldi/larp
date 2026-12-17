@@ -12,13 +12,11 @@ export type SectionId =
   | 'webapps'
   | 'keys'
   | 'agents'
-  | 'manager'
   | 'review'
   | 'accounts'
   | 'projects'
   | 'boards'
   | 'sessions'
-  | 'forge'
   | 'about'
 
 let shown: SectionId | null = null

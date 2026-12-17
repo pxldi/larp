@@ -1,4 +1,4 @@
-// The board's panes inside LARP's layout: a tracker's board, the ticket in focus, Confluence pages.
+// The board's panes inside Atlas ADE's layout: a tracker's board, the ticket in focus, Confluence pages.
 // Plus what belongs to the boards once, wherever they are shown: hover previews, confetti.
 import { useShown } from '@/lib/shown'
 import { getPref, reducedMotion } from '@/lib/prefs'
@@ -343,7 +343,7 @@ function NoBoard() {
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="max-w-md text-center">
         <div className="text-[14px] font-semibold text-fg">No board yet</div>
         <p className="mt-2 text-[12.5px] leading-relaxed text-fg-2">
-          LARP shows the tickets of the trackers listed in <span className="font-mono text-[12px] select-text">~/.config/larp/trackers.json</span>.
+          Atlas ADE shows the tickets of the trackers listed in <span className="font-mono text-[12px] select-text">~/.config/larp/trackers.json</span>.
           None are set up.
         </p>
         <button

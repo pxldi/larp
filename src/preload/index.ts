@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { AccountUsage, AgentApi, ManagerActionEvent, SessionToolEventOf, TicketChange, WindowState } from '../../shared/app'
+import type { AccountUsage, AgentApi, SessionToolEventOf, TicketChange, WindowState } from '../../shared/app'
 import type { Activity, BoardApi, Snapshot, TrackerList } from '../../shared/board'
 import type { CursorMessage } from '../../shared/cursors.mts'
 import { EXT_NAME, type ExtApi } from '../../shared/extensions.mts'
@@ -8,7 +8,6 @@ import type { SetupApi } from '../../shared/setup'
 import type { FilesApi } from '../../shared/files.mts'
 import type { ReviewsApi } from '../../shared/review.mts'
 import type { PagesApi } from '../../shared/browser.mts'
-import type { ForgeApi } from '../../shared/forge.mts'
 import type { WebAppsApi } from '../../shared/webapps.mts'
 import type { Session, TranscriptItem } from '../../shared/protocol'
 import type { Project } from '../../shared/projects.mts'
@@ -107,22 +106,7 @@ const api: AgentApi = {
   onSessionTool: on<[SessionToolEventOf]>('session-tool'),
   toolResults: (id) => ipcRenderer.invoke('tool-results', id),
   toolDrop: (id, what, item) => ipcRenderer.invoke('tool-drop', id, what, item),
-  managerBrief: () => ipcRenderer.invoke('manager-brief'),
-  proposalRun: (id) => ipcRenderer.invoke('proposal-run', id),
-  managerActions: () => ipcRenderer.invoke('manager-actions'),
-  managerUndo: (id) => ipcRenderer.invoke('manager-undo', id),
   escalate: (id, action) => ipcRenderer.invoke('escalate', id, action),
-  modelStats: () => ipcRenderer.invoke('model-stats'),
-  managerCosts: (days) => ipcRenderer.invoke('manager-costs', days),
-  managerAwayDismiss: () => ipcRenderer.invoke('manager-away-dismiss'),
-  managerPause: (paused) => ipcRenderer.invoke('manager-pause', paused === true),
-  managerDaily: (refresh) => ipcRenderer.invoke('manager-daily', refresh === true),
-  managerDailyPlan: () => ipcRenderer.invoke('manager-daily-plan'),
-  managerDailyRead: () => ipcRenderer.invoke('manager-daily-read'),
-  managerSoul: () => ipcRenderer.invoke('manager-soul'),
-  managerSoulSave: (text) => ipcRenderer.invoke('manager-soul-save', text),
-  managerSoulOpen: () => ipcRenderer.invoke('manager-soul-open'),
-  onManagerAction: on<[ManagerActionEvent]>('manager-action'),
   onTicketChange: on<[TicketChange]>('ticket-change'),
   onRemoved: on<[string]>('removed'),
   onDaemon: on<[boolean]>('daemon'),
@@ -136,17 +120,14 @@ const api: AgentApi = {
 
 contextBridge.exposeInMainWorld('larp', api)
 
-// The review queue and the end-of-day report (src/main/review-queue.mts).
+// The review queue (src/main/review-queue.mts).
 const reviewQueue: ReviewQueueApi = {
   list: () => ipcRenderer.invoke('review-list'),
   onChange: on<[{ items: ReviewItem[]; decisions: ReviewDecision[] }]>('review-queue'),
   act: (session, action, text) => ipcRenderer.invoke('review-act', session, action, text ?? ''),
   undo: (id) => ipcRenderer.invoke('review-undo', id),
   settings: () => ipcRenderer.invoke('review-settings'),
-  saveSettings: (patch) => ipcRenderer.invoke('review-settings-save', patch),
-  evening: (refresh) => ipcRenderer.invoke('review-evening', refresh === true),
-  eveningSummary: () => ipcRenderer.invoke('review-evening-summary'),
-  eveningRead: () => ipcRenderer.invoke('review-evening-read')
+  saveSettings: (patch) => ipcRenderer.invoke('review-settings-save', patch)
 }
 contextBridge.exposeInMainWorld('reviewQueue', reviewQueue)
 
@@ -272,21 +253,6 @@ const pages: PagesApi = {
   onKey: on('page:key')
 }
 contextBridge.exposeInMainWorld('pages', pages)
-
-// The Forge panel: a session's pull or merge request and pipelines. The renderer names sessions and numeric ids.
-const forge: ForgeApi = {
-  view: (session, fresh) => ipcRenderer.invoke('forge:view', session, !!fresh),
-  jobs: (session, pipeline) => ipcRenderer.invoke('forge:jobs', session, pipeline),
-  log: (session, job) => ipcRenderer.invoke('forge:log', session, job),
-  act: (session, what, target, id) => ipcRenderer.invoke('forge:act', session, what, target, id),
-  dots: (sessions) => ipcRenderer.invoke('forge:dots', sessions),
-  inbox: () => ipcRenderer.invoke('forge:inbox'),
-  gitlab: () => ipcRenderer.invoke('forge:gitlab'),
-  setGitlab: (url, token) => ipcRenderer.invoke('forge:set-gitlab', url, token),
-  removeGitlab: () => ipcRenderer.invoke('forge:remove-gitlab'),
-  testGitlab: (url, token) => ipcRenderer.invoke('forge:test-gitlab', url, token)
-}
-contextBridge.exposeInMainWorld('forge', forge)
 
 // Pinned web apps. Main keeps the list and decides what each app's page may do; their pages are pages as above.
 const webapps: WebAppsApi = {

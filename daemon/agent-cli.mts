@@ -92,19 +92,14 @@ export interface Role {
   prompt: { file: string; text: string } | null
   /** Folders the session may use besides its own (the crew's notes folder): --settings for claude, --add-dir for agy. */
   addDirs: string[]
-  /** Hook commands: gate checks before Bash (helpers), compaction brief and roster (leads), text added to a turn (the manager's soul). */
-  hooks: { gate?: string; preCompact?: string; afterCompact?: string; promptSubmit?: string }
+  /** Hook commands: gate checks before Bash (helpers), compaction brief and roster (leads). */
+  hooks: { gate?: string; preCompact?: string; afterCompact?: string }
   /** Auto-compact window instead of the daemon's; null: the daemon's. */
   window: number | null
   /** The permission mode it starts and resumes in (helpers; see HelperMode). */
   mode?: HelperMode | null
-  /** The manager: model and effort on every start and resume, its built-in tools (none: []) and tools that never ask. */
-  model?: string | null
-  effort?: string | null
+  /** The built-in tools a helper may use. */
   tools?: string[] | null
-  allowedTools?: string[] | null
-  /** Only the MCP servers of --mcp-config (LARP's), none of the user's own. */
-  strictMcp?: boolean
 }
 
 export interface AgentCli {

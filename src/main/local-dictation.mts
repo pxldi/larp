@@ -36,7 +36,7 @@ export async function localDictationSetup(model?: string, search = process.env.P
   const [ffmpeg, whisper] = await Promise.all([executable('ffmpeg', search), executable('whisper-cli', search)])
   if (!ffmpeg || !whisper) {
     const missing = [!ffmpeg && 'ffmpeg', !whisper && 'whisper-cli'].filter(Boolean).join(' and ')
-    return { reason: `Install ${missing} and make it available on LARP’s PATH.` }
+    return { reason: `Install ${missing} and make it available on Atlas ADE’s PATH.` }
   }
   return { tools: { ffmpeg, whisper }, model, reason: null }
 }

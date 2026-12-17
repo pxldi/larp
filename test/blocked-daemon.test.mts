@@ -76,7 +76,7 @@ await sleep(500)
 const CONPTY = { skip: process.platform === 'win32' && 'ConPTY screen reading and keys are not ported yet' }
 const review = (caller?: string) => api<{ open: boolean; empty: boolean; error?: string }>('POST', `/sessions/${s.id}/review-blocks`, {}, caller)
 
-test('a session (the manager too) cannot open the review; nothing is typed', async () => {
+test('a session cannot open the review; nothing is typed', async () => {
   const r = await review(s.id)
   assert.equal(r.code, 403)
   assert.deepEqual(typed(), [])

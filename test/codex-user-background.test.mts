@@ -14,7 +14,6 @@ test('standalone Codex background commands are available only in an ordinary liv
   assert.ok(!canStartCodexCommand({ ...ordinary, archived: true }, false))
   assert.ok(!canStartCodexCommand({ ...ordinary, parent: 'lead' }, false))
   assert.ok(!canStartCodexCommand({ ...ordinary, kind: 'helper' }, false))
-  assert.ok(!canStartCodexCommand({ ...ordinary, manager: true }, false))
 })
 
 test('starts in the workspace sandbox, verifies a stop belongs to this job and keeps the outcome', async () => {

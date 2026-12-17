@@ -36,9 +36,7 @@ export const DEFAULTS = {
   'sidebar.appBadges': true,
   'sidebar.usage': true,
   'sidebar.pr': true,
-  /** A pipeline dot on a session's tab and board card when its branch has a pipeline (the Forge panel). */
-  'forge.dots': true,
-  'sidebar.agentMarks': true,
+  'sidebar.agentMarks': false,
   'sidebar.dimStopped': true,
   /** The session list: by the latest activity (my message or a finished turn; a row moves at most once a round), newest first, or by state, then the latest change. */
   'sidebar.sort': 'latest' as 'latest' | 'new' | 'status',

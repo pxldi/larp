@@ -5,11 +5,9 @@ import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname } from 'node:path'
-import { applyPlan, groupId, type GroupPlan, moveSessions, withoutSessions } from '../shared/groups.mts'
+import { groupId, moveSessions, withoutSessions } from '../shared/groups.mts'
 import { cleanName, isColor, nextColor, normFolder, parseGroups, parseProjects, type Project, type ProjectPatch, sortProjects, type TopicGroup } from '../shared/projects.mts'
 import { Registry } from './registry.mts'
-import type { Session, UndoStep } from '../shared/protocol.ts'
-import type { GroupHooks } from './manager-groups.mts'
 
 export class Projects {
   private list: Project[] = []
@@ -212,17 +210,6 @@ export class Projects {
     return [...changes.keys()]
   }
 
-  /** A proposal's groups: existing names fill those groups, the others are made. */
-  async applyPlan(id: string, plan: GroupPlan[]): Promise<Project> {
-    const p = this.need(id)
-    const ids = plan.flatMap((x) => x.sessions)
-    const changes = moveSessions(this.list, ids, id, null)
-    changes.set(id, applyPlan(changes.get(id) ?? p.groups ?? [], plan, () => groupId(randomUUID)))
-    this.setGroupsOf(changes)
-    await this.changed()
-    return this.find(id)!
-  }
-
   /** Sessions that are gone, or were moved to another project by hand: out of every group. Saves only on a change. */
   async forget(ids: string[]): Promise<void> {
     const changes = new Map<string, TopicGroup[]>()
@@ -238,20 +225,5 @@ export class Projects {
   /** The last save, at shutdown, if anything changed. */
   close(): void {
     if (this.dirty) this.registry.close()
-  }
-}
-
-/** What the manager's groups (daemon/manager-groups.mts) need of the store; `told` makes the apps' toast with Undo. */
-export function groupHooks(projects: Projects, told: (by: Session, text: string, undo: UndoStep[]) => void): GroupHooks {
-  return {
-    list: () => projects.all(),
-    apply: async (pid, plan) => {
-      const before = new Map(projects.all().map((p) => [p.id, structuredClone(p.groups ?? [])]))
-      await projects.applyPlan(pid, plan)
-      // Only the projects it changed: the Undo puts those back.
-      return new Map([...before].filter(([id, g]) => JSON.stringify(g) !== JSON.stringify(projects.find(id)?.groups ?? [])))
-    },
-    set: async (pid, groups) => void (await projects.setGroups(pid, groups)),
-    told
   }
 }

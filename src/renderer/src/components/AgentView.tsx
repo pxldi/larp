@@ -63,7 +63,7 @@ function StopAgent({ s, info, codex, turnId }: { s: Session; info: AgentInfo; co
             <p className="mt-1 text-fg-2">This interrupts the agent’s active turn and keeps its work so far.</p>
           ) : (
             <>
-              <p className="mt-1 text-fg-2">LARP sends this to {s.name}. Its Claude stops the agent with TaskStop:</p>
+              <p className="mt-1 text-fg-2">Atlas ADE sends this to {s.name}. Its Claude stops the agent with TaskStop:</p>
               <pre className="mt-2 rounded-md bg-surface-2 px-2 py-1.5 font-mono text-[11px] leading-[1.45] break-words whitespace-pre-wrap text-fg-2">{agentStopRequest(info.agentId)}</pre>
               <p className="mt-2 text-[11.5px] text-fg-3">What it did so far stays. A later message to it carries on.</p>
             </>

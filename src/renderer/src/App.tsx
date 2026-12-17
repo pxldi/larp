@@ -19,6 +19,7 @@ import {
   Play,
   Plus,
   Rows2,
+  Search,
   Settings,
   Power,
   Trash2
@@ -58,7 +59,6 @@ import { TicketGhost } from './components/TicketGhost'
 import { UsageMeter } from './components/UsageMeter'
 import { AgentMark } from './components/AgentBits'
 import { PrIcon } from './components/PrIcon'
-import { useForgeDotsPoller } from './lib/forge'
 import { agentOf, FEATURES } from '../../../shared/agent-kind.mts'
 import { forgetTranscript, remoteOf } from '@/lib/transcripts'
 import { dropStrayCarets } from '@/lib/shown'
@@ -77,13 +77,14 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger
 } from '@/components/ui/context-menu'
-import { FocusChips, ProjectMark, ProjectSidebar, type Row, type SectionFns, SuggestProjects } from './components/ProjectSections'
+import { ProjectFilter, ProjectMark, ProjectSidebar, type Row, type SectionFns, SuggestProjects } from './components/ProjectSections'
 import { followProjects, moveToGroup, noteSessions, setProjects, setSessionProject, useProjects } from '@/lib/projects'
 import { AUTO, membership } from '../../../shared/projects.mts'
 import { type Place, placeOfTicket, settle } from '@/lib/place.mts'
 import { landIn, noteSplit } from './components/Place'
 import { groupMembership, lingers, nextExpiry, rootOf } from '../../../shared/groups.mts'
 import * as L from '@/lib/layout'
+import { KEYS, keyText } from '@/lib/shortcuts'
 import { Hint } from '@/components/ui/tooltip'
 import { reveal } from '@/lib/reveal'
 import { type TicketInfo, TicketContext } from '@/lib/tickets'
@@ -95,15 +96,12 @@ import { drop as dropTerm, retheme } from '@/lib/terms'
 import { APP_NAME } from '../../../shared/brand.mts'
 import { codexDesktopLink } from '../../../shared/codex-desktop.mts'
 import { ProposalCards, SessionToolEffects, useProposalDraft } from './components/SessionTools'
-import { askBrief, ManagerPin, managerOf, StuckMark } from './components/ManagerPin'
 import { BlockedMark } from './components/Blocked'
 import { endedBlocked } from '../../../shared/blocked.mts'
-import { ManagerActionToasts } from './components/ManagerTab'
 import { TicketChangeToasts } from './components/TicketToasts'
-import { dailySeenToday } from './components/DailyPane'
-import { EveningTimer } from './components/ReviewEvening'
-import { followReviewQueue } from '@/lib/reviewqueue'
-import { inboxOf } from '../../../shared/manager.mts'
+import { followReviewQueue, useReviewCount } from '@/lib/reviewqueue'
+import { ReviewPinRow } from './components/ReviewQueue'
+import { inboxOf } from '../../../shared/inbox.mts'
 import { publishSessions } from '@/lib/helpers'
 
 const resolveDark = (m: ThemeMode): boolean =>
@@ -128,7 +126,7 @@ const NEW = '@new'
 const RANK: Record<Group, number> = { attention: 0, waiting: 1, held: 2, working: 3, stopped: 4 }
 
 /** The sidebar's width when open; the user drags its right edge between MIN and MAX. */
-const SIDE = { default: 232, min: 200, max: 480, rail: 40 }
+const SIDE = { default: 254, min: 200, max: 480, rail: 40 }
 const clampSide = (w: number): number => Math.round(Math.min(SIDE.max, Math.max(SIDE.min, w)))
 function loadSide(): number {
   const w = Number(localStorage.getItem('sidebar-width'))
@@ -222,9 +220,9 @@ const SessionRow = memo(
           }
           onClick={() => !justDragged() && fns.show(s.id)}
           className={[
-            'relative flex w-full flex-col justify-center rounded-lg py-[6px] pr-[13px] text-left outline-none transition-colors hover:bg-surface-2 focus-visible:bg-surface-2',
+            'relative flex w-full flex-col justify-center rounded-lg py-2 pr-[13px] text-left outline-none transition-colors hover:bg-surface-2 focus-visible:bg-surface-2',
             depth && !rail ? 'pl-[31px]' : 'pl-[13px]',
-            active ? 'bg-surface-2/80 text-fg' : inPane ? 'text-fg' : 'text-fg-2',
+            active ? 'bg-fg/[0.065] text-fg' : inPane ? 'text-fg' : 'text-fg-2',
             g === 'stopped' && dimStopped && !done ? 'opacity-55' : ''
           ].join(' ')}
           data-done={done ? '' : undefined}
@@ -245,13 +243,12 @@ const SessionRow = memo(
             </Hint>
             {/* Kept in the rail, faded out (styles.css, [data-rail-part]), so folding the sidebar does not cut it off at once. */}
             <span data-rail-part="wide" aria-hidden={rail || undefined} inert={rail} className="flex min-w-0 flex-1 items-center gap-2.5">
-                <span className="min-w-0 flex-1 truncate text-[12.5px]">
-                  <span className="font-medium">{s.key ?? s.name}</span>
+                <span className="min-w-0 flex-1 truncate text-[13px]">
+                  <span className={active ? 'font-medium' : 'font-normal'}>{s.key ?? s.name}</span>
                   {s.key && name && <span className="text-fg-2"> {name}</span>}
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5">
                   {showPr && s.pr && <PrIcon pr={s.pr} />}
-                  {s.stuck && <StuckMark stuck={s.stuck} />}
                   {g === 'waiting' && endedBlocked(s) && <BlockedMark blocked={endedBlocked(s)!} />}
                   <AnimatePresence initial={false}>
                     {(s.agents ?? 0) > 0 && (
@@ -309,7 +306,6 @@ const SessionRow = memo(
 
 export function App() {
   const [sessions, setSessions] = useState<Record<string, Session>>({})
-  useForgeDotsPoller(sessions)
   // Helper cards in a lead's chat read their helper from here (lib/helpers.ts).
   useLayoutEffect(() => publishSessions(sessions), [sessions])
   const [layout, setLayout] = useState<L.Node>(L.load)
@@ -404,13 +400,6 @@ export function App() {
     setFocused(r.pane)
     setMaximized((m) => (m && m !== r.pane ? null : m))
   }, [])
-  // Settings → Manager "Open Daily on the first start of the day": once a day, at start.
-  useEffect(() => {
-    void window.larp.config().then(
-      (c) => (c as unknown as { manager?: { dailyOnStart?: boolean } }).manager?.dailyOnStart && !dailySeenToday() && show(L.DAILY),
-      () => {}
-    )
-  }, [show])
   // A file opened from the chat while the session's panel is popped out: bring that tab to the front.
   useEffect(() => {
     const h = (e: Event): void => {
@@ -446,7 +435,7 @@ export function App() {
   useEffect(() => {
     followProjects()
     followReviewQueue()
-    void Promise.all([window.larp.boot(), window.ext.list().catch(() => [])]).then(([b, ext]) => {
+    void Promise.all([window.larp.boot(), window.ext.list().catch(() => []), window.board.trackers().catch(() => null)]).then(([b, ext, boards]) => {
       setProjects(b.projects ?? [])
       // Before the panels show: a profile from before the sidebar switches keeps their entries.
       adoptPanels(ext)
@@ -464,7 +453,7 @@ export function App() {
         let next = L.prune(l, (id) => (L.isOwnedTab(id) ? L.ownerOf(id) in map : (L.isTool(id) && keepTab(id, ext)) || id in map))
         try {
           if (!localStorage.getItem('board-added')) {
-            next = L.withBoard(next, enabledPanels(ext).map((p) => extTab(p.id)))
+            if (boards?.trackers.length) next = L.withBoard(next, enabledPanels(ext).map((p) => extTab(p.id)))
             localStorage.setItem('board-added', '1')
           }
         } catch {
@@ -561,7 +550,7 @@ export function App() {
   }, [])
 
   // Under System the window follows the desktop when it switches between light and dark, so a colour scheme
-  // switches its variant (or falls back to LARP's light palette) along with it.
+  // switches its variant (or falls back to Atlas ADE's light palette) along with it.
   useEffect(() => {
     if (theme !== 'system') return
     const mq = matchMedia('(prefers-color-scheme: dark)')
@@ -843,10 +832,8 @@ export function App() {
     return () => window.removeEventListener('keydown', h, true)
   }, [])
 
-  // The manager is pinned apart (ManagerPin) and counted nowhere else: not in the list, projects, palette or title.
-  const manager = useMemo(() => managerOf(sessions), [sessions])
   const sorted = useMemo(
-    () => Object.values(sessions).filter((s) => !s.manager).sort(compareSessions(sortBy, (s) => RANK[groupOf(s)])),
+    () => Object.values(sessions).sort(compareSessions(sortBy, (s) => RANK[groupOf(s)])),
     [sessions, sortBy]
   )
   const inbox = useMemo(() => inboxOf(Object.values(sessions)), [sessions])
@@ -1194,7 +1181,7 @@ export function App() {
     },
     editFolders: () => openSettings('projects')
   })
-  // Projects with a session that asks me something (a question, a permission), for the focus chips' dots. Not
+  // Projects with a session that asks me something (a question, a permission), for the project filter. Not
   // "your turn": nearly every project has one of those, and a dot on every chip says nothing.
   const waitingIn = new Map<string, Group>()
   if (projects.length)
@@ -1293,7 +1280,7 @@ export function App() {
       }}
     >
     <div className="flex h-full flex-col">
-      <header className="drag-region flex h-9 shrink-0 items-center gap-2 pr-2.5 pl-3">
+      <header className="drag-region flex h-11 shrink-0 items-center gap-2 pr-2.5 pl-3">
           <button
             onClick={() => setRail((r) => !r)}
             aria-label="Sidebar"
@@ -1318,26 +1305,16 @@ export function App() {
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 gap-1.5 px-1.5 pb-1.5">
+      <div className="flex min-h-0 flex-1 gap-2.5 px-2.5 pb-2.5">
         <div data-sidebar="" data-rail={rail ? '' : undefined} className="relative flex shrink-0">
         <motion.aside style={{ width: sideWidth }} className="flex shrink-0 flex-col overflow-hidden">
-          {projects.length > 0 && !rail && <FocusChips projects={projects} focus={focus} needs={waitingIn} />}
+          <BoardNav rail={rail} shown={shown} onShow={show} onNew={() => setCreating(true)} onSearch={() => setPalette(true)} />
+          {projects.length > 0 && !rail && <ProjectFilter projects={projects} focus={focus} needs={waitingIn} />}
           <div
             className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-1"
             onPointerEnter={() => setHeld(sortedIds.current)}
             onPointerLeave={() => setHeld(null)}
           >
-            <BoardNav rail={rail} shown={shown} onShow={show} onNew={() => setCreating(true)} />
-            <ManagerPin
-              manager={manager}
-              sessions={Object.values(sessions)}
-              rail={rail}
-              active={!!manager && activeSession === manager.id}
-              onShow={show}
-              onResume={(id) => actions.resume(id)}
-              onStop={endSession}
-              onRename={setRenaming}
-            />
             {projects.length ? (
               <ProjectSidebar
                 projects={projects}
@@ -1449,8 +1426,6 @@ export function App() {
           reveal(session, item)
         }}
         inbox={inbox}
-        onBrief={manager?.running ? askBrief : null}
-        managerName={manager?.name ?? null}
         stopped={list.filter((s) => !s.running).length}
         onRemoveStopped={() =>
           void act('Could not remove', async () => {
@@ -1485,7 +1460,7 @@ export function App() {
             proposal.clear()
           }
         }}
-        ticket={startFor ?? (proposal.draft?.key ? { key: proposal.draft.key, epic: null } : null)}
+        ticket={startFor}
         place={proposal.draft ? { dir: proposal.draft.dir, project: proposal.draft.project } : startIn}
         draft={proposal.draft}
         ticketTitle={(k) => tickets.tickets[k]?.summary ?? null}
@@ -1515,8 +1490,6 @@ export function App() {
 
       <ImageViewer />
       <SessionToolEffects sessions={sessions} />
-      <EveningTimer onShow={show} />
-      <ManagerActionToasts />
       <TicketChangeToasts />
       <DragLayer />
       <TicketGhost />
@@ -1563,8 +1536,6 @@ function OpenInTracker({ ticket }: { ticket: string }) {
   )
 }
 
-/** New session, then the boards, ticket, office, Forge and extension panels that are switched on (lib/nav.mts), at the top
- * of the list: a click brings them into view. */
 /**
  * A count or dot on a sidebar entry. It scales in when news arrives and out when it is read; in zen it is just
  * there or gone, since the news is someone else's doing (as board/Card.tsx). `rail`: the dot that shows only in the
@@ -1590,10 +1561,11 @@ function Badge({ show, zen, rail, className, children }: { show: boolean; zen: b
   )
 }
 
-function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<string>; onShow: (id: string) => void; onNew: () => void }) {
+function BoardNav({ rail, shown, onShow, onNew, onSearch }: { rail: boolean; shown: Set<string>; onShow: (id: string) => void; onNew: () => void; onSearch: () => void }) {
   const all = useBoards()
   const x = useExtensions()
   const isOn = useNavOn()
+  const review = useReviewCount()
   const boardBadges = usePref('sidebar.boardBadges')
   const zen = usePref('zen')
   const apps = useWebApps()
@@ -1615,7 +1587,7 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
       .flatMap((n) => navTabs(n, all.trackers).map(({ tab, label }) => ({ id: tab, label, icon: <n.Icon size={14} />, badge: badgeOf(n.id, tab) })))
   ]
   return (
-    <div className="mb-2 border-b border-line/70 pb-2">
+    <div className="mb-2 max-h-[45%] shrink-0 overflow-y-auto pt-1 pb-1">
       {items.map((it) => (
         // In the rail only the icons show, and several boards or web apps can share one: the name on hover. Not for +.
         // The label stays set and `cut` keeps it shut in the full sidebar: a label that came and went would swap the
@@ -1626,8 +1598,8 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
           onClick={() => !justDragged() && (it.id === NEW ? onNew() : onShow(it.id))}
           onPointerDown={(e) => pressToDrag(e, { id: it.id, from: null, label: it.label, color: null })}
           className={[
-            'flex h-8 w-full items-center gap-2.5 rounded-lg px-[13px] text-left transition-colors hover:bg-surface-2',
-            shown.has(it.id) ? 'text-fg' : 'text-fg-2'
+            'flex h-9 w-full items-center gap-2.5 rounded-lg px-[13px] text-left transition-colors hover:bg-fg/[0.065]',
+            it.id === NEW ? 'bg-fg/[0.05] text-fg' : shown.has(it.id) ? 'text-fg' : 'text-fg-2'
           ].join(' ')}
         >
           <span className="relative shrink-0 text-fg-3">
@@ -1635,7 +1607,8 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
             <Badge show={it.badge > 0} zen={zen} rail="rail" className="absolute -top-1 -right-1 size-2 rounded-full bg-brand" />
           </span>
           <span data-rail-part="wide" aria-hidden={rail || undefined} inert={rail} className="flex min-w-0 flex-1 items-center gap-2.5">
-            <span className="text-[12.5px] font-medium">{it.label}</span>
+            <span className="text-[13px] font-medium">{it.label}</span>
+            {it.id === NEW && <kbd className="ml-auto font-sans text-[11px] text-fg-3">{keyText(KEYS.newSession)}</kbd>}
             <Badge show={it.badge > 0} zen={zen} className="ml-auto grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand">
               {it.badge}
             </Badge>
@@ -1643,6 +1616,18 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
         </button>
         </Hint>
       ))}
+      <button
+        onClick={onSearch}
+        aria-label="Search sessions and commands"
+        className="flex h-9 w-full items-center gap-2.5 rounded-lg px-[13px] text-[13px] text-fg-2 transition-colors hover:bg-fg/[0.065] hover:text-fg"
+      >
+        <Search size={14} className="shrink-0 text-fg-3" />
+        <span data-rail-part="wide" className="flex min-w-0 flex-1 items-center">
+          Search
+          <kbd className="ml-auto font-sans text-[11px] text-fg-3">{keyText(KEYS.palette)}</kbd>
+        </span>
+      </button>
+      <ReviewPinRow n={review} rail={rail} onShow={onShow} />
     </div>
   )
 }

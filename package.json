@@ -1,9 +1,9 @@
 {
   "name": "larp",
-  "productName": "LARP",
+  "productName": "Atlas ADE",
   "version": "0.1.0",
   "private": true,
-  "description": "LARP, Live Agent Runtime Panel: agent sessions as a service. One daemon keeps them running, the CLI and the app attach to them",
+  "description": "Atlas ADE, a desktop workspace for coding agents",
   "license": "GPL-3.0-only",
   "bin": {
     "larp": "bin/larp"

@@ -130,7 +130,7 @@ export async function inWorktree(dir: string): Promise<boolean> {
 /**
  * Folders no project holds, for "Other folder …": the folders recent sessions ran in (`seen`) and the git checkouts in
  * the roots that have a remote, newest first. Only ones that exist, no linked worktrees, nothing in a temp, cache,
- * config or state folder (LARP's own manager runs in its state folder; rigs and agents use temp folders). A checkout
+ * config or state folder (rigs and agents use temp folders). A checkout
  * without a remote is mostly a probe or a rig an agent made, so the scan alone does not offer it.
  */
 export async function otherFolders(

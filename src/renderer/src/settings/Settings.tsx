@@ -2,7 +2,7 @@
 // sections are in look.tsx; the setup ones reuse the setup steps' bodies, without the blobs and the step
 // buttons. Everything saves as soon as it changes (accounts have a Save, as names are typed). A dialog keeps the sessions in view and closes with Escape, as the
 // palette and New session do.
-import { AppWindow, Bell, Bot, ClipboardCheck, Compass, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, Workflow, X } from 'lucide-react'
+import { AppWindow, Bell, Bot, ClipboardCheck, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, X } from 'lucide-react'
 import { type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AppInfo } from '../../../../shared/app'
 import type { DaemonConfig } from '../../../../shared/protocol'
@@ -24,11 +24,9 @@ import { closeSettings, openSettings, type SectionId, useSettingsOpen } from './
 import { Board, General, Notifications, Sessions, type SettingsProps, Sidebar } from './look'
 import { Group, Item, PrefSeg, Switch } from './ui'
 import { SessionToolSettings } from './session-tools'
-import { ManagerSettings } from './manager'
 import { ReviewSettings } from './review'
 import { ModelChoiceSettings } from './model-choice'
 import { Shortcuts } from './keys'
-import { ForgeSettings } from './forge'
 import { WebApps } from './webapps'
 import { ProjectList } from './projects'
 import { CodexProfiles } from './codex-profiles'
@@ -40,13 +38,13 @@ export type { SettingsProps }
 type Section = { id: SectionId; label: string; Icon: ComponentType<{ size?: number }>; title: string; text: string }
 
 const LOOK: Section[] = [
-  { id: 'general', label: 'General', Icon: SlidersHorizontal, title: 'General', text: 'How LARP looks.' },
+  { id: 'general', label: 'General', Icon: SlidersHorizontal, title: 'General', text: 'How Atlas ADE looks.' },
   { id: 'sidebar', label: 'Sidebar', Icon: PanelLeft, title: 'Sidebar', text: 'The entries and the list of sessions on the left.' },
   { id: 'chat', label: 'Sessions', Icon: MessageSquareText, title: 'Sessions', text: 'How a session shows: its chat, the composer and the terminal.' },
   { id: 'board', label: 'Board', Icon: SquareKanban, title: 'Board', text: 'What the cards and columns show, and how a ticket opens.' },
-  { id: 'notifications', label: 'Notifications', Icon: Bell, title: 'Notifications', text: 'What LARP tells the desktop while you are in another window.' },
+  { id: 'notifications', label: 'Notifications', Icon: Bell, title: 'Notifications', text: 'What Atlas ADE tells the desktop while you are in another window.' },
   { id: 'webapps', label: 'Web apps', Icon: AppWindow, title: 'Web apps', text: 'Web pages pinned as tabs of their own, like Outlook and Teams, with their own login.' },
-  { id: 'keys', label: 'Keyboard shortcuts', Icon: Keyboard, title: 'Keyboard shortcuts', text: 'Every key LARP answers to.' }
+  { id: 'keys', label: 'Keyboard shortcuts', Icon: Keyboard, title: 'Keyboard shortcuts', text: 'Every key Atlas ADE answers to.' }
 ]
 const SETUP: Section[] = [
   {
@@ -57,18 +55,11 @@ const SETUP: Section[] = [
     text: 'The programs sessions run and whether they are signed in, what new sessions start with, and how the helpers a session starts run.'
   },
   {
-    id: 'manager',
-    label: 'Manager',
-    Icon: Compass,
-    title: 'Manager',
-    text: 'An optional session that watches the others and suggests what to do next. Off by default.'
-  },
-  {
     id: 'review',
     label: 'Review',
     Icon: ClipboardCheck,
     title: 'Review',
-    text: 'Finished work waits in To review on the Daily tab until you accept it, send it back or discard it. Works with the manager off.'
+    text: 'Choose what happens when you accept finished work in To review.'
   },
   {
     id: 'accounts',
@@ -84,23 +75,16 @@ const SETUP: Section[] = [
     title: 'Projects',
     text: 'Projects group the sidebar by folder: a session belongs to the project with the longest folder that holds it. New sessions offer the git repos found in the folders further down.'
   },
-  { id: 'boards', label: 'Boards', Icon: KanbanSquare, title: 'Boards', text: 'The QUEST and Jira boards LARP shows next to the sessions.' },
+  { id: 'boards', label: 'Boards', Icon: KanbanSquare, title: 'Boards', text: 'The QUEST and Jira boards Atlas ADE shows next to the sessions.' },
   {
     id: 'sessions',
     label: 'Session tools',
     Icon: Plug,
     title: 'QUEST in every session',
-    text: "Sessions get QUEST's tools (cards, comments, moves) through LARP, signed in as you. This is a login of its own, named “LARP sessions” in QUEST's Connected apps."
-  },
-  {
-    id: 'forge',
-    label: 'Forge',
-    Icon: Workflow,
-    title: 'Forge',
-    text: 'Pull and merge requests and their pipelines from GitHub and GitLab, in the Forge tab of a session’s side panel.'
+    text: "Sessions get QUEST's tools (cards, comments, moves) through Atlas ADE, signed in as you. This is a login of its own, named “Atlas ADE sessions” in QUEST's Connected apps."
   }
 ]
-const ABOUT: Section = { id: 'about', label: 'About', Icon: Info, title: 'About LARP', text: 'This app, the daemon that runs the sessions, and where their files are.' }
+const ABOUT: Section = { id: 'about', label: 'About', Icon: Info, title: 'About Atlas ADE', text: 'This app, the daemon that runs the sessions, and where their files are.' }
 const SECTIONS = [...LOOK, ...SETUP, ABOUT]
 
 /**
@@ -157,10 +141,10 @@ export function Settings(p: SettingsProps) {
         showCloseButton={false}
         aria-describedby={undefined}
         data-settings
-        className="h-[min(640px,calc(100vh-4rem))] w-[880px] max-w-[calc(100vw-2rem)] grid-cols-[196px_minmax(0,1fr)] gap-0 overflow-hidden rounded-2xl border-line-strong bg-surface p-0 shadow-[var(--shadow-lift)] sm:max-w-[880px]"
+        className="h-[min(720px,calc(100vh-4rem))] w-[940px] max-w-[calc(100vw-2rem)] grid-cols-[210px_minmax(0,1fr)] gap-0 overflow-hidden rounded-2xl border-line-strong bg-surface p-0 shadow-[var(--shadow-lift)] sm:max-w-[940px]"
       >
-        <nav className="flex min-h-0 flex-col gap-0.5 overflow-y-auto border-r border-line bg-surface-2/50 p-2">
-          <DialogTitle className="px-2.5 pt-2.5 pb-3 text-[13px] font-semibold tracking-[-0.01em] text-fg">Settings</DialogTitle>
+        <nav className="flex min-h-0 flex-col gap-0.5 overflow-y-auto border-r border-line bg-bg p-3">
+          <DialogTitle className="px-2.5 pt-3 pb-5 text-[16px] font-semibold tracking-[-0.01em] text-fg">Settings</DialogTitle>
           {LOOK.map((x) => (
             <NavItem key={x.id} s={x} on={x.id === section} pick={pick} />
           ))}
@@ -181,7 +165,7 @@ export function Settings(p: SettingsProps) {
               <X size={15} />
             </button>
           {/* A key per section: each starts fresh (its own polls and drafts) when it shows. */}
-          <div key={section} ref={scroll.ref} onScroll={scroll.onScroll} data-settings-body className={cn('min-h-0 flex-1 overflow-y-auto px-7 pt-6 pb-7', moved && 'fade-in')}>
+          <div key={section} ref={scroll.ref} onScroll={scroll.onScroll} data-settings-body className={cn('min-h-0 flex-1 overflow-y-auto px-9 pt-8 pb-9', moved && 'fade-in')}>
             <div className="pr-8">
               <Head title={s.title}>{s.text}</Head>
             </div>
@@ -193,7 +177,6 @@ export function Settings(p: SettingsProps) {
             {section === 'webapps' && <WebApps />}
             {section === 'keys' && <Shortcuts />}
             {section === 'agents' && <Agents />}
-            {section === 'manager' && <ManagerSettings />}
             {section === 'review' && <ReviewSettings />}
             {section === 'accounts' && <Accounts />}
             {section === 'projects' && (
@@ -220,7 +203,6 @@ export function Settings(p: SettingsProps) {
             )}
             {section === 'boards' && <Boards />}
             {section === 'sessions' && <SessionsBody />}
-            {section === 'forge' && <ForgeSettings />}
             {section === 'about' && <About />}
           </div>
         </div>
@@ -236,11 +218,11 @@ function NavItem({ s, on, pick }: { s: Section; on: boolean; pick: (id: SectionI
       data-section={s.id}
       aria-current={on ? 'page' : undefined}
       className={cn(
-        'flex h-8 w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[12.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--ring)]',
+        'flex h-9 w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[12.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--ring)]',
         on ? 'bg-surface text-fg shadow-[var(--shadow-card)]' : 'text-fg-2 hover:bg-hover hover:text-fg'
       )}
     >
-      <span className={on ? 'text-brand' : 'text-fg-3'}>
+      <span className={on ? 'text-fg' : 'text-fg-3'}>
         <s.Icon size={14} />
       </span>
       {s.label}
@@ -452,7 +434,7 @@ const APPROVE: { v: Approval | null; label: string }[] = [
 
 /**
  * How the helpers any session starts run: the mode they start in, and which gated steps need no answer from me. The
- * session picks how many and which agent; LARP keeps at most six running per session.
+ * session picks how many and which agent; Atlas ADE keeps at most six running per session.
  */
 function HelperSettings({ cfg, change }: { cfg: DaemonConfig | null; change: (c: Partial<DaemonConfig>) => void }) {
   const mode = cfg?.helperMode
@@ -474,7 +456,7 @@ function HelperSettings({ cfg, change }: { cfg: DaemonConfig | null; change: (c:
           label="Open without asking"
           text={
             merge === 'ci-green'
-              ? 'The lead may open a merge gate once the PR’s checks all passed; LARP checks them itself. The helper’s card shows each one.'
+              ? 'The lead may open a merge gate once the PR’s checks all passed; Atlas ADE checks them itself. The helper’s card shows each one.'
               : merge === 'always'
                 ? 'The lead may open every merge gate without your words. The helper’s card shows each one.'
                 : 'The lead opens a merge gate only on your words.'
@@ -614,7 +596,7 @@ function BoardRow({ t }: { t: TrackerInfo }) {
       </div>
       <Reveal show={confirm && !error}>
         <p className="pt-2 pl-11 text-[11.5px] leading-relaxed text-fg-3">
-          Its tab closes and LARP forgets its login. The board itself stays in {where}.
+          Its tab closes and Atlas ADE forgets its login. The board itself stays in {where}.
         </p>
       </Reveal>
       <div data-board-sessions={t.id} className="mt-3 flex items-center gap-4 border-t border-line pt-3 pl-11">
@@ -622,8 +604,8 @@ function BoardRow({ t }: { t: TrackerInfo }) {
           <div className="text-[12.5px] font-medium text-fg">Sessions may use this board</div>
           <div className="mt-0.5 text-[11.5px] leading-relaxed text-fg-3">
             {t.sessions === false
-              ? 'Only you see it. Sessions LARP starts get no ticket tools for it.'
-              : 'Sessions LARP starts can read, create, change, comment on and attach files to its tickets through LARP, on any account. The login stays in LARP.'}
+              ? 'Only you see it. Sessions Atlas ADE starts get no ticket tools for it.'
+              : 'Sessions Atlas ADE starts can read, create, change, comment on and attach files to its tickets through Atlas ADE, on any account. The login stays in Atlas ADE.'}
           </div>
         </div>
         <Switch

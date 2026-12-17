@@ -39,8 +39,8 @@ for n in 16 24 32 48 64 128 256 512; do
 done
 cat > "$apps/larp.desktop" <<DESKTOP
 [Desktop Entry]
-Name=LARP
-GenericName=Live Agent Runtime Panel
+Name=Atlas ADE
+GenericName=Agentic Development Environment
 Comment=Agent sessions that keep running
 Exec=$bin/larp-app %U
 Icon=larp
@@ -67,4 +67,4 @@ rm -f "$apps/wusel.desktop" "$icons/512x512/apps/wusel.png"
 systemctl --user daemon-reload
 systemctl --user enable --now larp.service
 command -v update-desktop-database > /dev/null && update-desktop-database "$apps" || true
-echo "LARP installed: CLI 'larp', app 'larp-app', service larp.service"
+echo "Atlas ADE installed: CLI 'larp', app 'larp-app', service larp.service"

@@ -26,8 +26,6 @@ export interface ClassifyCall {
 
 export interface ClassifyResult {
   result: Classified | null
-  usd: number | null
-  model: string | null
 }
 
 export async function classify(c: ClassifyCall): Promise<ClassifyResult> {
@@ -39,7 +37,7 @@ export async function classify(c: ClassifyCall): Promise<ClassifyResult> {
     input: classifyInput({ brief: c.brief, signals: c.signals, history: c.history, notes: c.notes }),
     timeoutMs: c.timeoutMs ?? CLASSIFY_TIMEOUT_MS
   })
-  return { result: out ? parseClassified(out.text, c.notes ?? []) : null, usd: out?.usd ?? null, model: out?.model ?? null }
+  return { result: out ? parseClassified(out.text, c.notes ?? []) : null }
 }
 
 const SKIP = new Set(['node_modules', '.git', '.hg', 'dist', 'build', 'out', 'target', '.venv', 'venv', '__pycache__', '.next', '.cache', 'vendor', '.godot', 'Library', 'obj', 'bin'])

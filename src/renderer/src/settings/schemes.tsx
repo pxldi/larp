@@ -1,6 +1,6 @@
 // Settings → General → Color scheme: one card per scheme with a strip of its colours. A scheme with both
 // variants follows the Theme; a dark-only one cannot be picked in a light window, and when the window turns
-// light under it (System at day) the choice stays and LARP's light palette shows until it is dark again.
+// light under it (System at day) the choice stays and Atlas ADE's light palette shows until it is dark again.
 import { useSyncExternalStore } from 'react'
 import { setPref, usePref } from '@/lib/prefs'
 import { cn } from '@/lib/utils'
@@ -22,7 +22,7 @@ function Card({ s, dark, on }: { s: Scheme; dark: boolean; on: boolean }) {
   const blocked = !dark && !s.light
   // A dark-only scheme shows its dark colours on the card, even in a light window.
   const v = (dark ? s.dark : (s.light ?? s.dark)).tokens
-  const note = blocked ? (on ? "Dark only. LARP's light colours show until the theme is dark." : 'Dark only. Pick it with a dark theme.') : s.light ? 'Dark + light' : 'Dark only'
+  const note = blocked ? (on ? "Dark only. Atlas ADE's light colours show until the theme is dark." : 'Dark only. Pick it with a dark theme.') : s.light ? 'Dark + light' : 'Dark only'
   const variants = s.light && s.light.name !== s.dark.name ? `${s.light.name} in light, ${s.dark.name} in dark` : undefined
   return (
     <button

@@ -15,7 +15,7 @@ export function waitingAgents(items: TranscriptItem[], now = Date.now()): number
   while (end > 0) {
     const it = items[end - 1]
     if (it.k === 'user' && it.text.trimStart().startsWith('<task-notification>')) end--
-    else if (it.k === 'agent' || it.k === 'queue' || it.k === 'usage' || it.k === 'cost' || it.k === 'remote' || it.k === 'recap') end--
+    else if (it.k === 'agent' || it.k === 'queue' || it.k === 'usage' || it.k === 'remote' || it.k === 'recap') end--
     else break
   }
   if (!endedTurn(items.slice(0, end))) return 0

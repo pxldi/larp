@@ -1,12 +1,11 @@
-import { ClipboardCheck, Columns2, Compass, Inbox, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, PanelRight, Play, Plus, Power, Rows2, Settings, Smartphone, SquareArrowOutDownLeft, SquareArrowOutUpRight, SquareTerminal, Sun, Sunrise, Trash2, X } from 'lucide-react'
-import { DAILY, EVENING } from '@/lib/layout'
+import { ClipboardCheck, Columns2, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, PanelRight, Play, Plus, Power, Rows2, Settings, Smartphone, SquareArrowOutDownLeft, SquareArrowOutUpRight, SquareTerminal, Sun, Trash2, X } from 'lucide-react'
+import { REVIEW } from '@/lib/layout'
 import { useReviewCount, wantReviewFocus } from '@/lib/reviewqueue'
 import { KEYS, keyText } from '@/lib/shortcuts'
 import { useEffect, useState } from 'react'
 import { agentOf, AGENT_SHORT } from '../../../../shared/agent-kind.mts'
-import { APP_NAME } from '../../../../shared/brand.mts'
 import type { SearchHit, Session } from '../../../../shared/protocol'
-import type { InboxItem } from '../../../../shared/manager.mts'
+import type { InboxItem } from '../../../../shared/inbox.mts'
 import { StatusIcon } from './StatusIcon'
 import { ZenIcon } from './ZenToggle'
 import { toggleZen, usePref } from '@/lib/prefs'
@@ -60,19 +59,14 @@ export interface PaletteProps {
   onRemoveStopped: () => void
   /** Open a session at one of its messages (a search hit). */
   onReveal: (session: string, item: string) => void
-  /** Every question and permission prompt waiting for me (shared/manager.mts inboxOf). */
+  /** Every question and permission prompt waiting for me (shared/inbox.mts inboxOf). */
   inbox: InboxItem[]
-  /** Ask the manager for a brief; null while it is off or stopped. */
-  onBrief: (() => void) | null
-  /** The manager's name (Settings → Manager). */
-  managerName: string | null
 }
 
 /** More words a view is found by. */
 const SEARCH: Record<string, string> = {
   board: 'board kanban tickets columns',
-  ticket: 'ticket issue details',
-  office: 'office desks blobs who is doing what'
+  ticket: 'ticket issue details'
 }
 
 /** Ctrl+K: jump to a session or run an action, by typing. */
@@ -179,11 +173,11 @@ export function Palette(p: PaletteProps) {
                   onSelect={run(() => p.onReveal(h.session, h.item))}
                   className="items-start"
                 >
-                  {h.larp ? <Inbox className="mt-0.5" /> : <MessageSquareText className="mt-0.5" />}
+                  <MessageSquareText className="mt-0.5" />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2 text-[11.5px] text-fg-3">
                       <span className="font-medium text-fg-2">{s.key ?? s.name}</span>
-                      {h.larp ? APP_NAME : h.k === 'user' ? 'you' : AGENT_SHORT[agentOf(s)]}
+                      {h.k === 'user' ? 'you' : AGENT_SHORT[agentOf(s)]}
                     </span>
                     <span className="line-clamp-2 text-[12.5px] leading-[1.45] text-fg">
                       <Mark text={h.snippet} q={q.trim()} />
@@ -195,19 +189,8 @@ export function Palette(p: PaletteProps) {
           </CommandGroup>
         )}
         <CommandGroup heading="Actions">
-          {p.onBrief && (
-            <CommandItem value="manager brief status report what waits on me" onSelect={run(p.onBrief)}>
-              <Compass /> Brief me ({p.managerName ?? 'manager'})
-            </CommandItem>
-          )}
-          <CommandItem value="daily overview yesterday today plan priorities morning" onSelect={run(() => p.onShow(DAILY))}>
-            <Sunrise /> Daily
-          </CommandItem>
-          <CommandItem value="review queue to review accept abnahme done work" onSelect={run(() => (p.onShow(DAILY), wantReviewFocus()))}>
+          <CommandItem value="review queue to review accept abnahme done work" onSelect={run(() => (p.onShow(REVIEW), wantReviewFocus()))}>
             <ClipboardCheck /> Review{review ? ` (${review})` : ''}
-          </CommandItem>
-          <CommandItem value="end of day report evening feierabend summary cost done today" onSelect={run(() => p.onShow(EVENING))}>
-            <Moon /> End of day
           </CommandItem>
           <CommandItem onSelect={run(p.onNew)}>
             <Plus /> New session <CommandShortcut>{keyText(KEYS.newSession)}</CommandShortcut>

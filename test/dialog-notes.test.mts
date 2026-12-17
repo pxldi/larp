@@ -118,16 +118,16 @@ test('a helper reports while a dialog is up in its lead: the note waits, then go
   assert.equal(helper.noteDue, helper.reported, 'its report has not reached the lead')
   assert.equal(helperCard(helper).label, 'report not delivered yet')
 
-  // A message of LARP's own (the manager's) waits for the dialog too.
-  a.say(lead, '[larp manager] Anything stuck?', { unlessAsking: true })
-  assert.deepEqual(a.outboxOf(lead.id), ['[larp manager] Anything stuck?'])
+  // A review comment waits for the dialog too.
+  a.say(lead, '[larp review] Add a test.', { unlessAsking: true })
+  assert.deepEqual(a.outboxOf(lead.id), ['[larp review] Add a test.'])
   await sleep(300)
   assert.equal(typed(lead.id), '', 'not one byte went into the dialog')
 
   // The user closes the dialog: the note and the message go in, each once.
   draw(lead.id, IDLE)
   await until('note typed in', () => notesIn(lead.id) === 1)
-  await until('message typed in', () => typed(lead.id).includes('Anything stuck?'))
+  await until('message typed in', () => typed(lead.id).includes('Add a test.'))
   assert.deepEqual(a.pendingNotes(lead.id), [])
   assert.deepEqual(a.outboxOf(lead.id), [])
   assert.match(typed(lead.id), new RegExp(`\\(${helper.id}\\) finished its turn`))
@@ -139,7 +139,7 @@ test('a helper reports while a dialog is up in its lead: the note waits, then go
   assert.equal(helperCard(helper).label, 'reported')
   await sleep(1000)
   assert.equal(notesIn(lead.id), 1, 'exactly once')
-  assert.equal(typed(lead.id).split('Anything stuck?').length - 1, 1)
+  assert.equal(typed(lead.id).split('Add a test.').length - 1, 1)
 })
 
 test('a note the lead never shows (swallowed by a dialog) is typed again, at most twice', CONPTY, async () => {

@@ -32,7 +32,7 @@ export interface ModelChoiceConfig {
   tiers: Record<Tier, TierChoice>
   /** start_helper without a model gets a pick (else the account's default, as before). */
   helpers: boolean
-  /** Propose a stronger model when a session on a lower tier gets stuck (a card on the session). */
+  /** Propose a stronger model after repeated failures on a lower tier. */
   escalate: boolean
   /** Ask before starting when the brief leaves something open (shared/clarify.mts). */
   ask: AskConfig
@@ -321,8 +321,6 @@ export interface ModelPick {
   effort: string | null
   by: 'classifier' | 'fallback'
   at: string
-  /** What the classifier call cost (its JSON's total_cost_usd), when it ran. */
-  usd?: number | null
   /** Why the table's choice was not used as it is (agy missing, a slug gone). */
   note?: string | null
   /** Research notes the call named; the brief got a "Relevant notes:" line for them. */
@@ -364,7 +362,7 @@ export function briefOf(req: { prompt?: string | null; title?: string | null; ke
 
 export const nextTier = (t: Tier): Tier | null => (t === 'light' ? 'standard' : t === 'standard' ? 'heavy' : null)
 
-/** A failure seen this many times in a row escalates (the manager's stuck rule waits for its own errorRepeat). */
+/** Offer a stronger model after this many consecutive failures of the same kind. */
 export const ESCALATE_REPEAT = 2
 
 /** "use a stronger model" and the like, in English and German; LARP's own notes and tool results never count. */
@@ -381,7 +379,7 @@ export function asksStronger(text: string): boolean {
 
 export type EscalationKind = 'stuck' | 'errors' | 'asked'
 
-/** One escalation per session: proposed (a card), done (by the user's click or Auto), dismissed, or taken back. */
+/** One escalation per session: proposed (a card), done, dismissed, or taken back. */
 export interface Escalation {
   state: 'proposed' | 'done' | 'dismissed' | 'undone'
   kind: EscalationKind
@@ -395,15 +393,13 @@ export interface Escalation {
   /** In place (/model, /effort), or a fresh session with a handoff brief (the agent changes). */
   how: 'switch' | 'fresh'
   at: string
-  /** Who did it: the user's click, or the manager's Auto level. */
+  /** Older records can contain an automatic switch. */
   by?: 'user' | 'auto' | null
   /** In place: the model and effort before, for Undo. */
   was?: { model: string | null; effort: string | null } | null
   /** Fresh: the new session; on the new session: the one it took over from. */
   fresh?: string | null
   from_session?: string | null
-  /** The manager's log entry (Auto), so an Undo from the card and from the log are one. */
-  action?: string | null
   /** In place, while the session works: /model and /effort wait for the turn to end, so they are never sent to
    * the model as part of a queued message. */
   queued?: boolean
@@ -414,8 +410,6 @@ type EscalateFacts = {
   escalation?: Escalation | null
   running: boolean
   archived?: boolean
-  manager?: boolean
-  stuck?: { k: string; text: string } | null
 }
 
 /**
@@ -424,11 +418,10 @@ type EscalateFacts = {
  * user or the lead asks for a stronger model. `errors`: the same failing result so many times in a row.
  */
 export function escalationDue(s: EscalateFacts, f: { errors: number; errorText?: string | null; asked: boolean }): { kind: EscalationKind; why: string } | null {
-  if (!s.pick || s.manager || s.archived || !s.running || !nextTier(s.pick.tier)) return null
+  if (!s.pick || s.archived || !s.running || !nextTier(s.pick.tier)) return null
   if (s.escalation && !(s.escalation.state === 'dismissed' && f.asked)) return null
   if (f.asked) return { kind: 'asked', why: 'asked for a stronger model' }
   if (f.errors >= ESCALATE_REPEAT) return { kind: 'errors', why: `the same failure ${f.errors} times in a row${f.errorText ? `: ${f.errorText.slice(0, 90)}` : ''}` }
-  if (s.stuck && (s.stuck.k === 'quiet' || s.stuck.k === 'errors')) return { kind: 'stuck', why: s.stuck.text }
   return null
 }
 
@@ -449,22 +442,13 @@ export function handoffBrief(o: { name: string; prompt: string | null; last: str
 export type Outcome = 'done' | 'escalated' | 'abandoned'
 
 export interface ModelRecord {
-  /** The session. One record per session; a later archive of the same one replaces it. */
+  /** The session. A later archive of the same session replaces its previous outcome. */
   id: string
-  at: string
   label: string
   tier: Tier
-  /** After an escalation: the tier it ended on, and whether it finished there. */
   endTier?: Tier | null
   endOk?: boolean
-  agent: AgentKind
-  model: string | null
-  project: string | null
   outcome: Outcome
-  turns: number
-  /** Estimate at API prices from its transcript; null for agy (no token counts). */
-  usd: number | null
-  helper?: boolean
 }
 
 export const RECORDS_MAX = 2000
@@ -473,67 +457,49 @@ type OutcomeFacts = {
   escalation?: Escalation | null
   archiveReason?: string | null
   pr?: { state: string } | null
-  stuck?: { k: string } | null
-  status?: string
-  running?: boolean
 }
 
 /**
  * How a session ended, without a model: escalated when its escalation went through; abandoned when it never got a
- * turn, was put away while it worked or was stuck, its PR was closed unmerged, or its lead archived it unverified
+ * turn, was put away while it worked, its PR was closed unmerged, or its lead archived it unverified
  * (a reason); otherwise done.
  */
 export function outcomeOf(s: OutcomeFacts, turns: number, workingAtEnd: boolean, o: { ignoreEscalation?: boolean } = {}): Outcome {
   if (s.escalation?.state === 'done' && !o.ignoreEscalation) return 'escalated'
-  if (!turns || s.archiveReason || s.pr?.state === 'closed' || workingAtEnd || s.stuck) return 'abandoned'
+  if (!turns || s.archiveReason || s.pr?.state === 'closed' || workingAtEnd) return 'abandoned'
   return 'done'
 }
 
-export interface TierStat {
+interface TierStat {
   tier: Tier
   runs: number
   ok: number
-  usd: number
-  /** How many runs had a cost (agy has none). */
-  priced: number
 }
 
-export interface LabelStat {
+interface LabelStat {
   label: string
   runs: number
-  /** The tier with the best success rate (cheapest on a tie, at least one success); null when none succeeded. */
   worked: Tier | null
-  /** Sessions that finished on the tier they started on, of all. */
-  rate: number
-  avgUsd: number | null
   tiers: TierStat[]
 }
 
-/**
- * Per label: sessions, success per tier, and the tier that worked. An escalated session counts as a failure of the
- * tier it started on and as a success of the tier it ended on; `rate` is the share that finished on their first tier.
- */
-/** A tier "worked" for a label when at least this share of its sessions finished. */
+/** A tier worked for a label when at least this share of its sessions finished. */
 export const WORKED_RATE = 0.75
 
 export function aggregate(records: readonly ModelRecord[]): LabelStat[] {
   const by = new Map<string, Map<Tier, TierStat>>()
-  const add = (label: string, tier: Tier, ok: boolean, usd: number | null): void => {
+  const add = (label: string, tier: Tier, ok: boolean): void => {
     const m = by.get(label) ?? new Map<Tier, TierStat>()
     by.set(label, m)
-    const t = m.get(tier) ?? { tier, runs: 0, ok: 0, usd: 0, priced: 0 }
+    const t = m.get(tier) ?? { tier, runs: 0, ok: 0 }
     m.set(tier, t)
     t.runs++
     if (ok) t.ok++
-    if (usd != null) {
-      t.usd += usd
-      t.priced++
-    }
   }
   for (const r of records) {
-    add(r.label, r.tier, r.outcome === 'done', r.usd)
+    add(r.label, r.tier, r.outcome === 'done')
     // It went on and finished on the stronger tier: that tier worked for this label.
-    if (r.outcome === 'escalated' && r.endTier && r.endTier !== r.tier) add(r.label, r.endTier, r.endOk !== false, null)
+    if (r.outcome === 'escalated' && r.endTier && r.endTier !== r.tier) add(r.label, r.endTier, r.endOk !== false)
   }
   const out: LabelStat[] = []
   for (const [label, m] of by) {
@@ -544,18 +510,7 @@ export function aggregate(records: readonly ModelRecord[]): LabelStat[] {
       tiers.find((t) => t.ok > 0 && rateOf(t) >= WORKED_RATE) ??
       tiers.filter((t) => t.ok > 0).sort((a, b) => rateOf(b) - rateOf(a) || TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier))[0] ??
       null
-    const mine = records.filter((r) => r.label === label)
-    const runs = mine.length
-    const ok = mine.filter((r) => r.outcome === 'done').length
-    const priced = tiers.reduce((n, t) => n + t.priced, 0)
-    out.push({
-      label,
-      runs,
-      worked: best?.tier ?? null,
-      rate: runs ? ok / runs : 0,
-      avgUsd: priced ? tiers.reduce((n, t) => n + t.usd, 0) / priced : null,
-      tiers
-    })
+    out.push({ label, runs: records.filter((r) => r.label === label).length, worked: best?.tier ?? null, tiers })
   }
   return out.sort((a, b) => b.runs - a.runs || a.label.localeCompare(b.label))
 }
@@ -565,29 +520,6 @@ export function historyLines(records: readonly ModelRecord[], max = 8): string[]
   return aggregate(records)
     .slice(0, max)
     .map((l) => `${l.label}: ${l.tiers.filter((t) => t.runs).map((t) => `${t.tier} ${t.ok} of ${t.runs}`).join(', ')}${l.worked ? `; worked: ${l.worked}` : ''}`)
-}
-
-/** For the manager: per model in the last `days`, how many sessions finished, needed an escalation, were given up. */
-export function recentByModel(records: readonly ModelRecord[], now: number, days = 7): { model: string; sessions: number; done: number; escalated: number; abandoned: number; usd: number | null }[] {
-  const from = now - days * 86_400_000
-  const by = new Map<string, { model: string; sessions: number; done: number; escalated: number; abandoned: number; usd: number | null }>()
-  for (const r of records) {
-    if (Date.parse(r.at) < from) continue
-    const name = modelName(r.model, r.agent)
-    const x = by.get(name) ?? { model: name, sessions: 0, done: 0, escalated: 0, abandoned: 0, usd: null }
-    by.set(name, x)
-    x.sessions++
-    x[r.outcome]++
-    if (r.usd != null) x.usd = Math.round(((x.usd ?? 0) + r.usd) * 100) / 100
-  }
-  return [...by.values()].sort((a, b) => b.sessions - a.sessions)
-}
-
-/** GET /models: the table Settings shows and the manager reads. */
-export interface ModelStats {
-  labels: LabelStat[]
-  recent: ReturnType<typeof recentByModel>
-  records: number
 }
 
 /** The history file as read: broken entries are left out. */

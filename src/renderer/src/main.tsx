@@ -9,10 +9,8 @@ import { type ReactNode, useEffect } from 'react'
 import { usePref } from '@/lib/prefs'
 import { watchInput } from '@/lib/zen.mts'
 import { App } from './App'
-import { Arrival, firstStart } from './intro/Arrival'
-import { lookOf } from './setup/parts'
+import { firstStart } from './intro/first-start'
 import { SetupHost } from './setup/SetupHost'
-import { Steps } from './setup/Steps'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { guardMiddlePaste } from '@/lib/middlepaste.mts'
 import { renameBoards } from '@/lib/quest-rename.mts'
@@ -59,7 +57,6 @@ createRoot(document.getElementById('root')!).render(
       <Zen />
       <TooltipProvider delayDuration={700} skipDelayDuration={150}>
         <App />
-        <Arrival setup={({ hat, done }) => <Steps look={lookOf(hat)} finish={done} />} />
         <SetupHost intro={firstStart} />
       </TooltipProvider>
     </Motion>

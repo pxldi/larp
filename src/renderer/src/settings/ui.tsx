@@ -9,9 +9,9 @@ import { cn } from '@/lib/utils'
 export function Group({ title, text, children, className }: { title?: string; text?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={cn('mt-6 first:mt-0', className)}>
-      {title && <h3 className={cn('text-[11.5px] font-medium text-fg-3', text ? 'mb-0.5' : 'mb-1.5')}>{title}</h3>}
-      {text && <p className="mb-1.5 text-[11.5px] leading-relaxed text-fg-3/80">{text}</p>}
-      <div className="divide-y divide-line rounded-xl border border-line bg-surface">{children}</div>
+      {title && <h3 className={cn('text-[13px] font-semibold text-fg-2', text ? 'mb-0.5' : 'mb-1.5')}>{title}</h3>}
+      {text && <p className="mb-1.5 text-[12.5px] leading-relaxed text-fg-3/80">{text}</p>}
+      <div className="divide-y divide-line">{children}</div>
     </section>
   )
 }
@@ -19,10 +19,10 @@ export function Group({ title, text, children, className }: { title?: string; te
 /** One setting: what it is on the left, its control on the right. */
 export function Item({ label, text, children }: { label: string; text?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex items-center gap-4 px-3.5 py-3">
+    <div className="flex items-center gap-5 py-4">
       <div className="min-w-0 flex-1">
         <div className="text-[13px] font-medium text-fg">{label}</div>
-        {text && <div className="mt-0.5 text-[11.5px] leading-relaxed text-fg-3">{text}</div>}
+        {text && <div className="mt-0.5 text-[12.5px] leading-relaxed text-fg-3">{text}</div>}
       </div>
       {children && <div className="shrink-0">{children}</div>}
     </div>

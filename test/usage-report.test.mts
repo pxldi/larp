@@ -1,5 +1,5 @@
 // The `usage` tool's report from made-up readings: fresh, stale, missing, a sign-in problem, a reset that passed,
-// agy there or not, spend per account, and that no id, login hint or folder gets out.
+// Antigravity, and that no account id, login hint or folder gets out.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountUsage } from '../shared/accounts.mts'
@@ -20,9 +20,9 @@ const list: AccountUsage[] = [
   {
     account: { id: 'acct-personal', name: 'Personal', provider: 'claude' },
     windows: [
-      { label: '5h', pct: 40.4, resetsAt: iso(2 * H), forecast: { k: 'safe' } },
-      { label: 'Week', pct: 92, resetsAt: iso(3 * D), forecast: { k: 'out', at: iso(4 * H) } },
-      { label: 'Week · Fable', pct: 61, resetsAt: iso(3 * D), forecast: { k: 'sparse' } }
+      { label: '5h', pct: 40.4, resetsAt: iso(2 * H) },
+      { label: 'Week', pct: 92, resetsAt: iso(3 * D) },
+      { label: 'Week · Fable', pct: 61, resetsAt: iso(3 * D) }
     ],
     problem: null,
     updatedAt: iso(-3)
@@ -30,24 +30,23 @@ const list: AccountUsage[] = [
   {
     account: { id: 'acct-work', name: 'Work', provider: 'claude' },
     windows: [
-      { label: 'Week', pct: 79, resetsAt: iso(3 * D), forecast: { k: 'safe' } },
+      { label: 'Week', pct: 79, resetsAt: iso(3 * D) },
       // The 5h window reset after this reading was taken.
-      { label: '5h', pct: 100, resetsAt: iso(-10), forecast: { k: 'full' } }
+      { label: '5h', pct: 100, resetsAt: iso(-10) }
     ],
     problem: null,
     updatedAt: iso(-12)
   },
   {
-    // Two hours old: its "out" forecast was made back then and must not be repeated.
     account: { id: 'acct-spare', name: 'Spare', provider: 'claude' },
-    windows: [{ label: 'Week', pct: 50, resetsAt: iso(2 * D), forecast: { k: 'out', at: iso(30) } }],
+    windows: [{ label: 'Week', pct: 50, resetsAt: iso(2 * D) }],
     problem: 'Sign-in expired',
     hint: 'Anthropic refused the login. Run: CLAUDE_CONFIG_DIR=/home/demo/.claude-spare claude',
     updatedAt: iso(-2 * H)
   },
   {
     account: { id: 'agy', name: 'Antigravity', provider: 'agy' },
-    windows: [{ label: '5h · Gemini', pct: 31, resetsAt: iso(5 * H), forecast: { k: 'safe' } }],
+    windows: [{ label: '5h · Gemini', pct: 31, resetsAt: iso(5 * H) }],
     problem: null,
     updatedAt: iso(-1)
   }
@@ -57,11 +56,10 @@ const base: ReportInput = {
   list,
   agyInstalled: true,
   best: { id: 'acct-work', why: 'most headroom (Week 79% used; Personal Week 92%)' },
-  costs: { 'acct-personal': { tokens: 1_200_000, usd: 12.404, unpriced: 0 }, 'acct-work': { tokens: 300_000, usd: 3.1, unpriced: 0 } },
   now
 }
 
-test('fresh readings: each limit with percent, reset, forecast; spend today; the best account', () => {
+test('fresh readings: each limit with percent and reset, plus the best account', () => {
   const r = usageReport(base)
   assert.equal(r.now, '2026-12-11T10:00:00.000Z')
   assert.deepEqual(r.best, { account: 'Work', why: 'most headroom (Week 79% used; Personal Week 92%)' })
@@ -78,47 +76,39 @@ test('fresh readings: each limit with percent, reset, forecast; spend today; the
   const p = r.accounts[0]
   assert.equal(p.best, undefined)
   assert.deepEqual(p.reading, { at: iso(-3), age: '3 min ago' })
-  assert.deepEqual(p.today, { usd: 12.4, tokens: 1_200_000 })
   assert.deepEqual(
-    p.limits.map((l) => [l.limit, l.used, l.forecast]),
+    p.limits.map((l) => [l.limit, l.used]),
     [
-      ['5h', 40, 'resets before it runs out'],
-      ['Week', 92, 'runs out before reset'],
-      ['Week · Fable', 61, 'not enough readings yet']
+      ['5h', 40],
+      ['Week', 92],
+      ['Week · Fable', 61]
     ]
   )
   const week = p.limits[1]
   assert.equal(week.resets, iso(3 * D))
   assert.match(week.resetsText!, /^\w{3} \d\d:\d\d, in 3 d$/)
-  assert.equal(week.runsOut, iso(4 * H))
-  assert.match(week.runsOutText!, /^(\w{3} )?\d\d:\d\d, in 4 h$/)
   assert.match(p.limits[0].resetsText!, /^(\w{3} )?\d\d:\d\d, in 2 h$/)
   assert.equal(r.accounts[1].best, true)
-  assert.deepEqual(r.accounts[1].today, { usd: 3.1, tokens: 300_000 })
 })
 
 test('a reset that passed since the reading says so; a used-up limit says used up', () => {
   const w = usageReport(base).accounts[1]
   assert.equal(w.reading!.stale, undefined, '12 minutes is still fresh')
   const five = w.limits.find((l) => l.limit === '5h')!
-  assert.equal(five.forecast, 'reset since this reading')
   assert.equal(five.resetsText, undefined)
-  const used = usageReport({ ...base, list: [{ ...list[1], windows: [{ label: '5h', pct: 100, resetsAt: iso(30), forecast: { k: 'full' } }] }] })
-  assert.equal(used.accounts[1].limits[0].forecast, 'used up')
+  const used = usageReport({ ...base, list: [{ ...list[1], windows: [{ label: '5h', pct: 100, resetsAt: iso(30) }] }] })
+  assert.match(reportText(used, now), /5h 100% \(used up\), resets/)
 })
 
-test('a stale reading is marked and gets no forecast; its problem shows, its hint does not', () => {
+test('a stale reading is marked and shows the sign-in problem', () => {
   const s = usageReport(base).accounts[2]
   assert.deepEqual(s.reading, { at: iso(-2 * H), age: '2 h ago', stale: true })
   assert.equal(s.problem, 'Sign-in expired')
-  assert.equal(s.limits[0].forecast, 'unknown: no fresh reading')
-  assert.equal(s.limits[0].runsOut, undefined)
-  assert.deepEqual(s.today, { usd: 0, tokens: 0 })
 })
 
 test('an account without a reading is listed as missing', () => {
   const t = usageReport(base).accounts[3]
-  assert.deepEqual(t, { name: 'Team', kind: 'claude', reading: null, problem: 'no numbers from the LARP app yet', limits: [], today: { usd: 0, tokens: 0 } })
+  assert.deepEqual(t, { name: 'Team', kind: 'claude', reading: null, problem: 'no numbers from the LARP app yet', limits: [] })
   // The app's placeholder before its first fetch.
   const placeholder = usageReport({ ...base, list: [{ account: { id: 'acct-team', name: 'Team', provider: 'claude' }, windows: [], problem: null, updatedAt: null }] })
   assert.equal(placeholder.accounts[3].problem, 'no reading yet')
@@ -127,16 +117,11 @@ test('an account without a reading is listed as missing', () => {
 test('agy: its meter when the app sent one; missing when installed without one; absent when not installed', () => {
   const a = usageReport(base).accounts[4]
   assert.equal(a.name, 'Antigravity')
-  assert.equal(a.today, undefined, 'no spend for agy')
   assert.deepEqual(a.limits.map((l) => [l.limit, l.used]), [['5h · Gemini', 31]])
   const noMeter = usageReport({ ...base, list: list.slice(0, 3) })
   assert.deepEqual(noMeter.accounts[4], { name: 'Antigravity', kind: 'antigravity', reading: null, problem: 'no numbers from the LARP app yet', limits: [] })
   const gone = usageReport({ ...base, list: list.slice(0, 3), agyInstalled: false })
   assert.ok(!gone.accounts.some((x) => x.kind === 'antigravity'))
-})
-
-test('no spend known: no today field', () => {
-  assert.ok(usageReport({ ...base, costs: null }).accounts.every((a) => !('today' in a)))
 })
 
 test('best: why there is none', () => {
@@ -157,10 +142,10 @@ test('the text: a line per account, the best, then one line of JSON without ids,
   const r = usageReport(base)
   const text = reportText(r, now)
   const lines = text.split('\n')
-  assert.match(lines[0], /^Personal: 5h 40%, resets (\w{3} )?\d\d:\d\d; Week 92%, runs out (\w{3} )?\d\d:\d\d at this pace, resets \w{3} \d\d:\d\d; Week · Fable 61%, resets \w{3} \d\d:\d\d; ~\$12\.40 today$/)
-  assert.match(lines[1], /^Work \(best for new work\): Week 79%, resets \w{3} \d\d:\d\d; 5h 100%, reset since; ~\$3\.10 today$/)
-  assert.match(lines[2], /^Spare \(stale reading, 2 h ago\): Sign-in expired; Week 50%, resets \w{3} \d\d:\d\d; ~\$0\.00 today$/)
-  assert.equal(lines[3], 'Team: no numbers from the LARP app yet; ~$0.00 today')
+  assert.match(lines[0], /^Personal: 5h 40%, resets (\w{3} )?\d\d:\d\d; Week 92%, resets \w{3} \d\d:\d\d; Week · Fable 61%, resets \w{3} \d\d:\d\d$/)
+  assert.match(lines[1], /^Work \(best for new work\): Week 79%, resets \w{3} \d\d:\d\d; 5h 100%, reset since this reading$/)
+  assert.match(lines[2], /^Spare \(stale reading, 2 h ago\): Sign-in expired; Week 50%, resets \w{3} \d\d:\d\d$/)
+  assert.equal(lines[3], 'Team: no numbers from the LARP app yet')
   assert.match(lines[4], /^Antigravity: 5h · Gemini 31%, resets (\w{3} )?\d\d:\d\d$/)
   assert.equal(lines[5], 'Best for new work: Work, most headroom (Week 79% used; Personal Week 92%)')
   assert.equal(lines[6], '')

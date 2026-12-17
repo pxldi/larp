@@ -1,5 +1,5 @@
 // The review queue in the app (shared/review-queue.mts): the daemon's cards and latest decisions, kept outside React
-// so the Daily tab, the sidebar row and the palette share one copy. It follows the daemon's `review-queue` event;
+// so the review tab, the sidebar row and the palette share one copy. It follows the daemon's `review-queue` event;
 // nothing polls. The three decisions go through here, each with a toast and an Undo where there is one.
 import { useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
@@ -65,7 +65,7 @@ export async function decide(session: string, label: string, action: ReviewActio
   }
 }
 
-/** Open the queue from anywhere (the palette, the sidebar row): the Daily tab shows it and takes the keyboard. */
+/** Open the queue from anywhere (the palette, the sidebar row): the review tab shows it and takes the keyboard. */
 export const REVIEW_FOCUS = 'larp:review-focus'
 let focusWanted = false
 export function wantReviewFocus(): void {

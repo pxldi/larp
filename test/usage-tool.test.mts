@@ -1,6 +1,5 @@
 // The `usage` tool end to end: the daemon on its socket with the app's meters (PUT /usage), the LARP MCP server as
-// a session's CLI starts it, and a fake claude. A plain session, a helper and the manager all read it; it names
-// accounts and never shows ids or config folders.
+// a session's CLI starts it, and a fake claude. Plain sessions and their helpers can read it.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -91,8 +90,8 @@ const inMin = (m: number): string => new Date(Date.now() + m * 60_000).toISOStri
 const meter = (id: string, name: string, pct: number, ageMin = 1): AccountUsage => ({
   account: { id, name, provider: 'claude' },
   windows: [
-    { label: '5h', pct: pct / 2, resetsAt: inMin(120), forecast: { k: 'safe' } },
-    { label: 'Week', pct, resetsAt: inMin(3 * 24 * 60), forecast: { k: 'safe' } }
+    { label: '5h', pct: pct / 2, resetsAt: inMin(120) },
+    { label: 'Week', pct, resetsAt: inMin(3 * 24 * 60) }
   ],
   problem: null,
   hint: `Run: CLAUDE_CONFIG_DIR=${join(tmp, `claude-${id}`)} claude`,
@@ -100,7 +99,7 @@ const meter = (id: string, name: string, pct: number, ageMin = 1): AccountUsage 
 })
 const agyMeter: AccountUsage = {
   account: { id: 'agy', name: 'Antigravity', provider: 'agy' },
-  windows: [{ label: '5h · Gemini', pct: 31, resetsAt: inMin(300), forecast: { k: 'sparse' } }],
+  windows: [{ label: '5h · Gemini', pct: 31, resetsAt: inMin(300) }],
   problem: null,
   updatedAt: inMin(-1)
 }
@@ -124,8 +123,8 @@ test('a plain session: missing numbers first, then every account with the best o
   const none = await c.usage()
   assert.ok(!none.isError, none.content[0].text)
   const t0 = none.content[0].text
-  assert.match(t0, /^Personal: no numbers from the LARP app yet; ~\$0\.00 today$/m)
-  assert.match(t0, /^Work: no numbers from the LARP app yet; ~\$0\.00 today$/m)
+  assert.match(t0, /^Personal: no numbers from the LARP app yet$/m)
+  assert.match(t0, /^Work: no numbers from the LARP app yet$/m)
   assert.match(t0, /^Antigravity: no numbers from the LARP app yet$/m)
   assert.match(t0, /^Best for new work: no account with fresh numbers/m)
   noLeaks(t0)
@@ -133,8 +132,8 @@ test('a plain session: missing numbers first, then every account with the best o
   assert.equal((await api('PUT', '/usage', { list: [meter('personal', 'Personal', 80), meter('work', 'Work', 20), agyMeter] })).code, 200)
   const r = await c.usage()
   const text = r.content[0].text
-  assert.match(text, /^Personal: 5h 40%, resets (\w{3} )?\d\d:\d\d; Week 80%, resets \w{3} \d\d:\d\d; ~\$0\.00 today$/m)
-  assert.match(text, /^Work \(best for new work\): 5h 10%, resets (\w{3} )?\d\d:\d\d; Week 20%, resets \w{3} \d\d:\d\d; ~\$0\.00 today$/m)
+  assert.match(text, /^Personal: 5h 40%, resets (\w{3} )?\d\d:\d\d; Week 80%, resets \w{3} \d\d:\d\d$/m)
+  assert.match(text, /^Work \(best for new work\): 5h 10%, resets (\w{3} )?\d\d:\d\d; Week 20%, resets \w{3} \d\d:\d\d$/m)
   assert.match(text, /^Antigravity: 5h · Gemini 31%, resets (\w{3} )?\d\d:\d\d$/m)
   assert.match(text, /^Best for new work: Work, most headroom \(Week 20% used; Personal Week 80%\)$/m)
   const rep = jsonOf(text)
@@ -156,7 +155,7 @@ test('a plain session: missing numbers first, then every account with the best o
   assert.equal(jsonOf(stale).best.account, null)
 })
 
-test('a helper and the manager read it too', async () => {
+test('a helper reads it too', async () => {
   await api('PUT', '/usage', { list: [meter('personal', 'Personal', 80), meter('work', 'Work', 20), agyMeter] })
   const l = await client(leadId)
   const started = await l.call('start_helper', { dir: repo, prompt: 'look at the limits', name: 'Helper' })
@@ -167,14 +166,4 @@ test('a helper and the manager read it too', async () => {
   const hr = await h.usage()
   assert.ok(!hr.isError, hr.content[0].text)
   assert.equal(jsonOf(hr.content[0].text).best.account, 'Work')
-
-  await api('PATCH', '/config', { manager: { on: true } })
-  await until('manager', async () => (await api<Session[]>('GET', '/sessions')).data.some((s) => s.manager && s.running))
-  const mgr = (await api<Session[]>('GET', '/sessions')).data.find((s) => s.manager)!
-  const m = await client(mgr.id)
-  assert.ok((await m.names()).includes('usage'))
-  const mr = await m.usage()
-  assert.ok(!mr.isError, mr.content[0].text)
-  assert.deepEqual(jsonOf(mr.content[0].text).accounts.map((a) => a.name), ['Personal', 'Work', 'Antigravity'])
-  noLeaks(mr.content[0].text)
 })

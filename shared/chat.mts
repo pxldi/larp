@@ -7,7 +7,6 @@ import { backgroundId, isWaitNote } from './background.mts'
 import { isReviewShowCall } from './review.mts'
 import { isPanelCall } from './panel.mts'
 import { isStartHelperCall } from './helper-card.mts'
-import { larpNote, type LarpNote } from './manager-note.mts'
 import type { TranscriptItem } from './protocol.ts'
 import { TaskList, type Task } from './tasks.mts'
 import { toolPhraseInline } from './tool-phrases.mts'
@@ -30,8 +29,6 @@ export type { AgentInfo }
 
 export type Row =
   | { k: 'user'; id: string; text: string; images?: string[]; lead?: true }
-  /** A message LARP typed into the manager (shared/manager-note.mts): a quiet row, not my prompt. */
-  | { k: 'larp'; id: string; at: string; note: LarpNote }
   /** A message I sent a subagent through the session's Claude, or a stop I asked for (see agent-view.mts). */
   | { k: 'to-agent'; id: string; agentId: string; description: string; message: string; stop: boolean }
   | { k: 'assistant'; id: string; text: string }
@@ -74,9 +71,7 @@ const sameTasks = (a: Task[] | null, b: Task[] | null): boolean => JSON.stringif
  */
 export function chatRows(
   items: TranscriptItem[],
-  live?: Task[] | null,
-  /** `manager`: the manager's chat, where LARP's own messages show as rows of their own. */
-  opts: { manager?: boolean } = {}
+  live?: Task[] | null
 ): { rows: Row[]; images: string[]; agents: Map<string, AgentInfo>; turnStart: number } {
   const out: Row[] = []
   const images: string[] = []
@@ -91,7 +86,6 @@ export function chatRows(
   let touched = false
   // A compaction since the last prompt: the /compact command Claude Code writes after its summary is that same event.
   let compacted = false
-  let note: LarpNote | null = null
   // Calls auto mode blocked since the turn began, for the notice at its end.
   let blocked: CallData[] = []
 
@@ -185,17 +179,6 @@ export function chatRows(
         startId = it.id
       }
       out.push({ k: 'to-agent', id: it.id, agentId: m?.agentId ?? stop ?? '', description: m?.description ?? '', message: m?.message ?? '', stop: !m })
-    } else if (it.k === 'user' && opts.manager && (note = larpNote(it.text))) {
-      // Not mine, but a prompt all the same: it starts the manager's turn unless it was handed over mid-turn.
-      if (!it.queued) {
-        flush(false)
-        touched = false
-        compacted = false
-        blocked = []
-        start = out.length
-        startId = it.id
-      }
-      out.push({ k: 'larp', id: it.id, at: it.at, note })
     } else if (it.k === 'user' && it.queued) {
       // Typed while Claude worked and handed over mid-turn: it joins the turn, so the turn's start and plan stay.
       out.push({ k: 'user', id: it.id, text: it.text, images: it.images, ...(it.from === 'lead' ? { lead: true as const } : {}) })
@@ -228,7 +211,7 @@ export function chatRows(
   if (turnStart < 0) {
     turnStart = 0
     for (let i = out.length - 1; i >= 0; i--)
-      if (out[i].k === 'user' || out[i].k === 'to-agent' || out[i].k === 'larp') {
+      if (out[i].k === 'user' || out[i].k === 'to-agent') {
         turnStart = i
         break
       }
@@ -474,7 +457,7 @@ export function turnStartTime(items: TranscriptItem[], since: number, now: numbe
 /**
  * The turn the transcript ends with, if it ends with one: its finished line is drawn by the working line at the
  * end of the chat, so the done tick stays where the dots were and turns back into them when work starts again.
- * Items that draw no row of their own (usage, cost, remote, subagent updates, recaps) do not count.
+ * Items that draw no row of their own (usage, remote, subagent updates, recaps) do not count.
  */
 export function endedTurn(items: TranscriptItem[]): Extract<TranscriptItem, { k: 'turn' }> | null {
   for (let i = items.length - 1; i >= 0; i--) {

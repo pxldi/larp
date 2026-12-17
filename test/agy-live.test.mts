@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { readAgyScreen } from '../shared/agy-screen.mts'
 import { helperCard } from '../shared/helper-card.mts'
-import { inboxOf } from '../shared/manager.mts'
+import { inboxOf } from '../shared/inbox.mts'
 import { agyReadable, agyStatus, briefPaths } from '../daemon/agy-cli.mts'
 import { agyTranscriptPath } from '../daemon/agy-transcript.mts'
 
