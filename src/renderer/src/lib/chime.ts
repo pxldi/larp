@@ -5,7 +5,7 @@ let audio: HTMLAudioElement | null = null
 
 /** The "your turn" chime (assets/sounds/SOURCES.md). A failed play is dropped: the desktop note still comes. */
 export function playChime(): void {
-  audio ??= Object.assign(new Audio(yourTurn), { volume: 0.55, preload: 'auto' })
+  audio ??= Object.assign(new Audio(yourTurn), { volume: 0.8, preload: 'auto' })
   audio.currentTime = 0
   void audio.play().catch(() => {})
 }
