@@ -135,9 +135,9 @@ top-level Codex session, the session menu copies a local `codex resume` command 
 for Codex links. The desktop app needs access to the same Codex history on the same computer.
 Codex users cannot move a running tool call to the background.
 
-**Codex dictation.** Install `ffmpeg` and [whisper.cpp](https://github.com/ggml-org/whisper.cpp#quick-start)
+**Codex and OMP dictation.** Install `ffmpeg` and [whisper.cpp](https://github.com/ggml-org/whisper.cpp#quick-start)
 so that both `ffmpeg` and `whisper-cli` are on Atlas ADE's PATH. Download a Whisper GGML model such as
-`ggml-base.bin` for multilingual dictation, choose the file in Settings → Agents → Codex dictation,
+`ggml-base.bin` for multilingual dictation, choose the file in Settings → Agents → Codex and OMP dictation,
 and enable Voice dictation. Click the composer microphone to record up to two minutes, then click
 again to transcribe. Esc discards the recording. Speech is processed on the desktop and inserted
 into the draft. Sending the message is a separate action.

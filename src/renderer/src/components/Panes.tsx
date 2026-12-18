@@ -1662,7 +1662,7 @@ function ChatPane({
                 {agent === "claude" && (
                   <VoiceButton id={s.id} voice={!!s.voice} running={running} disabled={!!ask} input={input} setText={setText} />
                 )}
-                {agent === "codex" && <LocalVoiceButton key={s.id} disabled={!!ask} input={input} setText={setText} />}
+                {(agent === "codex" || agent === "omp") && <LocalVoiceButton key={s.id} disabled={!!ask} input={input} setText={setText} />}
                 {rpcMain && busy && !ask && !compact && canSend && (
                   <Hint label="Queue for next turn">
                     <button type="button" aria-label="Queue for next turn" onClick={() => send(true)}
