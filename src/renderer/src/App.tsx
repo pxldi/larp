@@ -213,6 +213,8 @@ const SessionRow = memo(
           layout="position"
           transition={layoutTransition(zen)}
           data-rail-indent=""
+          aria-current={active ? 'true' : undefined}
+          aria-label={rail ? `${full} · ${state}` : undefined}
           initial={zen ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={zen ? undefined : { opacity: 0 }}
@@ -221,9 +223,10 @@ const SessionRow = memo(
           }
           onClick={() => !justDragged() && fns.show(s.id)}
           className={[
-            'relative flex w-full flex-col justify-center rounded-lg py-2 pr-[13px] text-left outline-none transition-colors hover:bg-surface-2 focus-visible:bg-surface-2',
-            depth && !rail ? 'pl-[31px]' : 'pl-[13px]',
-            active ? 'bg-fg/[0.065] text-fg' : inPane ? 'text-fg' : 'text-fg-2',
+            'relative flex w-full flex-col justify-center rounded-lg py-2 text-left outline-none transition-colors',
+            rail ? 'rail-session px-[14px]' : 'pr-[13px] hover:bg-surface-2 focus-visible:bg-surface-2',
+            rail ? '' : depth ? 'pl-[31px]' : 'pl-[13px]',
+            !rail && active ? 'bg-fg/[0.065] text-fg' : inPane ? 'text-fg' : 'text-fg-2',
             g === 'stopped' && dimStopped && !done ? 'opacity-55' : ''
           ].join(' ')}
           data-done={done ? '' : undefined}
@@ -232,7 +235,7 @@ const SessionRow = memo(
           {/* One line, as in Claude Desktop: dot, title, then small marks. A done row is muted here: motion's own opacity is on the button. */}
           <span className={['flex w-full min-w-0 items-center gap-2.5', done ? 'text-fg-3 opacity-60' : ''].join(' ')}>
             <Hint label={rail ? null : done ? 'Done' : state}>
-              <span className={g === 'waiting' && !backgroundOf(s) && !rail && !done ? 'shrink-0 opacity-0' : 'shrink-0'}>
+              <span className={rail ? 'flex shrink-0' : g === 'waiting' && !backgroundOf(s) && !done ? 'shrink-0 opacity-0' : 'shrink-0'}>
                 {done ? (
                   <span className="grid size-3 place-items-center text-fg-3">
                     <Check size={12} strokeWidth={2.5} aria-label="Done" />
