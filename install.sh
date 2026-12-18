@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install LARP for this user: CLI, app launcher, desktop entry, icons, systemd user service.
+# Install Atlas ADE for the current user.
 #
 # It also takes over an install from when LARP was called wusel (until 09.12.2026): it stops and disables the
 # wusel unit and removes its CLI link, desktop entry and icon. `wusel-app` stays for one release, as a link to
@@ -35,15 +35,17 @@ LAUNCH
 chmod +x "$bin/larp-app"
 for n in 16 24 32 48 64 128 256 512; do
   mkdir -p "$icons/${n}x$n/apps"
-  cp "build/icons/$n.png" "$icons/${n}x$n/apps/larp.png"
+  cp "build/icons/$n.png" "$icons/${n}x$n/apps/atlas-ade.png"
 done
+install -Dm644 build/larp.svg "$icons/scalable/apps/atlas-ade.svg"
+# Keep the desktop ID so existing pins still match the running window.
 cat > "$apps/larp.desktop" <<DESKTOP
 [Desktop Entry]
 Name=Atlas ADE
 GenericName=Agentic Development Environment
 Comment=Agent sessions that keep running
 Exec=$bin/larp-app %U
-Icon=larp
+Icon=atlas-ade
 Type=Application
 Categories=Development;
 StartupWMClass=larp
@@ -66,5 +68,6 @@ rm -f "$apps/wusel.desktop" "$icons/512x512/apps/wusel.png"
 
 systemctl --user daemon-reload
 systemctl --user enable --now larp.service
+command -v gtk-update-icon-cache > /dev/null && gtk-update-icon-cache -f -t "$icons" || true
 command -v update-desktop-database > /dev/null && update-desktop-database "$apps" || true
 echo "Atlas ADE installed: CLI 'larp', app 'larp-app', service larp.service"

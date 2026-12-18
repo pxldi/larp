@@ -1,5 +1,5 @@
 [Unit]
-Description=LARP (Live Agent Runtime Panel): agent sessions that keep running
+Description=Atlas ADE session daemon
 
 [Service]
 ExecStart=%h/.local/bin/larp daemon
