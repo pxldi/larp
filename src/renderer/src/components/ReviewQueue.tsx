@@ -11,9 +11,8 @@ import { useProjects } from '@/lib/projects'
 import { ago } from '@/lib/session'
 import { usePref } from '@/lib/prefs'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { openImage } from './ImageViewer'
+import { openResultMedia, ResultMedia } from './ResultMedia'
 
-const fileUrl = (p: string): string => `adfile://${encodeURI(p)}`
 const nameOf = (s: Pick<Session, 'key' | 'name'>): string => s.name || s.key || ''
 const hhmm = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
@@ -32,24 +31,12 @@ function Ci({ s }: { s: Session }) {
 function Thumbs({ results }: { results: Result[] }) {
   const media = results.filter((r) => r.kind === 'file' && r.path && (r.media === 'image' || r.media === 'video')).slice(-4)
   const others = results.length - media.length
-  const images = media.filter((r) => r.media === 'image').map((r) => fileUrl(r.path!))
   if (!results.length) return null
   return (
     <div data-review-results={results.length} className="mt-2 flex items-center gap-1.5">
-      {media.map((r) =>
-        r.media === 'image' ? (
-          <button
-            key={r.id}
-            onClick={(e) => (e.stopPropagation(), openImage(images, images.indexOf(fileUrl(r.path!))))}
-            title={r.title}
-            className="h-12 overflow-hidden rounded-md border border-line bg-surface-2"
-          >
-            <img src={fileUrl(r.path!)} alt={r.title} className="block h-full w-auto max-w-[96px] object-cover" />
-          </button>
-        ) : (
-          <video key={r.id} src={fileUrl(r.path!)} title={r.title} muted preload="metadata" className="h-12 max-w-[96px] rounded-md border border-line bg-surface-2 object-cover" />
-        )
-      )}
+      {media.map((r) => (
+        <ResultMedia key={r.id} compact result={r} onOpen={() => openResultMedia(results, r)} />
+      ))}
       {others > 0 && (
         <span className="flex items-center gap-1 text-[11px] text-fg-3">
           <Paperclip size={11} />

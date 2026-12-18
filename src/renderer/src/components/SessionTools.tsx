@@ -18,9 +18,9 @@ import { FOLD, Reveal, still } from './Reveal'
 import { useTranscript } from '@/lib/transcripts'
 import { gallery, resolveGallery, type Picture } from '@/lib/gallery.mts'
 import { openImage } from './ImageViewer'
+import { openResultMedia, ResultMedia } from './ResultMedia'
 
 const nameOf = (s: Pick<Session, 'key' | 'name'>): string => s.key ?? s.name
-const fileUrl = (p: string): string => `adfile://${encodeURI(p)}`
 const drop = (id: string, what: 'results' | 'proposals', item: string): void =>
   void window.larp.toolDrop(id, what, item).catch((e: Error) => toast.error('Not undone', { description: e.message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '') }))
 
@@ -133,14 +133,13 @@ function ResultsChip({ s, results }: { s: Session; results: Result[] }) {
 }
 
 function ResultRow({ s, r, all, close }: { s: Session; r: Shown; all: Shown[]; close: () => void }) {
-  const images = all.filter((x) => x.media === 'image' && !x.gone).map((x) => fileUrl(x.path!))
   const Icon = r.kind === 'url' ? Link2 : r.kind === 'text' ? FileText : Paperclip
   const open = (): void => {
     if (r.gone) return
     if (r.kind === 'url') openLink(s.id, r.url)
-    else if (r.media === 'image') openImage(images, images.indexOf(fileUrl(r.path!)))
-    else if (r.kind === 'file' && r.media !== 'video') openFile(s.id, r.path!, null)
-    if (r.media !== 'video' && r.kind !== 'text') close()
+    else if (r.media === 'image' || r.media === 'video') openResultMedia(all, r)
+    else if (r.kind === 'file') openFile(s.id, r.path!, null)
+    if (r.kind !== 'text') close()
   }
   return (
     <div data-result={r.kind} className="group rounded-lg px-2 py-1.5 hover:bg-surface-2">
@@ -157,12 +156,7 @@ function ResultRow({ s, r, all, close }: { s: Session; r: Shown; all: Shown[]; c
       </div>
       {r.kind === 'text' && <p className="mt-1 ml-[21px] text-[12px] whitespace-pre-wrap text-fg-2">{r.text}</p>}
       {r.kind === 'url' && <div className="mt-0.5 ml-[21px] truncate font-mono text-[10.5px] text-fg-3">{r.url}</div>}
-      {r.media === 'image' && !r.gone && (
-        <button onClick={open} className="mt-1.5 ml-[21px] block overflow-hidden rounded-md border border-line">
-          <img src={fileUrl(r.path!)} alt="" className="block max-h-[140px] max-w-[280px] object-contain" />
-        </button>
-      )}
-      {r.media === 'video' && !r.gone && <video src={fileUrl(r.path!)} controls preload="metadata" className="mt-1.5 ml-[21px] block max-h-[160px] max-w-[280px] rounded-md border border-line" />}
+      {r.media && !r.gone && <ResultMedia result={r} onOpen={open} />}
       {r.kind === 'file' && !r.media && !r.gone && <div className="mt-0.5 ml-[21px] truncate font-mono text-[10.5px] text-fg-3">{r.path}</div>}
     </div>
   )

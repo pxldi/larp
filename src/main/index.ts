@@ -1,3 +1,4 @@
+import { videoResponse } from './video-response.mts'
 import type { CodexAccountStatus } from '../../shared/setup.ts'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -218,10 +219,12 @@ function createWindow(): void {
   })
   const desktop = win.webContents
   desktop.session.setPermissionRequestHandler((wc, permission, respond, details) => {
+    if (permission === 'fullscreen') return respond(wc === desktop && details.isMainFrame)
     respond(permission === 'media' && wc === desktop && details.isMainFrame && 'mediaTypes' in details
       && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio' && microphoneArmed())
   })
   desktop.session.setPermissionCheckHandler((wc, permission, _origin, details) =>
+    permission === 'fullscreen' ? wc === desktop && details.isMainFrame :
     permission === 'media' && wc === desktop && details.isMainFrame && details.mediaType === 'audio' && microphoneArmed())
   desktop.on('destroyed', () => {
     microphone = null
@@ -886,6 +889,7 @@ app.whenReady().then(async () => {
     }
     const ext = extname(path).toLowerCase()
     if (!isAbsolute(path) || !(IMAGE_EXT.has(ext) || VIDEO_EXT.has(ext))) return new Response(null, { status: 404 })
+    if (VIDEO_EXT.has(ext)) return videoResponse(path, req)
     return net.fetch(pathToFileURL(path).toString())
   })
   try {
