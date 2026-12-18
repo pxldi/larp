@@ -7,7 +7,7 @@ import { Hint } from '@/components/ui/tooltip'
 import { chosen } from '@/lib/nav.mts'
 import { sendKey, usePref } from '@/lib/prefs'
 import { Check, ChevronDown, CircleHelp, Folder, FolderGit2, FolderOpen, Gauge, ImagePlus, Layers, Play, Ticket, UserRound, X } from 'lucide-react'
-import { Popover } from 'radix-ui'
+import { Popover, Select } from 'radix-ui'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import type { Session, StartRequest } from '../../../../shared/protocol'
@@ -619,16 +619,7 @@ export function NewSession({
                     onClosed={refocus}
                   />
                 ) : agent === 'omp' ? (
-                  <select
-                    aria-label="Oh My Pi model"
-                    value={ompChoice ?? ''}
-                    onChange={(event) => setOmpModel(event.target.value || null)}
-                    disabled={!ompModels.length}
-                    className="h-8 w-full truncate rounded-lg border border-line bg-surface-2/60 px-2.5 text-[12px] font-medium text-fg-2"
-                  >
-                    <option value="">Default</option>
-                    {ompModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                  </select>
+                  <OmpModelMenu models={ompModels} model={ompChoice} onModel={setOmpModel} onClosed={refocus} />
                 ) : (
                   <CodexModelMenu
                     models={codexModels}
@@ -784,6 +775,64 @@ function Key({ children }: { children: ReactNode }) {
 /** One choice in a chip's menu. */
 /** The "Best account" choice: the account with the most headroom, as the daemon saw it when the dialog asked. */
 const BEST = '@best'
+
+function OmpModelMenu({ models, model, onModel, onClosed }: {
+  models: AgentInfo['models']
+  model: string | null
+  onModel: (id: string | null) => void
+  onClosed: () => void
+}) {
+  const groups = new Map<string, AgentInfo['models']>()
+  for (const { id, name } of models) {
+    const provider = id.split('/')[0]
+    const suffix = ` · ${provider}`
+    if (!groups.has(provider)) groups.set(provider, [])
+    groups.get(provider)!.push({ id, name: name.endsWith(suffix) ? name.slice(0, -suffix.length) : name })
+  }
+  const option = (id: string, name: string) => (
+    <Select.Item
+      key={id}
+      value={id}
+      className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1 text-[12.5px] text-fg outline-none data-[highlighted]:bg-surface-2 data-[state=checked]:font-medium"
+    >
+      <Select.ItemText>{name}</Select.ItemText>
+      <Select.ItemIndicator className="ml-auto text-brand"><Check size={14} /></Select.ItemIndicator>
+    </Select.Item>
+  )
+  return (
+    <Select.Root value={model ?? 'default'} onValueChange={(id) => onModel(id === 'default' ? null : id)} disabled={!models.length}>
+      <Select.Trigger aria-label="Oh My Pi model" className={chipClass}>
+        <span className="truncate"><Select.Value /></span>
+        <ChevronDown size={12} className="ml-auto shrink-0 text-fg-3" />
+      </Select.Trigger>
+      <Select.Portal>
+        <Select.Content
+          position="popper"
+          align="end"
+          sideOffset={6}
+          collisionPadding={12}
+          className={`${panel} max-h-[min(460px,var(--radix-select-content-available-height))] w-[max(260px,var(--radix-select-trigger-width))] overflow-hidden`}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            onClosed()
+          }}
+        >
+          <Select.ScrollUpButton className="flex justify-center text-fg-3"><ChevronDown size={14} className="rotate-180" /></Select.ScrollUpButton>
+          <Select.Viewport className="p-1.5">
+            {option('default', 'Default')}
+            {[...groups].map(([provider, entries]) => (
+              <Select.Group key={provider}>
+                <Select.Label className="px-2.5 pt-2 pb-1 text-[11px] font-medium text-fg-3">{provider}</Select.Label>
+                {entries.map(({ id, name }) => option(id, name))}
+              </Select.Group>
+            ))}
+          </Select.Viewport>
+          <Select.ScrollDownButton className="flex justify-center text-fg-3"><ChevronDown size={14} /></Select.ScrollDownButton>
+        </Select.Content>
+      </Select.Portal>
+    </Select.Root>
+  )
+}
 
 function Item({ on, disabled, onClick, children }: { on?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
   return (
