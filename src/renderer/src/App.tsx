@@ -233,7 +233,7 @@ const SessionRow = memo(
           {/* One line, as in Claude Desktop: dot, title, then small marks. A done row is muted here: motion's own opacity is on the button. */}
           <span className={['flex w-full min-w-0 items-center gap-2.5', done ? 'text-fg-3 opacity-60' : ''].join(' ')}>
             <Hint label={rail ? null : done ? 'Done' : state}>
-              <span className={rail ? 'flex shrink-0' : g === 'waiting' && !backgroundOf(s) && !done ? 'shrink-0 opacity-0' : 'shrink-0'}>
+              <span className={rail ? 'flex shrink-0' : 'shrink-0'}>
                 {done ? (
                   <span className="grid size-3 place-items-center text-fg-3">
                     <Check size={12} strokeWidth={2.5} aria-label="Done" />
