@@ -7,7 +7,7 @@ import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { useState } from 'react'
 import { agentLine, agentMeta, agentStatus, isIdle, type AgentCall, type AgentInfo, type AgentStatus } from '../../../../shared/agent-view.mts'
 import { clock } from '../../../../shared/bg-panel.mts'
-import { actedJustNow, openAgent, useNow, useZen } from '@/lib/agents'
+import { openAgent, useNow } from '@/lib/agents'
 import { useShown } from '@/lib/shown'
 import { Reveal } from './Reveal'
 import { ActivityLoader } from './Activity'
@@ -17,16 +17,6 @@ export type { AgentInfo }
 
 const EASE = [0.2, 0, 0, 1] as const
 
-/**
- * How a change the agent made by itself may move: in zen not at all, under reduced motion only by opacity. One
- * that follows my own click may still move in zen.
- */
-function useMotionFor(): { still: boolean; reduced: boolean } {
-  const zen = useZen()
-  const reduced = !!useReducedMotionConfig()
-  return { still: zen && !actedJustNow(), reduced }
-}
-
 /** The state as a mark: the working dots while it runs, then a tick, a stop or a cross. The marks cross-fade. */
 /**
  * `small`, for the rows under a card, breathes one dot while it runs: a CSS animation of opacity and scale that the
@@ -34,19 +24,17 @@ function useMotionFor(): { still: boolean; reduced: boolean } {
  * with grids in the rows.
  */
 export function AgentMark({ status, quiet = false, size = 14, small = false }: { status: AgentStatus; quiet?: boolean; size?: number; small?: boolean }) {
-  const { still, reduced } = useMotionFor()
+  const reduced = !!useReducedMotionConfig()
   const label = status === 'running' ? 'Running' : status === 'done' ? 'Done' : status === 'stopped' ? 'Stopped' : 'Failed'
   return (
     <span role="img" aria-label={label} data-agent-mark={status} className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
-      {/* `custom` hands the leaving mark today's zen state; its own props are from the render before. */}
-      <AnimatePresence initial={false} custom={still}>
+      <AnimatePresence initial={false}>
         <motion.span
           key={status}
           className="absolute inset-0 grid place-items-center"
-          initial={still ? false : { opacity: 0, scale: reduced ? 1 : 0.6 }}
+          initial={{ opacity: 0, scale: reduced ? 1 : 0.6 }}
           animate={{ opacity: 1, scale: 1 }}
-          variants={{ out: (now: boolean) => (now ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: reduced ? 1 : 0.6 }) }}
-          exit="out"
+          exit={{ opacity: 0, scale: reduced ? 1 : 0.6 }}
           transition={{ duration: 0.22, ease: EASE }}
         >
           {status === 'running' ? (
@@ -70,17 +58,16 @@ export function AgentMark({ status, quiet = false, size = 14, small = false }: {
 
 /** One line that swaps its text in place: the old text fades up and out, the new one in, with no jump. */
 export function SwapLine({ text, className = '', live = false }: { text: string; className?: string; live?: boolean }) {
-  const { still, reduced } = useMotionFor()
+  const reduced = !!useReducedMotionConfig()
   const rise = reduced ? 0 : 5
   return (
     <span data-agent-line className="relative block h-[18px] overflow-hidden">
-      <AnimatePresence initial={false} custom={still}>
+      <AnimatePresence initial={false}>
         <motion.span
           key={text}
-          initial={still ? false : { opacity: 0, y: rise }}
+          initial={{ opacity: 0, y: rise }}
           animate={{ opacity: 1, y: 0 }}
-          variants={{ out: (now: boolean) => (now ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: -rise }) }}
-          exit="out"
+          exit={{ opacity: 0, y: -rise }}
           transition={{ duration: 0.24, ease: EASE }}
           className={['absolute inset-x-0 top-0 block truncate text-[12px] leading-[18px]', live ? 'shimmer' : '', className].join(' ')}
         >
@@ -91,16 +78,15 @@ export function SwapLine({ text, className = '', live = false }: { text: string;
   )
 }
 
-/** How long it has run, ticking while it runs and the view shows. Zen hides a ticking clock. */
+/** How long it has run, ticking while it runs and the view shows. */
 export function AgentClock({ from, to, running, className = '' }: { from: string | null | undefined; to: string | null | undefined; running: boolean; className?: string }) {
   const shown = useShown()
-  const zen = useZen()
-  const now = useNow(running && shown && !zen)
+  const now = useNow(running && shown)
   const a = Date.parse(from ?? '')
   const b = running ? now : Date.parse(to ?? '')
   const text = Number.isFinite(a) && Number.isFinite(b) ? clock(Math.max(0, b - a)) : ''
   return (
-    <span data-agent-clock data-zen-hide={running ? '' : undefined} className={['shrink-0 text-[11.5px] text-fg-3 tabular-nums', className].join(' ')}>
+    <span data-agent-clock className={['shrink-0 text-[11.5px] text-fg-3 tabular-nums', className].join(' ')}>
       {text}
     </span>
   )
@@ -150,7 +136,7 @@ function Nested({ sid, list, parentDone }: { sid: string; list: { info: AgentInf
         <ChevronRight size={12} className={['shrink-0 transition-transform duration-200', shownOpen ? 'rotate-90' : ''].join(' ')} />
         <span>
           {list.length} agent{list.length === 1 ? '' : 's'} of its own
-          {running > 0 && <span data-zen-hide>{` · ${running} running`}</span>}
+          {running > 0 && <span>{` · ${running} running`}</span>}
         </span>
       </button>
       <Reveal show={shownOpen}>
@@ -202,7 +188,6 @@ export function AgentCard({
   const body = (
     <div
       data-agent-card={status}
-      data-zen-card
       role={info ? 'button' : undefined}
       tabIndex={info ? 0 : undefined}
       onClick={open}
@@ -234,7 +219,7 @@ export function AgentCard({
               <AgentClock from={info?.startedAt ?? at} to={info?.lastAt} running={running} />
             </span>
           </span>
-          <span data-zen-hide className="block h-4 truncate text-[11px] leading-4 text-fg-3">
+          <span className="block h-4 truncate text-[11px] leading-4 text-fg-3">
             {meta}
           </span>
           <span className="mt-1 block">

@@ -24,16 +24,13 @@ test('the default is 360 px within 40 % of the pane, plus the handle', () => {
 })
 
 test('the panel slides only when it opens or closes on the session the pane already shows', () => {
-  const base = { was: 's1', now: 's1', popped: false, zen: false, acted: false }
+  const base = { was: 's1', now: 's1', popped: false }
   assert.equal(dockInstant(base), false)
   // A tab switch to a session whose panel is in another state.
   assert.equal(dockInstant({ ...base, now: 's2' }), true)
   assert.equal(dockInstant({ ...base, was: undefined }), true)
   // Popped out: the panel moves to a pane of its own.
   assert.equal(dockInstant({ ...base, popped: true }), true)
-  // Zen: only right after I pressed something.
-  assert.equal(dockInstant({ ...base, zen: true, acted: true }), false)
-  assert.equal(dockInstant({ ...base, zen: true, acted: false }), true)
 })
 
 test('a side view stays mounted once it has shown, until its tab closes', () => {

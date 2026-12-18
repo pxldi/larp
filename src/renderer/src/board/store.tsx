@@ -208,8 +208,6 @@ export interface Board {
     onDragEnd: (e: DragEndEvent) => void
     onDragCancel: () => void
   }
-  /** Fire confetti from a card (set by the pane that owns the canvas). */
-  celebrateRef: React.RefObject<(key: string) => void>
   /** For the board's cards and menus (BoardContext, IconContext). */
   actions: BoardActions
   icons: Record<string, string>
@@ -548,7 +546,6 @@ function TrackerStore({
   const queued = useRef<Snapshot | null>(null)
   const optimistic = useRef(new Map<string, number>())
   const origin = useRef<{ col: string; cols: Cols } | null>(null)
-  const celebrateRef = useRef<(key: string) => void>(() => {})
   const showTicketRef = useRef(onShowTicket)
   showTicketRef.current = onShowTicket
   const pickedRef = useRef(onPicked)
@@ -684,7 +681,6 @@ function TrackerStore({
     optimistic.current.set(key, to)
     setPending((p) => new Set(p).add(key))
     setIssues((p) => ({ ...p, [key]: { ...p[key], statusId: col.statusIds[0], statusName: col.name, statusCategory: categoryOf(col) } }))
-    if (statusLook(col.name, col.category).kind === 'done') celebrateRef.current(key)
     const toastId = toast.loading(`${key} → ${col.name}`, { description: before?.summary })
     try {
       const updated = await window.board.transition(id, key, col.statusIds[0])
@@ -1117,7 +1113,6 @@ function TrackerStore({
     toggleBacklog,
     copyKey,
     dnd,
-    celebrateRef,
     actions,
     icons
   }

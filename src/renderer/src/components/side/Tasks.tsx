@@ -21,12 +21,10 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import type { Session } from '../../../../../shared/protocol'
 import { type BgItem, bgItems, clock, codexBgItems, elapsed, groupBg } from '../../../../../shared/bg-panel.mts'
 import { agentLine, descendants, isIdle, type AgentInfo, type AgentStatus } from '../../../../../shared/agent-view.mts'
-import { openAgent, useAgentChildren, useAgents, useZen } from '@/lib/agents'
+import { openAgent, useAgentChildren, useAgents } from '@/lib/agents'
 import { AgentClock, AgentMark, AgentRow, SwapLine } from '../AgentCard'
 import { backgroundOf, groupOf, labelOf } from '@/lib/session'
 import { useTranscript } from '@/lib/transcripts'
-import { usePref } from '@/lib/prefs'
-import { layoutTransition } from '@/lib/zen.mts'
 import { Hint } from '@/components/ui/tooltip'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { canStartCodexCommand } from '../../../../../shared/codex-commands.mts'
@@ -102,7 +100,7 @@ export function TasksBadge({ s }: { s: Session }) {
   const n = useBg(s).filter((b) => b.status === 'running').length
   if (!n) return null
   return (
-    <span data-tasks-badge data-zen-hide className="ml-auto shrink-0 rounded-full bg-[var(--warn)]/15 px-1.5 text-[10.5px] leading-[16px] font-semibold text-[var(--warn-text)] tabular-nums">
+    <span data-tasks-badge className="ml-auto shrink-0 rounded-full bg-[var(--warn)]/15 px-1.5 text-[10.5px] leading-[16px] font-semibold text-[var(--warn-text)] tabular-nums">
       {n}
     </span>
   )
@@ -171,7 +169,6 @@ function RunningCard({
     <div
       data-bg-card={b.id}
       data-task-hit={hit || undefined}
-      data-zen-card
       className={['overflow-hidden rounded-lg border border-[var(--warn)]/35 bg-surface', hit ? 'ring-1 ring-[var(--warn)]/50' : ''].join(' ')}
     >
       <div className="flex items-center gap-1.5 py-1 pr-2.5 pl-1.5">
@@ -182,7 +179,7 @@ function RunningCard({
           </span>
           <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-fg">{b.title}</span>
         </button>
-        <span data-bg-clock data-zen-hide className="shrink-0 text-[11px] text-fg-3 tabular-nums">
+        <span data-bg-clock className="shrink-0 text-[11px] text-fg-3 tabular-nums">
           {ms != null ? clock(ms) : ''}
         </span>
         {b.codex && (
@@ -222,7 +219,7 @@ function FinishedRow({ sid, b, open, onToggle, hit }: { sid: string; b: BgItem; 
           <KindIcon b={b} size={12} />
         </span>
         <span className="min-w-0 flex-1 truncate text-[12px] text-fg-2">{b.title}</span>
-        <span data-zen-hide className="shrink-0 text-[11px] text-fg-3 tabular-nums">{ms != null ? clock(ms) : ''}</span>
+        <span className="shrink-0 text-[11px] text-fg-3 tabular-nums">{ms != null ? clock(ms) : ''}</span>
         <span className="grid w-4 shrink-0 place-items-center">
           <Mark b={b} />
         </span>
@@ -239,13 +236,11 @@ function FinishedRow({ sid, b, open, onToggle, hit }: { sid: string; b: BgItem; 
 const statusOf = (b: BgItem): AgentStatus => (b.status === 'ok' ? 'done' : b.status)
 
 /**
- * How an item moves between Running and Finished: it slides to its new place. In zen only right after my own
- * click; under reduced motion it does not move at all.
+ * How an item moves between Running and Finished: it slides to its new place. Under reduced motion it does not move at all.
  */
 function useListMotion(): { layout: boolean; transition: object | undefined } {
-  const zen = useZen()
   const reduced = !!useReducedMotionConfig()
-  return { layout: !reduced, transition: layoutTransition(zen, { duration: 0.28, ease: [0.2, 0, 0, 1] }) }
+  return { layout: !reduced, transition: { duration: 0.28, ease: [0.2, 0, 0, 1] } }
 }
 
 /**
@@ -261,7 +256,6 @@ function AgentItem({ sid, b, info, nested, hit }: { sid: string; b: BgItem; info
       data-bg-agent={b.id}
       data-agent-state={status}
       data-task-hit={hit || undefined}
-      data-zen-card
       className={[
         'rounded-lg border bg-surface transition-colors',
         running ? 'border-line-strong' : 'border-transparent',
@@ -384,9 +378,7 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
   // The count takes nested agents too, as the tab's badge does; they are listed under their parent.
   const runningCount = useMemo(() => groupBg(every, hidden).running.length, [every, hidden])
   const helpers = Object.values(ctx.sessions).filter((x) => x.parent === s.id && !x.archived)
-  // Zen hides the run times, so nothing needs the clock to tick; nor does a hidden view (useNow).
-  const zen = usePref('zen')
-  const now = useNow(running.length > 0 && !zen, useShownStore())
+  const now = useNow(running.length > 0, useShownStore())
   const [open, setOpen] = useState<Set<string>>(() => new Set())
   const [showFinished, setShowFinished] = useState(false)
   const toggle = (id: string): void =>
@@ -455,7 +447,7 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
           {running.length > 0 && (
             <section data-bg-running className="mb-3">
               <SectionHead>
-                Running <span data-zen-hide className="tabular-nums">{runningCount}</span>
+                Running <span className="tabular-nums">{runningCount}</span>
               </SectionHead>
               <div className="flex flex-col gap-1.5">
                 {running.map((b) =>
@@ -475,7 +467,7 @@ export function TasksTab({ s, state, ctx }: { s: Session; state?: SideState; ctx
               >
                 <ChevronRight size={12} className={['shrink-0 transition-transform', showFinished ? 'rotate-90' : ''].join(' ')} />
                 <span>
-                  Finished <span data-zen-hide className="tabular-nums">{finished.length}</span>
+                  Finished <span className="tabular-nums">{finished.length}</span>
                   {failed > 0 && (
                     <span className="text-[var(--bad-text)]">
                       {' · '}

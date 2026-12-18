@@ -1,8 +1,7 @@
 // What clients (the CLI, jiradash) and the daemon say to each other over the unix socket.
 //
 // HTTP   GET    /sessions                 -> Session[]
-//        POST   /sessions                 StartRequest -> Session (started), or HeldStart (`ask`, the brief leaves questions open)
-//        POST   /sessions/check           StartRequest -> CheckResult   (the brief read before a start, shared/clarify.mts)
+//        POST   /sessions                 StartRequest -> Session
 //        POST   /sessions/:id/resume      {cols?, rows?} -> Session
 //        POST   /sessions/:id/kill        -> {}
 //        POST   /sessions/:id/restart     -> Session   (the CLI again, resumed: settings apply, conversation stays)
@@ -14,11 +13,8 @@
 //        GET    /quest-mcp/tools      -> {tools}   POST /quest-mcp/call {name, arguments} -> MCP result
 //        GET    /version                  -> {version, startedAt}   (the install it runs from)
 //        GET    /config                   -> DaemonConfig
-//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, sharedGates?, approve?, autoTitles?, voice?, modelChoice?} -> DaemonConfig
-//        GET    /models                   -> ModelStats   (the model choice's history: per label, recent per model)
+//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, sharedGates?, approve?, autoTitles?, voice?} -> DaemonConfig
 //        POST   /sessions/:id/omp-dialog {id, answer} -> {} (the app: resolve a native OMP dialog)
-//        POST   /sessions/:id/escalate    {action: apply|dismiss|undo} -> Session   (the app: its escalation card)
-//        /review/...                       the review queue and the end-of-day report, see daemon/review-queue.mts
 //        GET    /accounts?dir=&key=&parent=&model=  -> AccountChoice   (the accounts, the one a start there would get,
 //                                         and the one with the most headroom on its plan limits)
 //        PUT    /usage                    {list: AccountUsage[]} -> {}   (the app's quota readings, daemon/usage.mts)
@@ -63,8 +59,6 @@ import type { Proposal, Result, SessionToolEvent } from './session-tools.mts'
 import type { Project } from './projects.mts'
 import type { Task } from './tasks.mts'
 import type { PromptKind } from './prompt-kind.mts'
-import type { Escalation, ModelChoiceConfig, ModelPick } from './model-choice.mts'
-import type { Question } from './clarify.mts'
 
 /** working: Claude is busy. attention: it needs me (permission, question). waiting: turn done, my move. */
 export type Status = 'new' | 'working' | 'attention' | 'waiting'
@@ -252,10 +246,6 @@ export interface Session {
    * Cleared when the next turn starts. Views show it once the turn is over (shared/blocked.mts endedBlocked).
    */
   blocked?: { at: string; category: string; tool: string; command: string; count: number } | null
-  /** Started with "Auto" (shared/model-choice.mts): the tier, the model and effort it got, and why. */
-  pick?: ModelPick | null
-  /** Its one escalation to a stronger model: proposed as a card, done, dismissed or taken back. */
-  escalation?: Escalation | null
 }
 
 /** What a session whose turn ended still waits for (see Session.waitsOn). */
@@ -341,31 +331,6 @@ export interface StartRequest {
   prompt?: string
   cols?: number
   rows?: number
-  /**
-   * Read the brief first and start only when it leaves nothing open; otherwise the answer is a HeldStart. Left
-   * out: a helper follows Settings (modelChoice.ask.helpers), any other start does not ask.
-   */
-  ask?: boolean
-  /** The check (POST /sessions/check) this start comes from: its pick and notes are taken, no second call. */
-  checked?: string
-}
-
-/** POST /sessions/check: what a brief leaves open (shared/clarify.mts), before its session starts. */
-export interface CheckResult {
-  /** Pass it as StartRequest.checked. */
-  id: string
-  questions: Question[]
-  /** Research notes the start adds as "Relevant notes:". */
-  notes: string[]
-  /** The tier the call picked; a start with model "auto" runs on it. */
-  pick?: ModelPick
-}
-
-/** POST /sessions with `ask`, when the brief leaves something open: nothing started. */
-export interface HeldStart {
-  held: 'clarify'
-  check: string
-  questions: Question[]
 }
 
 /** One readable piece of a session's transcript (<config dir>/projects/<dir>/<id>.jsonl), already simplified. */
@@ -470,8 +435,6 @@ export interface DaemonConfig {
   voice: boolean
   /** Session tools turned off for every session (shared/session-tools.mts): not offered at all. */
   toolsOff: string[]
-  /** Auto model choice: the tier table, Auto for helpers, escalation cards (shared/model-choice.mts). */
-  modelChoice: ModelChoiceConfig
 }
 
 /** The composer's mic for a session: shown with Settings > Voice dictation on; `reason` says why it cannot be used. */
@@ -514,8 +477,6 @@ export type DaemonEvent =
   | { type: 'project-change'; by: string; byName: string; text: string; undo: UndoStep[] }
   /** A session changed a ticket through LARP's ticket tools: the app names the session in a toast. */
   | { type: 'ticket-change'; by: string; byName: string; board: string; key: string; what: string }
-  /** The review queue changed (shared/review-queue.mts): its cards in order, and the latest decisions. */
-  | { type: 'review-queue'; items: import('./review-queue.mts').ReviewItem[]; decisions: import('./review-queue.mts').ReviewDecision[] }
 
 /** One daemon call of an undo (project-change). */
 export interface UndoStep {

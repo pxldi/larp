@@ -12,11 +12,9 @@ import headless from '@xterm/headless'
 import type { IBufferLine } from '@xterm/headless'
 import * as pty from 'node-pty'
 import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } from '../shared/accounts.mts'
-import { type AgentKind, agentOf, isAgentKind } from '../shared/agent-kind.mts'
+import { type AgentKind, agentOf, CODEX_EFFORT_RE, isAgentKind, OMP_EFFORT_RE } from '../shared/agent-kind.mts'
 import type { OmpDialogAnswer } from '../shared/omp.mts'
 import type { CodexChildAction, CodexDecision, CodexDefaults, DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem, WaitsOn } from '../shared/protocol.ts'
-import { AUTO_MODEL, CODEX_EFFORT_RE, OMP_EFFORT_RE, type ModelPick } from '../shared/model-choice.mts'
-import { notesLine } from '../shared/clarify.mts'
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
 import { mayTitle, type NameFrom, nameFrom, wantsTitle } from '../shared/auto-title.mts'
 import { Background } from '../shared/background.mts'
@@ -74,7 +72,7 @@ import { CONFIG_DIR, SOCKET, STATE } from './state.mts'
 import { expandHome as expandHomeDir } from '../shared/paths.mts'
 import { follow, parseLines, readLines } from './transcript.mts'
 import { remove as removeWorktree, ticketCheckout } from './worktree.mts'
-import { APP_ID, OLD_ID } from '../shared/brand.mts'
+import { APP_ID } from '../shared/brand.mts'
 
 export { STATE }
 const REGISTRY = join(STATE, 'sessions.json')
@@ -127,16 +125,6 @@ export interface Options extends ClaudeOptions, AgyOptions {
   voiceProbe?: (claude: string, env: NodeJS.ProcessEnv) => Promise<string | null>
   /** Transcript items of a running session as they come in. */
   onItems?: (s: Session, items: TranscriptItem[]) => void
-  /**
-   * Auto model choice (daemon/model-choice.mts): the pick for a start with model "auto", and whether a helper
-   * started without a model gets one. Unset: "auto" means the account's default, and helpers keep it too.
-   */
-  models?: {
-    pick: (req: StartRequest & { dir: string }, parent?: Session) => Promise<ModelPick>
-    helpers: () => Promise<boolean>
-    /** What a check before this start found (shared/clarify.mts): its pick and the research notes it named. */
-    checked?: (req: StartRequest & { dir: string }) => { pick: ModelPick; notes: string[] } | null
-  }
 }
 
 /** A start's folder as the session gets it: ~ expanded, absolute. */
@@ -158,27 +146,20 @@ function releaseConpty(p: pty.IPty): void {
 /** The crew's notes folder: a lead and its helpers hand long material over here. */
 export const crewDir = (leadId: string): string => join(STATE, 'crews', leadId)
 
-/**
- * A repository's own gates, standing approvals and merge rule: .larp/gates.json in the folder a lead starts in.
- * The file's old place, .wusel/gates.json, is still read for one release, with a warning.
- */
+/** A repository's own gates, standing approvals and merge rule: .larp/gates.json in the folder a lead starts in. */
 export async function repoRules(dir: string): Promise<RepoRules | null> {
-  for (const [folder, old] of [[`.${APP_ID}`, false], [`.${OLD_ID}`, true]] as const) {
-    const file = join(dir, folder, 'gates.json')
-    let text: string
-    try {
-      text = await readFile(file, 'utf8')
-    } catch {
-      continue
-    }
-    if (old) console.warn(`larp: ${file} is read for now; rename the folder to .${APP_ID}`)
-    try {
-      return parseRepoRules(JSON.parse(text), file.replace(homedir(), '~'))
-    } catch {
-      return null
-    }
+  const file = join(dir, `.${APP_ID}`, 'gates.json')
+  let text: string
+  try {
+    text = await readFile(file, 'utf8')
+  } catch {
+    return null
   }
-  return null
+  try {
+    return parseRepoRules(JSON.parse(text), file.replace(homedir(), '~'))
+  } catch {
+    return null
+  }
 }
 
 /** A role prompt: the user's own copy in ~/.config/larp/prompts/ replaces the one LARP ships. */
@@ -1007,7 +988,7 @@ export class Sessions {
   }
 
   /** Set what the session tools keep on a session (daemon/session-tools.mts), then save and send it. */
-  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals' | 'pick' | 'escalation'>>): void {
+  update(s: Session, patch: Partial<Pick<Session, 'results' | 'proposals'>>): void {
     Object.assign(s, patch)
     this.changed(s)
   }
@@ -1373,16 +1354,7 @@ export class Sessions {
     if (parent && kindOf(parent) === 'helper') throw new Error('a helper cannot start helpers of its own')
     if (parent && (req.agent === 'omp' || parent.agent === 'omp')) throw new Error('Oh My Pi is available for regular sessions only')
     if (req.agent === 'omp' && !ompExecutable(this.opts.omp)) throw new Error('Oh My Pi executable not found')
-    // "Auto" (New session, or start_helper without a model): a tier from a cheap classifier picks agent, model and
-    // effort. It never stops a start: without the option, or when the pick fails, the defaults apply as before.
-    const auto = req.agent !== 'omp' && (req.model === AUTO_MODEL || (!!parent && !req.model && !!this.opts.models && (await this.opts.models.helpers().catch(() => false))))
-    if (req.model === AUTO_MODEL) req = { ...req, model: undefined }
-    // A start checked before (clarify): that call's pick and notes. A start that chose its model keeps no pick, so
-    // the escalation and the history leave it alone.
-    const pre = this.opts.models?.checked?.({ ...req, dir }) ?? null
-    const pick = auto && this.opts.models ? (pre?.pick ?? (await this.opts.models.pick({ ...req, dir }, parent).catch(() => null))) : null
-    const notes = pre?.notes ?? pick?.notes ?? []
-    const agent: AgentKind = isAgentKind(req.agent) ? req.agent : pick ? pick.agent : parent ? agentOf(parent) : 'claude'
+    const agent: AgentKind = isAgentKind(req.agent) ? req.agent : parent ? agentOf(parent) : 'claude'
     const profileId = req.codexProfile
     if (profileId !== undefined && (agent !== 'codex' || typeof profileId !== 'string' || !profileId)) throw new Error('Choose a Codex profile only for a Codex session')
     const codexProfile = agent === 'codex' && profileId === undefined
@@ -1400,13 +1372,12 @@ export class Sessions {
     const name = req.name ?? req.key ?? fromPrompt ?? dir.split('/').pop()!
     // A start that names no model gets its account's default, else config.json's (startDefaults).
     const fallback = agent === 'claude' ? startDefaults({ model: this.opts.model, effort: this.opts.effort, accounts }, account?.id) : agent === 'codex' && !codexProfile ? this.opts.codex ?? null : null
-    const fromPick = pick && pick.agent === agent ? pick : null
-    const asked = fromPick?.model ?? req.model ?? ''
+    const asked = req.model ?? ''
     const modelPattern = agent === 'omp' ? /^[\w@][\w[\]./@:-]{0,255}$/ : MODEL
     if (agent === 'omp' && asked && !modelPattern.test(asked)) throw new Error('invalid Oh My Pi model selector')
     const model = modelPattern.test(asked) ? asked : (fallback?.model ?? (agent === 'agy' ? (this.opts.agyModel ?? null) : null))
     const acceptedEffort = agent === 'codex' ? CODEX_EFFORT_RE : agent === 'omp' ? OMP_EFFORT_RE : EFFORT
-    const effort = fromPick ? (fromPick.effort ?? fallback?.effort ?? null) : acceptedEffort.test(req.effort ?? '') ? req.effort! : (fallback?.effort ?? null)
+    const effort = acceptedEffort.test(req.effort ?? '') ? req.effort! : (fallback?.effort ?? null)
     const base = typeof req.base === 'string' && /^[\w./-]+$/.test(req.base) ? req.base : null
     const s: Session = {
       id,
@@ -1414,7 +1385,7 @@ export class Sessions {
       name,
       nameFrom: nameFrom(req),
       dir,
-      prompt: req.prompt && notes.length ? `${req.prompt.trimEnd()}\n\n${notesLine(notes)}` : (req.prompt ?? null),
+      prompt: req.prompt ?? null,
       createdAt: new Date().toISOString(),
       status: 'new',
       statusAt: null,
@@ -1429,7 +1400,6 @@ export class Sessions {
       ...((agent === 'codex' || agent === 'omp') && (model || effort)
         ? { live: { model: model ?? '', modelName: model ?? '', effort, context: 0, window: 0 } }
         : {}),
-      ...(pick ? { pick: { ...pick, agent, model, effort } } : {}),
       // Every session may lead helpers. Read once: a helper that edits the file later does not change its lead's rules.
       ...(parent ? { kind: 'helper' as const } : { repoRules: await repoRules(dir) }),
       ...(lead && agent === 'claude' ? helperTools(req) : {}),

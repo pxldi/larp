@@ -2,7 +2,7 @@
 import type { AccountUsage } from './accounts.mts'
 import type { OmpDialogAnswer } from './omp.mts'
 import type { CodexAccountStatus, NoFolder } from './setup.ts'
-import type { AccountChoice, AgentInfo, CheckResult, CodexChildAction, CodexDecision, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
+import type { AccountChoice, AgentInfo, CodexChildAction, CodexDecision, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
 import type { Project, ProjectColor, ProjectPatch } from './projects.mts'
 import type { Result } from './session-tools.mts'
 
@@ -61,8 +61,6 @@ export interface WindowState {
 export interface AgentApi {
   boot(): Promise<Boot>
   start(req: StartRequest): Promise<Session>
-  /** Read a brief before its session starts (shared/clarify.mts): its open questions, and the check id to start with. */
-  check(req: StartRequest): Promise<CheckResult>
   resume(id: string, cols: number, rows: number): Promise<Session>
   kill(id: string): Promise<void>
   /** Restart claude for a session (new settings apply, the conversation stays). */
@@ -195,8 +193,6 @@ export interface AgentApi {
   toolResults(id: string): Promise<(Result & { gone: boolean })[]>
   /** The user dismisses a result or proposal. */
   toolDrop(id: string, what: 'results' | 'proposals', item: string): Promise<Session>
-  /** A session's escalation card (shared/model-choice.mts): switch, not now, or take it back. */
-  escalate(id: string, action: 'apply' | 'dismiss' | 'undo'): Promise<Session>
   /** A session changed a ticket through LARP's ticket tools. */
   onTicketChange(cb: (e: TicketChange) => void): () => void
   onRemoved(cb: (id: string) => void): () => void

@@ -1,14 +1,10 @@
-import { ClipboardCheck, Columns2, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, PanelRight, Play, Plus, Power, Rows2, Settings, Smartphone, SquareArrowOutDownLeft, SquareArrowOutUpRight, SquareTerminal, Sun, Trash2, X } from 'lucide-react'
-import { REVIEW } from '@/lib/layout'
-import { useReviewCount, wantReviewFocus } from '@/lib/reviewqueue'
+import { Columns2, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, PanelRight, Play, Plus, Power, Rows2, Settings, Smartphone, SquareArrowOutDownLeft, SquareArrowOutUpRight, SquareTerminal, Sun, Trash2, X } from 'lucide-react'
 import { KEYS, keyText } from '@/lib/shortcuts'
 import { useEffect, useState } from 'react'
 import { agentOf, AGENT_SHORT } from '../../../../shared/agent-kind.mts'
 import type { SearchHit, Session } from '../../../../shared/protocol'
 import type { InboxItem } from '../../../../shared/inbox.mts'
 import { StatusIcon } from './StatusIcon'
-import { ZenIcon } from './ZenToggle'
-import { toggleZen, usePref } from '@/lib/prefs'
 import {
   CommandDialog,
   CommandEmpty,
@@ -22,9 +18,6 @@ import { backgroundOf, base, groupOf } from '@/lib/session'
 import { openSettings } from '../settings/store'
 import { useBoards } from '../board/store'
 import { navItems, navTabs } from '@/lib/nav.mts'
-import { appNav } from '@/lib/webapp-nav.mts'
-import { useWebApps } from '@/lib/webapps'
-import { useExtensions } from '../extensions'
 import type { SideTab } from '@/lib/sidepanel'
 import { useSideTabs } from './side/SidePanel'
 
@@ -72,11 +65,7 @@ const SEARCH: Record<string, string> = {
 /** Ctrl+K: jump to a session or run an action, by typing. */
 export function Palette(p: PaletteProps) {
   const all = useBoards()
-  const x = useExtensions()
-  const apps = useWebApps()
   const sideTabs = useSideTabs()
-  const zen = usePref('zen')
-  const review = useReviewCount()
   // The demo never writes trackers.json.
   const demo = all.trackers.some((t) => t.kind === 'demo')
   const run = (f: () => void) => () => {
@@ -161,8 +150,7 @@ export function Palette(p: PaletteProps) {
         </CommandGroup>
         {hits.length > 0 && (
           // The search answers a moment after the typing: the group fades in, the list's height follows (styles.css).
-          // Typing is not a press, so in zen it is just there.
-          <CommandGroup heading="In conversations" forceMount className={zen ? undefined : 'fade-in'}>
+          <CommandGroup heading="In conversations" forceMount className="fade-in">
             {hits.map((h) => {
               const s = byId.get(h.session)
               if (!s) return null
@@ -190,25 +178,19 @@ export function Palette(p: PaletteProps) {
           </CommandGroup>
         )}
         <CommandGroup heading="Actions">
-          <CommandItem value="review queue to review accept abnahme done work" onSelect={run(() => (p.onShow(REVIEW), wantReviewFocus()))}>
-            <ClipboardCheck /> Review{review ? ` (${review})` : ''}
-          </CommandItem>
           <CommandItem onSelect={run(p.onNew)}>
             <Plus /> New session <CommandShortcut>{keyText(KEYS.newSession)}</CommandShortcut>
           </CommandItem>
           {/* Every view, also those switched off in the sidebar: here they stay reachable. */}
-          {navItems(x.panels, appNav(apps ?? [])).filter((n) => all.trackers.length || (n.id !== 'board' && n.id !== 'ticket')).flatMap((n) =>
+          {navItems().filter((n) => all.trackers.length || (n.id !== 'board' && n.id !== 'ticket')).flatMap((n) =>
             navTabs(n, all.trackers).map(({ tab, label }) => (
-              <CommandItem key={tab} value={`${label} ${SEARCH[n.id] ?? (n.id.startsWith('app:') ? 'web app' : '')} view`} onSelect={run(() => p.onShow(tab))}>
+              <CommandItem key={tab} value={`${label} ${SEARCH[n.id] ?? ''} view`} onSelect={run(() => p.onShow(tab))}>
                 <n.Icon /> {label}
               </CommandItem>
             ))
           )}
           <CommandItem onSelect={run(p.onSidebar)}>
             <PanelLeft /> Toggle sidebar <CommandShortcut>{keyText(KEYS.sidebar)}</CommandShortcut>
-          </CommandItem>
-          <CommandItem value="zen mode focus quiet greyscale calm" onSelect={run(() => toggleZen())}>
-            <ZenIcon /> {zen ? 'Leave zen mode' : 'Zen mode'} <CommandShortcut>{keyText(KEYS.zen)}</CommandShortcut>
           </CommandItem>
           <CommandItem value="settings preferences setup agents accounts projects boards" onSelect={run(() => openSettings())}>
             <Settings /> Settings… <CommandShortcut>{keyText(KEYS.settings)}</CommandShortcut>

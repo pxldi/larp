@@ -16,6 +16,7 @@ import {
   protocol,
   shell
 } from 'electron'
+import { readFileSync } from 'node:fs'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, extname, isAbsolute, join } from 'node:path'
@@ -35,26 +36,21 @@ import { missingDirs, noFolder, otherFolders, pickerStart } from './repos.mts'
 import { readResources } from './resources.mts'
 import { demoUsage, UsagePoller } from './usage.mts'
 import { DEMO } from './jira/demo'
-import { boardTickets, checkTicketBrief, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
-import { keyringName, listening, migrateFromAgentdash, migrateFromWusel, oldAppRunning, oldSocket, renamePairs } from '../../shared/migrate.mts'
-import { baseDirs, cacheDir, configDir, stateDir } from '../../shared/paths.mts'
+import { boardTickets, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
+import { cacheDir, configDir, stateDir } from '../../shared/paths.mts'
 import { APP_NAME, KEYRING_NAME } from '../../shared/brand.mts'
 import { codexDesktopLink } from '../../shared/codex-desktop.mts'
 import { appEnv } from '../../shared/env.mts'
 import { loopbackLogin, revoke } from '../../shared/quest-oauth.mts'
 import type { McpConnection } from '../../shared/setup'
 import { openBrowser } from './browser'
-import { appsChanged, closePagesOf, hideAllPages, setupPages } from './pages'
-import { normalizeApps, type WebApp } from '../../shared/webapps.mts'
+import { closePagesOf, hideAllPages, setupPages } from './pages'
 import { checkAgents, claudeDirs, env as setupEnv, roots as setupRoots, setNoFolder, setRoots } from './setup.mts'
 import { changes, defaultTextApp, editorCommand, locate, Mentions, readRef, Trees, type Where } from './files.mts'
-import { adapterOf, findRepo, hgWorktree, isNode, rangeChanges, type Repo, repoText, resolveRange, revisions } from '../../shared/vcs.mts'
-import { ReviewStore } from '../../shared/review-store.mts'
+import { adapterOf, findRepo, hgWorktree, isNode, rangeChanges, type Repo, resolveRange, revisions } from '../../shared/vcs.mts'
 import { SessionMirror, unknownSession } from '../../shared/session-mirror.mts'
 import { checkRoot, repoChoices } from './repo-choices.mts'
-import type { HeldReview, RangePick, Review } from '../../shared/review.mts'
-import { ReviewOutbox } from '../../shared/review-outbox.mts'
-import { setupReviewQueue } from './review-queue.mts'
+import type { RangePick } from '../../shared/files.mts'
 import { localDictationSetup, transcribeDictation } from './local-dictation.mts'
 
 const DATA = stateDir()
@@ -62,9 +58,7 @@ const STATE = join(DATA, 'app.json')
 const BG = { light: '#f6f6f7', dark: '#0c0d0f' }
 
 let win: BrowserWindow | null = null
-let state: { theme: ThemeMode; bounds?: Electron.Rectangle; zoom?: number; notify?: NotifyPrefs; apps?: WebApp[]; localVoiceModel?: string } = { theme: 'system' }
-/** The pinned web apps (Settings → Web apps), the presets first. */
-let webApps: WebApp[] = normalizeApps([])
+let state: { theme: ThemeMode; bounds?: Electron.Rectangle; zoom?: number; notify?: NotifyPrefs; localVoiceModel?: string } = { theme: 'system' }
 let daemonError: string | null = null
 let transcribing: { id: string; abort: AbortController } | null = null
 let microphone: { id: string; until: number } | null = null
@@ -80,30 +74,20 @@ const focusArg = (argv: string[]): string | null =>
   argv.find((a) => a.startsWith('--session='))?.slice('--session='.length) || null
 let pendingFocus = focusArg(process.argv)
 
-// The folders of the app's old names move over before Electron opens its own (Local Storage, cookies …), unless
-// the old app still has them open. The state folder waits while the old daemon still writes to it.
-const oldAppUp = oldAppRunning(renamePairs(baseDirs()).config[0])
-if (!oldAppUp) {
-  try {
-    migrateFromWusel({ holdState: listening(oldSocket()) })
-    migrateFromAgentdash()
-  } catch (e) {
-    console.error(`larp: moving the old folders failed: ${(e as Error).message}`)
-  }
-}
 // Electron's own data lives in the config folder, whatever the app's name.
 app.setPath('userData', configDir())
-// safeStorage finds its key in the keyring under the app's name at startup. An install that came from wusel
-// made that key as "wusel", so the name stays that until Electron has read it; the window, notifications and
-// WM_CLASS get the real name once the app is ready.
+// safeStorage finds its key in the keyring under the app's name at startup. Keep honouring an existing
+// `keyring-name` file so secrets encrypted under a previous keyring entry remain readable.
+const keyringName = (dir: string, fallback: string): string => {
+  try {
+    return readFileSync(join(dir, 'keyring-name'), 'utf8').trim() || fallback
+  } catch {
+    return fallback
+  }
+}
 app.setName(keyringName(configDir(), KEYRING_NAME))
 
-if (oldAppUp) {
-  void app.whenReady().then(() => {
-    dialog.showErrorBox(APP_NAME, `wusel is still running. Quit it, then start ${APP_NAME} again: it moves wusel's data over on its first start.`)
-    app.quit()
-  })
-} else if (!app.requestSingleInstanceLock()) app.quit()
+if (!app.requestSingleInstanceLock()) app.quit()
 app.on('second-instance', (_e, argv) => {
   if (!win) return
   if (win.isMinimized()) win.restore()
@@ -312,7 +296,6 @@ ipcMain.handle('boot', async (): Promise<Boot> => {
   return { theme: state.theme, sessions, projects, error: sessions.length ? null : daemonError, focus, up }
 })
 ipcMain.handle('start', (_e, req: StartRequest) => startTicketSession(req))
-ipcMain.handle('check', (_e, req: StartRequest) => checkTicketBrief(req))
 ipcMain.handle('resume', (_e, id: string, cols: number, rows: number) =>
   onSession(id, () => api<Session>('POST', `/sessions/${encodeURIComponent(id)}/resume`, { cols, rows }), goneError)
 )
@@ -349,12 +332,6 @@ ipcMain.handle('tool-results', (_e, id: string) => api('GET', `${sid(id)}/result
 ipcMain.handle('tool-drop', (_e, id: string, what: string, item: string) => {
   if (!['results', 'proposals'].includes(what)) throw new Error(`not a list: ${what}`)
   return api('DELETE', `${sid(id)}/${what}/${encodeURIComponent(item)}`)
-})
-// The review queue and the end-of-day report (src/main/review-queue.mts).
-setupReviewQueue()
-ipcMain.handle('escalate', (_e, id: string, action: string) => {
-  if (!['apply', 'dismiss', 'undo'].includes(action)) throw new Error(`not an escalation action: ${action}`)
-  return api('POST', `${sid(id)}/escalate`, { action })
 })
 ipcMain.handle('say', (_e, id: string, text: string, images?: string[], queue?: boolean) =>
   api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text, images, queue }))
@@ -566,7 +543,7 @@ ipcMain.handle('files:changes', async (_e, id: string, root: unknown) => {
   const repo = await findRepo(dir)
   return repo?.vcs === 'hg' ? hgWorktree(repo) : changes(dir)
 })
-// ---- Commit ranges and reviews. The repository is the session's, or one picked in the Changes head (a folder
+// ---- Commit ranges. The repository is the session's, or one picked in the Changes head (a folder
 // checkRoot accepts); the renderer names only full hashes main handed out, or text that resolveRange checks
 // before any VCS sees it. Every command is read only.
 async function repoOf(id: string, root?: unknown): Promise<Repo> {
@@ -591,12 +568,6 @@ ipcMain.handle('files:commits', async (_e, id: string, from: unknown, to: unknow
   const repo = await repoOf(id, root)
   return adapterOf(repo).commits(repo, from, to)
 })
-ipcMain.handle('files:show', async (_e, id: string, node: unknown, path: unknown, root: unknown) => {
-  if (!isNode(node) || typeof path !== 'string' || !path || path.startsWith('-') || /[\0\n]/.test(path)) throw new Error('Not a file at a commit')
-  const repo = await repoOf(id, root)
-  return adapterOf(repo).show(repo, node, path)
-})
-ipcMain.handle('files:text', async (_e, id: string, path: unknown, root: unknown) => repoText(await repoOf(id, root), String(path)))
 ipcMain.handle('files:repos', (_e, id: string) => {
   const s = known.get(String(id))
   if (!s) throw new Error('Unknown session')
@@ -604,47 +575,9 @@ ipcMain.handle('files:repos', (_e, id: string) => {
 })
 ipcMain.handle('files:pick-repo', async () => {
   if (!win) return null
-  const r = await dialog.showOpenDialog(win, { title: 'A repository to review', defaultPath: await pickerStart(), properties: ['openDirectory'] })
+  const r = await dialog.showOpenDialog(win, { title: 'Choose a repository', defaultPath: await pickerStart(), properties: ['openDirectory'] })
   return r.canceled ? null : (r.filePaths[0] ?? null)
 })
-const reviews = new ReviewStore(join(DATA, 'reviews'))
-// A session's Atlas ADE MCP server writes reviews too (review_reply, review_show): the panel hears of those here.
-reviews.watch((session) => send('reviews', session))
-ipcMain.handle('reviews:list', (_e, session: string) => reviews.list(String(session)))
-ipcMain.handle('reviews:put', async (_e, review: Review) => {
-  if (!known.has(review?.session)) throw new Error('Unknown session')
-  await reviews.put(review)
-  send('reviews', review.session)
-})
-ipcMain.handle('reviews:remove', async (_e, session: string, id: string) => {
-  await reviews.remove(String(session), String(id))
-  send('reviews', String(session))
-})
-// Send review: typed into the session at once, or held until no prompt waits there (shared/review-outbox.mts).
-const outbox = new ReviewOutbox(join(DATA, 'review-outbox.json'), {
-  session: (id) => known.get(id),
-  review: async (session, id) => (await reviews.list(session)).find((r) => r.id === id),
-  say: (id, text) => api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text, unlessAsking: true }).then(() => {}),
-  sent: async (session, id, ns, at) => {
-    await reviews.update(session, id, (r) =>
-      r ? { ...r, updated: at, comments: r.comments.map((c) => (ns.includes(c.n) ? { ...c, sent: at, status: 'open' as const, updated: at } : c)) } : undefined
-    )
-  },
-  changed: (session) => send('reviews', session)
-})
-ipcMain.handle('reviews:send', (_e, h: Omit<HeldReview, 'at'>) => {
-  if (!known.has(h?.session) || typeof h.review !== 'string' || !Array.isArray(h.ns)) throw new Error('Unknown session')
-  return outbox.send({
-    session: h.session,
-    review: h.review,
-    ns: h.ns.filter((n) => Number.isInteger(n)),
-    followUp: h.followUp === true,
-    ...(h.now && typeof h.now === 'object' ? { now: h.now } : {}),
-    ...(typeof h.note === 'string' && h.note.trim() ? { note: h.note } : {})
-  })
-})
-ipcMain.handle('reviews:held', (_e, session: string) => outbox.held(String(session)))
-ipcMain.handle('reviews:cancel', (_e, session: string, id: string) => outbox.cancel(String(session), String(id)))
 // The explorer lists the same folder Changes diffs; main keeps the file list, the renderer asks for folders.
 const trees = new Trees()
 function treeRoot(id: string): string {
@@ -780,19 +713,8 @@ setupPages(
   () => win,
   appKey,
   (channel, f) => ipcMain.handle(channel, (_e, ...args) => (f as (...a: unknown[]) => unknown)(...args)),
-  (channel, f) => ipcMain.on(channel, (_e, ...args) => (f as (...a: unknown[]) => void)(...args)),
-  () => webApps
+  (channel, f) => ipcMain.on(channel, (_e, ...args) => (f as (...a: unknown[]) => void)(...args))
 )
-ipcMain.handle('webapps:list', () => webApps)
-ipcMain.handle('webapps:save', async (_e, list: unknown) => {
-  const before = webApps
-  webApps = normalizeApps(list)
-  appsChanged(before, webApps)
-  state.apps = webApps
-  await saveState()
-  send('webapps', webApps)
-  return webApps
-})
 ipcMain.handle('copy-image', async (_e, src: string) => {
   const img = src.startsWith('data:')
     ? nativeImage.createFromDataURL(src)
@@ -871,7 +793,6 @@ ipcMain.handle('set-theme', async (_e, mode: ThemeMode) => {
 app.whenReady().then(async () => {
   // safeStorage has its key by now (see the setName above).
   app.setName(APP_NAME)
-  if (oldAppUp) return
   try {
     state = { ...state, ...(JSON.parse(await readFile(STATE, 'utf8')) as typeof state) }
   } catch {
@@ -879,7 +800,6 @@ app.whenReady().then(async () => {
   }
   nativeTheme.themeSource = state.theme
   setNotifyPrefs(state.notify)
-  webApps = normalizeApps(state.apps)
   protocol.handle('adfile', (req) => {
     let path: string
     try {
@@ -909,23 +829,19 @@ app.whenReady().then(async () => {
       else if (e.type === 'projects') send('projects', e.projects)
       else if (e.type === 'project-change') send('project-change', e)
       else if (e.type === 'ticket-change') send('ticket-change', e)
-      else if (e.type === 'review-queue') send('review-queue', e)
       else if (e.type === 'session') {
         const was = known.get(e.session.id)
         // An update about a removed session (a daemon from before the fix sends one when its CLI exits late).
         if (!mirror.apply(e)) return
         notify(was, e.session)
         send('session', e.session)
-        // A Send review held for this session goes out once its prompt is answered or it runs again.
-        if (!e.session.ask && e.session.running) void outbox.deliver(e.session.id)
       } else drop(e.id)
     },
     (up) => {
       send('daemon', up)
       // Back in touch: what the daemon removed meanwhile goes now, and the projects come (again).
       if (up) {
-        // Reviews held from before (an app restart) go once the sessions are known again.
-        void resync().then(() => outbox.ready()).then(() => outbox.sessions().forEach((id) => void outbox.deliver(id)), () => {})
+        void resync().catch(() => {})
         void api<Project[]>('GET', '/projects').then((l) => send('projects', l), () => {})
       }
     }

@@ -26,14 +26,11 @@ export const DEFAULTS = {
   'board.header.progress': true,
   'board.header.counts': true,
   'board.header.fetched': true,
-  'board.confetti': true,
   /** A card click shows the ticket in a popup over the board (the user's choice, like the QUEST website), or in the ticket panel. */
   'ticket.open': 'popup' as 'panel' | 'popup',
   // Sidebar
   /** The number of unread tickets next to each board, in the sidebar and on its tab. */
   'sidebar.boardBadges': true,
-  /** The unread count a pinned web app puts in its title, next to its entry and on its tab. */
-  'sidebar.appBadges': true,
   'sidebar.usage': true,
   'sidebar.system': true,
   'sidebar.pr': true,
@@ -65,9 +62,7 @@ export const DEFAULTS = {
   // Colour scheme: an id from themes/schemes.mts. theme-boot.ts reads it from storage before React.
   'look.scheme': 'larp' as string,
   // Appearance
-  'motion': 'system' as 'system' | 'reduce' | 'full',
-  // Zen mode (lib/zen.mts): greyscale chrome, fewer marks, nothing moving on its own. Off is LARP as it was.
-  'zen': false
+  'motion': 'system' as 'system' | 'reduce' | 'full'
 }
 
 export type PrefKey = keyof typeof DEFAULTS
@@ -129,13 +124,6 @@ export function resetPrefs(): void {
 export function reducedMotion(): boolean {
   const m = read('motion')
   return m === 'reduce' || (m === 'system' && matchMedia('(prefers-reduced-motion: reduce)').matches)
-}
-
-/** Zen on if it is off, off if it is on (the logo, Ctrl+., the palette). Returns the new state. */
-export function toggleZen(): boolean {
-  const on = !read('zen')
-  setPref('zen', on)
-  return on
 }
 
 /** Whether this key press sends the composer's message (Settings → Sessions → Send with). */

@@ -1,7 +1,6 @@
 // The motion the views share (board, crew, side panel lists): the same curves as the working line, the
 // side panel's slide and the tab bar, so nothing here moves in a way of its own. Kept apart from React, so the
 // tests can run it.
-import { actedWithin } from './zen.mts'
 
 /** A section opening or closing by height, as the working line's details do. */
 export const EXPAND = { duration: 0.2, ease: [0.2, 0, 0, 1] } as const
@@ -11,14 +10,6 @@ export const MOVE = { type: 'spring', stiffness: 560, damping: 40 } as const
 
 /** A short fade for content that arrives or leaves. */
 export const FADE = { duration: 0.2, ease: 'easeOut' } as const
-
-/**
- * Whether a change shows at once instead of moving. Zen keeps the views still unless the user just pressed or
- * typed something, so a refresh, another session or a remote edit never moves anything there.
- */
-export function quiet(zen: boolean, now = performance.now()): boolean {
-  return zen && !actedWithin(now)
-}
 
 /**
  * For a tree opened or closed: where each row that is still drawn starts its move, by path. A row that was there

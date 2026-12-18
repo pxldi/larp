@@ -4,7 +4,6 @@ import { diffLines, parsePatch } from 'diff'
 import { readAgentMessage, readAgentStop, type AgentInfo } from './agent-view.mts'
 import { agentWaits, withWait } from './agent-waits.mts'
 import { backgroundId, isWaitNote } from './background.mts'
-import { isReviewShowCall } from './review.mts'
 import { isPanelCall } from './panel.mts'
 import { isStartHelperCall } from './helper-card.mts'
 import type { TranscriptItem } from './protocol.ts'
@@ -40,8 +39,6 @@ export type Row =
   | { k: 'advisor'; id: string; calls: CallData[]; over: boolean }
   /** A question Claude asked me: its own line, so the answer stays visible. */
   | { k: 'ask'; id: string; call: CallData }
-  /** A code review the agent put into the chat (review_show): a card that opens it in the side panel. */
-  | { k: 'review'; id: string; call: CallData }
   /** A card the agent put into the chat (show_in_panel) that opens something in the side panel. */
   | { k: 'panel'; id: string; call: CallData }
   /** Helpers started next to each other (start_helper): cards, side by side, like subagents. */
@@ -121,7 +118,6 @@ export function chatRows(
         if (last?.k === 'advisor' && !last.over && !last.calls.at(-1)?.result) last.calls.push(call)
         else out.push({ k: 'advisor', id: `v-${it.id}`, calls: [call], over: false })
       } else if (it.tool === 'AskUserQuestion') out.push({ k: 'ask', id: it.id, call })
-      else if (isReviewShowCall(it)) out.push({ k: 'review', id: it.id, call })
       else if (isPanelCall(it)) out.push({ k: 'panel', id: it.id, call })
       else if (isStartHelperCall(it)) {
         if (last?.k === 'helpers') last.calls.push(call)

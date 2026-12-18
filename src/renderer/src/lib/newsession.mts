@@ -3,7 +3,6 @@
 import type { CodexDefaults, StartRequest } from '../../../../shared/protocol'
 import type { AgentKind } from '../../../../shared/agent-kind.mts'
 import { firstPrompt, shortTitle } from './firstprompt.mts'
-import { AUTO_MODEL } from '../../../../shared/model-choice.mts'
 
 export interface Form {
   /** The folder picked; null: "No folder", the session runs in `noFolder`. */
@@ -21,7 +20,7 @@ export interface Form {
   /** With a ticket: work in the ticket's own worktree (only in a folder picked, never with "No folder"). */
   worktree: boolean
   agent: AgentKind
-  /** Claude: alias and effort; model "auto" lets the daemon pick (shared/model-choice.mts). */
+  /** Claude: alias and effort. */
   model: string
   effort: string
   /** agy: a slug from `agy models`, null for agy's own default. */
@@ -71,10 +70,7 @@ export function startRequest(f: Form): { req: StartRequest; send: { text: string
     autoName: !typed && !f.key && first.name ? true : undefined,
     ...(f.agent === 'codex' && f.codexProfile ? { codexProfile: f.codexProfile } : {}),
     ...(f.key ? { key: f.key, worktree: f.dir != null && f.worktree, title: f.title ?? undefined } : {}),
-    ...(claude && f.model === AUTO_MODEL
-      ? // Auto: the daemon picks model and effort, and the agent too (Settings → Agents → Model choice).
-        { agent: undefined, model: AUTO_MODEL, ...(f.account ? { account: f.account } : {}) }
-      : claude
+    ...(claude
       ? { model: f.model, effort: f.effort, ...(f.account ? { account: f.account } : {}) }
       : f.agent === 'agy' && f.agyModel
         ? { model: f.agyModel }

@@ -79,7 +79,7 @@ own width and tabs.
 
 **Projects.** Choose a project in the title bar or press Alt+1 through Alt+9. Press Alt+0 to
 return to All projects and its original layout. Each project keeps its tabs, splits, focused pane
-and sidebar on this desktop. You can group sessions within a project. Search and review apply to
+and sidebar on this desktop. You can group sessions within a project. Search applies to
 the current project. Sessions in other projects keep running.
 
 Choose a board under Settings → Projects. A new project has no board until you assign one.
@@ -87,7 +87,6 @@ All projects still gives you access to all configured boards.
 
 **Sidebar.** Start a session with Ctrl+N or search sessions and commands with Ctrl+K.
 Set up a tracker to see its board. Choose which panels to show in Settings → Sidebar.
-Open **To review** from search or click its sidebar entry when you have work to review.
 The system meter shows CPU, GPU and RAM every three seconds while the workspace is visible.
 Hover or focus it for memory details. GPU readings require NVIDIA drivers and nvidia-smi.
 Turn it off in Settings → Sidebar → System usage.
@@ -123,7 +122,7 @@ folder. Codex requests command, file, and supported MCP approvals in Atlas ADE's
 Sending a message while Codex works adds it to the current turn. Use **Queue for next turn** to let
 the current turn finish first. Messages sent while an approval is pending wait in the queue.
 
-Settings → Agents shows sign-in status and configures model, reasoning effort, Auto tiers and automatic
+Settings → Agents shows sign-in status and configures model, reasoning effort and automatic
 compaction. **Approve for me** sends eligible requests to Codex's automatic reviewer from the next turn in a top-level session. Add a named Codex profile there to use a separate `CODEX_HOME` and choose it in New Session.
 Sessions keep their chosen profile when resumed. Codex helpers inherit their lead's profile and use
 Atlas ADE's gate checks before running shell commands. Native Codex subagents appear in Background tasks
@@ -265,18 +264,6 @@ no title. If the call fails or takes over 30 seconds, the name stays. `autoTitle
 Automatic titles) turns it off. Like a rename, the new name reaches Claude Code's own session name
 (`--name`) when the session is next resumed.
 
-**Ask before starting.** The Haiku call that picks a model for an Auto start also names up to four questions
-a brief leaves open (scope, target, what counts as done, constraints); a clear brief gets none. With "Clarify
-first" on, New session makes that call when you press Start and shows the questions on one card, with likely
-answers as chips. Start adds the answers to the brief as a short "Clarified:" block, Start anyway keeps the
-brief as it is, Esc goes back to it. The start reuses the call's result, so a start makes one call in all. A
-helper started with `ask_first` (or with Settings → Agents → Ask before starting → Helpers on) is not
-started when its brief leaves questions open: `start_helper` returns them to the lead, which answers them
-or asks you and calls again with `answers`. When a folder has
-notes under `research/` or a "Research" section in its README, the same call may name up to two of them,
-and Atlas ADE adds "Relevant notes: <paths>" to the brief. Measured with Haiku on 10 briefs, two runs: US$0.00019 per
-call before, US$0.00030 to 0.00032 with the questions, US$0.00035 to 0.00037 with a research index.
-
 The board lists its trackers in `~/.config/larp/trackers.json`. Each tracker gets its own board,
 which opens as a pane or tab. Ticket keys are routed by prefix, so two trackers must not share one.
 
@@ -295,17 +282,14 @@ which opens as a pane or tab. Ticket keys are routed by prefix, so two trackers 
       "prefixes": ["PROJ"]
     }
   ],
-  "projectsDir": "~/work/projects",
-  "extensions": {}
+  "projectsDir": "~/work/projects"
 }
 ```
 
 `board` is the id of the Jira board (the number in its URL) and `jql` the query for the sprint board;
 both are required. `backlogJql` defaults to my open tickets of the same project outside the sprint, and
-`null` turns the backlog off. `tokenFile` names a file that holds the API token. If trackers.json does not exist and
-`~/.config/jiradash/config.toml` does, Atlas ADE converts it once on start, moves the token into
-`~/.config/larp/secrets.json` encrypted with the system keyring, and leaves the old files in place.
-Without a keyring the token stays in its file. Deleting trackers.json makes Atlas ADE convert again. Boards
+`null` turns the backlog off. `tokenFile` names a file that holds the API token (otherwise tokens are
+stored in `~/.config/larp/secrets.json` encrypted with the system keyring). Boards
 cache in `~/.local/share/larp/board/`. With no trackers the board shows an empty state.
 
 A QUEST board is a tracker of kind `quest`:
@@ -322,18 +306,6 @@ over QUEST's WebSocket, catches up on what changed while Atlas ADE was closed (`
 cursor in `~/.local/share/larp/board/<id>.cursor`), and notifies about changes by other people and by
 your own agents' tokens. Cards show their cover and checklist progress, the ticket pane ticks
 checklist items, and a session started from a card adds the session and its branch to the card's links.
-
-QUEST was called schnipsel before. On the first start of this version Atlas ADE turns trackers of kind
-`schnipsel` into `quest` and renames the ids its setup gave them (`schnipsel` → `quest`, `schnipsel-2` →
-`quest-2`). Their secrets, token files, caches, cursors, browser logins and the sessions' connection
-(`schnipsel-mcp.json` → `quest-mcp.json`) move along, and so do unread marks, card order and board tabs.
-The server URL stays as it was.
-
-`extensions` turns on optional panels, one section each; without a section an extension does not run
-(every extension is on in the demo). Atlas ADE ships with none. Extensions live in `src/extensions/<id>/` and are listed once in
-`src/main/extensions.ts` and once in `src/renderer/src/extensions.tsx`. A panel's sidebar entry gets a
-switch in Settings → Sidebar and in the setup; its `PANELS` line can add `text` (the line under the
-switch) and `nav: false` (off until the person switches it on).
 
 `LARP_JIRA_READONLY=1` refuses every write to a tracker (status, comments, sub-tasks, assignee): use
 it for trying things against a real board.
@@ -379,14 +351,6 @@ answer, quoted and marked as a report. The note waits until the lead sits idle a
 question on screen, and it is dropped if the lead has read that helper through the MCP server in the
 meantime. A lead's menu archives its finished helpers, or the lead with all of them. A note quotes up to
 2000 characters of the report and says when it cut it; `read_report` gives the lead the whole report.
-
-Every session also gets three code review tools, each on its own reviews only (the ones made in its side
-panel's Changes tab). `review_get` lists them: per comment its R number, status, where it sits in the file
-now, kind, text, quoted lines and replies. `review_reply` answers one comment and can mark it `addressed`
-(with the commit, a link in the panel) or `wontfix` (with the reason); the user then marks it done or asks to
-discuss further. `review_show` puts a review of a range into the chat as a card that opens it in Changes, with
-the agent's own comments on its lines if it passes any. Archiving a session with open comments asks first,
-and `archive_self` tells the agent about them.
 
 ### Helpers and gates
 

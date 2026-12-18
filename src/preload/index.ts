@@ -1,18 +1,13 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { AccountUsage, AgentApi, SessionToolEventOf, TicketChange, WindowState } from '../../shared/app'
 import type { Activity, BoardApi, Snapshot, TrackerList } from '../../shared/board'
-import type { CursorMessage } from '../../shared/cursors.mts'
-import { EXT_NAME, type ExtApi } from '../../shared/extensions.mts'
 import type { JiraApi } from '../../shared/jira'
 import type { SetupApi } from '../../shared/setup'
 import type { FilesApi } from '../../shared/files.mts'
-import type { ReviewsApi } from '../../shared/review.mts'
 import type { PagesApi } from '../../shared/browser.mts'
-import type { WebAppsApi } from '../../shared/webapps.mts'
 import type { Session, TranscriptItem } from '../../shared/protocol'
 import type { Project } from '../../shared/projects.mts'
 import type { ProjectChange } from '../../shared/app'
-import type { ReviewDecision, ReviewItem, ReviewQueueApi } from '../../shared/review-queue.mts'
 
 const on =
   <A extends unknown[]>(channel: string) =>
@@ -25,7 +20,6 @@ const on =
 const api: AgentApi = {
   boot: () => ipcRenderer.invoke('boot'),
   start: (req) => ipcRenderer.invoke('start', req),
-  check: (req) => ipcRenderer.invoke('check', req),
   resume: (id, cols, rows) => ipcRenderer.invoke('resume', id, cols, rows),
   kill: (id) => ipcRenderer.invoke('kill', id),
   restart: (id) => ipcRenderer.invoke('restart', id),
@@ -108,7 +102,6 @@ const api: AgentApi = {
   onSessionTool: on<[SessionToolEventOf]>('session-tool'),
   toolResults: (id) => ipcRenderer.invoke('tool-results', id),
   toolDrop: (id, what, item) => ipcRenderer.invoke('tool-drop', id, what, item),
-  escalate: (id, action) => ipcRenderer.invoke('escalate', id, action),
   onTicketChange: on<[TicketChange]>('ticket-change'),
   onRemoved: on<[string]>('removed'),
   onDaemon: on<[boolean]>('daemon'),
@@ -121,17 +114,6 @@ const api: AgentApi = {
 }
 
 contextBridge.exposeInMainWorld('larp', api)
-
-// The review queue (src/main/review-queue.mts).
-const reviewQueue: ReviewQueueApi = {
-  list: () => ipcRenderer.invoke('review-list'),
-  onChange: on<[{ items: ReviewItem[]; decisions: ReviewDecision[] }]>('review-queue'),
-  act: (session, action, text) => ipcRenderer.invoke('review-act', session, action, text ?? ''),
-  undo: (id) => ipcRenderer.invoke('review-undo', id),
-  settings: () => ipcRenderer.invoke('review-settings'),
-  saveSettings: (patch) => ipcRenderer.invoke('review-settings-save', patch)
-}
-contextBridge.exposeInMainWorld('reviewQueue', reviewQueue)
 
 // The board, for every tracker (channels `board:*` in main), and the Jira-only parts (`jira:*`).
 const board: BoardApi = {
@@ -174,11 +156,7 @@ const board: BoardApi = {
   jiraProbe: (site, email, token) => ipcRenderer.invoke('board:jira-probe', site, email, token),
   jiraAdd: (req) => ipcRenderer.invoke('board:jira-add', req),
   remove: (tracker) => ipcRenderer.invoke('board:remove', tracker),
-  setSessions: (tracker, on) => ipcRenderer.invoke('board:sessions', tracker, on),
-  // Fire and forget: a pointer goes out about 20 times a second and needs no answer.
-  cursorShow: (tracker, on) => ipcRenderer.send('board:cursor-show', tracker, on),
-  cursorSend: (tracker, frame) => ipcRenderer.send('board:cursor-send', tracker, frame),
-  onCursor: on<[string, CursorMessage | null]>('board:cursor')
+  setSessions: (tracker, on) => ipcRenderer.invoke('board:sessions', tracker, on)
 }
 contextBridge.exposeInMainWorld('board', board)
 
@@ -212,8 +190,6 @@ const files: FilesApi = {
   revisions: (session, root) => ipcRenderer.invoke('files:revisions', session, root ?? null),
   resolve: (session, pick, root) => ipcRenderer.invoke('files:resolve', session, pick, root ?? null),
   commits: (session, from, to, root) => ipcRenderer.invoke('files:commits', session, from, to, root ?? null),
-  show: (session, node, path, root) => ipcRenderer.invoke('files:show', session, node, path, root ?? null),
-  text: (session, path, root) => ipcRenderer.invoke('files:text', session, path, root ?? null),
   repos: (session) => ipcRenderer.invoke('files:repos', session),
   pickRepo: () => ipcRenderer.invoke('files:pick-repo'),
   tree: (session, dirs, fresh) => ipcRenderer.invoke('files:tree', session, dirs, fresh),
@@ -221,18 +197,6 @@ const files: FilesApi = {
   openInEditor: (session, ref, line) => ipcRenderer.invoke('files:open-editor', session, ref, line)
 }
 contextBridge.exposeInMainWorld('files', files)
-
-// Reviews of a session's changes; main keeps them in the state folder.
-const reviews: ReviewsApi = {
-  list: (session) => ipcRenderer.invoke('reviews:list', session),
-  put: (review) => ipcRenderer.invoke('reviews:put', review),
-  remove: (session, id) => ipcRenderer.invoke('reviews:remove', session, id),
-  onChange: on<[string]>('reviews'),
-  send: (held) => ipcRenderer.invoke('reviews:send', held),
-  held: (session) => ipcRenderer.invoke('reviews:held', session),
-  cancel: (session, id) => ipcRenderer.invoke('reviews:cancel', session, id)
-}
-contextBridge.exposeInMainWorld('reviews', reviews)
 
 // The side panel's browser. Its pages are views of their own in main; nothing of this preload reaches them.
 const pages: PagesApi = {
@@ -255,25 +219,3 @@ const pages: PagesApi = {
   onKey: on('page:key')
 }
 contextBridge.exposeInMainWorld('pages', pages)
-
-// Pinned web apps. Main keeps the list and decides what each app's page may do; their pages are pages as above.
-const webapps: WebAppsApi = {
-  list: () => ipcRenderer.invoke('webapps:list'),
-  save: (apps) => ipcRenderer.invoke('webapps:save', apps),
-  warm: (id, bg) => ipcRenderer.send('webapps:warm', id, bg),
-  onChanged: on('webapps'),
-  onShow: on('webapps:show')
-}
-contextBridge.exposeInMainWorld('webapps', webapps)
-
-// Extensions reach only their own `ext:<id>:<channel>` channels, never the app's.
-const extChannel = (id: string, channel: string): string => {
-  if (!EXT_NAME.test(id) || !EXT_NAME.test(channel)) throw new Error(`Bad extension channel ${id}:${channel}`)
-  return `ext:${id}:${channel}`
-}
-const ext: ExtApi = {
-  list: () => ipcRenderer.invoke('ext:list'),
-  invoke: (id, channel, ...args) => ipcRenderer.invoke(extChannel(id, channel), ...args),
-  on: (id, channel, cb) => on(extChannel(id, channel))(cb as (...args: unknown[]) => void)
-}
-contextBridge.exposeInMainWorld('ext', ext)

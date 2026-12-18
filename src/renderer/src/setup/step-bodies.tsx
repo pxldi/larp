@@ -10,7 +10,6 @@ import { cn } from '@/lib/utils'
 import { Badge, BadgeBone, Bone, Btn, Command, errText, ErrorText, Field, Foot, Head, type Nav, Row, RowBone } from './parts'
 import { remember, remembered } from './memo'
 import { BoardsStep } from './boards'
-import { enabledPanels } from '../extensions'
 import { NavSwitches, navSummary } from '../settings/nav'
 import { Group } from '../settings/ui'
 import { NO_FOLDER_EVENT, useNoFolder } from '@/lib/nofolder'
@@ -767,11 +766,9 @@ export function DoneStep({ nav, finish }: { nav: Nav; finish: () => void }) {
       window.larp.config().then((c) => c.accounts ?? [], () => []),
       window.setup.roots().catch(() => null),
       window.board.trackers().then((l) => l.trackers.map((t) => ({ name: t.name, kind: t.kind })), () => []),
-      window.setup.mcp().catch(() => null),
-      window.ext.list().then(enabledPanels, () => []),
-      window.webapps.list().catch(() => [])
-    ]).then(([agents, accounts, roots, boards, mcp, panels, apps]) => {
-      setS({ agents, accounts, roots, boards, mcp, sidebar: navSummary({ boards: boards.length, panels, apps }) })
+      window.setup.mcp().catch(() => null)
+    ]).then(([agents, accounts, roots, boards, mcp]) => {
+      setS({ agents, accounts, roots, boards, mcp, sidebar: navSummary({ boards: boards.length }) })
     })
   }, [])
   const ready = s?.agents.flatMap((a) => {
