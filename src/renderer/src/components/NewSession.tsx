@@ -6,7 +6,7 @@
 import { Hint } from '@/components/ui/tooltip'
 import { chosen } from '@/lib/nav.mts'
 import { sendKey, usePref } from '@/lib/prefs'
-import { Check, ChevronDown, CircleHelp, Folder, FolderGit2, FolderOpen, Gauge, ImagePlus, Layers, Play, Ticket, UserRound, X } from 'lucide-react'
+import { Check, ChevronDown, CircleHelp, Folder, FolderGit2, FolderOpen, Gauge, ImagePlus, Layers, Play, Server, Ticket, UserRound, X } from 'lucide-react'
 import { Popover, Select } from 'radix-ui'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -27,6 +27,8 @@ import { clarifiedLines, type Question, withClarified } from '../../../../shared
 import { ClarifyCard } from './ClarifyCard'
 import { firstPlace, mainFolder, NOWHERE, type Place, placeOfTicket, settle } from '@/lib/place.mts'
 import { lastPlace, rememberPlace, usePlaces } from './Place'
+import { LOCAL_NODE_ID } from '../../../../shared/nodes.mts'
+import { useNodes } from '@/lib/nodes'
 import { ProjectMark } from './ProjectSections'
 
 const panel = 'ad-pop z-50 origin-(--radix-popover-content-transform-origin) outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95'
@@ -67,7 +69,15 @@ export function NewSession({
   draft?: { prompt: string; name: string } | null
 }) {
   const boards = useBoards()
-  const agents = useAgents(open)
+  const nodes = useNodes()
+  const [nodeId, setNodeId] = useState<string>(LOCAL_NODE_ID)
+  const isRemoteNode = nodeId !== LOCAL_NODE_ID
+  const localAgents = useAgents(open)
+  const [remoteAgents, setRemoteAgents] = useState<AgentInfo[] | null>(null)
+  const [remoteNoFolder, setRemoteNoFolder] = useState<string | null>(null)
+  const [remoteBrowse, setRemoteBrowse] = useState<{ path: string; parent: string | null; entries: { name: string; path: string; isGit: boolean }[] } | null>(null)
+  const [browseOpen, setBrowseOpen] = useState(false)
+  const agents = isRemoteNode ? (remoteAgents ?? localAgents) : localAgents
   const send = usePref('composer.send')
   const text = useRef<HTMLTextAreaElement>(null)
   const refocus = (): void => text.current?.focus()
@@ -152,15 +162,30 @@ export function NewSession({
     setCheck(null)
     setAnswers([])
     setPhase('form')
+    setBrowseOpen(false)
+    setRemoteBrowse(null)
     let alive = true
-    void window.larp.config().then((c) => {
+    void window.larp.config(nodeId).then((c) => {
       if (!alive) return
       setCfg(c)
       setProfileId((id) => c.codexProfiles?.some((p) => p.id === id) ? id : DEFAULT_CODEX_PROFILE.id)
       setAskFirst(c.modelChoice?.ask?.newSession ?? true)
     }).catch(() => {})
     return () => { alive = false }
-  }, [open])
+  }, [open, nodeId])
+
+  // Load remote node's agents and default "No folder" path when targeting a remote node.
+  useEffect(() => {
+    if (!open || !isRemoteNode) {
+      setRemoteAgents(null)
+      setRemoteNoFolder(null)
+      return
+    }
+    let alive = true
+    void window.larp.agents(nodeId).then((list) => alive && setRemoteAgents(list), () => {})
+    void window.larp.noFolder(nodeId).then((nf) => alive && setRemoteNoFolder(nf.path), () => {})
+    return () => { alive = false }
+  }, [open, nodeId, isRemoteNode])
   // The place it opened with (a project's or group's "+", a proposal), else the last start's; a ticket's comes below.
   // Again once the folder checks are back, so a remembered folder that is gone is not kept.
   useEffect(() => {
@@ -199,12 +224,13 @@ export function NewSession({
     }
   }, [open, key, places.checked])
   // The account a start here gets by default: the one last used in this repo (or for this project's tickets).
-  const where = dir ?? places.noFolder
+  const activeNoFolder = isRemoteNode ? (remoteNoFolder ?? places.noFolder) : places.noFolder
+  const where = dir ?? activeNoFolder
   useEffect(() => {
     if (!open) return
     let alive = true
     void window.larp
-      .accounts(where, key || null)
+      .accounts(where, key || null, nodeId)
       .then((c) => {
         if (!alive) return
         setAccounts(c.accounts)
@@ -215,7 +241,7 @@ export function NewSession({
     return () => {
       alive = false
     }
-  }, [open, where, key])
+  }, [open, where, key, nodeId])
 
   const claude = agent === 'claude'
   const profiles = cfg?.codexProfiles ?? [DEFAULT_CODEX_PROFILE]
@@ -294,6 +320,7 @@ export function NewSession({
   })
   const begin = async (f: Form, checked: string | null): Promise<void> => {
     const { req, send } = startRequest(f)
+    if (isRemoteNode) req.nodeId = nodeId
     if (checked) req.checked = checked
     const s = await onStart(req, place)
     if (s) {
@@ -316,19 +343,19 @@ export function NewSession({
     if (phase === 'reading') {
       reading.current++
       setPhase('form')
-      await begin(form(places.noFolder ?? where), null)
+      await begin(form(activeNoFolder ?? where), null)
       setBusy(false)
       return
     }
     if (busy) return
     setBusy(true)
-    const f = form(places.noFolder ?? where)
+    const f = form(activeNoFolder ?? where)
     const brief = promptFor(f.agent, f.key, f.prompt)
     if (f.agent !== 'omp' && askFirst && brief) {
       const token = ++reading.current
       setPhase('reading')
       // The text the session will get, also when pictures hold the prompt back; any failure starts without a card.
-      const r = await window.larp.check({ ...startRequest(f).req, prompt: brief }).catch(() => null)
+      const r = await window.larp.check({ ...startRequest(f).req, ...(isRemoteNode ? { nodeId } : {}), prompt: brief }).catch(() => null)
       if (token !== reading.current) return
       if (r?.questions.length) {
         setCheck({ id: r.id, questions: r.questions })
@@ -382,13 +409,36 @@ export function NewSession({
         style={asking ? { height: `min(${Math.max(408, 164 + check!.questions.length * 97)}px, calc(100vh - 4rem))` } : undefined}
         className="flex h-[408px] w-[760px] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-2xl border-line-strong bg-surface p-0 shadow-[var(--shadow-lift)] sm:max-w-[min(760px,calc(100%-2rem))]"
       >
-        <div className="shrink-0 px-5 pt-4 pb-3">
-          <DialogTitle className="text-[15px] font-semibold tracking-[-0.01em]">{asking ? 'Before it starts' : 'New session'}</DialogTitle>
-          <DialogDescription className={asking ? "mt-0.5 truncate text-[12.5px] text-fg-3" : "sr-only"}>
-            {asking
-              ? `The brief leaves ${check!.questions.length === 1 ? 'this' : 'these'} open. Answers go into it as a short Clarified block.`
-              : 'Keeps running in the daemon, even with this window closed.'}
-          </DialogDescription>
+        <div className="flex shrink-0 items-center justify-between gap-3 px-5 pt-4 pb-3">
+          <div className="min-w-0">
+            <DialogTitle className="text-[15px] font-semibold tracking-[-0.01em]">{asking ? 'Before it starts' : 'New session'}</DialogTitle>
+            <DialogDescription className={asking ? "mt-0.5 truncate text-[12.5px] text-fg-3" : "sr-only"}>
+              {asking
+                ? `The brief leaves ${check!.questions.length === 1 ? 'this' : 'these'} open. Answers go into it as a short Clarified block.`
+                : 'Keeps running in the daemon, even with this window closed.'}
+            </DialogDescription>
+          </div>
+          {!asking && nodes.length > 1 && (
+            <div className="flex items-center gap-1.5">
+              <Server size={12} className="text-fg-3" />
+              <select
+                aria-label="Target node"
+                value={nodeId}
+                onChange={(e) => {
+                  setNodeId(e.target.value)
+                  setPlace({ ...NOWHERE })
+                  setPlaceByHand(true)
+                }}
+                className="h-7 rounded-lg border border-line bg-surface-2 px-2 text-[12px] font-medium text-fg outline-none focus:border-[var(--ring)]"
+              >
+                {nodes.map((n) => (
+                  <option key={n.id} value={n.id} disabled={n.status !== 'online'}>
+                    {n.name}{n.local ? ' (this machine)' : ''}{n.status !== 'online' ? ` · ${n.status}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         {asking && (
@@ -504,13 +554,53 @@ export function NewSession({
                   <div className="mx-1 my-1 border-t border-line" />
                   <Item
                     onClick={() => {
+                      if (isRemoteNode) {
+                        setBrowseOpen(true)
+                        void window.larp.browseFolder(dir, nodeId).then(setRemoteBrowse, () => {})
+                        return
+                      }
                       close()
                       void window.larp.pickDir().then((d) => d && pick(settle({ dir: d }, places.projects) ?? { project: null, group: null, dir: d }))
                     }}
                   >
                     <FolderOpen size={14} className="text-fg-3" />
-                    <span className="text-fg-2">Choose folder …</span>
+                    <span className="text-fg-2">{isRemoteNode ? 'Browse remote folders …' : 'Choose folder …'}</span>
                   </Item>
+                  {isRemoteNode && browseOpen && remoteBrowse && (
+                    <div className="mt-1.5 rounded-lg border border-line bg-surface-2/60 p-1.5">
+                      <div className="flex items-center justify-between gap-2 px-1.5 pb-1 text-[11px] font-mono text-fg-3">
+                        <span className="truncate">{remoteBrowse.path}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            pick({ project: null, group: null, dir: remoteBrowse.path })
+                            setBrowseOpen(false)
+                            close()
+                          }}
+                          className="shrink-0 rounded bg-brand px-1.5 py-0.5 text-[10.5px] font-sans font-medium text-on-brand"
+                        >
+                          Use this
+                        </button>
+                      </div>
+                      <div className="max-h-36 overflow-y-auto">
+                        {remoteBrowse.parent && (
+                          <Item onClick={() => void window.larp.browseFolder(remoteBrowse.parent, nodeId).then(setRemoteBrowse, () => {})}>
+                            <Folder size={13} className="text-fg-3" />
+                            <span>..</span>
+                          </Item>
+                        )}
+                        {remoteBrowse.entries.map((entry) => (
+                          <Item
+                            key={entry.path}
+                            onClick={() => void window.larp.browseFolder(entry.path, nodeId).then(setRemoteBrowse, () => {})}
+                          >
+                            {entry.isGit ? <FolderGit2 size={13} className="text-brand" /> : <Folder size={13} className="text-fg-3" />}
+                            <span className="truncate">{entry.name}</span>
+                          </Item>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </Menu>

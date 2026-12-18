@@ -1,7 +1,6 @@
 import { videoResponse } from './video-response.mts'
 import type { CodexAccountStatus } from '../../shared/setup.ts'
 import { spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
 import {
   app,
   BrowserWindow,
@@ -14,25 +13,28 @@ import {
   net,
   Notification,
   protocol,
+  safeStorage,
   shell
 } from 'electron'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, extname, isAbsolute, join } from 'node:path'
+import { Readable } from 'node:stream'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type WebSocket from 'ws'
 import type { AppInfo, Boot, NotifyPrefs, ThemeMode, WindowPrefs, WindowState } from '../../shared/app'
 import { RingGap, ringFor } from '../../shared/held.mts'
 import { blockedBody, endedBlocked } from '../../shared/blocked.mts'
 import { notifyPrefs, setNotifyPrefs } from './notify-prefs'
-import type { AccountChoice, AgentInfo, DaemonConfig, DaemonEvent, Session, StartRequest } from '../../shared/protocol'
+import type { AccountChoice, AgentInfo, DaemonConfig, DaemonEvent, SearchHit, Session, StartRequest } from '../../shared/protocol'
 import type { Project } from '../../shared/projects.mts'
 import type { UndoStep } from '../../shared/protocol'
 import { type AccountUsage, DEFAULT_ACCOUNTS } from '../../shared/accounts.mts'
-import { api, ensureDaemon, followEvents, SOCKET, socket } from './daemon-client'
-import { listAgyCommands, listCommands } from './commands'
-import { missingDirs, noFolder, otherFolders, pickerStart } from './repos.mts'
-import { readResources } from './resources.mts'
+import { api, ensureDaemon, SOCKET } from './daemon-client'
+import { NodeManager } from './nodes'
+import { LOCAL_NODE_ID } from '../../shared/nodes.mts'
+import type { TokenCipher } from '../../shared/nodes-store.mts'
+import { pickerStart } from './repos.mts'
 import { demoUsage, UsagePoller } from './usage.mts'
 import { DEMO } from './jira/demo'
 import { boardTickets, checkTicketBrief, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
@@ -47,13 +49,9 @@ import { openBrowser } from './browser'
 import { appsChanged, closePagesOf, hideAllPages, setupPages } from './pages'
 import { normalizeApps, type WebApp } from '../../shared/webapps.mts'
 import { checkAgents, claudeDirs, env as setupEnv, roots as setupRoots, setNoFolder, setRoots } from './setup.mts'
-import { changes, defaultTextApp, editorCommand, locate, Mentions, readRef, Trees, type Where } from './files.mts'
-import { adapterOf, findRepo, hgWorktree, isNode, rangeChanges, type Repo, repoText, resolveRange, revisions } from '../../shared/vcs.mts'
-import { ReviewStore } from '../../shared/review-store.mts'
-import { SessionMirror, unknownSession } from '../../shared/session-mirror.mts'
-import { checkRoot, repoChoices } from './repo-choices.mts'
+import { defaultTextApp, editorCommand, locate, Mentions, type Where } from './files.mts'
+import { unknownSession } from '../../shared/session-mirror.mts'
 import type { HeldReview, RangePick, Review } from '../../shared/review.mts'
-import { ReviewOutbox } from '../../shared/review-outbox.mts'
 import { setupReviewQueue } from './review-queue.mts'
 import { localDictationSetup, transcribeDictation } from './local-dictation.mts'
 
@@ -71,9 +69,50 @@ let microphone: { id: string; until: number } | null = null
 const microphoneArmed = (): boolean => microphone !== null && microphone.until > Date.now()
 const recordingId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id)
 const attached = new Map<string, WebSocket>()
-/** The daemon's sessions as this app knows them; a removed one cannot come back (see shared/session-mirror.mts). */
-const mirror = new SessionMirror()
-const known = mirror.known
+const tokenCipher: TokenCipher = {
+  encrypt: (plain) => {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('OS keyring unavailable')
+    return safeStorage.encryptString(plain).toString('base64')
+  },
+  decrypt: (enc) => {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('OS keyring unavailable')
+    return safeStorage.decryptString(Buffer.from(enc, 'base64'))
+  }
+}
+/** Multi-node manager: local Unix socket daemon + paired Tailscale Serve daemons. */
+const nodes = new NodeManager({
+  localSocket: SOCKET,
+  cipher: tokenCipher,
+  callbacks: {
+    onNodesChanged: (list) => send('nodes', list),
+    onSession: (prev, next) => {
+      notify(prev, next)
+      send('session', next)
+    },
+    onRemoved: (id) => {
+      mentions.forget(id)
+      closePagesOf(id)
+      send('removed', id)
+    },
+    onProjectsChanged: (list) => send('projects', list),
+    onDaemonEvent: (_nodeId, e) => {
+      if (e.type === 'session-tool') toolEvent(e)
+      else if (e.type === 'project-change') send('project-change', e)
+      else if (e.type === 'ticket-change') send('ticket-change', e)
+      else if (e.type === 'review-queue') send('review-queue', e)
+      else if (e.type === 'reviews') send('reviews', e.session)
+      else if (e.type === 'usage') {
+        if (!DEMO) send('usage', e.list)
+      }
+    },
+    onLocalUp: (up) => send('daemon', up)
+  }
+})
+const apiOf = <T>(nodeId: string | undefined | null, method: string, path: string, body?: unknown): Promise<T> =>
+  nodes.transport(nodeId).api<T>(method, path, body)
+const apiFor = <T>(sessionId: string, method: string, path: string, body?: unknown): Promise<T> =>
+  nodes.transportForSession(sessionId).api<T>(method, path, body)
+const wsFor = (sessionId: string, path: string): WebSocket => nodes.transportForSession(sessionId).ws(path)
 
 /** `--session=<id>` (Electron may reorder argv, so the value travels inside the switch). */
 const focusArg = (argv: string[]): string | null =>
@@ -118,7 +157,6 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'adfile', privileges: { secure: 
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.avif'])
 /** Videos a session attached as a result (attach_result) play through adfile too. */
 const VIDEO_EXT = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogv'])
-const IMAGES = join(DATA, 'images')
 
 if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform-hint', 'auto')
 
@@ -177,7 +215,7 @@ function toolEvent(e: Extract<DaemonEvent, { type: 'session-tool' }>): void {
   send('session-tool', e)
   const ev = e.event
   if (ev.tool !== 'notify' || ev.level !== 'important' || !notifyPrefs().attention) return
-  const s = known.get(e.session)
+  const s = nodes.session(e.session)
   desktop(e.session, s ? `${s.key ?? s.name} · needs you` : APP_NAME, ev.text)
 }
 
@@ -266,18 +304,14 @@ function createWindow(): void {
 
 /** The daemon does not know this session (any more): every window and store here lets go of it. */
 function drop(id: string): void {
-  mirror.forget(id)
+  nodes.forgetSession(id)
   mentions.forget(id)
-  trees.forget(id)
   closePagesOf(id)
   send('removed', id)
 }
-/** Line up with the daemon's own list: a removal this app missed (it was away, or the event got lost) is done now. */
+/** Line up with every connected node's session list. */
 async function resync(): Promise<Session[]> {
-  const before = mirror.snapshot()
-  const list = await api<Session[]>('GET', '/sessions')
-  for (const id of mirror.sync(list, before)) drop(id)
-  return [...known.values()]
+  return nodes.resyncAll()
 }
 /**
  * A call about one session. The daemon's 404 "no such session" means the entry here is stale: it goes from every
@@ -307,79 +341,93 @@ ipcMain.handle('boot', async (): Promise<Boot> => {
   }
   const focus = pendingFocus
   pendingFocus = null
-  // A daemon from before projects has no list: none then.
-  const projects = up ? await api<Project[]>('GET', '/projects').catch(() => []) : []
-  return { theme: state.theme, sessions, projects, error: sessions.length ? null : daemonError, focus, up }
+  const projects = nodes.allProjects()
+  const nodeList = nodes.listNodes()
+  const anyOnline = nodeList.some((n) => n.status === 'online')
+  return { theme: state.theme, sessions, projects, nodes: nodeList, error: sessions.length || anyOnline ? null : daemonError, focus, up: up || anyOnline }
 })
-ipcMain.handle('start', (_e, req: StartRequest) => startTicketSession(req))
-ipcMain.handle('check', (_e, req: StartRequest) => checkTicketBrief(req))
+ipcMain.handle('start', async (_e, req: StartRequest) => {
+  const targetNode = req.nodeId ?? LOCAL_NODE_ID
+  const { nodeId: _drop, ...payload } = req
+  const s = await startTicketSession(payload, (m, p, b) => apiOf(targetNode, m, p, b))
+  const node = nodes.getNode(targetNode)
+  return { ...s, nodeId: targetNode, nodeName: node?.name }
+})
+ipcMain.handle('check', (_e, req: StartRequest) => {
+  const targetNode = req.nodeId ?? LOCAL_NODE_ID
+  const { nodeId: _drop, ...payload } = req
+  return checkTicketBrief(payload, (m, p, b) => apiOf(targetNode, m, p, b))
+})
 ipcMain.handle('resume', (_e, id: string, cols: number, rows: number) =>
-  onSession(id, () => api<Session>('POST', `/sessions/${encodeURIComponent(id)}/resume`, { cols, rows }), goneError)
+  onSession(id, () => apiFor<Session>(id, 'POST', `/sessions/${encodeURIComponent(id)}/resume`, { cols, rows }), goneError)
 )
 // Stopping a session the daemon does not have: it is stopped, and its entry goes.
-ipcMain.handle('kill', (_e, id: string) => onSession(id, () => api('POST', `/sessions/${encodeURIComponent(id)}/kill`), () => null))
-ipcMain.handle('restart', (_e, id: string) => onSession(id, () => api('POST', `/sessions/${encodeURIComponent(id)}/restart`), goneError))
-ipcMain.handle('config', () => api('GET', '/config'))
-ipcMain.handle('set-config', (_e, c: Record<string, unknown>) => api('PATCH', '/config', c))
+ipcMain.handle('kill', (_e, id: string) => onSession(id, () => apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/kill`), () => null))
+ipcMain.handle('restart', (_e, id: string) => onSession(id, () => apiFor<Session>(id, 'POST', `/sessions/${encodeURIComponent(id)}/restart`), goneError))
+ipcMain.handle('config', (_e, nodeId?: string) => apiOf(nodeId, 'GET', '/config'))
+ipcMain.handle('set-config', (_e, c: Record<string, unknown>, nodeId?: string) => apiOf(nodeId, 'PATCH', '/config', c))
 // Removing or archiving a session the daemon no longer has: it is gone already, so the entry goes without an error.
 // remove: true when the daemon removed it, false when only the stale entry went.
 ipcMain.handle('remove', (_e, id: string, worktree: boolean) =>
   onSession(
     id,
-    () => api('DELETE', `/sessions/${encodeURIComponent(id)}${worktree ? '?worktree=1' : ''}`).then(() => true),
+    () => apiFor(id, 'DELETE', `/sessions/${encodeURIComponent(id)}${worktree ? '?worktree=1' : ''}`).then(() => true),
     () => false
   )
 )
 ipcMain.handle('archive', (_e, id: string, on: boolean, helpers: boolean) =>
-  onSession(id, () => api<Session>('PATCH', `/sessions/${encodeURIComponent(id)}`, { archived: !!on, helpers: !!helpers }), () => null)
+  onSession(id, () => apiFor<Session>(id, 'PATCH', `/sessions/${encodeURIComponent(id)}`, { archived: !!on, helpers: !!helpers }), () => null)
 )
-ipcMain.handle('archive-helpers', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/archive-helpers`))
+ipcMain.handle('archive-helpers', (_e, id: string) => apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/archive-helpers`))
 // Helpers: the app acts for the user (no x-larp-caller), so the daemon notes a gate opened here as the user's.
 const sid = (id: string): string => `/sessions/${encodeURIComponent(id)}`
-ipcMain.handle('open-gate', (_e, id: string, gate: string, words: string) => api('POST', `${sid(id)}/open-gate`, { gate, words }))
-ipcMain.handle('hold-gate', (_e, id: string, gate: string, words: string) => api('POST', `${sid(id)}/hold-gate`, { gate, words }))
-ipcMain.handle('facts', (_e, id: string) => api('GET', `${sid(id)}/facts`))
-ipcMain.handle('message-helper', (_e, id: string, text: string) => api('POST', `${sid(id)}/answer`, { text, mode: 'message' }))
+ipcMain.handle('open-gate', (_e, id: string, gate: string, words: string) => apiFor(id, 'POST', `${sid(id)}/open-gate`, { gate, words }))
+ipcMain.handle('hold-gate', (_e, id: string, gate: string, words: string) => apiFor(id, 'POST', `${sid(id)}/hold-gate`, { gate, words }))
+ipcMain.handle('facts', (_e, id: string) => apiFor(id, 'GET', `${sid(id)}/facts`))
+ipcMain.handle('message-helper', (_e, id: string, text: string) => apiFor(id, 'POST', `${sid(id)}/answer`, { text, mode: 'message' }))
 ipcMain.handle('archive-helper', (_e, id: string, force: boolean, reason: string) =>
-  api('POST', `${sid(id)}/archive-helper`, { force: !!force, reason: String(reason ?? '') })
+  apiFor(id, 'POST', `${sid(id)}/archive-helper`, { force: !!force, reason: String(reason ?? '') })
 )
 // The session tools' lists (shared/session-tools.mts): results with whether their files are still there; the user's
 // dismiss.
-ipcMain.handle('tool-results', (_e, id: string) => api('GET', `${sid(id)}/results`))
+ipcMain.handle('tool-results', (_e, id: string) => apiFor(id, 'GET', `${sid(id)}/results`))
 ipcMain.handle('tool-drop', (_e, id: string, what: string, item: string) => {
   if (!['results', 'proposals'].includes(what)) throw new Error(`not a list: ${what}`)
-  return api('DELETE', `${sid(id)}/${what}/${encodeURIComponent(item)}`)
+  return apiFor(id, 'DELETE', `${sid(id)}/${what}/${encodeURIComponent(item)}`)
 })
 // The review queue and the end-of-day report (src/main/review-queue.mts).
 setupReviewQueue()
 ipcMain.handle('escalate', (_e, id: string, action: string) => {
   if (!['apply', 'dismiss', 'undo'].includes(action)) throw new Error(`not an escalation action: ${action}`)
-  return api('POST', `${sid(id)}/escalate`, { action })
+  return apiFor(id, 'POST', `${sid(id)}/escalate`, { action })
 })
 ipcMain.handle('say', (_e, id: string, text: string, images?: string[], queue?: boolean) =>
-  api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text, images, queue }))
-ipcMain.handle('interrupt', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/interrupt`))
+  apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/send`, { text, images, queue }))
+ipcMain.handle('interrupt', (_e, id: string) => apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/interrupt`))
+ipcMain.handle('respond', (_e, id: string, req: { choice?: number; text?: string; cancel?: boolean }) =>
+  apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/respond`, req))
 ipcMain.handle('omp-dialog', (_e, id: string, prompt: string, answer: unknown) =>
-  api('POST', `/sessions/${encodeURIComponent(id)}/omp-dialog`, { id: prompt, answer }))
+  apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/omp-dialog`, { id: prompt, answer }))
 ipcMain.handle('codex-approval', (_e, id: string, approval: string, decision: unknown) =>
-  api('POST', `/sessions/${encodeURIComponent(id)}/codex-approval`, { id: approval, decision }))
-ipcMain.handle('codex-compact', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/codex-compact`))
+  apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/codex-approval`, { id: approval, decision }))
+ipcMain.handle('codex-compact', (_e, id: string) => apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/codex-compact`))
 ipcMain.handle('codex-models', (_e, profile: string | null, session?: string) =>
-  api('GET', session ? `/sessions/${encodeURIComponent(session)}/codex-models`
-    : `/agents/codex/models${profile ? `?profile=${encodeURIComponent(profile)}` : ''}`))
+  session
+    ? apiFor(session, 'GET', `/sessions/${encodeURIComponent(session)}/codex-models`)
+    : api('GET', `/agents/codex/models${profile ? `?profile=${encodeURIComponent(profile)}` : ''}`))
 ipcMain.handle('codex-account', (_e, profile: string, fresh = false) =>
   api<CodexAccountStatus>('GET', `/agents/codex/account?profile=${encodeURIComponent(profile)}&fresh=${fresh ? '1' : '0'}`))
 ipcMain.handle('codex-background-start', (_e, session: string, command: string) =>
-  api('POST', `/sessions/${encodeURIComponent(session)}/codex-background-start`, { command }))
+  apiFor(session, 'POST', `/sessions/${encodeURIComponent(session)}/codex-background-start`, { command }))
 ipcMain.handle('codex-background', (_e, session: string, itemId: string, processId: string) =>
-  api('POST', `/sessions/${encodeURIComponent(session)}/codex-background`, { itemId, processId }))
+  apiFor(session, 'POST', `/sessions/${encodeURIComponent(session)}/codex-background`, { itemId, processId }))
 ipcMain.handle('codex-child', (_e, session: string, id: string, turnId: string, action: unknown) =>
-  api('POST', `/sessions/${encodeURIComponent(session)}/codex-child`, { id, turnId, action }))
+  apiFor(session, 'POST', `/sessions/${encodeURIComponent(session)}/codex-child`, { id, turnId, action }))
 ipcMain.handle('codex-model', (_e, id: string, model: string, effort: string | null) =>
-  api('PATCH', `/sessions/${encodeURIComponent(id)}/codex-model`, { model, effort }))
-ipcMain.handle('review-blocks', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/review-blocks`, {}))
-ipcMain.handle('voice', (_e, id: string, action: string) => api('POST', `${sid(id)}/voice`, { action }))
-ipcMain.handle('voice-check', (_e, id: string) => api('GET', `${sid(id)}/voice`))
+  apiFor(id, 'PATCH', `/sessions/${encodeURIComponent(id)}/codex-model`, { model, effort }))
+ipcMain.handle('review-blocks', (_e, id: string) => apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/review-blocks`, {}))
+ipcMain.handle('voice', (_e, id: string, action: string) => apiFor(id, 'POST', `${sid(id)}/voice`, { action }))
+ipcMain.handle('voice-check', (_e, id: string) => apiFor(id, 'GET', `${sid(id)}/voice`))
 ipcMain.handle('local-voice-check', async () => {
   const { voice } = await api<DaemonConfig>('GET', '/config')
   return { show: voice === true, reason: voice ? (await localDictationSetup(state.localVoiceModel)).reason : null }
@@ -437,7 +485,7 @@ ipcMain.on('local-voice-cancel', (e, id: unknown) => {
   if (transcribing?.id === id) transcribing?.abort.abort()
 })
 // Projects (shared/projects.mts): the daemon keeps the list; changes come back to every window as a `projects` event.
-ipcMain.handle('projects', () => api<Project[]>('GET', '/projects'))
+ipcMain.handle('projects', () => nodes.allProjects())
 ipcMain.handle('add-project', (_e, p: Record<string, unknown>) => api<Project>('POST', '/projects', p))
 ipcMain.handle('update-project', (_e, id: string, patch: Record<string, unknown>) => api<Project>('PATCH', `/projects/${encodeURIComponent(id)}`, patch))
 ipcMain.handle('order-projects', (_e, ids: string[]) => api<Project[]>('POST', '/projects/order', { ids }))
@@ -458,10 +506,10 @@ ipcMain.handle('undo-project-change', async (_e, steps: UndoStep[]) => {
   }
 })
 ipcMain.handle('set-project', (_e, id: string, project: string | null) =>
-  onSession(id, () => api<Session>('PATCH', `/sessions/${encodeURIComponent(id)}`, { project }), () => null)
+  onSession(id, () => apiFor<Session>(id, 'PATCH', `/sessions/${encodeURIComponent(id)}`, { project }), () => null)
 )
 ipcMain.handle('rename', (_e, id: string, name: string, key: string | null) =>
-  onSession(id, () => api<Session>('PATCH', `/sessions/${encodeURIComponent(id)}`, { name, key }), goneError)
+  onSession(id, () => apiFor<Session>(id, 'PATCH', `/sessions/${encodeURIComponent(id)}`, { name, key }), goneError)
 )
 /** Sizes asked for while the attach socket was still connecting; sent once it is open. */
 const pendingSize = new Map<string, { cols: number; rows: number }>()
@@ -474,7 +522,7 @@ const sendIfOpen = (id: string, frame: unknown): boolean => {
 ipcMain.handle('attach', (_e, id: string, cols: number, rows: number) => {
   attached.get(id)?.close()
   return new Promise<void>((ok, fail) => {
-    const ws = socket(`/sessions/${encodeURIComponent(id)}/attach?cols=${cols}&rows=${rows}`)
+    const ws = wsFor(id, `/sessions/${encodeURIComponent(id)}/attach?cols=${cols}&rows=${rows}`)
     attached.set(id, ws)
     ws.on('open', () => {
       const size = pendingSize.get(id)
@@ -505,7 +553,8 @@ ipcMain.handle('follow', (_e, id: string) => {
   following.get(id)?.close()
   // "<session>/agent/<agentId>": one subagent's own transcript.
   const [sid, , agent] = id.split('/')
-  const ws = socket(
+  const ws = wsFor(
+    sid,
     agent
       ? `/sessions/${encodeURIComponent(sid)}/agents/${encodeURIComponent(agent)}/transcript`
       : `/sessions/${encodeURIComponent(id)}/transcript`
@@ -526,137 +575,94 @@ ipcMain.handle('unfollow', (_e, id: string) => {
   following.get(id)?.close()
   following.delete(id)
 })
-// ---- The side panel's files: reads go through the path checks in files.mts, never straight from the renderer.
+// ---- The side panel's files: local reveal/editor use Mentions; everything else routes to the owning daemon.
 const mentions = new Mentions()
 function noteMentions(id: string, items: { k: string; text?: unknown; args?: unknown }[]): void {
-  const s = known.get(id)
+  const s = nodes.session(id)
   if (!s || !Array.isArray(items)) return
   const bases = [...new Set([s.cwd, s.worktree?.path, s.dir].filter((d): d is string => !!d))]
   for (const it of items) mentions.note(id, it, bases, homedir())
 }
 function whereOf(id: string): Where {
-  const s = known.get(String(id))
+  const s = nodes.session(String(id))
   if (!s) throw new Error('Unknown session')
   const roots = [...new Set([s.dir, s.worktree?.path].filter((d): d is string => !!d))]
   return { roots, cwd: s.cwd ?? s.dir, home: homedir(), mentioned: (abs) => mentions.has(s.id, abs) }
 }
-ipcMain.handle('files:read', (_e, id: string, ref: string) => readRef(whereOf(id), String(ref)))
+ipcMain.handle('files:read', (_e, id: string, ref: string) =>
+  apiFor(id, 'GET', `${sid(id)}/files/read?ref=${encodeURIComponent(String(ref))}`)
+)
 ipcMain.handle('files:media', async (_e, id: string, ref: string) => {
+  if (!nodes.isLocalSession(id)) {
+    const nodeId = nodes.nodeIdOfSession(id)
+    return `adfile://node/${encodeURIComponent(nodeId)}/sessions/${encodeURIComponent(id)}/media?ref=${encodeURIComponent(String(ref))}`
+  }
   const at = await locate(whereOf(id), String(ref))
   if (!at.real) return null
   // The daemon also checks attached captures outside the repo. Reject a file replaced by a symlink.
-  if (!at.ok && !(at.real === at.abs && known.get(id)?.results?.some((r) => r.kind === 'file' && r.media && r.path === at.real))) return null
+  if (!at.ok && !(at.real === at.abs && nodes.session(id)?.results?.some((r) => r.kind === 'file' && r.media && r.path === at.real))) return null
   const ext = extname(at.real).toLowerCase()
   if (!(IMAGE_EXT.has(ext) || VIDEO_EXT.has(ext)) || !(await stat(at.real).catch(() => null))?.isFile()) return null
   return pathToFileURL(at.real).href.replace(/^file:/, 'adfile:')
 })
 ipcMain.handle('files:reveal', async (_e, id: string, ref: string) => {
+  if (!nodes.isLocalSession(id)) throw new Error('Reveal in file manager is only available for sessions on this computer')
   const at = await locate(whereOf(id), String(ref))
   if (!at.ok || !at.real) throw new Error(at.ok ? 'No such file' : 'This file is outside the session’s folder')
   shell.showItemInFolder(at.real)
 })
-/** The folder Changes shows for a session: a repository picked in its head, else the session's own folder. */
-async function changesDir(id: string, root: unknown): Promise<string> {
-  const s = known.get(String(id))
-  if (!s) throw new Error('Unknown session')
-  return root == null ? (s.worktree?.path ?? s.dir) : checkRoot(root)
-}
-ipcMain.handle('files:changes', async (_e, id: string, root: unknown) => {
-  const dir = await changesDir(id, root)
-  const repo = await findRepo(dir)
-  return repo?.vcs === 'hg' ? hgWorktree(repo) : changes(dir)
+const rootQs = (root: unknown): string => (typeof root === 'string' && root ? `?root=${encodeURIComponent(root)}` : '')
+ipcMain.handle('files:changes', (_e, id: string, root: unknown) => apiFor(id, 'GET', `${sid(id)}/vcs/changes${rootQs(root)}`))
+ipcMain.handle('files:diff', (_e, id: string, from: unknown, to: unknown, root: unknown) => {
+  const q = new URLSearchParams({ from: String(from ?? '') })
+  if (to != null) q.set('to', String(to))
+  if (typeof root === 'string' && root) q.set('root', root)
+  return apiFor(id, 'GET', `${sid(id)}/vcs/diff?${q}`)
 })
-// ---- Commit ranges and reviews. The repository is the session's, or one picked in the Changes head (a folder
-// checkRoot accepts); the renderer names only full hashes main handed out, or text that resolveRange checks
-// before any VCS sees it. Every command is read only.
-async function repoOf(id: string, root?: unknown): Promise<Repo> {
-  const repo = await findRepo(await changesDir(id, root))
-  if (!repo) throw new Error('Not a git or Mercurial repository.')
-  return repo
-}
-ipcMain.handle('files:diff', async (_e, id: string, from: unknown, to: unknown, root: unknown) => {
-  if (!isNode(from) || (to !== null && !isNode(to))) throw new Error('Not a commit')
-  return rangeChanges(await repoOf(id, root), from, to)
+ipcMain.handle('files:revisions', (_e, id: string, root: unknown) => apiFor(id, 'GET', `${sid(id)}/vcs/revisions${rootQs(root)}`))
+ipcMain.handle('files:resolve', (_e, id: string, pick: RangePick, root: unknown) =>
+  apiFor(id, 'POST', `${sid(id)}/vcs/resolve`, { pick, root: typeof root === 'string' && root ? root : null })
+)
+ipcMain.handle('files:commits', (_e, id: string, from: unknown, to: unknown, root: unknown) => {
+  const q = new URLSearchParams({ from: String(from ?? '') })
+  if (to != null) q.set('to', String(to))
+  if (typeof root === 'string' && root) q.set('root', root)
+  return apiFor(id, 'GET', `${sid(id)}/vcs/commits?${q}`)
 })
-ipcMain.handle('files:revisions', async (_e, id: string, root: unknown) => revisions(await repoOf(id, root).catch(() => null)))
-ipcMain.handle('files:resolve', async (_e, id: string, pick: RangePick, root: unknown) => {
-  try {
-    return await resolveRange(await repoOf(id, root), pick)
-  } catch (e) {
-    return { error: (e as Error).message }
-  }
+ipcMain.handle('files:show', (_e, id: string, node: unknown, path: unknown, root: unknown) => {
+  const q = new URLSearchParams({ node: String(node ?? ''), path: String(path ?? '') })
+  if (typeof root === 'string' && root) q.set('root', root)
+  return apiFor(id, 'GET', `${sid(id)}/vcs/show?${q}`)
 })
-ipcMain.handle('files:commits', async (_e, id: string, from: unknown, to: unknown, root: unknown) => {
-  if (!isNode(from) || (to !== null && !isNode(to))) throw new Error('Not a commit')
-  const repo = await repoOf(id, root)
-  return adapterOf(repo).commits(repo, from, to)
+ipcMain.handle('files:text', (_e, id: string, path: unknown, root: unknown) => {
+  const q = new URLSearchParams({ path: String(path ?? '') })
+  if (typeof root === 'string' && root) q.set('root', root)
+  return apiFor(id, 'GET', `${sid(id)}/vcs/text?${q}`)
 })
-ipcMain.handle('files:show', async (_e, id: string, node: unknown, path: unknown, root: unknown) => {
-  if (!isNode(node) || typeof path !== 'string' || !path || path.startsWith('-') || /[\0\n]/.test(path)) throw new Error('Not a file at a commit')
-  const repo = await repoOf(id, root)
-  return adapterOf(repo).show(repo, node, path)
-})
-ipcMain.handle('files:text', async (_e, id: string, path: unknown, root: unknown) => repoText(await repoOf(id, root), String(path)))
-ipcMain.handle('files:repos', (_e, id: string) => {
-  const s = known.get(String(id))
-  if (!s) throw new Error('Unknown session')
-  return repoChoices({ dir: s.worktree?.path ?? s.dir, more: [s.dir, s.cwd], configDir: s.configDir ?? null })
-})
+ipcMain.handle('files:repos', (_e, id: string) => apiFor(id, 'GET', `${sid(id)}/files/repos`))
 ipcMain.handle('files:pick-repo', async () => {
   if (!win) return null
   const r = await dialog.showOpenDialog(win, { title: 'A repository to review', defaultPath: await pickerStart(), properties: ['openDirectory'] })
   return r.canceled ? null : (r.filePaths[0] ?? null)
 })
-const reviews = new ReviewStore(join(DATA, 'reviews'))
-// A session's Atlas ADE MCP server writes reviews too (review_reply, review_show): the panel hears of those here.
-reviews.watch((session) => send('reviews', session))
-ipcMain.handle('reviews:list', (_e, session: string) => reviews.list(String(session)))
-ipcMain.handle('reviews:put', async (_e, review: Review) => {
-  if (!known.has(review?.session)) throw new Error('Unknown session')
-  await reviews.put(review)
-  send('reviews', review.session)
-})
-ipcMain.handle('reviews:remove', async (_e, session: string, id: string) => {
-  await reviews.remove(String(session), String(id))
-  send('reviews', String(session))
-})
-// Send review: typed into the session at once, or held until no prompt waits there (shared/review-outbox.mts).
-const outbox = new ReviewOutbox(join(DATA, 'review-outbox.json'), {
-  session: (id) => known.get(id),
-  review: async (session, id) => (await reviews.list(session)).find((r) => r.id === id),
-  say: (id, text) => api('POST', `/sessions/${encodeURIComponent(id)}/send`, { text, unlessAsking: true }).then(() => {}),
-  sent: async (session, id, ns, at) => {
-    await reviews.update(session, id, (r) =>
-      r ? { ...r, updated: at, comments: r.comments.map((c) => (ns.includes(c.n) ? { ...c, sent: at, status: 'open' as const, updated: at } : c)) } : undefined
-    )
-  },
-  changed: (session) => send('reviews', session)
-})
-ipcMain.handle('reviews:send', (_e, h: Omit<HeldReview, 'at'>) => {
-  if (!known.has(h?.session) || typeof h.review !== 'string' || !Array.isArray(h.ns)) throw new Error('Unknown session')
-  return outbox.send({
-    session: h.session,
-    review: h.review,
-    ns: h.ns.filter((n) => Number.isInteger(n)),
-    followUp: h.followUp === true,
-    ...(h.now && typeof h.now === 'object' ? { now: h.now } : {}),
-    ...(typeof h.note === 'string' && h.note.trim() ? { note: h.note } : {})
-  })
-})
-ipcMain.handle('reviews:held', (_e, session: string) => outbox.held(String(session)))
-ipcMain.handle('reviews:cancel', (_e, session: string, id: string) => outbox.cancel(String(session), String(id)))
-// The explorer lists the same folder Changes diffs; main keeps the file list, the renderer asks for folders.
-const trees = new Trees()
-function treeRoot(id: string): string {
-  const s = known.get(String(id))
-  if (!s) throw new Error('Unknown session')
-  return s.worktree?.path ?? s.dir
-}
-ipcMain.handle('files:tree', (_e, id: string, dirs: unknown, fresh: unknown) =>
-  trees.tree(String(id), treeRoot(id), Array.isArray(dirs) ? dirs.map(String) : [''], fresh === true)
+ipcMain.handle('reviews:list', (_e, session: string) => apiFor(session, 'GET', `${sid(session)}/reviews`))
+ipcMain.handle('reviews:put', (_e, review: Review) => apiFor(review.session, 'PUT', `${sid(review.session)}/reviews`, review))
+ipcMain.handle('reviews:remove', (_e, session: string, id: string) =>
+  apiFor(session, 'DELETE', `${sid(session)}/reviews/${encodeURIComponent(String(id))}`)
 )
-ipcMain.handle('files:find', (_e, id: string, query: string, limit: number) => trees.find(String(id), treeRoot(id), String(query), Number(limit) || 500))
+ipcMain.handle('reviews:send', (_e, h: Omit<HeldReview, 'at'>) => apiFor(h.session, 'POST', `${sid(h.session)}/reviews/send`, h))
+ipcMain.handle('reviews:held', (_e, session: string) => apiFor(session, 'GET', `${sid(session)}/reviews/held`))
+ipcMain.handle('reviews:cancel', (_e, session: string, id: string) =>
+  apiFor(session, 'DELETE', `${sid(session)}/reviews/held/${encodeURIComponent(String(id))}`)
+)
+ipcMain.handle('files:tree', (_e, id: string, dirs: unknown, fresh: unknown) =>
+  apiFor(id, 'POST', `${sid(id)}/files/tree`, { dirs: Array.isArray(dirs) ? dirs.map(String) : [''], fresh: fresh === true })
+)
+ipcMain.handle('files:find', (_e, id: string, query: string, limit: number) =>
+  apiFor(id, 'GET', `${sid(id)}/files/find?q=${encodeURIComponent(String(query))}&limit=${Number(limit) || 500}`)
+)
 ipcMain.handle('files:open-editor', async (_e, id: string, ref: string, line: number | null) => {
+  if (!nodes.isLocalSession(id)) throw new Error('Opening in a local editor is only available for sessions on this computer')
   const at = await locate(whereOf(id), String(ref))
   if (!at.ok || !at.real) throw new Error(at.ok ? 'No such file' : 'This file is outside the session’s folder')
   const cmd = editorCommand(at.real, typeof line === 'number' ? line : null, process.env, await defaultTextApp())
@@ -674,12 +680,21 @@ ipcMain.handle('files:open-editor', async (_e, id: string, ref: string, line: nu
     })
   })
 })
-ipcMain.handle('search', (_e, q: string) => api('GET', `/search?q=${encodeURIComponent(String(q))}`))
-ipcMain.handle('folders:other', async (_e, seen: unknown, check: unknown) => ({
-  other: await otherFolders(Array.isArray(seen) ? seen.slice(0, 200) : [], { skip: [app.getPath('userData')] }),
-  missing: await missingDirs(Array.isArray(check) ? check.filter((d): d is string => typeof d === 'string').slice(0, 200) : [])
-}))
-ipcMain.handle('no-folder', () => noFolder())
+ipcMain.handle('search', async (_e, q: string) => {
+  const qs = `/search?q=${encodeURIComponent(String(q))}`
+  const online = nodes.onlineTransports()
+  const targets = online.length ? online : [nodes.transport(LOCAL_NODE_ID)]
+  const lists = await Promise.all(targets.map((t) => t.api<SearchHit[]>('GET', qs).catch(() => [] as SearchHit[])))
+  return lists.flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+})
+ipcMain.handle('folders:other', (_e, seen: unknown, check: unknown, nodeId?: string) =>
+  apiOf(nodeId, 'POST', '/folders/other', { seen, check })
+)
+ipcMain.handle('no-folder', (_e, nodeId?: string) => apiOf(nodeId, 'GET', '/folders/no-folder'))
+ipcMain.handle('folders:browse', (_e, path?: string | null, nodeId?: string) => {
+  const q = path ? `?path=${encodeURIComponent(String(path))}` : ''
+  return apiOf(nodeId, 'GET', `/folders/browse${q}`)
+})
 // Usage per account: the last numbers right away, fresh ones through 'usage' when they arrive.
 const USAGE_CACHE = join(cacheDir(), 'usage.json')
 const usage = new UsagePoller(
@@ -705,22 +720,37 @@ const usage = new UsagePoller(
     void api('PUT', '/usage', { list: u }).catch(() => {})
   }
 )
-ipcMain.handle('resources', () => readResources())
-ipcMain.handle('usage', (): AccountUsage[] => {
+ipcMain.handle('resources', (_e, nodeId?: string) => apiOf(nodeId, 'GET', '/resources'))
+ipcMain.handle('usage', (_e, nodeId?: string): Promise<AccountUsage[]> | AccountUsage[] => {
   if (DEMO) return demoUsage()
+  if (nodeId && nodeId !== LOCAL_NODE_ID) return apiOf<AccountUsage[]>(nodeId, 'GET', '/usage?fresh=1')
   void usage.poll(true)
   return usage.list()
 })
-ipcMain.handle('accounts', (_e, dir?: string | null, key?: string | null) => {
+ipcMain.handle('accounts', (_e, dir?: string | null, key?: string | null, nodeId?: string) => {
   const q = new URLSearchParams()
   if (dir) q.set('dir', dir)
   if (key) q.set('key', key)
-  return api<AccountChoice>('GET', `/accounts?${q}`)
+  return apiOf<AccountChoice>(nodeId, 'GET', `/accounts?${q}`)
 })
 // A daemon from before agy has no /agents: then only Claude Code.
-ipcMain.handle('agents', () =>
-  api<AgentInfo[]>('GET', '/agents').catch((): AgentInfo[] => [{ kind: 'claude', name: 'Claude Code', installed: true, models: [] }])
+ipcMain.handle('agents', (_e, nodeId?: string) =>
+  apiOf<AgentInfo[]>(nodeId, 'GET', '/agents').catch((): AgentInfo[] => [{ kind: 'claude', name: 'Claude Code', installed: true, models: [] }])
 )
+// ---- Multi-node & Tailscale remote management.
+ipcMain.handle('nodes:list', () => nodes.listNodes())
+ipcMain.handle('nodes:add', (_e, uri: string, deviceName?: string) => nodes.addRemoteFromUri(String(uri), deviceName))
+ipcMain.handle('nodes:remove', (_e, nodeId: string) => nodes.removeRemote(String(nodeId)))
+ipcMain.handle('nodes:rename', (_e, nodeId: string, name: string) => nodes.renameRemote(String(nodeId), String(name)))
+ipcMain.handle('nodes:export-bundle', (_e, label?: string) => nodes.exportAndroidBundle(label))
+ipcMain.handle('remote:status', (_e, nodeId?: string) => apiOf(nodeId, 'GET', '/remote/status'))
+ipcMain.handle('remote:config', (_e, patch: Record<string, unknown>) => apiOf(LOCAL_NODE_ID, 'PATCH', '/remote/config', patch))
+ipcMain.handle('remote:pair', (_e, nodeId?: string, name?: string) => apiOf(nodeId, 'POST', '/remote/pair', name ? { name } : {}))
+ipcMain.handle('remote:clients', (_e, nodeId?: string) => apiOf(nodeId, 'GET', '/remote/clients'))
+ipcMain.handle('remote:revoke', (_e, clientId: string, nodeId?: string) =>
+  apiOf(nodeId, 'DELETE', `/remote/clients/${encodeURIComponent(String(clientId))}`)
+)
+ipcMain.handle('remote:peers', (_e, nodeId?: string) => apiOf(nodeId, 'GET', '/remote/peers'))
 ipcMain.handle('tickets', () => boardTickets())
 
 // ---- The setup steps.
@@ -800,21 +830,16 @@ ipcMain.handle('copy-image', async (_e, src: string) => {
   if (!img.isEmpty())
     await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })])
 })
-/** A pasted picture goes to a file; Claude Code attaches an image when its path is pasted in. */
-ipcMain.handle('save-image', async (_e, bytes: Uint8Array, mime: string) => {
-  const ext = { 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }[mime] ?? 'png'
-  await mkdir(IMAGES, { recursive: true })
-  const path = join(IMAGES, `${new Date().toISOString().slice(0, 10)}-${randomUUID().slice(0, 8)}.${ext}`)
-  await writeFile(path, Buffer.from(bytes))
-  return path
+/** A pasted picture uploads to the target node's daemon; returns its daemon-local path. */
+ipcMain.handle('save-image', async (_e, bytes: Uint8Array, mime: string, nodeId?: string) => {
+  const r = await apiOf<{ path: string }>(nodeId, 'POST', '/media', { base64: Buffer.from(bytes).toString('base64'), mime })
+  return r.path
 })
-ipcMain.handle('commands', async (_e, dir: string, agent?: string, session?: string) => {
-  if (agent === 'codex') {
-    const path = session ? `/sessions/${encodeURIComponent(session)}/codex-skills` : `/agents/codex/skills?dir=${encodeURIComponent(dir)}`
-    const skills = await api<Awaited<ReturnType<typeof listCommands>>>('GET', path).catch(() => [])
-    return [{ name: 'compact', description: 'Summarise the conversation to free context', source: 'built-in' }, ...skills]
-  }
-  return agent === 'agy' ? listAgyCommands(String(dir)) : listCommands(String(dir))
+ipcMain.handle('commands', (_e, dir: string, agent?: string, session?: string, nodeId?: string) => {
+  const q = new URLSearchParams({ dir: String(dir ?? ''), agent: String(agent ?? 'claude') })
+  if (session) q.set('session', String(session))
+  const target = session ? nodes.nodeIdOfSession(session) : nodeId
+  return apiOf(target, 'GET', `/commands?${q}`)
 })
 ipcMain.handle('pick-dir', async () => {
   if (!win) return null
@@ -880,7 +905,28 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = state.theme
   setNotifyPrefs(state.notify)
   webApps = normalizeApps(state.apps)
-  protocol.handle('adfile', (req) => {
+  protocol.handle('adfile', async (req) => {
+    // Remote daemon media proxy: adfile://node/<nodeId>/sessions/<sessionId>/media?ref=...
+    if (req.url.startsWith('adfile://node/')) {
+      try {
+        const u = new URL(req.url)
+        const segments = u.pathname.split('/').filter(Boolean)
+        const nodeId = decodeURIComponent(segments[0] ?? '')
+        const restPath = '/' + segments.slice(1).join('/') + u.search
+        if (!nodeId || !restPath.startsWith('/sessions/')) return new Response(null, { status: 404 })
+        const range = req.headers.get('range')
+        const raw = await nodes.transport(nodeId).raw(req.method, restPath, range ? { range } : {})
+        const headers = new Headers()
+        for (const key of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control']) {
+          const v = raw.headers[key]
+          if (typeof v === 'string') headers.set(key, v)
+        }
+        const body = req.method === 'HEAD' ? null : (Readable.toWeb(raw.stream) as ReadableStream<Uint8Array>)
+        return new Response(body, { status: raw.status, headers })
+      } catch {
+        return new Response(null, { status: 502 })
+      }
+    }
     let path: string
     try {
       path = fileURLToPath(req.url.replace(/^adfile:/, 'file:'))
@@ -903,36 +949,11 @@ app.whenReady().then(async () => {
     usage.seed(await readFile(USAGE_CACHE, 'utf8').then((t) => JSON.parse(t) as AccountUsage[]).catch(() => []))
     usage.start()
   }
-  followEvents(
-    (e) => {
-      if (e.type === 'session-tool') toolEvent(e)
-      else if (e.type === 'projects') send('projects', e.projects)
-      else if (e.type === 'project-change') send('project-change', e)
-      else if (e.type === 'ticket-change') send('ticket-change', e)
-      else if (e.type === 'review-queue') send('review-queue', e)
-      else if (e.type === 'session') {
-        const was = known.get(e.session.id)
-        // An update about a removed session (a daemon from before the fix sends one when its CLI exits late).
-        if (!mirror.apply(e)) return
-        notify(was, e.session)
-        send('session', e.session)
-        // A Send review held for this session goes out once its prompt is answered or it runs again.
-        if (!e.session.ask && e.session.running) void outbox.deliver(e.session.id)
-      } else drop(e.id)
-    },
-    (up) => {
-      send('daemon', up)
-      // Back in touch: what the daemon removed meanwhile goes now, and the projects come (again).
-      if (up) {
-        // Reviews held from before (an app restart) go once the sessions are known again.
-        void resync().then(() => outbox.ready()).then(() => outbox.sessions().forEach((id) => void outbox.deliver(id)), () => {})
-        void api<Project[]>('GET', '/projects').then((l) => send('projects', l), () => {})
-      }
-    }
-  )
+  await nodes.start()
 })
 
 app.on('window-all-closed', () => {
+  nodes.stop()
   stopBoard()
   app.quit()
 })

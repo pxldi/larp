@@ -9,6 +9,8 @@ export type ProjectColor = (typeof COLORS)[number]
 
 export interface Project {
   id: string
+  /** Client-attached node id owning this project ('local' or remote node UUID). */
+  nodeId?: string
   name: string
   color: ProjectColor
   /** Absolute folders, `~` expanded. A session in one of them, or in a worktree of a repo in one, belongs here. */
