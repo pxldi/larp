@@ -79,7 +79,10 @@ export function NewSession({
   const [agent, setAgent] = useState<AgentKind>('claude')
   const [ompModel, setOmpModel] = useState<string | null>(null)
   const ompModels = agents.find((a) => a.kind === 'omp')?.models ?? []
-  const ompChoice = ompModels.some((m) => m.id === ompModel) ? ompModel : null
+  const [ompEffort, setOmpEffort] = useState<string | null>(null)
+  const ompChoice = ompModels.find((m) => m.id === ompModel)
+  const levels = ompChoice?.efforts ?? []
+  const selectedLevel = ompEffort && levels.includes(ompEffort) ? ompEffort : null
   const [agyModel, setAgyModel] = useState<string | null>(null)
   const [profileId, setProfileId] = useState(DEFAULT_CODEX_PROFILE.id)
   const [profileCatalog, setProfileCatalog] = useState<{ id: string; models: AgentInfo['models'] } | null>(null)
@@ -136,6 +139,7 @@ export function NewSession({
     setBusy(false)
     setAgent(last.agent ?? 'claude')
     setOmpModel(last.ompModel ?? null)
+    setOmpEffort(last.ompEffort ?? null)
     setProfileId(last.codexProfile ?? DEFAULT_CODEX_PROFILE.id)
     setProfileCatalog(null)
     setCfg(null)
@@ -281,7 +285,8 @@ export function NewSession({
     model,
     effort,
     agyModel,
-    ompModel: ompChoice,
+    ompModel: ompChoice?.id ?? null,
+    ompEffort: selectedLevel,
     codexProfile: namedProfile ? profileId : undefined,
     codexModel,
     codexEffort,
@@ -617,7 +622,36 @@ export function NewSession({
                     onClosed={refocus}
                   />
                 ) : agent === 'omp' ? (
-                  <OmpModelMenu models={ompModels} model={ompChoice} onModel={setOmpModel} onClosed={refocus} />
+                  <div className="grid grid-cols-[minmax(0,1fr)_105px] gap-1.5">
+                    <OmpModelMenu
+                      models={ompModels}
+                      model={ompChoice?.id ?? null}
+                      onModel={(id) => {
+                        setOmpModel(id)
+                        const next = ompModels.find((m) => m.id === id)
+                        if (!next?.efforts?.includes(ompEffort ?? '')) setOmpEffort(null)
+                      }}
+                      onClosed={refocus}
+                    />
+                    <Menu
+                      label="Oh My Pi effort"
+                      value={selectedLevel ? effortName(selectedLevel) : 'Effort'}
+                      disabled={!ompChoice ? 'Select a model first' : !levels.length ? 'No effort levels for this model' : null}
+                      onClosed={refocus}
+                      width={166}
+                    >
+                      {(close) => (
+                        <div className="p-1.5">
+                          <div className="px-2.5 py-1 text-[11px] font-medium text-fg-3">Effort</div>
+                          {[null, ...levels].map((level) => (
+                            <Item key={level ?? 'default'} on={level === selectedLevel} onClick={() => { setOmpEffort(level); close() }}>
+                              {level ? effortName(level) : 'Default'}
+                            </Item>
+                          ))}
+                        </div>
+                      )}
+                    </Menu>
+                  </div>
                 ) : (
                   <CodexModelMenu
                     models={codexModels}
@@ -773,6 +807,8 @@ function Key({ children }: { children: ReactNode }) {
 /** One choice in a chip's menu. */
 /** The "Best account" choice: the account with the most headroom, as the daemon saw it when the dialog asked. */
 const BEST = '@best'
+
+const effortName = (level: string): string => level === 'xhigh' ? 'Extra high' : level[0].toUpperCase() + level.slice(1)
 
 function OmpModelMenu({ models, model, onModel, onClosed }: {
   models: AgentInfo['models']

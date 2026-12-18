@@ -56,6 +56,7 @@ export const MODEL_CHOICE_DEFAULTS: ModelChoiceConfig = {
 
 const MODEL_RE = /^[\w[\].-]+$/
 const EFFORT_RE = /^(low|medium|high|xhigh|max)$/
+export const OMP_EFFORT_RE = /^(off|minimal|low|medium|high|xhigh|max|persistent|auto)$/
 export const CODEX_EFFORT_RE = /^(none|minimal|low|medium|high|xhigh|max|ultra|persistent)$/
 
 function tierChoice(raw: unknown, fallback: TierChoice): TierChoice {

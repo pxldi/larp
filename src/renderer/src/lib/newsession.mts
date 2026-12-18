@@ -27,6 +27,7 @@ export interface Form {
   /** agy: a slug from `agy models`, null for agy's own default. */
   agyModel: string | null
   ompModel?: string | null
+  ompEffort?: string | null
   codexProfile?: string
   codexModel?: string | null
   codexEffort?: string | null
@@ -80,7 +81,7 @@ export function startRequest(f: Form): { req: StartRequest; send: { text: string
         : f.agent === 'codex' && f.codexModel
           ? { model: f.codexModel, effort: f.codexEffort ?? undefined }
           : f.agent === 'omp' && f.ompModel
-            ? { model: f.ompModel }
+            ? { model: f.ompModel, effort: f.ompEffort ?? undefined }
             : {})
   }
   for (const k of Object.keys(req) as (keyof StartRequest)[]) if (req[k] === undefined) delete req[k]
@@ -102,6 +103,7 @@ export interface Last {
   /** The daemon config's agyModel when `agyModel` was picked. */
   agyBase?: string | null
   ompModel?: string | null
+  ompEffort?: string | null
   codexProfile?: string
   codexModel?: string | null
   codexEffort?: string | null
@@ -133,7 +135,7 @@ export function lastOf(f: Form, base: { model: string; effort: string }, agyBase
     account: f.account,
     agyModel: f.agyModel,
     agyBase,
-    ...(f.agent === 'omp' ? { ompModel: f.ompModel } : {}),
+    ...(f.agent === 'omp' ? { ompModel: f.ompModel, ompEffort: f.ompEffort } : {}),
     ...(f.agent === 'codex' ? { ...(f.codexProfile ? { codexProfile: f.codexProfile } : {}), codexModel: f.codexModel, codexEffort: f.codexEffort, ...(codexBase && !f.codexProfile ? { codexBase: { model: codexBase.model, effort: codexBase.effort } } : {}) } : {})
   }
 }

@@ -67,7 +67,7 @@ test('Oh My Pi is a regular session with user-owned approval and a resumable pro
   const model = 'mock/test'
   await writeFile(command, `#!/bin/sh
 if [ "$1" = models ]; then
-  printf '%s\\n' '{"models":[{"provider":"mock","id":"test","name":"Test"}]}'
+  printf '%s\\n' '{"models":[{"provider":"mock","id":"test","name":"Test","thinking":["low","max","persistent","unknown","max",42]}]}'
   exit
 fi
 export OMP_TEST_LOG=${quote(log)}
@@ -75,10 +75,10 @@ export OMP_TEST_REVIEW_PATHS=${quote(JSON.stringify([capture, clip, unrelated, o
 exec ${quote(process.execPath)} ${quote(fixture)} "$@"
 `, { mode: 0o700 })
   await writeFile(join(config, 'config.json'), JSON.stringify({ omp: command, remoteControl: false, autoTitles: false }))
-  assert.deepEqual((await ompInfo(command)).models, [{ id: model, name: 'Test · mock' }])
+  assert.deepEqual((await ompInfo(command)).models, [{ id: model, name: 'Test · mock', efforts: ['low', 'max', 'persistent'] }])
 
   await runDaemon()
-  const started = await api<Session>('POST', '/sessions', { dir: project, agent: 'omp', model, prompt: 'compare' })
+  const started = await api<Session>('POST', '/sessions', { dir: project, agent: 'omp', model, effort: 'persistent', prompt: 'compare' })
   assert.equal(started.code, 201)
   const path = `/sessions/${started.value.id}`
   const session = async (): Promise<Session> => (await api<Session>('GET', path)).value
@@ -116,7 +116,7 @@ exec ${quote(process.execPath)} ${quote(fixture)} "$@"
   assert.equal((await api('POST', `${path}/resume`)).code, 200)
   await until(async () => (await readFile(log, 'utf8')).includes(`"--resume","${thread}"`) || undefined)
   assert.equal((await session()).agentId, thread)
-  assert.match(await readFile(log, 'utf8'), /"--approval-mode","always-ask","--mode","rpc-ui","--model","mock\/test"/)
+  assert.match(await readFile(log, 'utf8'), /"--approval-mode","always-ask","--mode","rpc-ui","--model","mock\/test","--thinking","persistent"/)
   await api('POST', `${path}/kill`)
   await until(async () => !(await session()).running || undefined)
 })
