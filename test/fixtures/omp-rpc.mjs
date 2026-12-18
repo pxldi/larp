@@ -59,6 +59,24 @@ lines.on('line', (input) => {
       if (cmd.message === 'cancelled ticket') send({ type: 'host_tool_cancel', id: 'cancel1', targetId: 'host1' })
       return
     }
+    if (cmd.message === 'helpers') {
+      const base = { agent: 'task', agentSource: 'bundled', parentToolCallId: 'tool9', detached: true, sessionFile: process.env.OMP_TEST_AGENT_FILE }
+      const progress = (id, index, more) => ({ type: 'subagent_progress', payload: { ...base, index, assignment: `Polish the ${id} quarter.\nKeep the court open.`, progress: { id, index, status: 'running', recentTools: [], recentOutput: [], toolCount: 0, resolvedModelIdentity: 'openai-codex/gpt-test', ...more } } })
+      send({ type: 'tool_execution_start', toolCallId: 'tool9', toolName: 'task', args: { context: 'Harbour', tasks: [{ id: 'Kreide' }, { id: 'Lazarett' }] } })
+      send({ type: 'subagent_lifecycle', payload: { ...base, id: 'Kreide', index: 0, status: 'started' } })
+      send({ type: 'subagent_lifecycle', payload: { ...base, id: 'Lazarett', index: 1, status: 'started' } })
+      send(progress('Kreide', 0, {}))
+      send(progress('Kreide', 0, { streaming: { kind: 'call', tool: 'bash' } }))
+      send(progress('Kreide', 0, { toolCount: 1, recentTools: [{ tool: 'bash', args: 'make shaders', argsKey: 'command', isError: false, endMs: 5 }] }))
+      // The same state again: no new row.
+      send(progress('Kreide', 0, { toolCount: 1, recentTools: [{ tool: 'bash', args: 'make shaders', argsKey: 'command', isError: false, endMs: 5 }] }))
+      send(progress('Kreide', 0, { status: 'completed', toolCount: 2, recentTools: [{ tool: 'read', args: '/repo/kit.py', argsKey: 'path', isError: false, endMs: 9 }, { tool: 'bash', args: 'make shaders', argsKey: 'command', isError: false, endMs: 5 }], recentOutput: ['is the stepped gable.', 'The focal point'] }))
+      send({ type: 'subagent_lifecycle', payload: { ...base, id: 'Kreide', index: 0, status: 'completed' } })
+      if (process.env.OMP_TEST_HELPERS === 'abort') send({ type: 'subagent_lifecycle', payload: { ...base, id: 'Lazarett', index: 1, status: 'aborted' } })
+      send({ type: 'tool_execution_end', toolCallId: 'tool9', toolName: 'task', isError: false, result: { content: [{ type: 'text', text: 'Kreide done' }] } })
+      send({ type: 'agent_end', isTerminal: true })
+      return
+    }
     if (cmd.message === 'unknown tool') {
       send({ type: 'host_tool_call', id: 'host2', toolCallId: 'tool3', toolName: 'rm', arguments: {} })
       return
@@ -79,6 +97,7 @@ lines.on('line', (input) => {
     send({ type: 'agent_end', isTerminal: true, yielded: true })
   }
   if (cmd.type === 'extension_ui_response' && cmd.id === 'form') send({ type: 'agent_end', isTerminal: true })
+  if (cmd.type === 'set_subagent_subscription') reply(cmd, { level: cmd.level })
   if (cmd.type === 'set_host_tools') reply(cmd, { toolNames: cmd.tools.map((tool) => tool.name) })
   if (cmd.type === 'host_tool_result') {
     send({ type: 'message_end', messageId: cmd.id + '-answer', message: { role: 'assistant', content: [{ type: 'text', text: (cmd.isError ? 'Failed: ' : 'Got: ') + cmd.result.content[0].text }], model: 'test' } })

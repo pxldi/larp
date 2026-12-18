@@ -99,6 +99,12 @@ Atlas starts OMP with `--approval-mode always-ask`. Review requests inline. Atla
 HTML and multi-select dialogs. Use OMP's own tools and subagents. Atlas helper sessions require
 gate checks that Atlas cannot enforce for OMP. You can send images up to 8 MiB each.
 
+**OMP subagents.** A subagent OMP starts with its `task` tool shows as a card in the chat: its name and task, its
+model, the latest step and the number of tool calls. Click the card to read the subagent's own conversation.
+Atlas subscribes to OMP's subagent reports over the RPC pipe and reads the session file OMP names for each
+subagent. A subagent still at work when OMP stops ends as stopped. Messaging and stopping a subagent from the
+card are not available for OMP.
+
 **OMP and the boards.** An OMP session gets the ticket tools (`tickets`, `ticket`, `ticket_update` and the
 rest) for the boards open to sessions. Atlas serves them as OMP host tools over the pipe it already holds to
 OMP. OMP starts no Atlas MCP server for this, so an OMP that runs in a sandbox needs no way to the daemon's

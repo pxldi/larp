@@ -9,6 +9,7 @@ import type { Session, TranscriptItem } from '../shared/protocol.ts'
 import { mediaOf } from '../shared/session-tools.mts'
 import type { AgentCli, Launch, SessionProcess } from './agent-cli.mts'
 import { object, OmpRpc, string, type RpcFrame } from './omp-rpc.mts'
+import { ompAgentFile, ompAgentFiles, OmpSubagents, ompSubagentParser, staleOmpAgents } from './omp-subagents.mts'
 import { STATE } from './state.mts'
 import { preview, readLines, summary } from './transcript.mts'
 
@@ -263,6 +264,20 @@ function connect(s: Session, env: Record<string, string>, notify: Notify, comman
     if (paths.length) notify.media?.(paths)
   }
 
+  const subagents = new OmpSubagents(s)
+  const recordAgents = (items: TranscriptItem[]): void => {
+    if (!items.length) return
+    items.forEach(record)
+    notify.agents?.(subagents.running(), {})
+  }
+  /** After a daemon restart the cards of the previous OMP process are still at work in the transcript. */
+  const endStaleAgents = async (): Promise<void> => {
+    const path = TRANSCRIPT(s)
+    const size = await stat(path).then((info) => info.size, () => 0)
+    const { lines } = await readLines(path, Math.max(0, size - 4_000_000))
+    staleOmpAgents(lines.flatMap(parse), now()).forEach(record)
+  }
+
   const queueChanged = (frame: RpcFrame): void => {
     const next = [...strings(frame.steering), ...strings(frame.followUp)]
     if (queued.length === next.length && queued.every((value, i) => value === next[i])) return
@@ -297,6 +312,10 @@ function connect(s: Session, env: Record<string, string>, notify: Notify, comman
         break
       case 'host_tool_cancel':
         hostCalls.delete(string(frame.targetId))
+        break
+      case 'subagent_lifecycle':
+      case 'subagent_progress':
+        recordAgents(subagents.frame(frame, now()))
         break
       case 'session_settled':
         finishTurn()
@@ -343,12 +362,17 @@ function connect(s: Session, env: Record<string, string>, notify: Notify, comman
   const rpc = new OmpRpc(command, args, s.dir, env, handle, show, (event) => {
     stopped = true
     if (dialogs.size) { dialogs.clear(); publishDialog() }
+    recordAgents(subagents.stop(now()))
     // A native exit can interrupt a pending tool. Keep its transcript as it appeared before the exit.
     io.emit('exit', event)
   })
 
+  // Sent first and not waited for: an OMP that does not know the subscription shows no agent cards and works as before.
+  void rpc.ask({ type: 'set_subagent_subscription', level: 'progress' }).catch(() => {})
   // Before the first prompt, so the first model call already has the tools. A failure costs the tools only.
-  const startup = syncTools().catch((error) => note(`OMP did not take LARP's tools: ${error instanceof Error ? error.message : String(error)}`)).then(syncState).then(() => {
+  const startup = syncTools().catch((error) => note(`OMP did not take LARP's tools: ${error instanceof Error ? error.message : String(error)}`))
+    .then(() => resumeId ? endStaleAgents().catch(() => {}) : undefined)
+    .then(syncState).then(() => {
     if (!stopped && turnStart === null) notify.state('idle')
     return true
   }, (error) => {
@@ -418,6 +442,7 @@ function connect(s: Session, env: Record<string, string>, notify: Notify, comman
       rpc.send({ type: 'abort' })
       rpc.close()
       finishTurn()
+      recordAgents(subagents.stop(now()))
     }
   }
 }
@@ -445,16 +470,16 @@ export function ompCli(options: Options = {}): AgentCli {
       return open(s, null, null, s.agentId)
     },
     transcriptPath: TRANSCRIPT,
-    parser: () => parse,
+    parser: (o) => o?.sidechain ? ompSubagentParser() : parse,
     lastReply,
     runningAgents: async () => null,
     followAgents: () => () => {},
-    agentFile: () => null,
+    agentFile: ompAgentFile,
     readScreen: () => ({ working: null, mode: null, effort: null, prompt: null }),
     readLine: () => ({ live: null, cwd: null }),
     hookFile: (s) => join(STATE, `${s.id}.hooks.jsonl`),
     readHook: () => ({}),
     status: (signal) => signal.pending ? 'attention' : signal.state === 'working' ? 'working' : signal.state === 'idle' ? 'waiting' : null,
-    files: (s) => [TRANSCRIPT(s), join(STATE, `${s.id}.status`)]
+    files: (s) => [TRANSCRIPT(s), join(STATE, `${s.id}.status`), ompAgentFiles(s)]
   }
 }
