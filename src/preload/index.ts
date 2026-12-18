@@ -113,6 +113,7 @@ const api: AgentApi = {
   onRemoved: on<[string]>('removed'),
   onDaemon: on<[boolean]>('daemon'),
   onFocus: on<[string]>('focus'),
+  onRing: on<[string]>('ring'),
   minimize: () => ipcRenderer.send('win:minimize'),
   toggleMaximize: () => ipcRenderer.send('win:toggle-maximize'),
   closeWindow: () => ipcRenderer.send('win:close'),
