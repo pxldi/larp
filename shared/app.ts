@@ -202,6 +202,8 @@ export interface AgentApi {
   onRemoved(cb: (id: string) => void): () => void
   onDaemon(cb: (online: boolean) => void): () => void
   onFocus(cb: (id: string) => void): () => void
+  /** A session needs me or finished its turn and the sound is on: play the chime. */
+  onRing(cb: (id: string) => void): () => void
   /** The title bar's window controls: the window has no frame of its own. */
   minimize(): void
   toggleMaximize(): void

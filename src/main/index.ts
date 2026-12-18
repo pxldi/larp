@@ -133,6 +133,8 @@ const send = (channel: string, ...args: unknown[]): void => {
 
 /** At most one "your turn" per session a minute; looking at the app starts afresh. */
 const ringGap = new RingGap()
+/** The same limit for the chime while the window is in front, kept apart so it never silences the desktop note. */
+const chimeGap = new RingGap()
 
 /**
  * Tell me when a session needs me and I'm not looking at the app. A turn that ended while its helpers or
@@ -141,7 +143,12 @@ const ringGap = new RingGap()
 function notify(prev: Session | undefined, s: Session): void {
   const prefs = notifyPrefs()
   const kind = ringFor(prev, s, prefs.wakeups)
-  if (!kind || !prefs[kind] || win?.isFocused()) return
+  if (!kind || !prefs[kind]) return
+  // In front: only the chime, which the window skips for the session I am looking at.
+  if (win?.isFocused()) {
+    if (prefs.sound && chimeGap.take(s.id, kind, Date.now())) send('ring', s.id)
+    return
+  }
   if (!ringGap.take(s.id, kind, Date.now())) return
   const blocked = kind === 'waiting' ? endedBlocked(s) : null
   desktop(
@@ -159,8 +166,11 @@ function notify(prev: Session | undefined, s: Session): void {
 
 /** A desktop notification about a session, only while I am not looking at the app; a click shows that session. */
 function desktop(id: string, title: string, body: string): void {
-  if (win?.isFocused() || !Notification.isSupported()) return
-  const n = new Notification({ silent: !notifyPrefs().sound, title, body, icon: join(__dirname, '../../build/larp.png') })
+  if (win?.isFocused()) return
+  // The window plays its own chime, so the desktop adds none of its own.
+  if (notifyPrefs().sound) send('ring', id)
+  if (!Notification.isSupported()) return
+  const n = new Notification({ silent: true, title, body, icon: join(__dirname, '../../build/larp.png') })
   n.on('click', () => {
     win?.show()
     win?.focus()
@@ -214,7 +224,9 @@ function createWindow(): void {
       sandbox: true,
       contextIsolation: true,
       spellcheck: false,
-      zoomFactor: state.zoom ?? 1.2
+      zoomFactor: state.zoom ?? 1.2,
+      // The chime plays while the window is in the background, before any click in it.
+      autoplayPolicy: 'no-user-gesture-required'
     }
   })
   const desktop = win.webContents
