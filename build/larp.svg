@@ -1,5 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect x="1" y="1" width="62" height="62" rx="16" fill="#222538" stroke="#424967" stroke-width="1.5"/>
-  <path fill="#f3f5ff" d="M9 49 27 15a5.7 5.7 0 0 1 10 0l17.8 34h-9.6L32 22.5 18.6 49Z"/>
-  <path fill="#a2b3ff" d="M20 52c4-8.5 12.6-15.5 23.6-18.7l3.2 6.1C35.6 41 27.1 45.6 20 52Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="slate" x2="0.8" y2="1">
+      <stop stop-color="#30354b"/>
+      <stop offset="1" stop-color="#10111e"/>
+    </linearGradient>
+    <linearGradient id="paper" x2="0.3" y2="1">
+      <stop stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e0e7ff"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0.1" y1="0.2" x2="0.8" y2="1">
+      <stop stop-color="#4954b8"/>
+      <stop offset="1" stop-color="#a2b3ff"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0.1" y2="1">
+      <stop stop-color="#fff" stop-opacity=".25"/>
+      <stop offset="1" stop-color="#c5caff" stop-opacity=".09"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="16" fill="url(#slate)" stroke="url(#edge)" stroke-width="1.25"/>
+  <path fill="url(#blue)" d="M28.7 13.2q3.3-5.8 6.6 0L55 51H43.4L28 21Z"/>
+  <path fill="url(#paper)" d="M9 51 28.7 13.2q3.3-5.8 6.6 0L38 18.5 21 51Z"/>
+  <path fill="#d2dbff" d="M26 48 32 36l4.3 8.3Z"/>
 </svg>
