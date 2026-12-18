@@ -99,6 +99,12 @@ Atlas starts OMP with `--approval-mode always-ask`. Review requests inline. Atla
 HTML and multi-select dialogs. Use OMP's own tools and subagents. Atlas helper sessions require
 gate checks that Atlas cannot enforce for OMP. You can send images up to 8 MiB each.
 
+**OMP and the boards.** An OMP session gets the ticket tools (`tickets`, `ticket`, `ticket_update` and the
+rest) for the boards open to sessions. Atlas serves them as OMP host tools over the pipe it already holds to
+OMP. OMP starts no Atlas MCP server for this, so an OMP that runs in a sandbox needs no way to the daemon's
+socket. `ticket_attach` takes only files inside the session's folder, because the app reads them outside the
+sandbox. OMP gets none of the other session tools (helpers, panel).
+
 **Session images.** Open **Images** above a conversation to see recent images first. Select a thumbnail
 and use the arrow keys to browse. Open the paperclip menu for attached files and video clips.
 

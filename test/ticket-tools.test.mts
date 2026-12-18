@@ -206,6 +206,20 @@ test('ticket_attach: the daemon checks the paths, the app reads the files and up
     await assert.rejects(checkFiles([], dir), /one or more files/)
     await assert.rejects(checkFiles(Array(11).fill('run.mp4'), dir), /At most 10 files/)
 
+    // A session that may be sandboxed names only files in its own folder, links followed.
+    const outside = mkdtempSync(join(tmpdir(), 'larp-attach-outside-'))
+    try {
+      writeFileSync(join(outside, 'key.txt'), 'secret')
+      symlinkSync(join(outside, 'key.txt'), join(dir, 'shots', 'innocent.png'))
+      assert.deepEqual((await checkFiles(['shots/before.png', 'link.png'], dir, dir)).map((f) => f.name), ['before.png', 'link.png'])
+      await assert.rejects(checkFiles([join(outside, 'key.txt')], dir, dir), /outside this session's folder/)
+      await assert.rejects(checkFiles(['shots/innocent.png'], dir, dir), /outside this session's folder/)
+      await assert.rejects(checkFiles(['../' + outside.split('/').pop() + '/key.txt'], dir, dir), /outside this session's folder/)
+      assert.equal((await checkFiles(['shots/innocent.png'], dir)).length, 1)
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
+
     const { tools, stop } = await setup()
     try {
       const before = quest.writes.length

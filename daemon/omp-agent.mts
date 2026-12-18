@@ -19,10 +19,28 @@ type Notify = Parameters<Extract<Launch, { open: unknown }>['open']>[1] & {
 
 type OmpProcess = SessionProcess & { respondDialog(id: string, value: OmpDialogAnswer): boolean }
 
+/** A tool LARP itself serves to OMP (OMP's host tools): defined and answered over the RPC pipe. */
+export interface OmpHostTool {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+}
+
+/**
+ * The tools OMP sessions get from LARP. They travel over the pipe LARP already holds to OMP, so OMP runs no LARP
+ * MCP server and a sandboxed OMP needs no way to the daemon's socket. A call arrives on its session's own pipe:
+ * the session cannot name another one.
+ */
+export interface OmpHostTools {
+  list(s: Session): Promise<OmpHostTool[]>
+  call(s: Session, name: string, args: Record<string, unknown>): Promise<unknown>
+}
+
 interface Options {
   command?: string
   /** Arguments before LARP's RPC flags. For omp-game use ['--']. */
   args?: string[]
+  tools?: OmpHostTools
 }
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024
@@ -98,7 +116,7 @@ function dialogOf(frame: RpcFrame): OmpDialog | null {
   }
 }
 
-function connect(s: Session, env: Record<string, string>, notify: Notify, command: string, args: string[], resumeId: string | null): OmpProcess {
+function connect(s: Session, env: Record<string, string>, notify: Notify, command: string, args: string[], resumeId: string | null, tools?: OmpHostTools): OmpProcess {
   const io = new EventEmitter()
   const dialogs = new Map<string, OmpDialog>()
   const publishDialog = (): void => notify.dialog?.(dialogs.values().next().value ?? null)
@@ -149,6 +167,32 @@ function connect(s: Session, env: Record<string, string>, notify: Notify, comman
     })
   }
   const refresh = (): void => { void syncState().catch((error) => stopped || report(error)) }
+
+  /** The host tools as OMP has them. OMP keeps a set until the next set_host_tools, so only a change is sent. */
+  let hostTools = '[]'
+  const hostCalls = new Set<string>()
+  const syncTools = async (): Promise<void> => {
+    if (!tools) return
+    const defs = (await tools.list(s)).map((tool) => ({ name: tool.name, label: tool.name, description: tool.description, parameters: tool.inputSchema }))
+    const next = JSON.stringify(defs)
+    if (stopped || next === hostTools) return
+    await rpc.ask({ type: 'set_host_tools', tools: defs })
+    hostTools = next
+  }
+  const hostToolCall = (frame: RpcFrame): void => {
+    const id = string(frame.id)
+    if (!id || !tools) return
+    hostCalls.add(id)
+    const answer = (text: string, isError = false): void => {
+      // OMP cancelled the call (host_tool_cancel) or stopped: it takes no result for this id any more.
+      if (!hostCalls.delete(id) || stopped) return
+      rpc.send({ type: 'host_tool_result', id, result: { content: [{ type: 'text', text }] }, ...(isError ? { isError: true } : {}) })
+    }
+    tools.call(s, string(frame.toolName), { ...object(frame.arguments) }).then(
+      (result) => answer(typeof result === 'string' ? result : JSON.stringify(result, null, 1)),
+      (error) => answer(error instanceof Error ? error.message : String(error), true)
+    )
+  }
 
   const uiRequest = (frame: RpcFrame): void => {
     if (frame.method === 'cancel') {
@@ -244,7 +288,15 @@ function connect(s: Session, env: Record<string, string>, notify: Notify, comman
           finishTurn()
           notify.state('idle')
           refresh()
+          // The user may have opened or closed a board for sessions meanwhile.
+          void syncTools().catch(() => {})
         }
+        break
+      case 'host_tool_call':
+        hostToolCall(frame)
+        break
+      case 'host_tool_cancel':
+        hostCalls.delete(string(frame.targetId))
         break
       case 'session_settled':
         finishTurn()
@@ -295,7 +347,8 @@ function connect(s: Session, env: Record<string, string>, notify: Notify, comman
     io.emit('exit', event)
   })
 
-  const startup = syncState().then(() => {
+  // Before the first prompt, so the first model call already has the tools. A failure costs the tools only.
+  const startup = syncTools().catch((error) => note(`OMP did not take LARP's tools: ${error instanceof Error ? error.message : String(error)}`)).then(syncState).then(() => {
     if (!stopped && turnStart === null) notify.state('idle')
     return true
   }, (error) => {
@@ -378,7 +431,7 @@ export function ompCli(options: Options = {}): AgentCli {
       ...(model ? ['--model', model] : []),
       ...(effort ? ['--thinking', effort] : [])
     ]
-    return { open: (env, notify) => connect(s, env, notify, command, args, resumeId) }
+    return { open: (env, notify) => connect(s, env, notify, command, args, resumeId, options.tools) }
   }
   return {
     kind: 'omp',

@@ -2,7 +2,7 @@
 // no secrets) and relays each call to the app, which holds the board logins and runs it (src/main/board/tickets.mts).
 // The app keeps one socket open for that (/tickets/app); exactly one app gets each call, so a write never runs twice.
 import { readFile, realpath, stat } from 'node:fs/promises'
-import { basename, isAbsolute, resolve } from 'node:path'
+import { basename, isAbsolute, resolve, sep } from 'node:path'
 import type { WebSocket } from 'ws'
 import { expandHome } from '../shared/paths.mts'
 import { ticketBoards, type TicketBoard } from '../shared/trackers-config.mts'
@@ -12,11 +12,15 @@ import { ATTACH_BYTES, ATTACH_FILES, type AttachFile, type TicketAnswerMsg, type
  * The files ticket_attach names, checked before anything reaches the app: relative paths go from the session's
  * folder, each must be a regular file (links followed) of at most 25 MB. Only paths travel on; the app reads the
  * bytes itself, so no file content passes through the model or the MCP pipe.
+ *
+ * `within`: a folder every file must lie in, links followed. For a session that may run in a sandbox (OMP): the
+ * app reads the bytes outside it, so without this the session could send off any file the user can read.
  */
-export async function checkFiles(raw: unknown, base: string): Promise<AttachFile[]> {
+export async function checkFiles(raw: unknown, base: string, within?: string): Promise<AttachFile[]> {
   const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : []
   if (!list.length) throw new Error('paths: one or more files')
   if (list.length > ATTACH_FILES) throw new Error(`At most ${ATTACH_FILES} files per call`)
+  const root = within === undefined ? null : await realpath(within)
   const out: AttachFile[] = []
   for (const p of list) {
     if (typeof p !== 'string' || !p.trim()) throw new Error('paths: file paths as text')
@@ -28,6 +32,7 @@ export async function checkFiles(raw: unknown, base: string): Promise<AttachFile
     } catch {
       throw new Error(`${p}: no such file`)
     }
+    if (root !== null && !real.startsWith(root.endsWith(sep) ? root : root + sep)) throw new Error(`${p}: outside this session's folder; only files in it can be attached`)
     const st = await stat(real)
     if (!st.isFile()) throw new Error(`${p}: not a regular file`)
     if (st.size > ATTACH_BYTES) throw new Error(`${p}: ${Math.ceil(st.size / 1048576)} MB, more than the 25 MB a file may have`)
