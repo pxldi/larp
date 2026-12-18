@@ -77,6 +77,14 @@ own width and tabs.
 
 ![A session with its side panel open](docs/screenshots/side-panel.png)
 
+**Projects.** Choose a project in the title bar or press Alt+1 through Alt+9. Press Alt+0 to
+return to All projects and its original layout. Each project keeps its tabs, splits, focused pane
+and sidebar on this desktop. You can group sessions within a project. Search and review apply to
+the current project. Sessions in other projects keep running.
+
+Choose a board under Settings → Projects. A new project has no board until you assign one.
+All projects still gives you access to all configured boards.
+
 **Sidebar.** Start a session with Ctrl+N or search sessions and commands with Ctrl+K.
 Set up a tracker to see its board. Choose which panels to show in Settings → Sidebar.
 Open **To review** from search or click its sidebar entry when you have work to review.

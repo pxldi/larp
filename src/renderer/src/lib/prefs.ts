@@ -43,6 +43,7 @@ export const DEFAULTS = {
   'sidebar.sort': 'latest' as 'latest' | 'new' | 'status',
   /** The project the sidebar shows alone (a project id), or '' for all of them. */
   'projects.focus': '',
+  'projects.boards': {} as Record<string, string>,
   /** The sidebar offers once to group the sessions into projects by repo; false after it was used or dismissed. */
   'projects.suggest': true,
   /** The "Other" section of the sidebar is folded. Projects keep theirs in projects.json. */

@@ -1,7 +1,7 @@
 // The review queue in the app (shared/review-queue.mts): the daemon's cards and latest decisions, kept outside React
 // so the review tab, the sidebar row and the palette share one copy. It follows the daemon's `review-queue` event;
 // nothing polls. The three decisions go through here, each with a toast and an Undo where there is one.
-import { useSyncExternalStore } from 'react'
+import { createContext, useContext, useMemo, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { ACTIONS, type ReviewAction, type ReviewDecision, type ReviewItem, undoable } from '../../../../shared/review-queue.mts'
 
@@ -25,11 +25,19 @@ export function followReviewQueue(): void {
   window.larp.onDaemon((up) => up && load())
 }
 
+export const ReviewScope = createContext<Readonly<Record<string, unknown>> | null>(null)
+
 export function useReviewQueue(): Q {
-  return useSyncExternalStore(
+  const members = useContext(ReviewScope)
+  const queue = useSyncExternalStore(
     (cb) => (subs.add(cb), () => void subs.delete(cb)),
     () => q
   )
+  return useMemo(() => members ? {
+    items: queue.items.filter((item) => Object.hasOwn(members, item.session)),
+    decisions: queue.decisions.filter((item) => Object.hasOwn(members, item.session)),
+    held: queue.held.filter((id) => Object.hasOwn(members, id))
+  } : queue, [members, queue])
 }
 
 export const useReviewCount = (): number => useReviewQueue().items.length

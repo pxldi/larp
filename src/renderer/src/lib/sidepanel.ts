@@ -70,7 +70,10 @@ export interface SideState {
   agent?: { id: string; at: number } | null
 }
 
-const KEY = (id: string): string => `side:${id}`
+const KEY = (id: string): string => {
+  const project = getPref('projects.focus')
+  return project ? `workspace:side:${project}:${id}` : `side:${id}`
+}
 
 // ---- Defaults for a session that never had the panel: Settings → Sessions → Side panel.
 
@@ -121,7 +124,7 @@ export function getSide(id: string): SideState {
     jump: null
   }
   try {
-    const raw = localStorage.getItem(KEY(id))
+    const raw = localStorage.getItem(KEY(id)) ?? localStorage.getItem(`side:${id}`)
     return normal(raw ? { ...base, ...(JSON.parse(raw) as Partial<SideState>) } : base)
   } catch {
     return base
@@ -151,7 +154,7 @@ export function useSide(id: string | null | undefined): SideState | null {
       if (d === id) setS(getSide(id))
     }
     addEventListener('larp:side', h)
-    const off = onPrefs((k) => k === 'panel.open' && setS(getSide(id)))
+    const off = onPrefs((k) => (k === 'panel.open' || k === 'projects.focus') && setS(getSide(id)))
     return () => {
       removeEventListener('larp:side', h)
       off()
