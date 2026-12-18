@@ -4,7 +4,7 @@ import { appendFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, isAbsolute, join } from 'node:path'
 import { VIEWABLE } from '../shared/media.mts'
-import type { OmpDialog, OmpDialogAnswer } from '../shared/omp.mts'
+import { ompEdits, ompTodos, type OmpDialog, type OmpDialogAnswer } from '../shared/omp.mts'
 import type { Session, TranscriptItem } from '../shared/protocol.ts'
 import { mediaOf } from '../shared/session-tools.mts'
 import type { AgentCli, Launch, SessionProcess } from './agent-cli.mts'
@@ -239,7 +239,7 @@ function connect(s: Session, env: Record<string, string>, notify: Notify, comman
     if (!key || !tool) return
     if (frame.type === 'tool_execution_start') {
       const args = { ...object(frame.args) }
-      const kind = { bash: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', grep: 'Grep', find: 'Glob', web_search: 'WebSearch' }[tool] ?? tool
+      const kind = { bash: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', apply_patch: 'Edit', grep: 'Grep', find: 'Glob', web_search: 'WebSearch' }[tool] ?? tool
       if (typeof args.path === 'string' && ['Read', 'Write', 'Edit'].includes(kind)) args.file_path ??= args.path
       const hint = summary(kind, args)
       const id = `${runId}:tool:${key}`
@@ -253,14 +253,20 @@ function connect(s: Session, env: Record<string, string>, notify: Notify, comman
     calls.delete(key)
     const result = object(frame.result)
     const content = contentOf(result?.content ?? frame.result)
+    const details = object(result?.details)
+    const edits = tool === 'edit' || tool === 'apply_patch' ? ompEdits(details) : undefined
+    const todos = tool === 'todo' && frame.isError !== true ? ompTodos(details?.phases) : undefined
     const paths = frame.isError === false && tool === 'game_review'
-      ? [...new Set(strings(object(result?.details)?.paths).filter((path) => isAbsolute(path) && mediaOf(path) && !/[\x00-\x1f\x7f]/.test(path)))]
+      ? [...new Set(strings(details?.paths).filter((path) => isAbsolute(path) && mediaOf(path) && !/[\x00-\x1f\x7f]/.test(path)))]
       : []
     const text = content.text.slice(-32_000)
     const missing = paths.filter((path) => !text.includes(path))
     // Preserve the reviewed paths even when the session cannot attach them as files.
     const resultText = [text, ...missing].filter(Boolean).join('\n')
-    record({ k: 'result', id, at: now(), ok: frame.isError !== true, ...content, text: resultText })
+    record({
+      k: 'result', id, at: now(), ok: frame.isError !== true, ...content, text: resultText,
+      ...(edits ? { ompEdits: edits } : {}), ...(todos ? { ompTodos: todos } : {})
+    })
     if (paths.length) notify.media?.(paths)
   }
 
@@ -451,7 +457,7 @@ export function ompCli(options: Options = {}): AgentCli {
   const open = (s: Session, model: string | null, effort: string | null, resumeId: string | null): Launch => {
     const command = options.command ?? 'omp'
     const args = [
-      ...(options.args ?? ['--approval-mode', 'always-ask']), '--mode', 'rpc-ui',
+      ...(options.args ?? []), '--mode', 'rpc-ui',
       ...(resumeId ? ['--resume', resumeId] : []),
       ...(model ? ['--model', model] : []),
       ...(effort ? ['--thinking', effort] : [])

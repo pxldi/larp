@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { chatRows, summarize } from '../shared/chat.mts'
+import { chatRows, summarize, summaryText } from '../shared/chat.mts'
+import { stepOf, tasksOf } from '../shared/tasks.mts'
 import type { OmpDialog, OmpDialogAnswer } from '../shared/omp.mts'
 import type { Session } from '../shared/protocol.ts'
 import type { AgentCli, SessionProcess } from '../daemon/agent-cli.mts'
@@ -95,6 +96,23 @@ test('OMP waits for explicit tool approval and retains transcript, media and res
   await resumed.exited
 })
 
+test('OMP persists edit diffs and todo details for the chat and session task indicator', async (t) => {
+  const session = { id: 'edit-and-plan', dir, prompt: 'edit-and-plan' } as Session
+  const run = open(await cli.start(session, { model: null, effort: null }))
+  t.after(() => run.proc.kill())
+  await until(() => run.states.at(-1) === 'idle')
+  const transcript = (await readFile(cli.transcriptPath(session)!, 'utf8')).trim().split('\n').flatMap(cli.parser())
+  const { rows } = chatRows(transcript)
+  const plan = rows.find((row) => row.k === 'plan')
+  assert.deepEqual(plan?.tasks, [
+    { phase: 'Port', content: 'Draft', status: 'completed' },
+    { phase: 'Port', content: 'Build', status: 'in_progress' },
+    { phase: 'Port', content: 'Verify', status: 'pending' }
+  ])
+  assert.deepEqual(stepOf(tasksOf(transcript)), { text: 'Build', done: 1, total: 3 })
+  const edits = rows.find((row) => row.k === 'tools')
+  assert.equal(edits && summaryText(summarize(edits.calls)), 'Edited map.ts +1 −1')
+})
 test('OMP keeps embedded review images and external paths without attaching files', async (t) => {
   const session = { id: 'embedded-review', dir, prompt: 'compare' } as Session
   const run = open(await cli.start(session, { model: null, effort: null }), false)

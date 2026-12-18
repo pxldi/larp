@@ -54,7 +54,7 @@ import type { Account } from './accounts.mts'
 import type { CodexProfile } from './codex-profiles.mts'
 import type { BestAccount } from './usage-routing.mts'
 import type { AgentKind } from './agent-kind.mts'
-import type { OmpDialog } from './omp.mts'
+import type { OmpDialog, OmpEdit } from './omp.mts'
 import type { NameFrom } from './auto-title.mts'
 import type { NoWorktree } from './branch.mts'
 import type { Approval, Gate, GateEvent, HelperMode, Kind, RepoRules, SharedGates } from './helpers.mts'
@@ -385,7 +385,11 @@ export type TranscriptItem =
    * `taskId`: the id a TaskCreate call got. `bg`: the background task a command or subagent was handed to.
    * `blocked`: auto mode blocked the call; the category it named (shared/blocked.mts).
    */
-  | { k: 'result'; id: string; at: string; ok: boolean; text: string; images?: string[]; taskId?: string; bg?: string; blocked?: string }
+  | {
+      k: 'result'; id: string; at: string; ok: boolean; text: string; images?: string[]; taskId?: string; bg?: string; blocked?: string
+      ompEdits?: OmpEdit[]
+      ompTodos?: Task[]
+    }
   /** Token use of the last API call: how full the context is. */
   | {
       k: 'usage'
