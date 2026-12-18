@@ -24,7 +24,8 @@ import { NO_RECENT, PERMISSION_TABS, RECENT_TAB, TurnBlocks } from '../shared/bl
 import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
 import { type AgentCalls, callDetail, matchCall } from '../shared/pending.mts'
-import { deadline, modalUp, type Prompt, promptDetail, type ScreenState } from '../shared/screen.mts'
+import { deadline, keysFor, modalUp, type Prompt, promptDetail, type ScreenState } from '../shared/screen.mts'
+import { agyKeysFor } from '../shared/agy-screen.mts'
 import { promptKind } from '../shared/prompt-kind.mts'
 import { Dictation, voiceProbe } from './voice.mts'
 import {
@@ -901,7 +902,9 @@ export class Sessions {
             // A prompt whose head is off screen is never taken for a question.
             kind: p.cut ? 'permission' as const : kind!,
             options: kind === 'question' && !p.cut ? p.choices.filter((c) => !c.submit).map((c) => c.label) : null,
-            multi: p.multi
+            multi: p.multi,
+            choices: p.choices,
+            body: p.body
           }
         : dialogAsk(st)
       this.signal(s, { prompt: !!p })
@@ -1973,9 +1976,43 @@ export class Sessions {
   }
 
   interrupt(s: Session): boolean {
-    const process = this.live.get(s.id)?.pty
-    if (!process?.interrupt) return false
-    process.interrupt()
+    const live = this.live.get(s.id)
+    if (!live) return false
+    if (live.pty.interrupt) {
+      live.pty.interrupt()
+      return true
+    }
+    // Claude Code and agy run in a PTY: Esc interrupts the active turn.
+    live.pty.write('\x1b')
+    return true
+  }
+
+  /**
+   * Answer a waiting Claude Code / agy prompt (permission, question, plan, folder trust) from its live parsed screen.
+   * Returns false when no prompt is currently waiting so stale clicks can never leak stray keystrokes into the PTY.
+   */
+  async respondPrompt(s: Session, req: { choice?: number; text?: string; cancel?: boolean }): Promise<boolean> {
+    const live = this.live.get(s.id)
+    if (!live) return false
+    const st = this.cli(s).readScreen(this.screenNow(live))
+    const p = st.prompt
+    if (!p) return false
+    this.cancelSelfArchive(s)
+    if (req.cancel === true) {
+      live.pty.write('\x1b')
+      return true
+    }
+    const choice = p.choices.find((c) => c.i === req.choice)
+    if (!choice) throw new Error(`choice ${String(req.choice)} is not on the current prompt`)
+    const trimmed = typeof req.text === 'string' ? req.text.trim() : ''
+    if (choice.other && !trimmed) throw new Error(`text is required for "${choice.label}"`)
+    const seq = agentOf(s) === 'agy' ? agyKeysFor(p, choice, choice.other ? trimmed : undefined) : keysFor(p, choice, choice.other ? trimmed : undefined)
+    for (let i = 0; i < seq.length; i++) {
+      if (i > 0) await new Promise((r) => setTimeout(r, 35))
+      const cur = this.live.get(s.id)
+      if (!cur) return false
+      cur.pty.write(seq[i])
+    }
     return true
   }
 

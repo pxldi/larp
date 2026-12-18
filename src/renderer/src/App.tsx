@@ -25,6 +25,7 @@ import {
   Trash2
 } from 'lucide-react'
 import { useStable } from './lib/stable'
+import { isRemoteSession, setInitialNodes } from './lib/nodes'
 import { useWorkspace } from './lib/useWorkspace'
 import { getPref, setPref, reducedMotion, usePref } from '@/lib/prefs'
 import { Fade, Swap } from '@/components/Reveal'
@@ -98,6 +99,7 @@ import { endedBlocked } from '../../../shared/blocked.mts'
 import { TicketChangeToasts } from './components/TicketToasts'
 import { inboxOf } from '../../../shared/inbox.mts'
 import { publishSessions } from '@/lib/helpers'
+import { playChime } from '@/lib/chime'
 
 const resolveDark = (m: ThemeMode): boolean =>
   m === 'dark' || (m === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
@@ -221,7 +223,7 @@ const SessionRow = memo(
           {/* One line, as in Claude Desktop: dot, title, then small marks. A done row is muted here: motion's own opacity is on the button. */}
           <span className={['flex w-full min-w-0 items-center gap-2.5', done ? 'text-fg-3 opacity-60' : ''].join(' ')}>
             <Hint label={rail ? null : done ? 'Done' : state}>
-              <span className={rail ? 'flex shrink-0' : g === 'waiting' && !backgroundOf(s) && !done ? 'shrink-0 opacity-0' : 'shrink-0'}>
+              <span className={rail ? 'flex shrink-0' : 'shrink-0'}>
                 {done ? (
                   <span className="grid size-3 place-items-center text-fg-3">
                     <Check size={12} strokeWidth={2.5} aria-label="Done" />
@@ -271,6 +273,11 @@ const SessionRow = memo(
                       {urgent && urgent !== 'stopped' && <StatusIcon group={urgent} size={10} />}
                       {helpers.length}
                       <ChevronRight size={12} className={['transition-transform', open ? 'rotate-90' : ''].join(' ')} />
+                    </span>
+                  )}
+                  {isRemoteSession(s.nodeId) && (
+                    <span className="max-w-[72px] truncate rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-fg-3">
+                      {s.nodeName ?? s.nodeId}
                     </span>
                   )}
                   {agentMarks && <AgentMark agent={agentOf(s)} />}
@@ -335,6 +342,8 @@ export function App() {
   layoutRef.current = layout
   /** The sessions as the last event left them, to tell a change from a repeat (a session that archived itself). */
   const known = useRef<Record<string, Session>>({})
+  /** The session the focused pane shows, for the chime (onRing), which subscribes once. */
+  const activeRef = useRef<string | null>(null)
   const focusedRef = useRef(focused)
   focusedRef.current = focused
   const area = useRef<HTMLDivElement>(null)
@@ -435,6 +444,7 @@ export function App() {
     followProjects()
     void Promise.all([window.larp.boot(), window.board.trackers().catch(() => null)]).then(([b, boards]) => {
       setProjects(b.projects ?? [])
+      setInitialNodes(b.nodes)
       setTheme(b.theme)
       document.documentElement.classList.toggle('dark', resolveDark(b.theme))
       retheme()
@@ -495,6 +505,10 @@ export function App() {
       else if (wasDown) location.reload()
     })
     const offF = window.larp.onFocus((id) => show(id))
+    // The session I am looking at needs no chime: its reply is on screen.
+    const offRing = window.larp.onRing((id) => {
+      if (!(document.hasFocus() && activeRef.current === id)) playChime()
+    })
     // A board removed in the settings takes its tab along.
     const offB = window.board.onTrackers((l) => {
       const ids = new Set(l.trackers.slice(1).map((t) => t.id))
@@ -511,6 +525,7 @@ export function App() {
       offR()
       offD()
       offF()
+      offRing()
       offT()
       offB()
       clearInterval(t)
@@ -897,6 +912,7 @@ export function App() {
   const helpersOf = (id: string): Session[] => list.filter((x) => x.parent === id)
   const focusedNow = focused ? (L.findPane(layout, focused)?.session ?? null) : null
   const activeSession = focusedNow && !L.isTool(focusedNow) ? focusedNow : null
+  activeRef.current = activeSession
   const isTicket = (k: string | null): k is string => isTicketKey(k)
 
   /** The menu of a session, in the list and on its tab. */

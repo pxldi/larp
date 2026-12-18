@@ -40,6 +40,18 @@ lines.on('line', (input) => {
     const id = 'prompt-' + ++count
     send({ type: 'agent_start' })
     send({ type: 'message_end', messageId: id, message: { role: 'user', content: [{ type: 'text', text: cmd.message }, ...(cmd.images ?? [])] } })
+    if (cmd.message === 'edit-and-plan') {
+      send({ type: 'tool_execution_start', toolCallId: 'plan', toolName: 'todo', args: { op: 'done', task: 'Draft' } })
+      send({ type: 'tool_execution_end', toolCallId: 'plan', toolName: 'todo', isError: false, result: {
+        content: [{ type: 'text', text: 'Summary not needed when details are present.' }],
+        details: { phases: [{ name: 'Port', tasks: [{ content: 'Draft', status: 'completed' }, { content: 'Build', status: 'in_progress' }, { content: 'Verify', status: 'pending' }] }] }
+      } })
+      send({ type: 'tool_execution_start', toolCallId: 'edit', toolName: 'edit', args: { input: '@@:open map.ts\n@@:find\nold\n@@:rep\nnew' } })
+      send({ type: 'tool_execution_end', toolCallId: 'edit', toolName: 'edit', isError: false, result: {
+        content: [{ type: 'text', text: 'Edit applied.' }],
+        details: { path: '/project/map.ts', diff: '-1|old\n+1|new' }
+      } })
+    }
     if (cmd.message === 'compare') {
       send({ type: 'tool_execution_start', toolCallId: 'tool1', toolName: 'game_review', args: { paths: ['/project/one.png'] } })
       send({ type: 'extension_ui_request', id: 'review', title: 'Review captures?', method: 'select', options: ['Allow', 'Deny'], approval: true })

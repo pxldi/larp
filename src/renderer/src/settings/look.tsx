@@ -411,7 +411,7 @@ export function Notifications() {
         {row('wakeups', 'Also for background wake-ups', 'A turn that a Monitor event, a finished background command or a scheduled wake-up started. Off: only turns you started ring.')}
         {row('board', 'Others changed your tickets', 'A comment, a move or a new card. More than three at once come as one.')}
       </Group>
-      <Group title="Sound">{row('sound', 'Play a sound', "The desktop's notification sound.")}</Group>
+      <Group title="Sound">{row('sound', 'Play a sound', 'A short chime for the two above, also while the window is in front. Not for the session you are looking at.')}</Group>
     </>
   )
 }

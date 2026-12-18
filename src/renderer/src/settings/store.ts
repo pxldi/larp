@@ -15,6 +15,7 @@ export type SectionId =
   | 'projects'
   | 'boards'
   | 'sessions'
+  | 'remote'
   | 'about'
 
 let shown: SectionId | null = null

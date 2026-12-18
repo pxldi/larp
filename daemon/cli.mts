@@ -1,33 +1,40 @@
-// LARP CLI: talk to the daemon over its unix socket.
-import { request } from 'node:http'
+// LARP CLI: talk to the local daemon (unix socket) or any paired remote Tailscale node (`--node <name>`).
 import { homedir } from 'node:os'
 import { isAbsolute, resolve } from 'node:path'
 import { AGENT_KINDS, isAgentKind } from '../shared/agent-kind.mts'
-import { daemonWs } from '../shared/ipc.mts'
+import { claimPairUri, createLocalTransport, createRemoteTransport, type DaemonTransport } from '../shared/node-client.mts'
+import { RemoteNodeStore } from '../shared/nodes-store.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { backgroundOf, waitsOn, withBackground, waitsOnText } from '../shared/held.mts'
 import { blockedLabel, endedBlocked } from '../shared/blocked.mts'
 import { findProject, membership, moveTarget, type Project } from '../shared/projects.mts'
+import type { NodeIdentity, PairOffer, PairedClient, RemotePeer, RemoteStatus } from '../shared/remote.mts'
 import { runDaemon, SOCKET } from './daemon.mts'
 import { runMcp } from './mcp.mts'
 
 const DETACH = '\x1d' // Ctrl+]
 
+let activeTransport: DaemonTransport = createLocalTransport(SOCKET)
+
+async function selectNode(nodeRef: string | undefined): Promise<void> {
+  if (!nodeRef || nodeRef.toLowerCase() === 'local') {
+    activeTransport = createLocalTransport(SOCKET)
+    return
+  }
+  const store = new RemoteNodeStore()
+  await store.load()
+  const found = store.find(nodeRef)
+  if (!found) {
+    const names = store.all().map((n) => n.name)
+    throw new Error(`no remote node named "${nodeRef}"${names.length ? ` (known: ${names.join(', ')})` : ' (run `larp remote add <atlas://pair?...>` first)'}`)
+  }
+  activeTransport = createRemoteTransport({ id: found.id, url: found.url, token: found.token })
+}
+
 function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  return new Promise((ok, fail) => {
-    const req = request({ socketPath: SOCKET, method, path, headers: { 'content-type': 'application/json' } }, (res) => {
-      let raw = ''
-      res.on('data', (c) => (raw += c))
-      res.on('end', () => {
-        const data = raw ? JSON.parse(raw) : {}
-        if ((res.statusCode ?? 500) >= 400) fail(new Error(data.error ?? `HTTP ${res.statusCode}`))
-        else ok(data as T)
-      })
-    })
-    req.on('error', (e: NodeJS.ErrnoException) =>
-      fail(e.code === 'ENOENT' || e.code === 'ECONNREFUSED' ? new Error(`daemon not running (${SOCKET})`) : e)
-    )
-    req.end(body ? JSON.stringify(body) : undefined)
+  return activeTransport.api<T>(method, path, body).catch((e: NodeJS.ErrnoException) => {
+    if (activeTransport.local && (e.code === 'ENOENT' || e.code === 'ECONNREFUSED')) throw new Error(`daemon not running (${SOCKET})`)
+    throw e
   })
 }
 
@@ -84,7 +91,7 @@ async function ls(project?: string): Promise<void> {
 function attach(target: string): Promise<void> {
   return new Promise((done) => {
     const { columns: cols = 120, rows = 34 } = process.stdout
-    const ws = daemonWs(SOCKET, `/sessions/${encodeURIComponent(target)}/attach?cols=${cols}&rows=${rows}`)
+    const ws = activeTransport.ws(`/sessions/${encodeURIComponent(target)}/attach?cols=${cols}&rows=${rows}`)
     const stdin = process.stdin
     const restore = (): void => {
       if (stdin.isTTY) stdin.setRawMode(false)
@@ -152,16 +159,149 @@ async function project([sub = 'ls', ...args]: string[]): Promise<void> {
   throw new Error(`larp project: no command ${sub} (ls, add, rename, rm)`)
 }
 
+/** `larp remote …`: Tailscale remote access for this node (shared/remote.mts). */
+async function remote([sub = 'status', ...rest]: string[]): Promise<void> {
+  const args = [...rest]
+  const flag = (name: string): string | undefined => {
+    const i = args.indexOf(`--${name}`)
+    return i >= 0 ? args.splice(i, 2)[1] : undefined
+  }
+  const has = (name: string): boolean => {
+    const i = args.indexOf(`--${name}`)
+    if (i < 0) return false
+    args.splice(i, 1)
+    return true
+  }
+  switch (sub) {
+    case 'status': {
+      const s = await api<RemoteStatus>('GET', '/remote/status')
+      console.log(`node      ${s.node.name} (${s.node.id})`)
+      console.log(`remote    ${s.config.enabled ? (s.listening ? `on (${s.listenUrl})` : 'enabled (not listening)') : 'off'}`)
+      console.log(`tailscale ${s.tailscale.running ? `connected as ${s.tailscale.userLogin ?? 'unknown'} (${s.tailscale.dnsName ?? 'no MagicDNS'})` : s.tailscale.error ?? 'offline'}`)
+      console.log(`serve     ${s.serveUrl ? `${s.serveUrl} (${s.tailscale.serveActive ? 'active' : 'inactive'})` : 'unavailable'}`)
+      console.log(`clients   ${s.clients.length} paired`)
+      return
+    }
+    case 'enable': {
+      const portRaw = flag('port')
+      const httpsRaw = flag('https-port')
+      const name = flag('name')
+      const allow = flag('allow')
+      const noServe = has('no-serve')
+      const patch: Record<string, unknown> = { enabled: true, configureServe: !noServe }
+      if (portRaw !== undefined) patch.port = Number(portRaw)
+      if (httpsRaw !== undefined) patch.servePort = Number(httpsRaw)
+      if (name !== undefined) patch.name = name
+      if (allow !== undefined) patch.allowedUsers = allow.split(',').map((u) => u.trim()).filter(Boolean)
+      const s = await api<RemoteStatus & { serveError?: string | null }>('PATCH', '/remote/config', patch)
+      console.log(`remote enabled on ${s.listenUrl}`)
+      if (s.serveUrl) console.log(`tailscale serve: ${s.serveUrl} (${s.tailscale.serveActive ? 'active' : 'pending'})`)
+      if (s.serveError) console.error(`warning: tailscale serve failed: ${s.serveError}`)
+      return
+    }
+    case 'disable': {
+      const keepServe = has('keep-serve')
+      const s = await api<RemoteStatus & { serveError?: string | null }>('PATCH', '/remote/config', {
+        enabled: false,
+        configureServe: !keepServe
+      })
+      console.log('remote disabled')
+      if (s.serveError) console.error(`warning: tailscale serve off failed: ${s.serveError}`)
+      return
+    }
+    case 'pair': {
+      const name = flag('name')
+      const offer = await api<PairOffer>('POST', '/remote/pair', name ? { name } : {})
+      console.log(`Pair node "${offer.name}" (${offer.url})`)
+      console.log(`Expires: ${offer.expiresAt}`)
+      console.log(`\n${offer.uri}\n`)
+      console.log(`Code: ${offer.code}`)
+      return
+    }
+    case 'clients': {
+      const list = await api<PairedClient[]>('GET', '/remote/clients')
+      if (!list.length) return console.log('no paired clients')
+      for (const c of list) {
+        const seen = c.lastSeenAt ? `last seen ${ago(c.lastSeenAt)} ago` : 'never seen'
+        console.log(`${c.id}  ${c.name.padEnd(20)}  ${(c.userLogin ?? '-').padEnd(24)}  ${seen}`)
+      }
+      return
+    }
+    case 'revoke': {
+      if (!args[0]) throw new Error('larp remote revoke <client-id>')
+      await api('DELETE', `/remote/clients/${encodeURIComponent(args[0])}`)
+      return console.log(`revoked ${args[0]}`)
+    }
+    case 'peers': {
+      const r = await api<{ peers: RemotePeer[] }>('GET', '/remote/peers')
+      if (!r.peers.length) return console.log('no Tailscale peers found')
+      for (const p of r.peers) {
+        const dot = p.online ? '\x1b[32m●\x1b[0m' : '\x1b[90m○\x1b[0m'
+        const tag = p.self ? ' (self)' : ''
+        console.log(`${dot} ${(p.hostName + tag).padEnd(24)} ${(p.dnsName || '-').padEnd(36)} ${p.os}`)
+      }
+      return
+    }
+    case 'add': {
+      const uri = args[0]
+      if (!uri) throw new Error('larp remote add <atlas://pair?...> [--name DEVICE_NAME]')
+      const deviceName = flag('name')
+      const { url, token, node } = await claimPairUri(uri, deviceName)
+      const store = new RemoteNodeStore()
+      await store.load()
+      await store.upsert({ id: node.id, name: node.name, url, token })
+      return console.log(`paired node "${node.name}" (${url}) — use: larp --node ${node.name} ls`)
+    }
+    case 'rm': {
+      if (!args[0]) throw new Error('larp remote rm <name|id>')
+      const store = new RemoteNodeStore()
+      await store.load()
+      const removed = await store.remove(args.join(' '))
+      if (!removed) throw new Error(`no saved remote node "${args.join(' ')}"`)
+      return console.log(`removed remote node "${removed.name}" (${removed.url})`)
+    }
+  }
+  throw new Error(`larp remote: no command ${sub} (status, enable, disable, pair, clients, revoke, peers, add, rm)`)
+}
+
+/** `larp nodes`: list local + saved remote Tailscale nodes with live reachability. */
+async function listNodes(): Promise<void> {
+  const local = createLocalTransport(SOCKET)
+  const localInfo = await local.api<NodeIdentity>('GET', '/node/info', undefined, 2500).catch(() => null)
+  console.log(
+    `${localInfo ? '\x1b[32m●\x1b[0m' : '\x1b[90m○\x1b[0m'} ${'local'.padEnd(20)} ${(localInfo?.name ?? 'local daemon').padEnd(22)} ${localInfo ? `v${localInfo.version}` : 'offline'}`
+  )
+  const store = new RemoteNodeStore()
+  const saved = await store.load()
+  await Promise.all(
+    saved.map(async (n) => {
+      const t = createRemoteTransport({ id: n.id, url: n.url, token: n.token })
+      const info = await t.api<NodeIdentity>('GET', '/node/info', undefined, 4000).catch((e: Error) => e)
+      const ok = !(info instanceof Error)
+      const dot = ok ? '\x1b[32m●\x1b[0m' : '\x1b[31m○\x1b[0m'
+      const detail = ok ? `v${info.version} · ${info.platform}` : info.message
+      console.log(`${dot} ${n.name.padEnd(20)} ${n.url.padEnd(42)} ${detail}`)
+    })
+  )
+}
+
 async function main(): Promise<void> {
-  const [cmd, ...rest] = process.argv.slice(2)
+  const argv = [...process.argv.slice(2)]
+  let nodeRef: string | undefined = process.env.LARP_NODE
+  const ni = argv.indexOf('--node')
+  if (ni >= 0) nodeRef = argv.splice(ni, 2)[1]
+  const [cmd, ...rest] = argv
   const flag = (name: string): string | undefined => {
     const i = rest.indexOf(`--${name}`)
     return i >= 0 ? rest.splice(i, 2)[1] : undefined
   }
+  if (cmd !== 'daemon' && cmd !== 'mcp' && cmd !== 'nodes') await selectNode(nodeRef)
   switch (cmd) {
     case undefined:
     case 'ls':
       return ls(flag('project'))
+    case 'nodes':
+      return listNodes()
     case 'mcp':
       return runMcp()
     case 'daemon':
@@ -192,6 +332,8 @@ async function main(): Promise<void> {
       return
     case 'project':
       return project(rest)
+    case 'remote':
+      return remote(rest)
     case 'mv': {
       // larp mv <session> <project|other|auto>
       if (rest.length < 2) throw new Error('larp mv <session> <project | other | auto>')
@@ -201,7 +343,7 @@ async function main(): Promise<void> {
       return console.log(`${s.key ?? s.name}: ${list.find((x) => x.id === p)?.name ?? 'Other'}${s.project === undefined ? ' (by folder)' : ''}`)
     }
     case 'watch': {
-      const ws = daemonWs(SOCKET, '/events')
+      const ws = activeTransport.ws('/events')
       ws.on('message', (d) => {
         const e = JSON.parse(d.toString()) as DaemonEvent
         if (e.type === 'session')
@@ -215,19 +357,25 @@ async function main(): Promise<void> {
     default:
       console.log(`larp — LARP, Live Agent Runtime Panel: agent sessions that keep running
 
-  larp [ls] [--project NAME]         list sessions (NAME "other": the ones in no project)
-  larp new [dir] [--key K] [--prompt P] [--account A] [--name N] [--agent claude|agy|codex|omp]
+  larp [--node N] [ls] [--project P] list sessions (N: local or paired Tailscale node name)
+  larp nodes                         list local and paired remote Tailscale nodes
+  larp [--node N] new [dir] [--key K] [--prompt P] [--account A] [--name N] [--agent claude|agy|codex|omp]
                                       start one and attach
-  larp attach <key|id>               attach (resumes a stopped one); Ctrl+] detaches
-  larp kill <key|id>                 stop the agent (resumable)
-  larp rm <key|id>                   forget a session
-  larp project [ls]                  list projects with their folders
-  larp project add NAME [FOLDER…]    make a project
-  larp project rename NAME NEW       rename one
-  larp project rm NAME               delete one (its sessions go back to their folders' project)
+  larp [--node N] attach <key|id>    attach (resumes a stopped one); Ctrl+] detaches
+  larp [--node N] kill | rm <key|id> stop or forget a session
+  larp project [ls|add|rename|rm]    manage projects
   larp mv <key|id> <project|other|auto>
                                       put a session in a project by hand; auto: by its folder again
   larp watch                         follow status changes
+  larp remote status                 show Tailscale remote status for this node
+  larp remote enable [--port P] [--https-port 8443] [--name N] [--allow U1,U2] [--no-serve]
+                                      expose this node over Tailscale Serve
+  larp remote disable [--keep-serve] disable remote access
+  larp remote pair [--name LABEL]    create a one-time pairing URI for Desktop or Android
+  larp remote add <atlas://pair?...> pair this CLI with a remote Tailscale node
+  larp remote rm <name|id>           remove a paired remote node
+  larp remote clients | revoke <id>  list or revoke paired remote clients
+  larp remote peers                  list Tailscale peers visible to this node
   larp daemon                        run the daemon (usually via systemd)`)
   }
 }

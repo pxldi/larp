@@ -7,6 +7,7 @@ import { backgroundId, isWaitNote } from './background.mts'
 import { isPanelCall } from './panel.mts'
 import { isStartHelperCall } from './helper-card.mts'
 import type { TranscriptItem } from './protocol.ts'
+import type { OmpEdit } from './omp.mts'
 import { TaskList, type Task } from './tasks.mts'
 import { toolPhraseInline } from './tool-phrases.mts'
 
@@ -19,7 +20,7 @@ export type CallData = {
   summary: string
   args: Record<string, unknown>
   /** `at`: when it came; `stopped`: the notification of a background agent says it was stopped. */
-  result?: { ok: boolean; text: string; images?: string[]; at?: string; stopped?: boolean; blocked?: string }
+  result?: { ok: boolean; text: string; images?: string[]; at?: string; stopped?: boolean; blocked?: string; ompEdits?: OmpEdit[] }
   /** A background agent's launch receipt came back: it runs until it reports back. */
   launched?: boolean
 }
@@ -81,6 +82,7 @@ export function chatRows(
   let start = -1
   let startId = 'start'
   let touched = false
+  let ompPlan = false
   // A compaction since the last prompt: the /compact command Claude Code writes after its summary is that same event.
   let compacted = false
   // Calls auto mode blocked since the turn began, for the notice at its end.
@@ -92,13 +94,19 @@ export function chatRows(
   }
   const flush = (isLast: boolean): void => {
     let list = tasks.tasks()
-    if (isLast && live?.length) {
+    if (isLast && !ompPlan && live?.length) {
       // A list the transcript has not caught up with yet belongs to this turn too.
       if (!touched && !sameTasks(live, list)) touched = true
       if (touched) list = live
     }
     if (!touched || !list?.length) return
     out.splice(lastText() + 1, 0, { k: 'plan', id: `plan-${startId}`, tasks: list, live: isLast })
+  }
+
+  const showCall = (call: CallData): void => {
+    const last = out[out.length - 1]
+    if (last?.k === 'tools') last.calls.push(call)
+    else out.push({ k: 'tools', id: `g-${call.id}`, calls: [call] })
   }
 
   for (const it of items) {
@@ -109,12 +117,12 @@ export function chatRows(
       touched = true
       continue
     }
-    if (it.k === 'result') tasks.add([it])
     if (it.k === 'tool') {
       const call: CallData = { id: it.id, at: it.at, name: it.name, tool: it.tool, summary: it.summary, args: it.args }
       calls.set(it.id, call)
       const last = out[out.length - 1]
-      if (it.tool === 'advisor') {
+      if (it.tool === 'todo') tasks.add([it])
+      else if (it.tool === 'advisor') {
         if (last?.k === 'advisor' && !last.over && !last.calls.at(-1)?.result) last.calls.push(call)
         else out.push({ k: 'advisor', id: `v-${it.id}`, calls: [call], over: false })
       } else if (it.tool === 'AskUserQuestion') out.push({ k: 'ask', id: it.id, call })
@@ -126,16 +134,18 @@ export function chatRows(
       else if (isAgent(it.tool)) {
         if (last?.k === 'agents') last.calls.push(call)
         else out.push({ k: 'agents', id: `a-${it.id}`, calls: [call] })
-      } else if (last?.k === 'tools') last.calls.push(call)
-      else out.push({ k: 'tools', id: `g-${it.id}`, calls: [call] })
+      } else showCall(call)
     } else if (it.k === 'result') {
+      const planUpdated = tasks.addResult(it)
+      if (planUpdated) touched = ompPlan = true
       const c = calls.get(it.id)
       // A background agent's launch receipt is not its result; that comes later as a notification.
       if (c && isAgent(c.tool) && backgroundId(it, c.tool)) {
         c.launched = true
         if (it.bg) byAgent.set(it.bg, c)
       } else if (c) {
-        c.result = { ok: it.ok, text: it.text, images: it.images, at: it.at, ...(it.blocked ? { blocked: it.blocked } : {}) }
+        c.result = { ok: it.ok, text: it.text, images: it.images, at: it.at, ...(it.blocked ? { blocked: it.blocked } : {}), ...(it.ompEdits ? { ompEdits: it.ompEdits } : {}) }
+        if (c.tool === 'todo' && !planUpdated) showCall(c)
         if (it.blocked) blocked.push(c)
       }
       if (it.images) images.push(...it.images)
@@ -168,7 +178,7 @@ export function chatRows(
       const stop = m ? null : readAgentStop(it.text)
       if (!it.queued) {
         flush(false)
-        touched = false
+        touched = ompPlan = false
         compacted = false
         blocked = []
         start = out.length
@@ -181,7 +191,7 @@ export function chatRows(
       if (it.images) images.push(...it.images)
     } else if (it.k === 'user') {
       flush(false)
-      touched = false
+      touched = ompPlan = false
       compacted = false
       blocked = []
       start = out.length
@@ -249,8 +259,29 @@ const lineCount = (s: string): number => (s ? s.replace(/\n$/, '').split('\n').l
 
 export type LineStats = { add: number; del: number }
 
-/** Lines added and removed by an edit or write; null for any other call. */
-export function lineStats(c: Pick<CallData, 'tool' | 'args'>): LineStats | null {
+/** Lines added and removed by an edit or write; null when there are no known changed lines. */
+export function lineStats(c: Pick<CallData, 'tool' | 'args' | 'result'>): LineStats | null {
+  const nonzero = (s: LineStats): LineStats | null => s.add || s.del ? s : null
+  const patchStats = (patch: string, numbered: boolean): LineStats | null => {
+    const stats = { add: 0, del: 0 }
+    try {
+      // OMP also emits a compact diff with line numbers rather than unified hunk headers.
+      if (numbered && !/^@@ /m.test(patch)) {
+        for (const row of patch.matchAll(/^([+-]) *\d+[| ]/gm)) {
+          if (row[1] === '+') stats.add++
+          else stats.del++
+        }
+      } else {
+        for (const file of parsePatch(patch)) for (const hunk of file.hunks) for (const line of hunk.lines) {
+          if (line.startsWith('+')) stats.add++
+          else if (line.startsWith('-')) stats.del++
+        }
+      }
+    } catch {
+      return null
+    }
+    return nonzero(stats)
+  }
   const count = (a: string, b: string): LineStats => {
     const s = { add: 0, del: 0 }
     // Without this a last line lacking its newline counts as changed on both sides.
@@ -261,26 +292,24 @@ export function lineStats(c: Pick<CallData, 'tool' | 'args'>): LineStats | null 
     }
     return s
   }
+  if (c.result?.ompEdits) {
+    const stats = { add: 0, del: 0 }
+    for (const { diff } of c.result.ompEdits) {
+      const s = diff && patchStats(diff, true)
+      if (!s) continue
+      stats.add += s.add
+      stats.del += s.del
+    }
+    return nonzero(stats)
+  }
   if ((c.tool === 'Edit' || c.tool === 'Write') && typeof c.args.patch === 'string') {
     // Codex uses a unified patch for edits and raw file contents for additions and deletions.
-    if (c.args.patch_kind === 'add' || c.tool === 'Write') return { add: lineCount(c.args.patch), del: 0 }
-    if (c.args.patch_kind === 'delete') return { add: 0, del: lineCount(c.args.patch) }
-    try {
-      const hunks = parsePatch(c.args.patch).flatMap((file) => file.hunks)
-      if (!hunks.length) return null
-      const stats = { add: 0, del: 0 }
-      for (const hunk of hunks) {
-        for (const line of hunk.lines) {
-          if (line.startsWith('+')) stats.add++
-          else if (line.startsWith('-')) stats.del++
-        }
-      }
-      return stats
-    } catch {
-      return null
-    }
+    if (c.args.patch_kind === 'add' || c.tool === 'Write') return nonzero({ add: lineCount(c.args.patch), del: 0 })
+    if (c.args.patch_kind === 'delete') return nonzero({ add: 0, del: lineCount(c.args.patch) })
+    return patchStats(c.args.patch, false)
   }
-  if (c.tool === 'Edit') return count(str(c.args.old_string), str(c.args.new_string))
+  if (c.tool === 'Edit' && typeof c.args.old_string === 'string' && typeof c.args.new_string === 'string')
+    return nonzero(count(c.args.old_string, c.args.new_string))
   if (c.tool === 'MultiEdit' && Array.isArray(c.args.edits)) {
     const s = { add: 0, del: 0 }
     for (const e of c.args.edits as Record<string, unknown>[]) {
@@ -288,16 +317,15 @@ export function lineStats(c: Pick<CallData, 'tool' | 'args'>): LineStats | null 
       s.add += x.add
       s.del += x.del
     }
-    return s
+    return nonzero(s)
   }
-  if (c.tool === 'Write') return { add: lineCount(str(c.args.content)), del: 0 }
+  if (c.tool === 'Write') return nonzero({ add: lineCount(str(c.args.content)), del: 0 })
   return null
 }
 
-/** "+12 −3"; a side that is zero is left out, unless both are. */
+/** "+12 −3"; sides with no changed lines are left out. */
 export function statsText(s: LineStats): string {
-  const parts = [s.add || !s.del ? `+${s.add}` : '', s.del ? `−${s.del}` : ''].filter(Boolean)
-  return parts.join(' ')
+  return s.add ? `+${s.add}${s.del ? ` −${s.del}` : ''}` : s.del ? `−${s.del}` : ''
 }
 
 /** One phrase of a run's summary; `stats` for edits, shown coloured. */
@@ -342,19 +370,20 @@ export function summarize(calls: CallData[]): RunSummary {
       phrases.push({ text: files.size === 1 ? `read ${base([...files][0]) || 'a file'}` : `read ${plural(files.size, 'file')}`, calls: n })
     } else if (k === 'search') phrases.push({ text: `searched the code${times(n)}`, calls: n })
     else if (k === 'edit') {
-      const files = new Set(cs.map((c) => str(c.args.file_path ?? c.args.notebook_path)))
+      const files = new Set<string>()
       const stats = { add: 0, del: 0 }
-      let any = false
       for (const c of cs) {
+        const path = str(c.args.file_path ?? c.args.notebook_path)
+        if (path) files.add(path)
+        else for (const edit of c.result?.ompEdits ?? []) if (edit.path) files.add(edit.path)
         const s = lineStats(c)
         if (!s) continue
-        any = true
         stats.add += s.add
         stats.del += s.del
       }
       const verb = cs.every((c) => c.tool === 'Write') ? 'wrote' : 'edited'
-      const what = files.size === 1 ? base([...files][0]) || 'a file' : plural(files.size, 'file')
-      phrases.push({ text: `${verb} ${what}`, stats: any ? stats : undefined, calls: n })
+      const what = files.size > 1 ? plural(files.size, 'file') : files.size === 1 ? base(files.values().next().value) : 'a file'
+      phrases.push({ text: `${verb} ${what}`, stats: stats.add || stats.del ? stats : undefined, calls: n })
     } else if (k === 'websearch') phrases.push({ text: `searched the web${times(n)}`, calls: n })
     else if (k === 'fetch') phrases.push({ text: n === 1 ? 'read a web page' : `read ${n} web pages`, calls: n })
     else if (k === 'tools') phrases.push({ text: 'loaded tools', calls: n })

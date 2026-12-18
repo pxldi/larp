@@ -2,7 +2,7 @@
 // sections are in look.tsx; the setup ones reuse the setup steps' bodies, without the blobs and the step
 // buttons. Everything saves as soon as it changes (accounts have a Save, as names are typed). A dialog keeps the sessions in view and closes with Escape, as the
 // palette and New session do.
-import { Bell, Bot, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, X } from 'lucide-react'
+import { Bell, Bot, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, Network, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, X } from 'lucide-react'
 import { type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AppInfo } from '../../../../shared/app'
 import type { DaemonConfig } from '../../../../shared/protocol'
@@ -27,6 +27,7 @@ import { SessionToolSettings } from './session-tools'
 import { Shortcuts } from './keys'
 import { ProjectList } from './projects'
 import { CodexProfiles } from './codex-profiles'
+import { RemoteSettings } from './remote'
 import { BrandIcon, Wordmark } from '@/components/Brand'
 import { TAGLINE } from '../../../../shared/brand.mts'
 
@@ -71,6 +72,13 @@ const SETUP: Section[] = [
     Icon: Plug,
     title: 'QUEST in every session',
     text: "Sessions get QUEST's tools (cards, comments, moves) through Atlas ADE, signed in as you. This is a login of its own, named “Atlas ADE sessions” in QUEST's Connected apps."
+  },
+  {
+    id: 'remote',
+    label: 'Remote & Nodes',
+    Icon: Network,
+    title: 'Remote & Nodes',
+    text: 'Connect multiple machines and the Android app over Tailscale Serve, and start sessions on any node.'
   }
 ]
 const ABOUT: Section = { id: 'about', label: 'About', Icon: Info, title: 'About Atlas ADE', text: 'This app, the daemon that runs the sessions, and where their files are.' }
@@ -190,6 +198,7 @@ export function Settings(p: SettingsProps) {
             )}
             {section === 'boards' && <Boards />}
             {section === 'sessions' && <SessionsBody />}
+            {section === 'remote' && <RemoteSettings />}
             {section === 'about' && <About />}
           </div>
         </div>

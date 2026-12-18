@@ -143,10 +143,13 @@ function trackerFor(key: string | undefined) {
   return id ? registry!.get(id) : null
 }
 
-export async function startTicketSession(req: StartRequest): Promise<Session> {
+export async function startTicketSession(
+  req: StartRequest,
+  callApi: <T>(method: string, path: string, body?: unknown) => Promise<T> = api
+): Promise<Session> {
   const t = trackerFor(req.key)
   const prompt = await ticketBrief(req, t)
-  const s = await api<Session>('POST', '/sessions', { ...req, prompt })
+  const s = await callApi<Session>('POST', '/sessions', { ...req, prompt })
   if (t?.linkSession && req.key && !READONLY) {
     const where = basename(s.worktree?.repo ?? s.dir)
     void t

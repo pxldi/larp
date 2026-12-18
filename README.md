@@ -94,8 +94,11 @@ Turn it off in Settings → Sidebar → System usage.
 **Oh My Pi sessions.** Choose **Oh My Pi** in New Session or run `larp new [dir] --agent omp`.
 Install and sign in to OMP on the daemon host. Setup checks the executable only. To use a wrapper,
 set `"omp"` to its absolute path in the daemon config. The wrapper must accept the OMP CLI arguments.
-Atlas starts OMP with `--approval-mode always-ask`. Review requests inline. Atlas cancels unsupported
-HTML and multi-select dialogs. Use OMP's own tools and subagents. Atlas helper sessions require
+Atlas uses [OMP's approval settings](https://github.com/can1357/oh-my-pi/blob/main/docs/approval-mode.md).
+OMP defaults to `yolo`, which runs ordinary tools, including shell commands, without confirmation. Explicit
+prompt/deny policies and restricted folders still apply. For confirmation before shell execution, set
+`tools.approvalMode: write` in OMP. Review requests inline. Atlas cancels unsupported HTML and multi-select
+dialogs. Use OMP's own tools and subagents. Atlas helper sessions require
 gate checks that Atlas cannot enforce for OMP. You can send images up to 8 MiB each.
 
 **OMP subagents.** A subagent OMP starts with its `task` tool shows as a card in the chat: its name and task, its
