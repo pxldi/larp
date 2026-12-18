@@ -25,6 +25,7 @@ import {
   Trash2
 } from 'lucide-react'
 import { useStable } from './lib/stable'
+import { isRemoteSession, setInitialNodes } from './lib/nodes'
 import { useWorkspace } from './lib/useWorkspace'
 import { ReviewScope } from './lib/reviewqueue'
 import { getPref, setPref, reducedMotion, toggleZen, usePref } from '@/lib/prefs'
@@ -287,6 +288,11 @@ const SessionRow = memo(
                       <ChevronRight size={12} className={['transition-transform', open ? 'rotate-90' : ''].join(' ')} />
                     </span>
                   )}
+                  {isRemoteSession(s.nodeId) && (
+                    <span className="max-w-[72px] truncate rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-fg-3">
+                      {s.nodeName ?? s.nodeId}
+                    </span>
+                  )}
                   {agentMarks && <AgentMark agent={agentOf(s)} />}
                 </span>
             </span>
@@ -461,6 +467,7 @@ export function App() {
     followReviewQueue()
     void Promise.all([window.larp.boot(), window.ext.list().catch(() => []), window.board.trackers().catch(() => null)]).then(([b, ext, boards]) => {
       setProjects(b.projects ?? [])
+      setInitialNodes(b.nodes)
       // Before the panels show: a profile from before the sidebar switches keeps their entries.
       adoptPanels(ext)
       setExtIds(ext)

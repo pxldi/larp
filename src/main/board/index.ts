@@ -183,10 +183,13 @@ function trackerFor(key: string | undefined) {
   return id ? registry!.get(id) : null
 }
 
-export async function startTicketSession(req: StartRequest): Promise<Session> {
+export async function startTicketSession(
+  req: StartRequest,
+  callApi: <T>(method: string, path: string, body?: unknown) => Promise<T> = api
+): Promise<Session> {
   const t = trackerFor(req.key)
   const prompt = await ticketBrief(req, t)
-  const r = await api<Session | HeldStart>('POST', '/sessions', { ...req, prompt })
+  const r = await callApi<Session | HeldStart>('POST', '/sessions', { ...req, prompt })
   if (isHeld(r)) throw new Error(`not started: ${r.questions.length} open question${r.questions.length === 1 ? '' : 's'}`)
   const s = r
   if (t?.linkSession && req.key && !READONLY) {
@@ -211,8 +214,11 @@ async function ticketBrief(req: StartRequest, t = trackerFor(req.key)): Promise<
 }
 
 /** The check before a start reads the same brief the start will send (ticketBrief). */
-export async function checkTicketBrief(req: StartRequest): Promise<CheckResult> {
-  return api<CheckResult>('POST', '/sessions/check', { ...req, prompt: await ticketBrief(req) })
+export async function checkTicketBrief(
+  req: StartRequest,
+  callApi: <T>(method: string, path: string, body?: unknown) => Promise<T> = api
+): Promise<CheckResult> {
+  return callApi<CheckResult>('POST', '/sessions/check', { ...req, prompt: await ticketBrief(req) })
 }
 
 /**
