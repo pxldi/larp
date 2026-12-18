@@ -54,6 +54,15 @@ lines.on('line', (input) => {
       return
     }
     if (cmd.message === 'interrupt') return
+    if (cmd.message === 'ticket' || cmd.message === 'cancelled ticket') {
+      send({ type: 'host_tool_call', id: 'host1', toolCallId: 'tool2', toolName: cmd.message === 'ticket' ? 'ticket' : 'slow', arguments: { key: 'DD-1' } })
+      if (cmd.message === 'cancelled ticket') send({ type: 'host_tool_cancel', id: 'cancel1', targetId: 'host1' })
+      return
+    }
+    if (cmd.message === 'unknown tool') {
+      send({ type: 'host_tool_call', id: 'host2', toolCallId: 'tool3', toolName: 'rm', arguments: {} })
+      return
+    }
     send({ type: 'message_end', messageId: id + '-answer', message: { role: 'assistant', content: [{ type: 'text', text: 'Ready.' }], model: 'test' } })
     send({ type: 'agent_end' })
   }
@@ -70,6 +79,11 @@ lines.on('line', (input) => {
     send({ type: 'agent_end', isTerminal: true, yielded: true })
   }
   if (cmd.type === 'extension_ui_response' && cmd.id === 'form') send({ type: 'agent_end', isTerminal: true })
+  if (cmd.type === 'set_host_tools') reply(cmd, { toolNames: cmd.tools.map((tool) => tool.name) })
+  if (cmd.type === 'host_tool_result') {
+    send({ type: 'message_end', messageId: cmd.id + '-answer', message: { role: 'assistant', content: [{ type: 'text', text: (cmd.isError ? 'Failed: ' : 'Got: ') + cmd.result.content[0].text }], model: 'test' } })
+    send({ type: 'agent_end', isTerminal: true })
+  }
   if (cmd.type === 'abort') {
     reply(cmd)
     send({ type: 'agent_end', isTerminal: true })

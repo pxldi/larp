@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -159,6 +160,60 @@ test('OMP stops a child that sends chunks out of sequence', async (t) => {
   t.after(() => run.proc.kill())
   assert.deepEqual(await run.exited, { exitCode: 1 })
   assert.match(run.output, /chunks out of sequence/)
+})
+
+test('OMP gets LARP\'s tools over the RPC pipe and LARP answers their calls', async (t) => {
+  const ticket = { name: 'ticket', description: 'Read one ticket.', inputSchema: { type: 'object', required: ['key'], properties: { key: { type: 'string' } } } }
+  let offered = [ticket]
+  const calls: unknown[] = []
+  let release = (): void => {}
+  const withTools = ompCli({
+    command: process.execPath,
+    args: [fixture],
+    tools: {
+      list: async () => offered,
+      call: async (session, name, args) => {
+        calls.push([session.id, name, args])
+        if (name === 'slow') await new Promise<void>((resolve) => { release = resolve })
+        if (name !== 'ticket' && name !== 'slow') throw new Error(`${name}: not a tool LARP serves`)
+        return { key: args.key, title: 'Harbour' }
+      }
+    }
+  })
+  const session = { id: 'tools', dir, prompt: 'ticket' } as Session
+  const run = open(await withTools.start(session, { model: null, effort: null }))
+  t.after(() => run.proc.kill())
+  await until(() => run.output.includes('Got: '))
+  assert.deepEqual(calls, [['tools', 'ticket', { key: 'DD-1' }]])
+  assert.match(run.output, /Got: \{\s+"key": "DD-1",\s+"title": "Harbour"\s+\}/)
+  const frames = await readLog()
+  const set = frames.findLast((frame) => frame.type === 'set_host_tools')
+  assert.deepEqual(set?.tools, [{ name: 'ticket', label: 'ticket', description: 'Read one ticket.', parameters: ticket.inputSchema }])
+  // The tools are there before the first prompt.
+  assert.ok(frames.lastIndexOf(set!) < frames.findLastIndex((frame) => frame.type === 'prompt'))
+
+  // A tool LARP does not serve is refused, as an error result.
+  await run.proc.sendMessage?.('unknown tool')
+  await until(() => run.output.includes('Failed: rm: not a tool LARP serves'))
+
+  // The user closed the board for sessions: after the turn OMP gets the empty set, once.
+  offered = []
+  await run.proc.sendMessage?.('plain')
+  await until(() => run.output.split('Ready.').length > 1)
+  await until(() => readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).findLast((frame) => frame.type === 'set_host_tools')?.tools.length === 0)
+  const sets = (await readLog()).filter((frame) => frame.type === 'set_host_tools').length
+  await run.proc.sendMessage?.('plain')
+  await until(() => run.output.split('Ready.').length > 2)
+  assert.equal((await readLog()).filter((frame) => frame.type === 'set_host_tools').length, sets)
+
+  // A call OMP cancelled gets no result.
+  await run.proc.sendMessage?.('cancelled ticket')
+  await until(() => calls.length === 3)
+  release()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal((await readLog()).filter((frame) => frame.type === 'host_tool_result').length, 2)
+  run.proc.kill()
+  await run.exited
 })
 
 test.after(() => rm(dir, { recursive: true, force: true }))

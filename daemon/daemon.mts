@@ -28,6 +28,7 @@ import { Projects } from './projects.mts'
 import { UsageBoard } from './usage.mts'
 import { reportText, usageReport } from '../shared/usage-report.mts'
 import { checkFiles, TicketRelay } from './tickets.mts'
+import { ticketTools } from './mcp-ticket-tools.mts'
 import { isTicketTool } from '../shared/tickets.mts'
 import { ReviewQueue, reviewSettingsOf } from './review-queue.mts'
 import { CODEX_EFFORT_RE, type Available, parseModelChoice, patchModelChoice } from '../shared/model-choice.mts'
@@ -220,6 +221,20 @@ export async function runDaemon(): Promise<void> {
     review?.observe(e)
     models?.observe(e)
   }
+  const tickets = new TicketRelay(join(configDir(), 'trackers.json'))
+  /**
+   * One ticket tool call of a session LARP started: the app runs it with the user's board login and names the
+   * session. `inside`: ticket_attach takes only files in the session's folder (see checkFiles).
+   */
+  const ticketCall = async (by: Session, tool: string, input: unknown, inside = false): Promise<unknown> => {
+    const args = input && typeof input === 'object' && !Array.isArray(input) ? { ...(input as Record<string, unknown>) } : {}
+    const folder = by.worktree?.path ?? by.dir
+    if (tool === 'ticket_attach') args.files = await checkFiles(args.paths, folder, inside ? folder : undefined)
+    // Uploads of up to ten 25 MB files take longer than a read.
+    const r = await tickets.call({ id: by.id, name: by.key ?? by.name }, tool, args, tool === 'ticket_attach' ? 300_000 : undefined)
+    if (r.wrote) emit({ type: 'ticket-change', by: by.id, byName: by.key ?? by.name, ...r.wrote })
+    return r.result
+  }
   const sessions = new Sessions(
     {
       claude: cfg.claude ?? defaultClaude(),
@@ -241,6 +256,16 @@ export async function runDaemon(): Promise<void> {
       agy: cfg.agy,
       omp,
       onOmpMedia: (session, paths) => void tools.ompReviewMedia(session, paths).catch(() => {}),
+      // OMP runs no LARP MCP server. It gets the ticket tools as host tools over its RPC pipe.
+      ...(cfg.mcp === false ? {} : {
+        ompTools: {
+          list: async () => ticketTools(await tickets.boards()),
+          call: async (session: Session, name: string, args: Record<string, unknown>) => {
+            if (!isTicketTool(name)) throw new Error(`${name}: not a tool LARP serves`)
+            return ticketCall(session, name, args, true)
+          }
+        }
+      }),
       agyArgs: Array.isArray(cfg.agyArgs) ? cfg.agyArgs.map(String) : [],
       mcp: cfg.mcp === false ? null : mcpServer(),
       helpers: async () => parseHelperConfig((await config()) as Record<string, unknown>),
@@ -388,7 +413,6 @@ export async function runDaemon(): Promise<void> {
   await models.load()
   await tools.load()
   const questMcp = new QuestMcp()
-  const tickets = new TicketRelay(join(configDir(), 'trackers.json'))
 
   const body = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
     let raw = ''
@@ -587,13 +611,8 @@ export async function runDaemon(): Promise<void> {
           if (!by) return send(res, 403, { error: 'ticket tools are for sessions LARP started' })
           const b = await body(req)
           if (!isTicketTool(b.tool)) return send(res, 400, { error: 'tool: a ticket tool' })
-          const args = b.args && typeof b.args === 'object' && !Array.isArray(b.args) ? (b.args as Record<string, unknown>) : {}
           try {
-            if (b.tool === 'ticket_attach') args.files = await checkFiles(args.paths, by.worktree?.path ?? by.dir)
-            // Uploads of up to ten 25 MB files take longer than a read.
-            const r = await tickets.call({ id: by.id, name: by.key ?? by.name }, b.tool, args, b.tool === 'ticket_attach' ? 300_000 : undefined)
-            if (r.wrote) emit({ type: 'ticket-change', by: by.id, byName: by.key ?? by.name, ...r.wrote })
-            return send(res, 200, r.result)
+            return send(res, 200, await ticketCall(by, b.tool, b.args))
           } catch (e) {
             return send(res, 400, { error: (e as Error).message })
           }

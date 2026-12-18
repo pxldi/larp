@@ -63,7 +63,7 @@ import { TaskList } from '../shared/tasks.mts'
 import type { AgentCli, Launch, Role, SessionProcess, Signals } from './agent-cli.mts'
 import { agyCli, type AgyOptions } from './agy-cli.mts'
 import { ompExecutable } from '../shared/omp-executable.mts'
-import { ompCli } from './omp-agent.mts'
+import { ompCli, type OmpHostTools } from './omp-agent.mts'
 import { askTitle, signedInDir } from './auto-title.mts'
 import { claudeCli, type ClaudeOptions } from './claude-cli.mts'
 import { codexCli } from './codex-agent.mts'
@@ -88,6 +88,8 @@ export interface Options extends ClaudeOptions, AgyOptions {
   agyModel?: string | null
   omp?: string
   onOmpMedia?: (session: Session, paths: string[]) => void
+  /** The tools OMP sessions get from LARP over their RPC pipe (the ticket tools). */
+  ompTools?: OmpHostTools
   codex?: CodexDefaults
   /** The accounts in config.json, read at every start so an edit needs no restart. */
   accounts: () => Promise<Account[]>
@@ -371,7 +373,7 @@ export class Sessions {
   constructor(opts: Options, emit: (e: DaemonEvent) => void) {
     this.opts = opts
     this.emit = emit
-    this.clis = { claude: claudeCli(opts), agy: agyCli(opts), omp: ompCli({ command: ompExecutable(opts.omp) ?? opts.omp }), codex: codexCli((env, session, role, subagents, background, childDone) => appServerRuntime(env, opts.mcp, role?.window ?? opts.codex?.compactAt, {
+    this.clis = { claude: claudeCli(opts), agy: agyCli(opts), omp: ompCli({ command: ompExecutable(opts.omp) ?? opts.omp, tools: opts.ompTools }), codex: codexCli((env, session, role, subagents, background, childDone) => appServerRuntime(env, opts.mcp, role?.window ?? opts.codex?.compactAt, {
       role, subagents, background, childDone, approvalsReviewer: () => opts.codex?.approvalsReviewer, ...(session.parent ? { gate: { session: session.id, socket: SOCKET, cwd: session.dir } } : {})
     })) }
   }
