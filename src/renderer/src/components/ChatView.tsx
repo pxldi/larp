@@ -12,6 +12,7 @@ import {
   FileSymlink,
   History,
   ListTodo,
+  Minus,
   Network,
   Square,
   X,
@@ -264,18 +265,43 @@ function Diff({ before, after }: { before: string; after: string }) {
   )
 }
 
+function PatchDetail({ patch }: { patch: string }) {
+  return (
+    <pre className="chat-pre chat-diff">{patch.trimEnd().split('\n').map((line, i) => {
+      const kind = /^(?:--- |\+\+\+ )/.test(line) ? 'ctx' : line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : 'ctx'
+      return <span key={i} className={`dl dl-${kind}`}>{line}{'\n'}</span>
+    })}</pre>
+  )
+}
+
 function Detail({ c }: { c: CallData }) {
   const res = c.result && (
     <pre className={['chat-pre', c.result.ok ? '' : 'text-[var(--bad-text)]'].join(' ')}>{c.result.text ? <Printed text={c.result.text} /> : '(no output)'}</pre>
   )
-  if (typeof c.args.patch === 'string') return (
-    <pre className="chat-pre chat-diff">{c.args.patch.split('\n').map((line, i) => (
-      <div key={i} className={line.startsWith('+') ? 'text-[var(--ok-text)]' : line.startsWith('-') ? 'text-[var(--bad-text)]' : undefined}>
-        {line || ' '}
-      </div>
-    ))}</pre>
+  const edits = c.result?.ompEdits
+  if (edits?.some((edit) => edit.diff)) return (
+    <>
+      {edits.map(({ path, diff }, i) => (
+        <div key={i} className="space-y-1">
+          {edits.length > 1 && path && <div className="break-all font-mono text-[11px] text-fg-3">{path}</div>}
+          {diff && <PatchDetail patch={diff} />}
+        </div>
+      ))}
+      {!c.result?.ok && res}
+    </>
   )
-  if (c.tool === 'Edit') return <Diff before={str(c.args.old_string)} after={str(c.args.new_string)} />
+  if (typeof c.args.patch === 'string') return <PatchDetail patch={c.args.patch} />
+  if (c.tool === 'Edit' && typeof c.args.old_string === 'string' && typeof c.args.new_string === 'string') return (
+    <>
+      {!c.result || c.result.ok ? <Diff before={c.args.old_string} after={c.args.new_string} /> : res}
+    </>
+  )
+  if (c.tool === 'Edit' && typeof c.args.input === 'string') return (
+    <>
+      {c.result?.text && res}
+      {!c.result?.text && c.args.input && <pre className="chat-pre">{c.args.input}</pre>}
+    </>
+  )
   if (c.tool === 'MultiEdit' && Array.isArray(c.args.edits))
     return (
       <>
@@ -320,10 +346,13 @@ function Call({ c, live }: { c: CallData; live: boolean }) {
   const bg = state === 'run' && bgSession ? <RunInBackground key={c.id} session={bgSession} tool={c.tool} at={c.at} /> : null
   const answer = c.tool === 'AskUserQuestion' && c.result?.ok ? answers(c.result.text) : null
   const st = useMemo(() => lineStats(c), [c])
+  const edits = c.result?.ompEdits
+  const summary = c.summary || (edits?.length === 1 ? edits[0].path : edits ? `${edits.length} files` : undefined)
   return (
     <div>
       <button
         onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
         className="group flex w-full min-w-0 items-center gap-2 rounded-md py-[3px] text-left text-[12px] text-fg-3 transition-colors hover:text-fg-2"
       >
         <span className="grid size-3.5 shrink-0 place-items-center">
@@ -342,7 +371,7 @@ function Call({ c, live }: { c: CallData; live: boolean }) {
           <span className="min-w-0 truncate text-fg-2">→ {answer}</span>
         ) : (
           // A skill's name is in the phrase already.
-          c.tool !== 'Skill' && <span className="min-w-0 truncate font-mono text-[11.5px]">{c.summary}</span>
+          c.tool !== 'Skill' && summary && <span className="min-w-0 truncate font-mono text-[11.5px]">{summary}</span>
         )}
         {st && <Stats s={st} />}
         <OpenInPanel c={c} />
@@ -368,7 +397,8 @@ function Call({ c, live }: { c: CallData; live: boolean }) {
 /** A tool call on a file (Read, Edit, Write): opens that file in the side panel, at the line a Read started. */
 function OpenInPanel({ c }: { c: CallData }) {
   const session = useContext(FileSession)
-  const path = str(c.args.file_path ?? c.args.notebook_path)
+  const edits = c.result?.ompEdits
+  const path = str(c.args.file_path ?? c.args.notebook_path ?? (edits?.length === 1 ? edits[0].path : undefined))
   if (!session || !path) return null
   const line = typeof c.args.offset === 'number' && c.args.offset > 0 ? c.args.offset : null
   const changed = c.result?.ok && typeof c.args.diff_path === 'string' ? c.args.diff_path : null
@@ -493,33 +523,54 @@ function AdvisorRow({ calls, over, live }: { calls: CallData[]; over: boolean; l
 
 /** Claude's task list, under the newest message of the turn that made it; it stays there when the turn ends. */
 function PlanCard({ tasks }: { tasks: Task[] }) {
-  const done = tasks.filter((t) => t.status === 'completed').length
+  const phases = new Map<string, Task[]>()
+  let done = 0
+  let skipped = 0
+  for (const task of tasks) {
+    if (task.status === 'completed') done++
+    else if (task.status === 'abandoned') skipped++
+    const name = task.phase ?? ''
+    const phase = phases.get(name)
+    if (phase) phase.push(task)
+    else phases.set(name, [task])
+  }
+  const closed = done + skipped
   return (
-    <div data-zen-card className="rounded-xl border border-line bg-surface px-3.5 py-2.5">
-      <div className="mb-1.5 flex items-center gap-2 text-[12px] text-fg-3">
-        <ListTodo size={13} />
-        <span className="font-medium text-fg-2">
-          {done}/{tasks.length}
-        </span>
-        {done === tasks.length && <span>all done</span>}
+    <section aria-label="Tasks" data-zen-card className="overflow-hidden rounded-xl border border-line bg-surface">
+      <div className="flex items-center gap-2 px-3.5 py-2.5 text-[12px]">
+        <ListTodo size={14} className="shrink-0 text-fg-3" aria-hidden />
+        <span className="font-medium text-fg">Tasks</span>
+        <span className="ml-auto shrink-0 text-fg-3 tabular-nums">{done} of {tasks.length} done{skipped > 0 && ` · ${skipped} skipped`}</span>
       </div>
-      <ul className="space-y-1">
-        {tasks.map((t, i) => (
-          <li key={i} className="flex items-start gap-2.5 text-[12.5px] leading-[1.45]">
-            <span className="mt-[2px] grid size-3.5 shrink-0 place-items-center">
-              {t.status === 'completed' ? (
-                <Check size={12} className="text-fg-3" />
-              ) : t.status === 'in_progress' ? (
-                <span className="size-1.5 rounded-full bg-fg" />
-              ) : (
-                <Circle size={10} className="text-fg-3" />
-              )}
-            </span>
-            <span className={t.status === 'completed' ? 'text-fg-3' : t.status === 'in_progress' ? 'font-medium text-fg' : 'text-fg-2'}>{t.content}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
+      <div role="progressbar" aria-label="Tasks closed" aria-valuenow={closed} aria-valuemax={tasks.length} className="flex h-0.5 bg-surface-2">
+        <div className="bg-[var(--ok)] transition-[width] motion-reduce:transition-none" style={{ width: `${done / tasks.length * 100}%` }} />
+        {skipped > 0 && <div className="bg-fg-3/50 transition-[width] motion-reduce:transition-none" style={{ width: `${skipped / tasks.length * 100}%` }} />}
+      </div>
+      {[...phases].map(([phase, list]) => (
+        <div key={phase} className="px-2 py-1.5 not-last:border-b not-last:border-line">
+          {phase && (phases.size > 1 || phase !== 'Tasks') && <div className="px-1.5 pt-1 pb-0.5 text-[11px] font-medium text-fg-3">{phase}</div>}
+          <ul>
+            {list.map((task, i) => {
+              const active = task.status === 'in_progress'
+              const done = task.status === 'completed'
+              const skipped = task.status === 'abandoned'
+              return (
+                <li key={i} className={`flex items-start gap-2.5 rounded-md px-1.5 py-1.5 text-[12.5px] leading-[1.45] ${active ? 'bg-surface-2 font-medium text-fg' : done || skipped ? 'text-fg-3' : 'text-fg-2'}`}>
+                  <span className="mt-0.5 grid size-3.5 shrink-0 place-items-center" aria-hidden>
+                    {done ? <Check size={13} className="text-[var(--ok-text)]" />
+                      : skipped ? <Minus size={12} />
+                      : active ? <Circle size={10} className="fill-current" />
+                      : <Circle size={10} className="text-fg-3" />}
+                  </span>
+                  <span className="sr-only">{done ? 'Done:' : skipped ? 'Skipped:' : active ? 'In progress:' : 'Pending:'}</span>
+                  <span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">{task.content}</span>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      ))}
+    </section>
   )
 }
 

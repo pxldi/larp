@@ -1,12 +1,12 @@
-// The session's task list, rebuilt from its transcript: TaskCreate/TaskUpdate (Claude Code 2.1+), TodoWrite (older)
-// or update_steps (Antigravity CLI).
+// The session's task list, rebuilt from its transcript across Claude Code, Antigravity CLI and OMP.
 import type { TranscriptItem } from './protocol.ts'
 
-export type TaskStatus = 'pending' | 'in_progress' | 'completed'
+export type TaskStatus = 'pending' | 'in_progress' | 'completed' | 'abandoned'
 export interface Task {
   content: string
   status: TaskStatus
   activeForm?: string
+  phase?: string
 }
 
 /** What a tab or the sidebar shows: the step being worked on, and how far the list is. */
@@ -25,6 +25,39 @@ interface Entry extends Task {
 const STATUSES = new Set(['pending', 'in_progress', 'completed'])
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined)
 
+/** Atlas transcripts from before OMP result details were retained contain only the printed phase tree. */
+function legacyOmpTodos(text: string): Task[] | undefined {
+  if (text === 'Todo list cleared.' || text === 'Todo list is empty.') return []
+  if (!text.startsWith('Remaining items')) return undefined
+  const lines = text.trimEnd().split('\n')
+  const overall = lines.findIndex((line) => /^Overall: \d+\/\d+ done, \d+ open\.$/.test(line))
+  if (overall < 0 || !lines[overall + 1]?.startsWith('Active phase ')) return undefined
+  const tasks: Task[] = []
+  let phase: string | undefined
+  for (let i = overall + 2; i < lines.length; i++) {
+    const heading = /^ {2}(\S.*):$/.exec(lines[i])
+    if (heading) {
+      phase = heading[1]
+      continue
+    }
+    const item = /^ {4}- \[([X ])\] (.+)$/.exec(lines[i])
+    if (!phase || !item) return undefined
+    let content = item[2]
+    let status: TaskStatus = item[1] === 'X' ? 'completed' : 'pending'
+    if (status === 'pending') {
+      if (content.endsWith(' (in progress)')) {
+        content = content.slice(0, -' (in progress)'.length)
+        status = 'in_progress'
+      } else if (content.endsWith(' (dropped)')) {
+        content = content.slice(0, -' (dropped)'.length)
+        status = 'abandoned'
+      }
+    }
+    tasks.push({ phase, content, status })
+  }
+  return tasks.length === Number(/\/(\d+) done/.exec(lines[overall])?.[1]) ? tasks : undefined
+}
+
 /** Fold transcript items into the list as they arrive (the same items in the same order give the same list). */
 export class TaskList {
   private list: Entry[] = []
@@ -34,22 +67,27 @@ export class TaskList {
   private seen = new Set<string>()
   /** TaskCreate calls whose result has not come yet. */
   private open = new Map<string, Entry>()
+  private ompOpen = new Set<string>()
   /** Updates for a task id no create has been resolved to yet. */
   private early = new Map<string, Record<string, unknown>[]>()
 
   add(items: TranscriptItem[]): this {
     for (const it of items) {
       if (it.k === 'tool') this.tool(it.id, it.tool, it.args)
-      else if (it.k === 'result') this.result(it.id, it.ok, it.text, it.taskId)
+      else if (it.k === 'result') this.addResult(it)
     }
     return this
   }
 
   private tool(call: string, tool: string, args: Record<string, unknown>): void {
-    if (tool !== 'TodoWrite' && tool !== 'TaskCreate' && tool !== 'TaskUpdate' && tool !== 'update_steps') return
+    if (tool !== 'TodoWrite' && tool !== 'TaskCreate' && tool !== 'TaskUpdate' && tool !== 'update_steps' && tool !== 'todo') return
     // A compacted transcript can carry the same records again.
     if (this.seen.has(call)) return
     this.seen.add(call)
+    if (tool === 'todo') {
+      this.ompOpen.add(call)
+      return
+    }
     // Antigravity CLI sends its whole list each time: [{title, status: pending | in_progress | done}].
     if (tool === 'update_steps') {
       if (!Array.isArray(args.steps)) return
@@ -92,18 +130,28 @@ export class TaskList {
     else this.early.set(id, [...(this.early.get(id) ?? []), args])
   }
 
-  private result(call: string, ok: boolean, text: string, taskId?: string): void {
-    const e = this.open.get(call)
-    if (!e) return
-    this.open.delete(call)
-    const id = taskId ?? text.match(/^Task #(\S+) created/)?.[1]
-    if (!ok || !id) {
-      this.list = this.list.filter((t) => t !== e)
-      return
+  /** True when a successful OMP result supplied a task list and can be shown as the plan instead. */
+  addResult(result: Extract<TranscriptItem, { k: 'result' }>): boolean {
+    const { id: call, ok, text, taskId } = result
+    if (this.ompOpen.delete(call)) {
+      const tasks = ok ? (result.ompTodos ?? legacyOmpTodos(text)) : undefined
+      if (!tasks) return false
+      this.todos = tasks
+      this.todosLast = true
+      return true
     }
-    e.id = id
-    for (const args of this.early.get(id) ?? []) this.update(e, args)
-    this.early.delete(id)
+    const e = this.open.get(call)
+    if (e) {
+      this.open.delete(call)
+      const id = taskId ?? text.match(/^Task #(\S+) created/)?.[1]
+      if (!ok || !id) this.list = this.list.filter((t) => t !== e)
+      else {
+        e.id = id
+        for (const args of this.early.get(id) ?? []) this.update(e, args)
+        this.early.delete(id)
+      }
+    }
+    return false
   }
 
   private update(e: Entry, args: Record<string, unknown>): void {
@@ -129,7 +177,7 @@ export class TaskList {
 export function stepOf(t: Task[] | null | undefined): TaskStep | null {
   if (!t?.length) return null
   const now = t.find((x) => x.status === 'in_progress')
-  return { text: now ? (now.activeForm ?? now.content) : null, done: t.filter((x) => x.status === 'completed').length, total: t.length }
+  return { text: now ? (now.activeForm ?? now.content) : null, done: t.filter((x) => x.status === 'completed' || x.status === 'abandoned').length, total: t.length }
 }
 
 /** One line of the PostToolUse hook's payload (LARP appends them per session) as the transcript items it stands for.

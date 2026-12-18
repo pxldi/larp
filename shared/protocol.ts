@@ -13,6 +13,14 @@
 //        DELETE /quest-mcp            -> {connection: null}   (ends the login)
 //        GET    /quest-mcp/tools      -> {tools}   POST /quest-mcp/call {name, arguments} -> MCP result
 //        GET    /version                  -> {version, startedAt}   (the install it runs from)
+//        GET    /node/info                -> NodeIdentity   (shared/remote.mts: persistent node id, Tailscale DNS, capabilities)
+//        GET    /remote/status            -> RemoteStatus   (Tailscale Serve status, loopback listener, paired clients)
+//        PATCH  /remote/config            -> RemoteStatus & {serveError?}   (local socket only: enable/disable/configure remote)
+//        GET    /remote/peers             -> {peers, tailscale}   (Tailscale peers on this tailnet)
+//        POST   /remote/pair              {name?} -> PairOffer   (mint a one-time pairing URI for Desktop/Android)
+//        POST   /remote/pair/claim        {code, deviceName} -> PairClaimResponse   (exchange one-time code for Bearer token)
+//        GET    /remote/clients           -> PairedClient[]
+//        DELETE /remote/clients/:id       -> {revoked}   (revokes token and drops active remote WebSockets)
 //        GET    /config                   -> DaemonConfig
 //        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, sharedGates?, approve?, autoTitles?, voice?, modelChoice?} -> DaemonConfig
 //        GET    /models                   -> ModelStats   (the model choice's history: per label, recent per model)
@@ -50,11 +58,11 @@
 // WS     /sessions/:id/transcript         server: JSON TranscriptItem[] batches (first everything so far)
 // WS     /sessions/:id/agents/:agentId/transcript   the same for one subagent
 
-import type { Account } from './accounts.mts'
+import type { Account, AccountUsage } from './accounts.mts'
 import type { CodexProfile } from './codex-profiles.mts'
 import type { BestAccount } from './usage-routing.mts'
 import type { AgentKind } from './agent-kind.mts'
-import type { OmpDialog } from './omp.mts'
+import type { OmpDialog, OmpEdit } from './omp.mts'
 import type { NameFrom } from './auto-title.mts'
 import type { NoWorktree } from './branch.mts'
 import type { Approval, Gate, GateEvent, HelperMode, Kind, RepoRules, SharedGates } from './helpers.mts'
@@ -65,6 +73,7 @@ import type { Task } from './tasks.mts'
 import type { PromptKind } from './prompt-kind.mts'
 import type { Escalation, ModelChoiceConfig, ModelPick } from './model-choice.mts'
 import type { Question } from './clarify.mts'
+import type { Choice } from './screen.mts'
 
 /** working: Claude is busy. attention: it needs me (permission, question). waiting: turn done, my move. */
 export type Status = 'new' | 'working' | 'attention' | 'waiting'
@@ -92,6 +101,10 @@ export interface CodexApproval {
 
 export interface Session {
   id: string
+  /** Client-attached node id owning this session ('local' or remote node UUID); omitted on single-node daemons. */
+  nodeId?: string
+  /** Client-attached display name of the node owning this session. */
+  nodeName?: string
   /** Named Codex account and canonical state directory at the time this session started. */
   codexProfile?: CodexProfile
   /** Free label, e.g. a ticket key; several sessions may share one. */
@@ -140,6 +153,9 @@ export interface Session {
     /** A question's choices as Claude Code draws them, and whether several can be ticked. */
     options?: string[] | null
     multi?: boolean
+    /** Structured prompt choices and context lines (for remote/mobile prompt cards without raw PTY). */
+    choices?: Choice[]
+    body?: string[]
   } | null
   /** A pending approval from the connected Codex App Server. */
   codexApproval?: CodexApproval | null
@@ -306,6 +322,8 @@ export interface Worktree {
 }
 
 export interface StartRequest {
+  /** Target node id ('local' or remote node UUID) when starting from a multi-node client. */
+  nodeId?: string
   dir: string
   /** Codex profile ID from Settings. The implicit default inherits the daemon’s Codex login. */
   codexProfile?: string
@@ -385,7 +403,11 @@ export type TranscriptItem =
    * `taskId`: the id a TaskCreate call got. `bg`: the background task a command or subagent was handed to.
    * `blocked`: auto mode blocked the call; the category it named (shared/blocked.mts).
    */
-  | { k: 'result'; id: string; at: string; ok: boolean; text: string; images?: string[]; taskId?: string; bg?: string; blocked?: string }
+  | {
+      k: 'result'; id: string; at: string; ok: boolean; text: string; images?: string[]; taskId?: string; bg?: string; blocked?: string
+      ompEdits?: OmpEdit[]
+      ompTodos?: Task[]
+    }
   /** Token use of the last API call: how full the context is. */
   | {
       k: 'usage'
@@ -516,6 +538,10 @@ export type DaemonEvent =
   | { type: 'ticket-change'; by: string; byName: string; board: string; key: string; what: string }
   /** The review queue changed (shared/review-queue.mts): its cards in order, and the latest decisions. */
   | { type: 'review-queue'; items: import('./review-queue.mts').ReviewItem[]; decisions: import('./review-queue.mts').ReviewDecision[] }
+  /** A session's side-panel code reviews changed on this node. */
+  | { type: 'reviews'; session: string }
+  /** Account plan usage meters updated on this node. */
+  | { type: 'usage'; list: AccountUsage[] }
 
 /** One daemon call of an undo (project-change). */
 export interface UndoStep {
