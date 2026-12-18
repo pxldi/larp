@@ -15,7 +15,7 @@ import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } f
 import { type AgentKind, agentOf, isAgentKind } from '../shared/agent-kind.mts'
 import type { OmpDialogAnswer } from '../shared/omp.mts'
 import type { CodexChildAction, CodexDecision, CodexDefaults, DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem, WaitsOn } from '../shared/protocol.ts'
-import { AUTO_MODEL, CODEX_EFFORT_RE, type ModelPick } from '../shared/model-choice.mts'
+import { AUTO_MODEL, CODEX_EFFORT_RE, OMP_EFFORT_RE, type ModelPick } from '../shared/model-choice.mts'
 import { notesLine } from '../shared/clarify.mts'
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
 import { mayTitle, type NameFrom, nameFrom, wantsTitle } from '../shared/auto-title.mts'
@@ -1403,7 +1403,7 @@ export class Sessions {
     const modelPattern = agent === 'omp' ? /^[\w@][\w[\]./@:-]{0,255}$/ : MODEL
     if (agent === 'omp' && asked && !modelPattern.test(asked)) throw new Error('invalid Oh My Pi model selector')
     const model = modelPattern.test(asked) ? asked : (fallback?.model ?? (agent === 'agy' ? (this.opts.agyModel ?? null) : null))
-    const acceptedEffort = agent === 'codex' ? CODEX_EFFORT_RE : agent === 'omp' ? /^(off|minimal|low|medium|high|xhigh)$/ : EFFORT
+    const acceptedEffort = agent === 'codex' ? CODEX_EFFORT_RE : agent === 'omp' ? OMP_EFFORT_RE : EFFORT
     const effort = fromPick ? (fromPick.effort ?? fallback?.effort ?? null) : acceptedEffort.test(req.effort ?? '') ? req.effort! : (fallback?.effort ?? null)
     const base = typeof req.base === 'string' && /^[\w./-]+$/.test(req.base) ? req.base : null
     const s: Session = {

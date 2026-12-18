@@ -174,7 +174,7 @@ test('the selected Codex profile travels with Codex starts only', () => {
 test('Oh My Pi starts on its own configuration and saves its model choice', () => {
   const configured = form({ agent: 'omp', agyModel: 'gemini', codexModel: 'gpt', codexProfile: 'team' })
   assert.deepEqual(startRequest(configured).req, { dir: '/r/app', agent: 'omp' })
-  const chosen = { ...configured, ompModel: 'provider/model', images: ['/tmp/example.png'], prompt: 'Check the layout' }
+  const chosen = { ...configured, ompModel: 'provider/model', ompEffort: 'max', images: ['/tmp/example.png'], prompt: 'Check the layout' }
   const { req, send } = startRequest(chosen)
   assert.equal(req.model, 'provider/model')
   assert.equal(req.account, undefined)
@@ -182,5 +182,9 @@ test('Oh My Pi starts on its own configuration and saves its model choice', () =
   assert.deepEqual(send, { text: 'Check the layout', images: ['/tmp/example.png'] })
   const last = lastOf(chosen, { model: 'opus', effort: 'medium' }, null)
   assert.equal(last.ompModel, req.model)
+  assert.equal(req.effort, 'max')
+  assert.equal(last.ompEffort, 'max')
+  assert.equal(startRequest({ ...chosen, ompModel: null }).req.effort, undefined)
+  assert.equal(startRequest({ ...chosen, agent: 'agy' }).req.effort, undefined)
   assert.equal(agentFrom(last, ['claude', 'omp']), 'omp')
 })

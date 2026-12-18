@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs'
 import { type AccountUsage, mapAgyUsage } from '../shared/accounts.mts'
 import { AGENT_NAMES } from '../shared/agent-kind.mts'
 import type { AgentInfo } from '../shared/protocol.ts'
+import { OMP_EFFORT_RE } from '../shared/model-choice.mts'
 import { ompExecutable } from '../shared/omp-executable.mts'
 import { agyPath } from './agy-cli.mts'
 import { fetchCodexModels } from './codex-app-server.mts'
@@ -70,12 +71,16 @@ export async function ompInfo(command?: string): Promise<AgentInfo> {
     execFile(bin, ['models', '--json', '--no-extensions'], { timeout: 3000, env: { ...process.env, PI_OFFLINE: '1' } }, (error, stdout) => {
       if (error) return ok([])
       try {
-        const data = JSON.parse(stdout) as { models?: { provider?: unknown; id?: unknown; name?: unknown }[] }
+        const data = JSON.parse(stdout) as { models?: { provider?: unknown; id?: unknown; name?: unknown; thinking?: unknown }[] }
         if (!Array.isArray(data.models)) return ok([])
         ok(data.models.flatMap((model) => {
           if (typeof model?.provider !== 'string' || typeof model.id !== 'string' || !model.provider || !model.id) return []
           const id = `${model.provider}/${model.id}`
-          return [{ id, name: typeof model.name === 'string' && model.name ? `${model.name} · ${model.provider}` : id }]
+          const name = typeof model.name === 'string' && model.name ? `${model.name} · ${model.provider}` : id
+          const efforts = Array.isArray(model.thinking)
+            ? [...new Set(model.thinking.filter((v): v is string => typeof v === 'string' && OMP_EFFORT_RE.test(v)))]
+            : []
+          return [{ id, name, ...(efforts.length ? { efforts } : {}) }]
         }))
       } catch {
         ok([])
