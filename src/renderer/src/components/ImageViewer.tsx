@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Copy, Download, Maximize, Minus, Plus, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Copy, Download, Maximize, Minus, Play, Plus, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { imageSize, rememberSize } from '@/lib/imagesize.mts'
@@ -12,6 +12,7 @@ export interface ViewerImage {
   src?: string | null
   load?: () => Promise<string | null>
   name?: string
+  video?: boolean
   /** Shown next to the name ("14 KB"). */
   detail?: string
   /** The full picture's size, when known before it loads (the preview is shown at it). */
@@ -84,7 +85,9 @@ export function ImageViewer() {
   const key = v ? v.images[v.index] : null
   const loaded = key != null ? full.get(key) : undefined
   const src = loaded ?? it?.src ?? null
-  const failed = loaded === null && !it?.src
+  const [unavailable, setUnavailable] = useState<string | null>(null)
+  const failed = (loaded === null && !it?.src) || (!!src && src === unavailable)
+  const video = !!it?.video
   const loading = !!it?.load && loaded === undefined
 
   // scale 0 = fit to the window; otherwise a real zoom factor with a pan offset.
@@ -126,6 +129,7 @@ export function ImageViewer() {
   }, [v])
 
   useEffect(() => {
+    setUnavailable(null)
     setView(FIT)
     setNatural(it?.width && it.height ? { w: it.width, h: it.height } : null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -164,9 +168,16 @@ export function ImageViewer() {
       if (e.ctrlKey || e.metaKey || e.altKey) return
       // No plain key reaches the app under the viewer: the board moves the open ticket on 1–9.
       e.stopImmediatePropagation()
+      if (document.fullscreenElement) return
       if (e.key === 'Escape') close()
+      else if (video && e.key === ' ') {
+        const player = stage.current?.querySelector('video')
+        if (player?.paused) void player.play().catch(() => {})
+        else player?.pause()
+      }
       else if (e.key === 'ArrowRight') step(1)
       else if (e.key === 'ArrowLeft') step(-1)
+      else if (video) return
       else if (e.key === '+' || e.key === '=') zoomTo(stepScale(scale, 1))
       else if (e.key === '-') zoomTo(stepScale(scale, -1))
       else if (e.key === '0') reset()
@@ -181,6 +192,7 @@ export function ImageViewer() {
   // React's onWheel is passive, so the page would zoom too on a pinch; a native listener can prevent that.
   const wheel = useRef<(e: WheelEvent) => void>(() => {})
   wheel.current = (e) => {
+    if (video) return
     e.preventDefault()
     // A trackpad pinch arrives as a wheel event with ctrlKey and small deltas.
     const k = e.ctrlKey ? 0.01 : 0.0015
@@ -245,7 +257,7 @@ export function ImageViewer() {
       {v && it && (
         <motion.div
           role="dialog"
-          aria-label={name ? `Image ${name}` : 'Image'}
+          aria-label={video ? `Video ${name ?? ''}`.trim() : name ? `Image ${name}` : 'Image'}
           className="fixed inset-0 z-[80] flex flex-col bg-[rgba(8,8,10,0.92)] text-white select-none"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -267,25 +279,29 @@ export function ImageViewer() {
             {it.detail && <span className="tabular-nums text-white/45">{it.detail}</span>}
             {loading && <span className="ml-2 text-white/45">Loading full size…</span>}
             <span className="ml-auto" />
-            <Btn label="Zoom out (−)" onClick={() => zoomTo(stepScale(scale, -1))}>
-              <Minus size={14} />
-            </Btn>
-            <span className="w-12 text-center tabular-nums" aria-live="polite">
-              {Math.round(scale * 100)}%
-            </span>
-            <Btn label="Zoom in (+)" onClick={() => zoomTo(stepScale(scale, 1))}>
-              <Plus size={14} />
-            </Btn>
-            <Btn label="Fit to window (0)" onClick={reset}>
-              Fit
-            </Btn>
-            <Btn label="Actual size (1)" onClick={() => setView({ scale: 1, x: 0, y: 0 })}>
-              1:1
-            </Btn>
-            <span className="mx-1 h-4 w-px bg-white/15" />
-            <Btn label="Copy image" onClick={() => src && void window.larp.copyImage(src)}>
-              <Copy size={14} />
-            </Btn>
+            {!video && (
+              <>
+                <Btn label="Zoom out (−)" onClick={() => zoomTo(stepScale(scale, -1))}>
+                  <Minus size={14} />
+                </Btn>
+                <span className="w-12 text-center tabular-nums" aria-live="polite">
+                  {Math.round(scale * 100)}%
+                </span>
+                <Btn label="Zoom in (+)" onClick={() => zoomTo(stepScale(scale, 1))}>
+                  <Plus size={14} />
+                </Btn>
+                <Btn label="Fit to window (0)" onClick={reset}>
+                  Fit
+                </Btn>
+                <Btn label="Actual size (1)" onClick={() => setView({ scale: 1, x: 0, y: 0 })}>
+                  1:1
+                </Btn>
+                <span className="mx-1 h-4 w-px bg-white/15" />
+                <Btn label="Copy image" onClick={() => src && void window.larp.copyImage(src)}>
+                  <Copy size={14} />
+                </Btn>
+              </>
+            )}
             <Btn label="Save" onClick={() => void save()}>
               <Download size={14} />
             </Btn>
@@ -296,11 +312,11 @@ export function ImageViewer() {
           <div
             ref={stage}
             className="relative min-h-0 flex-1 touch-none overflow-hidden"
-            style={{ cursor: drag.current?.moved ? 'grabbing' : 'grab' }}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
+            style={{ cursor: video ? 'default' : drag.current?.moved ? 'grabbing' : 'grab' }}
+            onPointerDown={video ? undefined : onPointerDown}
+            onPointerMove={video ? undefined : onPointerMove}
+            onPointerUp={video ? undefined : onPointerUp}
+            onPointerCancel={video ? undefined : onPointerUp}
             onDoubleClick={(e) => {
               if (!onPicture(e.clientX, e.clientY)) return
               const next = toggleScale(scale, fit)
@@ -308,12 +324,25 @@ export function ImageViewer() {
               else zoomTo(next, e.clientX, e.clientY)
             }}
           >
-            {src && (
+            {src && video && !failed && (
+              <video
+                key={src}
+                src={src}
+                aria-label={name ?? 'Video'}
+                controls
+                autoPlay
+                className="h-full w-full object-contain"
+                onLoadedMetadata={(e) => setNatural({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight })}
+                onError={() => setUnavailable(src)}
+              />
+            )}
+            {src && !video && (
               <img
                 ref={pic}
                 key={String(v.index)}
                 src={src}
                 alt={name ?? ''}
+                onError={() => setUnavailable(src)}
                 draggable={false}
                 onLoad={(e) => {
                   // A preview has the full picture's size from the tracker; only the full picture sets it otherwise.
@@ -333,7 +362,7 @@ export function ImageViewer() {
             )}
             {failed && (
               <div className="pointer-events-none absolute inset-0 grid place-items-center text-[13px] text-white/60">
-                This picture could not be loaded.
+                {video ? 'This video could not be played.' : 'This picture could not be loaded.'}
               </div>
             )}
             {v.images.length > 1 && (
@@ -361,7 +390,7 @@ export function ImageViewer() {
                       i === v.index ? 'border-white/80 opacity-100' : 'border-white/15 opacity-50 hover:opacity-80'
                     ].join(' ')}
                   >
-                    {s && <img src={s} alt="" className="h-full w-auto [image-rendering:pixelated]" draggable={false} />}
+                    {item(im).video ? <Play size={16} className="mx-auto" /> : s && <img src={s} alt="" className="h-full w-auto [image-rendering:pixelated]" draggable={false} />}
                   </button>
                 )
               })}
@@ -388,7 +417,7 @@ function Btn({ label, onClick, children }: { label: string; onClick: () => void;
 function Side({ onClick, left, children }: { onClick: () => void; left?: boolean; children: React.ReactNode }) {
   return (
     <button
-      aria-label={left ? 'Previous image' : 'Next image'}
+      aria-label={left ? 'Previous item' : 'Next item'}
       onPointerDown={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
