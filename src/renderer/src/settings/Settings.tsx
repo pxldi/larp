@@ -255,7 +255,7 @@ function LocalVoiceSettings() {
     }
   }
   return (
-    <Item label="Codex dictation" text={<>
+    <Item label="Codex and OMP dictation" text={<>
       {setup?.model
         ? <span className="block truncate" title={setup.model}>{setup.model.split(/[\\/]/).at(-1)}</span>
         : 'Requires ffmpeg, whisper-cli and a local Whisper model.'}
