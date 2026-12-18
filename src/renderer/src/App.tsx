@@ -24,7 +24,10 @@ import {
   Power,
   Trash2
 } from 'lucide-react'
-import { getPref, reducedMotion, toggleZen, usePref } from '@/lib/prefs'
+import { useStable } from './lib/stable'
+import { useWorkspace } from './lib/useWorkspace'
+import { ReviewScope } from './lib/reviewqueue'
+import { getPref, setPref, reducedMotion, toggleZen, usePref } from '@/lib/prefs'
 import { Fade, Swap } from '@/components/Reveal'
 import { isZenKey, layoutTransition } from '@/lib/zen.mts'
 import { adoptPanels, isAppNav, navItems, navTabs, useNavOn } from '@/lib/nav.mts'
@@ -40,7 +43,7 @@ import { BoardsProvider, useBoards } from './board/store'
 import { boardBadge } from './board/unread.mts'
 import { enabledPanels, ExtensionOverlays, ExtensionsProvider, extTab, keepTab, useExtensions } from './extensions'
 import type { ThemeMode } from '../../../shared/app'
-import type { Session } from '../../../shared/protocol'
+import type { Session, StartRequest } from '../../../shared/protocol'
 import { finished, sessionTree } from '../../../shared/subsessions.mts'
 import { compareSessions, holdOrder } from '../../../shared/session-order.mts'
 import { noWorktreeLine } from '../../../shared/branch.mts'
@@ -79,8 +82,8 @@ import {
   ContextMenuTrigger
 } from '@/components/ui/context-menu'
 import { ProjectFilter, ProjectMark, ProjectSidebar, type Row, type SectionFns, SuggestProjects } from './components/ProjectSections'
-import { followProjects, moveToGroup, noteSessions, setProjects, setSessionProject, useProjects } from '@/lib/projects'
-import { AUTO, membership } from '../../../shared/projects.mts'
+import { getProjects, followProjects, moveToGroup, noteSessions, setProjects, setSessionProject, useProjects } from '@/lib/projects'
+import { AUTO, membership, ownProject } from '../../../shared/projects.mts'
 import { type Place, placeOfTicket, settle } from '@/lib/place.mts'
 import { landIn, noteSplit } from './components/Place'
 import { groupMembership, lingers, nextExpiry, rootOf } from '../../../shared/groups.mts'
@@ -129,11 +132,6 @@ const RANK: Record<Group, number> = { attention: 0, waiting: 1, held: 2, working
 /** The sidebar's width when open; the user drags its right edge between MIN and MAX. */
 const SIDE = { default: 254, min: 200, max: 480, rail: 40 }
 const clampSide = (w: number): number => Math.round(Math.min(SIDE.max, Math.max(SIDE.min, w)))
-function loadSide(): number {
-  const w = Number(localStorage.getItem('sidebar-width'))
-  return w ? clampSide(w) : SIDE.default
-}
-
 /** Leads whose helpers are folded away in the list. */
 function loadCollapsed(): Set<string> {
   try {
@@ -309,14 +307,22 @@ const SessionRow = memo(
 )
 
 export function App() {
-  const [sessions, setSessions] = useState<Record<string, Session>>({})
+  const [allSessions, setSessions] = useState<Record<string, Session>>({})
+  const projects = useProjects()
+  const focus = usePref('projects.focus')
+  const board = usePref('projects.boards')?.[focus] ?? ''
+  const projectOf = useMemo(() => membership(Object.values(allSessions), projects), [allSessions, projects])
+  const sessions = useStable(useMemo(() => focus
+    ? Object.fromEntries(Object.entries(allSessions).filter(([id]) => projectOf.get(id) === focus))
+    : allSessions, [focus, allSessions, projectOf]))
+  const [booted, setBooted] = useState(false)
+  const { layout, setLayout, focused, setFocused, maximized, setMaximized, rail, setRail, width, setWidth,
+    showArchived, setShowArchived } = useWorkspace(focus, sessions, board, booted)
+  const sideW = useRef(clampSide(width))
+  useLayoutEffect(() => { sideW.current = clampSide(width) }, [width, focus])
+  const pending = useRef<string | null>(null)
   // Helper cards in a lead's chat read their helper from here (lib/helpers.ts).
   useLayoutEffect(() => publishSessions(sessions), [sessions])
-  const [layout, setLayout] = useState<L.Node>(L.load)
-  const [focused, setFocused] = useState<string | null>(null)
-  const [maximized, setMaximized] = useState<string | null>(null)
-  const [rail, setRail] = useState(() => localStorage.getItem('rail') === '1')
-  const sideW = useRef(loadSide())
   // A motion value: dragging the edge moves the sidebar without rendering every row on each pointer move.
   const sideWidth = useMotionValue(rail ? SIDE.rail : sideW.current)
   const [theme, setTheme] = useState<ThemeMode>('system')
@@ -336,7 +342,6 @@ export function App() {
   const [startIn, setStartIn] = useState<Partial<Place> | null>(null)
   const [palette, setPalette] = useState(false)
   const [renaming, setRenaming] = useState<Session | null>(null)
-  const [showArchived, setShowArchived] = useState(false)
   const [collapsed, setCollapsed] = useState(loadCollapsed)
   const [tickets, setTickets] = useState<TicketInfo>({ links: {}, tickets: {} })
   /** Extensions main started (src/main/extensions.ts). */
@@ -350,23 +355,21 @@ export function App() {
   focusedRef.current = focused
   const area = useRef<HTMLDivElement>(null)
 
-  useEffect(() => L.save(layout), [layout])
   useEffect(dropStrayCarets, [])
   // Keyboard needs a pane to act on: without a click yet, it is the first one.
   useEffect(() => {
     if (!focused || !L.findPane(layout, focused)) setFocused(L.panes(layout)[0]?.id ?? null)
   }, [layout, focused])
-  useEffect(() => localStorage.setItem('rail', rail ? '1' : '0'), [rail])
   useEffect(() => {
     // An imperative animate() does not ask MotionConfig: reduced motion is checked here.
     if (reducedMotion()) return void sideWidth.set(rail ? SIDE.rail : sideW.current)
     const a = animate(sideWidth, rail ? SIDE.rail : sideW.current, { type: 'spring', stiffness: 420, damping: 40 })
     return () => a.stop()
-  }, [rail, sideWidth])
+  }, [rail, sideWidth, width, focus])
   const setSide = (w: number): void => {
     sideW.current = clampSide(w)
     sideWidth.set(sideW.current)
-    localStorage.setItem('sidebar-width', String(sideW.current))
+    setWidth(sideW.current)
   }
   const dragSide = (e: React.PointerEvent): void => {
     if (e.button !== 0) return
@@ -400,11 +403,27 @@ export function App() {
    * content asked for it, so a new tab there opens right after its current one.
    */
   const show = useCallback((id: string, from: string | null = null) => {
+    const project = getPref('projects.focus')
+    const owner = L.ownerOf(id)
+    if (project && known.current[owner]) {
+      const target = membership(Object.values(known.current), getProjects()).get(owner) ?? ''
+      if (target !== project) {
+        pending.current = id
+        setPref('projects.focus', target)
+        return
+      }
+    }
     const r = L.open(layoutRef.current, id, focusedRef.current, from)
     setLayout(r.root)
     setFocused(r.pane)
     setMaximized((m) => (m && m !== r.pane ? null : m))
   }, [])
+  useLayoutEffect(() => {
+    if (!pending.current || !booted) return
+    const id = pending.current
+    pending.current = null
+    show(id)
+  }, [focus, booted, show])
   // A file opened from the chat while the session's panel is popped out: bring that tab to the front.
   useEffect(() => {
     const h = (e: Event): void => {
@@ -451,13 +470,14 @@ export function App() {
       const map = Object.fromEntries(b.sessions.map((s) => [s.id, s]))
       known.current = { ...map }
       setSessions(map)
+      setBooted(b.up)
       setOnline((o) => o ?? b.up)
       // Board, ticket and extension panels join the layout once; after that the layout is mine. Tabs of
       // extensions that are off now leave it.
       setLayout((l) => {
         let next = L.prune(l, (id) => (L.isOwnedTab(id) ? L.ownerOf(id) in map : (L.isTool(id) && keepTab(id, ext)) || id in map))
         try {
-          if (!localStorage.getItem('board-added')) {
+          if (!getPref('projects.focus') && !localStorage.getItem('board-added')) {
             if (boards?.trackers.length) next = L.withBoard(next, enabledPanels(ext).map((p) => extTab(p.id)))
             localStorage.setItem('board-added', '1')
           }
@@ -468,7 +488,9 @@ export function App() {
       })
       if (b.focus) show(b.focus)
       else if (L.panes(layoutRef.current).every((p) => !p.session)) {
-        const first = b.sessions.find((s) => s.running)
+        const active = getPref('projects.focus')
+        const of = membership(b.sessions, b.projects ?? [])
+        const first = b.sessions.find((s) => s.running && !s.archived && (!active || of.get(s.id) === active))
         if (first) show(first.id)
       }
       // The loading screen (intro/Arrival.tsx) waits for this before it lets the hat fly home.
@@ -593,6 +615,18 @@ export function App() {
     }
   }
 
+  const startHere = async (req: StartRequest): Promise<Session> => {
+    const s = await window.larp.start(req)
+    if (!focus || ownProject(s, projects) === focus) return s
+    // A folder outside the project (including No folder) needs an explicit assignment.
+    try {
+      return (await window.larp.setProject(s.id, focus)) ?? s
+    } catch (e) {
+      toast.error(`Session started, but could not assign its project. ${clean(e as Error)}`)
+      return s
+    }
+  }
+
   const actions: PaneActions = {
     sessionMenu: (s) => sessionMenu(s),
     sessions,
@@ -602,9 +636,10 @@ export function App() {
     only: layout.t === 'pane' && !layout.session,
     startIn: async (paneId, req, draft) => {
       try {
-        const s = await window.larp.start(req)
+        const s = await startHere(req)
         if (s.noWorktree) toast(noWorktreeLine(s.noWorktree))
         setSessions((m) => ({ ...m, [s.id]: s }))
+        if (focus !== getPref('projects.focus')) return s
         setLayout((l) => (draft ? L.fillDraft(l, paneId, draft, s.id) : L.setSession(l, paneId, s.id)))
         setFocused(paneId)
         return s
@@ -847,9 +882,7 @@ export function App() {
   sortedIds.current = sorted.map((s) => s.id)
   const [held, setHeld] = useState<string[] | null>(null)
   const list = useMemo(() => holdOrder(sorted, held), [sorted, held])
-  const projects = useProjects()
-  noteSessions(list)
-  const projectOf = useMemo(() => membership(list, projects), [list, projects])
+  noteSessions(focus ? Object.values(allSessions) : list)
   // Topic groups inside the projects: each session's group, and the archived ones still shown there as done.
   const inGroup = useMemo(() => groupMembership(list, projects, projectOf), [list, projects, projectOf])
   const doneKeep = usePref('groups.doneKeep')
@@ -872,8 +905,6 @@ export function App() {
     const t = setTimeout(() => setDoneTick((n) => n + 1), Math.min(next - Date.now() + 250, 2 ** 31 - 1))
     return () => clearTimeout(t)
   }, [list, lingering, doneKeep])
-  const focusPref = usePref('projects.focus')
-  const focus = projects.some((p) => p.id === focusPref) ? focusPref : ''
   const shown = new Set(L.panes(layout).flatMap((p) => p.tabs))
   const needs = list.filter((s) => s.running && s.status === 'attention').length
   useEffect(() => {
@@ -1188,7 +1219,7 @@ export function App() {
   // "your turn": nearly every project has one of those, and a dot on every chip says nothing.
   const waitingIn = new Map<string, Group>()
   if (projects.length)
-    for (const x of list) {
+    for (const x of Object.values(allSessions)) {
       const p = projectOf.get(x.id)
       if (p && !x.archived && groupOf(x) === 'attention') waitingIn.set(p, 'attention')
     }
@@ -1213,9 +1244,12 @@ export function App() {
       : null
 
   return (
+    <ReviewScope.Provider value={focus ? sessions : null}>
     <TicketContext.Provider value={tickets}>
     <ExtensionsProvider ids={extIds}>
     <BoardsProvider
+      key={focus}
+      trackerId={focus ? board : null}
       sessions={sessions}
       focusedTab={focusedTab}
       onShowTicket={(origin) => {
@@ -1255,7 +1289,7 @@ export function App() {
         void window.board
           .claudeDirs(tracker, key, null)
           .then((d) => {
-            const dir = d.suggested ?? d.recent[0]
+            const dir = projects.find((p) => p.id === focus)?.folders[0] ?? d.suggested ?? d.recent[0]
             if (!dir) throw new Error('No repo for this ticket yet; start it from the dialog')
             return actions
               .startIn(paneId, { dir, key, prompt: `/ticket ${key}`, worktree: true, title: tickets.tickets[key]?.summary }, draft)
@@ -1263,7 +1297,7 @@ export function App() {
                 // Into the ticket's project and group (lib/place.mts) when its folder alone does not put it there.
                 const want = placeOfTicket(key, { sessions: list, of: projectOf, groups: inGroup, projects, suggested: dir })
                 const p = s && want?.project ? settle({ ...want, dir }, projects) : null
-                if (s && p) landIn(s, p)
+                if (s && p && (!focus || p.project === focus)) landIn(s, p)
                 return s
               })
           })
@@ -1292,6 +1326,7 @@ export function App() {
             <PanelLeft size={14} />
           </button>
         <ZenToggle />
+        {projects.length > 0 && <ProjectFilter projects={projects} focus={focus} needs={waitingIn} />}
         <Fade inline show={online === false} className="text-[11.5px] font-medium text-[var(--bad-text)]">
           · daemon offline
         </Fade>
@@ -1321,7 +1356,6 @@ export function App() {
         <div data-sidebar="" data-rail={rail ? '' : undefined} className="relative flex shrink-0">
         <motion.aside style={{ width: sideWidth }} className="flex shrink-0 flex-col overflow-hidden">
           <BoardNav rail={rail} shown={shown} onShow={show} onNew={() => setCreating(true)} />
-          {projects.length > 0 && !rail && <ProjectFilter projects={projects} focus={focus} needs={waitingIn} />}
           <div
             className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-1"
             onPointerEnter={() => setHeld(sortedIds.current)}
@@ -1464,6 +1498,7 @@ export function App() {
       />
 
       <NewSession
+        sessions={list}
         open={creating}
         onOpenChange={(o) => {
           setCreating(o)
@@ -1480,7 +1515,7 @@ export function App() {
         prefix={projectPrefix(tickets.tickets)}
         onStart={async (req, place) => {
           try {
-            const s = await window.larp.start(req)
+            const s = await startHere(req)
             if (s.noWorktree) toast(noWorktreeLine(s.noWorktree))
             setSessions((m) => ({ ...m, [s.id]: s }))
             setCreating(false)
@@ -1492,7 +1527,8 @@ export function App() {
             landIn(s, place)
             // From a ticket's button the session starts in the background: it shows in the sidebar and on the
             // ticket, and the board or ticket stays in front.
-            if (!startFor) show(s.id)
+            known.current[s.id] = s
+            if (!startFor && focus === getPref('projects.focus')) show(s.id)
             return s
           } catch (e) {
             toast.error('Session not started', { description: clean(e as Error) })
@@ -1502,7 +1538,7 @@ export function App() {
       />
 
       <ImageViewer />
-      <SessionToolEffects sessions={sessions} />
+      <SessionToolEffects sessions={allSessions} />
       <TicketChangeToasts />
       <DragLayer />
       <TicketGhost />
@@ -1536,6 +1572,7 @@ export function App() {
     />
     </ExtensionsProvider>
     </TicketContext.Provider>
+    </ReviewScope.Provider>
   )
 }
 
@@ -1577,6 +1614,7 @@ function Badge({ show, zen, rail, className, children }: { show: boolean; zen: b
 
 function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<string>; onShow: (id: string) => void; onNew: () => void }) {
   const all = useBoards()
+  const project = usePref('projects.focus')
   const x = useExtensions()
   const isOn = useNavOn()
   const review = useReviewCount()
@@ -1596,6 +1634,7 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
   const items = [
     { id: NEW, label: 'New session', icon: <Plus size={14} />, badge: 0 },
     ...navItems(x.panels, appNav(apps ?? []))
+      .filter((n) => !project || facts.boards || (n.id !== 'board' && n.id !== 'ticket'))
       .filter((n) => isOn(n, facts))
       // One board: "Board", as always. Several: each by its tracker's name.
       .flatMap((n) => navTabs(n, all.trackers).map(({ tab, label }) => ({ id: tab, label, icon: <n.Icon size={14} />, badge: badgeOf(n.id, tab) })))

@@ -299,7 +299,7 @@ export function TrackerScope({ board, children }: { board: Board; children: Reac
  * Every tracker main runs, one store each. `focusedTab` is the tab with the keyboard: arrows, digits, R and B
  * act on the board it shows.
  */
-export function BoardsProvider({ focusedTab, children, ...cb }: Callbacks & { focusedTab: string | null; children: ReactNode }) {
+export function BoardsProvider({ focusedTab, children, trackerId, ...cb }: Callbacks & { trackerId?: string | null; focusedTab: string | null; children: ReactNode }) {
   const [list, setList] = useState<TrackerList | null>(null)
   const [ticketTracker, setTicketTracker] = useState<string | null>(null)
   const [pages, setPages] = useState<string[]>([])
@@ -307,7 +307,10 @@ export function BoardsProvider({ focusedTab, children, ...cb }: Callbacks & { fo
     void window.board.trackers().then(setList)
     return window.board.onTrackers(setList)
   }, [])
-  const trackers = list?.trackers ?? []
+  const trackers = useMemo(() => {
+    const all = list?.trackers ?? []
+    return trackerId == null ? all : all.filter((t) => t.id === trackerId)
+  }, [list, trackerId])
   const shared = { ...cb, focusedTab, ticketTracker, onPicked: setTicketTracker, pages }
   const end = (boards: Record<string, Board>): ReactNode => (
     <Join
@@ -326,7 +329,7 @@ export function BoardsProvider({ focusedTab, children, ...cb }: Callbacks & { fo
     i === trackers.length ? (
       end(boards)
     ) : (
-      <TrackerStore key={trackers[i].id} tracker={trackers[i]} first={i === 0} {...shared}>
+      <TrackerStore key={trackers[i].id} tracker={trackers[i]} first={i === 0} legacy={list?.trackers[0]?.id === trackers[i].id} {...shared}>
         {(b) => chain(i + 1, { ...boards, [trackers[i].id]: b })}
       </TrackerStore>
     )
@@ -459,6 +462,7 @@ const KEYBOARD = {
 function TrackerStore({
   tracker,
   first,
+  legacy,
   sessions,
   focusedTab,
   ticketTracker,
@@ -470,6 +474,7 @@ function TrackerStore({
 }: Callbacks & {
   tracker: TrackerInfo
   first: boolean
+  legacy: boolean
   focusedTab: string | null
   ticketTracker: string | null
   /** A ticket of this board was picked: the plain ticket tab shows this board now. */
@@ -489,23 +494,23 @@ function TrackerStore({
   const [firstPaint, setFirstPaint] = useState(true)
   const [unread, setUnread] = useState<Record<string, Activity[]>>(() => {
     try {
-      return JSON.parse(stored('unread', id, first) ?? '{}') as Record<string, Activity[]>
+      return JSON.parse(stored('unread', id, legacy) ?? '{}') as Record<string, Activity[]>
     } catch {
       return {}
     }
   })
   const [recentAct, setRecent] = useState<{ key: string; events: Activity[] } | null>(null)
-  const [showBacklog, setShowBacklog] = useState(() => stored('backlog', id, first) !== '0')
+  const [showBacklog, setShowBacklog] = useState(() => stored('backlog', id, legacy) !== '0')
   // A board's own choice, else the default from the settings, else collapse.
   const doneOf = useCallback((): DoneMode => {
-    let v = stored('done', id, first)
+    let v = stored('done', id, legacy)
     try {
       v ??= localStorage.getItem(DONE_DEFAULT)
     } catch {
       /* storage off */
     }
     return v === 'show' || v === 'fade' ? v : 'collapse'
-  }, [id, first])
+  }, [id, legacy])
   const [doneMode, setDoneModeState] = useState<DoneMode>(doneOf)
   useEffect(() => {
     const follow = (): void => setDoneModeState(doneOf())
@@ -515,7 +520,7 @@ function TrackerStore({
   /** Done columns unfolded by hand, by name, kept per board. */
   const [doneOpen, setDoneOpen] = useState<string[]>(() => {
     try {
-      const v = JSON.parse(stored('doneOpen', id, first) ?? '[]') as unknown
+      const v = JSON.parse(stored('doneOpen', id, legacy) ?? '[]') as unknown
       return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
     } catch {
       return []
@@ -605,9 +610,9 @@ function TrackerStore({
         })
       )
     )
-    setCols(buildCols(s.columns, list, showBacklogRef.current, loadOrder(id, first)))
+    setCols(buildCols(s.columns, list, showBacklogRef.current, loadOrder(id, legacy)))
     setError(null)
-  }, [id, first])
+  }, [id, legacy])
 
   // Boot: cached snapshot first (instant), then live data.
   useEffect(() => {
@@ -643,8 +648,8 @@ function TrackerStore({
     setShowBacklog(next)
     store('backlog', id, next ? '1' : '0')
     const s = snapRef.current
-    if (s) setCols(buildCols(s.columns, Object.values(issuesRef.current), next, loadOrder(id, first)))
-  }, [id, first])
+    if (s) setCols(buildCols(s.columns, Object.values(issuesRef.current), next, loadOrder(id, legacy)))
+  }, [id, legacy])
 
   const setDoneMode = useCallback((m: DoneMode) => {
     setDoneModeState(m)

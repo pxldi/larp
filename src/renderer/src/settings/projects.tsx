@@ -1,7 +1,9 @@
 // Settings › Projects, the upper half: the sidebar's projects (shared/projects.mts) with their name, colour,
 // order and folders. Changes show at once and go to the daemon (lib/projects.ts).
 import { ChevronDown, ChevronUp, FolderPlus, Plus, Trash2, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { setPref, usePref } from '@/lib/prefs'
+import type { TrackerInfo } from '../../../../shared/board'
 import { COLORS, type Project, suggestProjects } from '../../../../shared/projects.mts'
 import { ProjectMark } from '@/components/ProjectSections'
 import { Reveal } from '@/components/Reveal'
@@ -9,10 +11,20 @@ import { COLOR_NAME } from '@/lib/projectcolors.mts'
 import { addProject, getSessions, moveProject, patchProject, removeProject, useProjects } from '@/lib/projects'
 import { home } from '@/lib/session'
 import { cn } from '@/lib/utils'
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
 import { Btn } from '../setup/parts'
 
 export function ProjectList() {
   const projects = useProjects()
+  const [boards, setBoards] = useState<TrackerInfo[]>([])
+  useEffect(() => {
+    let alive = true
+    void window.board.trackers().then((list) => { if (alive) setBoards(list.trackers) }, () => {})
+    const off = window.board.onTrackers((list) => setBoards(list.trackers))
+    return () => { alive = false; off() }
+  }, [])
   const [fresh, setFresh] = useState<string | null>(null)
   const add = async (): Promise<void> => {
     const p = await addProject({ name: 'New project' })
@@ -27,7 +39,7 @@ export function ProjectList() {
   return (
     <div className="space-y-1.5">
       {projects.map((p, i) => (
-        <ProjectCard key={p.id} p={p} first={i === 0} last={i === projects.length - 1} editName={fresh === p.id} />
+        <ProjectCard key={p.id} p={p} boards={boards} first={i === 0} last={i === projects.length - 1} editName={fresh === p.id} />
       ))}
       {!projects.length && (
         <div className="rounded-xl border border-dashed border-line-strong px-3.5 py-3 text-[12px] leading-relaxed text-fg-3">
@@ -46,7 +58,8 @@ export function ProjectList() {
   )
 }
 
-function ProjectCard({ p, first, last, editName }: { p: Project; first: boolean; last: boolean; editName: boolean }) {
+function ProjectCard({ p, boards, first, last, editName }: { p: Project; boards: TrackerInfo[]; first: boolean; last: boolean; editName: boolean }) {
+  const links = usePref('projects.boards')
   const [name, setName] = useState(p.name)
   const [asking, setAsking] = useState(false)
   const save = (): void => {
@@ -94,6 +107,25 @@ function ProjectCard({ p, first, last, editName }: { p: Project; first: boolean;
           </Btn>
         </div>
       </Reveal>
+      {boards.length > 0 && (
+        <div className="mt-1 flex items-center gap-3 pl-5 text-xs text-fg-3">
+          Board
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button aria-label={`Board for ${p.name}`} className="flex h-7 max-w-64 items-center gap-2 rounded-md border border-line px-2 text-fg-2 hover:bg-surface-2">
+                <span className="truncate">{boards.find((b) => b.id === links?.[p.id])?.name ?? 'None'}</span>
+                <ChevronDown size={12} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuRadioGroup value={links?.[p.id] ?? ''} onValueChange={(id) => setPref('projects.boards', { ...links, [p.id]: id })}>
+                <DropdownMenuRadioItem value="">None</DropdownMenuRadioItem>
+                {boards.map((b) => <DropdownMenuRadioItem key={b.id} value={b.id}>{b.name}</DropdownMenuRadioItem>)}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      )}
       <div role="radiogroup" aria-label="Colour" className="mt-1.5 flex items-center gap-1 pl-[18px]">
         {COLORS.map((c) => (
           <button

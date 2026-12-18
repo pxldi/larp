@@ -430,10 +430,12 @@ function Header({
             }}
           />
         </span>
+      ) : alone ? (
+        <span className="flex-1 text-[12px] font-medium text-fg-3">Sessions</span>
       ) : (
         <button
           onClick={toggle}
-          aria-expanded={alone ? undefined : !folded}
+          aria-expanded={!folded}
           className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:text-fg"
         >
           <span className="grid w-3 shrink-0 place-items-center">
@@ -620,8 +622,9 @@ export const ProjectFilter = memo(
     return (
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <button className="mx-1 mt-1 flex h-7 shrink-0 items-center gap-2 rounded-lg px-2.5 text-[12px] font-medium text-fg-3 hover:bg-surface-2 hover:text-fg">
-            <span className="truncate">{current?.name ?? 'Projects'}</span>
+          <button aria-label="Switch project" className="no-drag flex h-7 min-w-0 max-w-[32vw] items-center gap-2 rounded-lg px-2.5 text-[12px] font-medium text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg">
+            {current && <ProjectMark color={current.color} />}
+            <span className="truncate">{current?.name ?? 'All projects'}</span>
             <ChevronDown size={12} />
             {hiddenRequest && <StatusIcon group="attention" size={10} />}
           </button>

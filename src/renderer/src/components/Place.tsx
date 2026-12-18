@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Hint } from '@/components/ui/tooltip'
 import { useNoFolder } from '@/lib/nofolder'
+import { getPref, usePref } from '@/lib/prefs'
 import { getProjects, moveToGroup, setSessionProject, useProjects } from '@/lib/projects'
 import { mainFolder, otherFolders, parsePlace, type Place, PLACE_KEY, rankProjects, seenFolders, settle } from '@/lib/place.mts'
 import { base, home } from '@/lib/session'
@@ -24,7 +25,9 @@ import { ProjectMark } from './ProjectSections'
 /** The place of the last start in this window (one Atlas ADE window, one localStorage). */
 export function lastPlace(): Partial<Place> | null {
   try {
-    return parsePlace(localStorage.getItem(PLACE_KEY))
+    const focus = getPref('projects.focus')
+    const last = parsePlace(localStorage.getItem(focus ? `${PLACE_KEY}:${focus}` : PLACE_KEY))
+    return focus && last?.project !== focus ? { project: focus } : last
   } catch {
     return null
   }
@@ -32,7 +35,8 @@ export function lastPlace(): Partial<Place> | null {
 
 export function rememberPlace(p: Place): void {
   try {
-    localStorage.setItem(PLACE_KEY, JSON.stringify(p))
+    const focus = getPref('projects.focus')
+    localStorage.setItem(focus ? `${PLACE_KEY}:${focus}` : PLACE_KEY, JSON.stringify(p))
   } catch {
     /* storage off */
   }
@@ -68,7 +72,9 @@ export interface Places {
 
 /** What the start forms offer, read again each time `open` turns true. */
 export function usePlaces(open: boolean, sessions: readonly Session[]): Places {
-  const projects = useProjects()
+  const all = useProjects()
+  const focus = usePref('projects.focus')
+  const projects = useMemo(() => focus ? all.filter((p) => p.id === focus) : all, [all, focus])
   const nf = useNoFolder()
   const of = useMemo(() => membership(sessions, projects), [sessions, projects])
   const groups = useMemo(() => groupMembership(sessions, projects, of), [sessions, projects, of])
@@ -97,7 +103,7 @@ export function usePlaces(open: boolean, sessions: readonly Session[]): Places {
     projects: ranked,
     of,
     groups,
-    other: useMemo(() => otherFolders(found?.other ?? [], projects, noFolder), [found, projects, noFolder]),
+    other: useMemo(() => focus ? [] : otherFolders(found?.other ?? [], projects, noFolder), [found, projects, noFolder, focus]),
     missing: found?.missing ?? EMPTY,
     noFolder,
     checked: !!found

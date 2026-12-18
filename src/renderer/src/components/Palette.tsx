@@ -85,7 +85,7 @@ export function Palette(p: PaletteProps) {
   }
   // Typing three letters or more also searches what was said in all sessions.
   const [q, setQ] = useState('')
-  const [hits, setHits] = useState<SearchHit[]>([])
+  const [results, setHits] = useState<SearchHit[]>([])
   useEffect(() => {
     if (!p.open) setQ('')
   }, [p.open])
@@ -103,6 +103,7 @@ export function Palette(p: PaletteProps) {
     }
   }, [q])
   const byId = new Map(p.sessions.map((s) => [s.id, s]))
+  const hits = results.filter((hit) => byId.has(hit.session))
   return (
     <CommandDialog
       open={p.open}
@@ -196,7 +197,7 @@ export function Palette(p: PaletteProps) {
             <Plus /> New session <CommandShortcut>{keyText(KEYS.newSession)}</CommandShortcut>
           </CommandItem>
           {/* Every view, also those switched off in the sidebar: here they stay reachable. */}
-          {navItems(x.panels, appNav(apps ?? [])).flatMap((n) =>
+          {navItems(x.panels, appNav(apps ?? [])).filter((n) => all.trackers.length || (n.id !== 'board' && n.id !== 'ticket')).flatMap((n) =>
             navTabs(n, all.trackers).map(({ tab, label }) => (
               <CommandItem key={tab} value={`${label} ${SEARCH[n.id] ?? (n.id.startsWith('app:') ? 'web app' : '')} view`} onSelect={run(() => p.onShow(tab))}>
                 <n.Icon /> {label}

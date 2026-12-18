@@ -8,7 +8,7 @@ import { chosen } from '@/lib/nav.mts'
 import { sendKey, usePref } from '@/lib/prefs'
 import { Check, ChevronDown, CircleHelp, Folder, FolderGit2, FolderOpen, Gauge, ImagePlus, Layers, Play, Ticket, UserRound, X } from 'lucide-react'
 import { Popover, Select } from 'radix-ui'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import type { Session, StartRequest } from '../../../../shared/protocol'
 import { PictureStrip, pastedFiles, sendWhenReady, usePictureFiles } from './Pictures'
@@ -26,7 +26,6 @@ import { LAST_KEY, agentFrom, agyModelFrom, autoName, autoPrompt, lastOf, modelF
 import { clarifiedLines, type Question, withClarified } from '../../../../shared/clarify.mts'
 import { ClarifyCard } from './ClarifyCard'
 import { firstPlace, mainFolder, NOWHERE, type Place, placeOfTicket, settle } from '@/lib/place.mts'
-import { getSessions } from '@/lib/projects'
 import { lastPlace, rememberPlace, usePlaces } from './Place'
 import { ProjectMark } from './ProjectSections'
 
@@ -48,6 +47,7 @@ export function NewSession({
   ticketTitle,
   prefix,
   ticket: forTicket = null,
+  sessions,
   place: given = null,
   draft = null
 }: {
@@ -62,6 +62,7 @@ export function NewSession({
   ticket?: { key: string; epic: string | null } | null
   /** Opened from a project's or a group's "+", or from a proposal: that project, group or folder comes preselected. */
   place?: Partial<Place> | null
+  sessions: readonly Session[]
   /** Opened from a session's proposal (propose_session): its brief and title come filled in (its folder as `place`). */
   draft?: { prompt: string; name: string } | null
 }) {
@@ -92,9 +93,6 @@ export function NewSession({
   /** Model or effort picked by hand in this dialog: switching the account then keeps them. */
   const [modelByHand, setModelByHand] = useState(false)
   const [agyByHand, setAgyByHand] = useState(false)
-  // The sessions as the sidebar last showed them, read when the dialog opens.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const sessions = useMemo(() => getSessions(), [open])
   const places = usePlaces(open, sessions)
   /** Project, group and folder; folder null: "No folder", the session runs in `places.noFolder`. */
   const [place, setPlace] = useState<Place>(NOWHERE)

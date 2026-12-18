@@ -73,7 +73,7 @@ const SETUP: Section[] = [
     label: 'Projects',
     Icon: FolderGit2,
     title: 'Projects',
-    text: 'Projects group the sidebar by folder: a session belongs to the project with the longest folder that holds it. New sessions offer the git repos found in the folders further down.'
+    text: 'Choose a board and folders for each project. Switch projects in the title bar to return to your saved layout.'
   },
   { id: 'boards', label: 'Boards', Icon: KanbanSquare, title: 'Boards', text: 'The QUEST and Jira boards Atlas ADE shows next to the sessions.' },
   {
@@ -181,7 +181,7 @@ export function Settings(p: SettingsProps) {
             {section === 'accounts' && <Accounts />}
             {section === 'projects' && (
               <>
-                <h3 className="mb-1.5 text-[11.5px] font-medium text-fg-3">In the sidebar</h3>
+                <h3 className="mb-1.5 text-[11.5px] font-medium text-fg-3">Workspaces</h3>
                 <ProjectList />
                 <Group title="Topic groups">
                   <PrefSeg
