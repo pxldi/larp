@@ -3,8 +3,31 @@ import { chmod, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
+import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
 import type { ClientFrame, CodexChildAction, CodexDefaults, DaemonConfig, DaemonEvent, HeldStart, Session, StartRequest, UndoStep } from '../shared/protocol.ts'
+import {
+  formatPairUri,
+  parseRemoteConfig,
+  patchRemoteConfig,
+  tailscaleHttpsUrl,
+  type NodeIdentity,
+  type PairOffer,
+  type RemoteConfig,
+  type RemoteStatus
+} from '../shared/remote.mts'
+import { buildNodeIdentity, loadNodeId } from './node.mts'
+import { RemoteAuthStore } from './remote-auth.mts'
+import { RemoteServer, type RequestContext } from './remote-server.mts'
+import { disableTailscaleServe, enableTailscaleServe, inspectTailscale, type TailscaleInspection } from './tailscale.mts'
+import { readBodyBytes, saveUploadedImage } from './media.mts'
+import { browseDirectory, missingDirs, noFolder, otherFolders, recentRepos } from './repos.mts'
+import { listAgyCommands, listCommands } from './commands.mts'
+import { readResources } from './resources.mts'
+import { SessionWorkspace } from './session-files-routes.mts'
+import { UsagePoller } from './usage-poller.mts'
+import type { AccountUsage } from '../shared/accounts.mts'
+import { cacheDir } from '../shared/paths.mts'
 import { Sessions, STATE } from './sessions.mts'
 import { SOCKET } from './state.mts'
 import { HELPER_MODES, isApproval, isHelperMode, isSharedGates, parseApprovals, parseHelperConfig, SHARED_GATES } from '../shared/helpers.mts'
@@ -90,6 +113,8 @@ interface Config {
   codex?: Partial<CodexDefaults>
   codexProfiles?: unknown
   modelChoice?: unknown
+  /** Tailscale remote access settings (shared/remote.mts RemoteConfig). */
+  remote?: unknown
 }
 
 const CONFIG = join(configDir(), 'config.json')
@@ -215,11 +240,14 @@ export async function runDaemon(): Promise<void> {
   let review: ReviewQueue | null = null
   let tools: SessionTools
   let models: ModelChoice | null = null
+  let workspace: SessionWorkspace | null = null
   const emit = (e: DaemonEvent): void => {
     const msg = JSON.stringify(e)
     for (const ws of events) ws.send(msg)
     review?.observe(e)
     models?.observe(e)
+    if (e.type === 'session') workspace?.onSessionUpdated(e.session)
+    else if (e.type === 'removed') workspace?.forget(e.id)
   }
   const tickets = new TicketRelay(join(configDir(), 'trackers.json'))
   /**
@@ -274,6 +302,7 @@ export async function runDaemon(): Promise<void> {
       onItems: (s, items) => {
         review?.itemsOf(s, items)
         models?.items(s, items)
+        workspace?.noteMentions(s, items)
       },
       models: {
         pick: (req, parent) => models!.pick(req, parent),
@@ -316,6 +345,38 @@ export async function runDaemon(): Promise<void> {
     dir: join(STATE, 'models')
   })
   const usage = new UsageBoard()
+  const usageCacheFile = join(cacheDir(), 'usage.json')
+  const usagePoller = new UsagePoller(
+    {
+      accounts,
+      readText: (p) => readFile(p, 'utf8').catch(() => null),
+      fetch: (url, init) => fetch(url, init),
+      home: homedir(),
+      agy: () => agyUsage(cfg.agy),
+      codex: async () => {
+        const meters = await Promise.all((await codexProfiles(await config())).map((profile) => codexUsage(profile)))
+        return meters.filter((m): m is AccountUsage => m != null)
+      }
+    },
+    (list) => {
+      usage.set(list)
+      emit({ type: 'usage', list })
+      void mkdir(dirname(usageCacheFile), { recursive: true })
+        .then(() => writeFile(usageCacheFile, JSON.stringify(list)))
+        .catch(() => {})
+    }
+  )
+  workspace = new SessionWorkspace({
+    getSession: (id) => sessions.find(id),
+    say: async (id, text) => {
+      const target = sessions.find(id)
+      if (!target) throw new Error('no such session')
+      if (target.ask || sessions.menuOnScreen(target)) throw new Error('waits at a prompt')
+      sessions.cancelSelfArchive(target)
+      sessions.say(target, text)
+    },
+    emit
+  })
   /** The session a request comes from (the MCP server's x-larp-caller), for changes the apps attribute to it. */
   const byCaller = (req: IncomingMessage): Session | undefined => {
     const h = req.headers['x-larp-caller']
@@ -412,7 +473,51 @@ export async function runDaemon(): Promise<void> {
   await review.load()
   await models.load()
   await tools.load()
+  await workspace.start()
+  const cachedUsage = await readFile(usageCacheFile, 'utf8')
+    .then((t) => JSON.parse(t) as AccountUsage[])
+    .catch(() => [] as AccountUsage[])
+  if (cachedUsage.length) {
+    usagePoller.seed(cachedUsage)
+    usage.set(cachedUsage)
+  }
+  let stopUsagePoller: (() => void) | null = null
+  const ensureUsagePoller = (): void => {
+    if (!stopUsagePoller && process.env.LARP_DEMO !== '1') stopUsagePoller = usagePoller.start()
+  }
   const questMcp = new QuestMcp()
+  const nodeId = await loadNodeId()
+  const remoteAuth = new RemoteAuthStore()
+  await remoteAuth.load()
+  let remoteConfig: RemoteConfig = parseRemoteConfig(cfg.remote)
+  let tsCache: TailscaleInspection = await inspectTailscale({ port: remoteConfig.port, servePort: remoteConfig.servePort })
+  const refreshTailscale = async (): Promise<TailscaleInspection> => {
+    tsCache = await inspectTailscale({ port: remoteConfig.port, servePort: remoteConfig.servePort })
+    return tsCache
+  }
+  const nodeIdentity = (): NodeIdentity =>
+    buildNodeIdentity({
+      id: nodeId,
+      customName: remoteConfig.name,
+      tailscaleHost: tsCache.hostName,
+      tailscaleDns: tsCache.info.dnsName,
+      tailscaleUser: tsCache.info.userLogin,
+      version: VERSION,
+      startedAt: STARTED
+    })
+  const remoteStatus = async (): Promise<RemoteStatus> => {
+    const ts = await refreshTailscale()
+    const serveUrl = ts.info.dnsName ? tailscaleHttpsUrl(ts.info.dnsName, remoteConfig.servePort) : null
+    return {
+      node: nodeIdentity(),
+      config: remoteConfig,
+      listening: remoteServer.listening,
+      listenUrl: remoteServer.listenUrl,
+      serveUrl,
+      tailscale: ts.info,
+      clients: remoteAuth.listClients()
+    }
+  }
 
   const body = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
     let raw = ''
@@ -424,11 +529,94 @@ export async function runDaemon(): Promise<void> {
     res.end(JSON.stringify(data))
   }
 
-  const server = createServer(async (req, res) => {
+  const handleHttp = async (req: IncomingMessage, res: ServerResponse, ctx: RequestContext): Promise<void> => {
     try {
       const url = new URL(req.url ?? '/', 'http://larp')
       const parts = url.pathname.split('/').filter(Boolean)
       if (parts[0] === 'version' && req.method === 'GET') return send(res, 200, { version: VERSION, startedAt: STARTED, pid: process.pid })
+      if (parts[0] === 'node' && parts[1] === 'info' && parts.length === 2 && req.method === 'GET') {
+        await refreshTailscale()
+        return send(res, 200, nodeIdentity())
+      }
+      if (parts[0] === 'remote') {
+        if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'remote management is only for the user' })
+        if (parts[1] === 'status' && parts.length === 2 && req.method === 'GET') return send(res, 200, await remoteStatus())
+        if (parts[1] === 'peers' && parts.length === 2 && req.method === 'GET') {
+          const ts = await refreshTailscale()
+          return send(res, 200, { peers: ts.peers, tailscale: ts.info })
+        }
+        if (parts[1] === 'clients' && parts.length === 2 && req.method === 'GET') return send(res, 200, remoteAuth.listClients())
+        if (parts[1] === 'clients' && parts[2] && parts.length === 3 && req.method === 'DELETE') {
+          const cid = decodeURIComponent(parts[2])
+          const removed = await remoteAuth.revokeClient(cid)
+          if (!removed) return send(res, 404, { error: 'no such paired client' })
+          remoteServer.disconnectClient(cid)
+          return send(res, 200, { revoked: cid })
+        }
+        if (parts[1] === 'pair' && parts.length === 2 && req.method === 'POST') {
+          const b = await body(req)
+          const ts = await refreshTailscale()
+          if (!remoteConfig.enabled || !remoteServer.listening)
+            return send(res, 409, { error: 'remote access is not enabled on this node (run `larp remote enable` first)' })
+          if (!ts.info.running || !ts.info.dnsName)
+            return send(res, 409, { error: ts.info.error ?? 'Tailscale is not connected on this node' })
+          const serveUrl = tailscaleHttpsUrl(ts.info.dnsName, remoteConfig.servePort)
+          const node = nodeIdentity()
+          const { code, expiresAt } = remoteAuth.createPairCode(typeof b.name === 'string' ? b.name : null)
+          const offer: PairOffer = {
+            code,
+            expiresAt,
+            url: serveUrl,
+            uri: formatPairUri({ url: serveUrl, code, nodeId: node.id, name: node.name }),
+            nodeId: node.id,
+            name: node.name
+          }
+          return send(res, 200, offer)
+        }
+        if (parts[1] === 'pair' && parts[2] === 'claim' && parts.length === 3 && req.method === 'POST') {
+          const b = await body(req)
+          const code = typeof b.code === 'string' ? b.code : ''
+          const deviceName = typeof b.deviceName === 'string' ? b.deviceName : ''
+          const claimed = await remoteAuth.claimPairCode(code, deviceName, ctx.userLogin)
+          if (!claimed.ok) return send(res, claimed.status, { error: claimed.error })
+          return send(res, 200, { token: claimed.token, client: claimed.client, node: nodeIdentity() })
+        }
+        if (parts[1] === 'config' && parts.length === 2 && req.method === 'PATCH') {
+          if (ctx.remote) return send(res, 403, { error: 'remote configuration can only be changed locally on this node' })
+          const b = await body(req)
+          const configureServe = b.configureServe === true
+          const prev = remoteConfig
+          let next: RemoteConfig
+          try {
+            next = patchRemoteConfig(prev, b)
+          } catch (e) {
+            return send(res, 400, { error: (e as Error).message })
+          }
+          let serveError: string | null = null
+          if (next.enabled) {
+            await remoteServer.start(next.port)
+            if (configureServe) {
+              if (prev.enabled && prev.servePort !== next.servePort) await disableTailscaleServe(prev.servePort)
+              const r = await enableTailscaleServe(next.port, next.servePort)
+              if (!r.ok) serveError = r.error
+            }
+          } else {
+            await remoteServer.stop()
+            if (configureServe) {
+              const r = await disableTailscaleServe(prev.servePort)
+              if (!r.ok) serveError = r.error
+            }
+          }
+          remoteConfig = next
+          const c = await config()
+          c.remote = next
+          await mkdir(dirname(CONFIG), { recursive: true })
+          await writeFile(CONFIG, JSON.stringify(c, null, 2))
+          const status = await remoteStatus()
+          return send(res, 200, { ...status, serveError })
+        }
+        return send(res, 404, { error: 'not found' })
+      }
       if (parts[0] === 'config') {
         // Settings are the user's: sessions cannot change them through its tools.
         if (req.method === 'PATCH' && typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the user changes settings' })
@@ -557,7 +745,76 @@ export async function runDaemon(): Promise<void> {
         usage.set((await body(req)).list)
         return send(res, 200, {})
       }
-      if (parts[0] === 'usage' && req.method === 'GET') return send(res, 200, usage.get())
+      if (parts[0] === 'usage' && req.method === 'GET') {
+        if (url.searchParams.get('fresh') === '1') {
+          ensureUsagePoller()
+          if (url.searchParams.get('wait') === '1') await usagePoller.poll(true)
+          else void usagePoller.poll(true)
+        }
+        const cur = usage.get()
+        return send(res, 200, cur.length ? cur : usagePoller.list())
+      }
+      if (parts[0] === 'resources' && parts.length === 1 && req.method === 'GET') {
+        return send(res, 200, await readResources())
+      }
+      if (parts[0] === 'media' && parts.length === 1 && req.method === 'POST') {
+        const ct = String(req.headers['content-type'] ?? '').toLowerCase()
+        try {
+          if (ct.startsWith('application/json')) {
+            const b = await body(req)
+            if (typeof b.base64 !== 'string' || typeof b.mime !== 'string') return send(res, 400, { error: 'base64 and mime are required' })
+            const bytes = Buffer.from(b.base64, 'base64')
+            return send(res, 200, await saveUploadedImage(bytes, b.mime))
+          }
+          const bytes = await readBodyBytes(req)
+          return send(res, 200, await saveUploadedImage(bytes, ct))
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message })
+        }
+      }
+      if (parts[0] === 'folders') {
+        if (parts[1] === 'repos' && parts.length === 2 && req.method === 'GET') return send(res, 200, await recentRepos())
+        if (parts[1] === 'no-folder' && parts.length === 2 && req.method === 'GET') return send(res, 200, await noFolder())
+        if (parts[1] === 'other' && parts.length === 2 && req.method === 'POST') {
+          const b = await body(req)
+          const seen = Array.isArray(b.seen) ? (b.seen as { dir: string; at: number }[]).slice(0, 200) : []
+          const check = Array.isArray(b.check) ? b.check.filter((d): d is string => typeof d === 'string').slice(0, 200) : []
+          return send(res, 200, {
+            other: await otherFolders(seen, { skip: [configDir()] }),
+            missing: await missingDirs(check)
+          })
+        }
+        if (parts[1] === 'browse' && parts.length === 2 && req.method === 'GET') {
+          try {
+            return send(
+              res,
+              200,
+              await browseDirectory(url.searchParams.get('path'), { showHidden: url.searchParams.get('hidden') === '1' })
+            )
+          } catch (e) {
+            return send(res, 400, { error: (e as Error).message })
+          }
+        }
+        return send(res, 404, { error: 'not found' })
+      }
+      if (parts[0] === 'commands' && parts.length === 1 && req.method === 'GET') {
+        const dir = url.searchParams.get('dir') ?? ''
+        const agent = url.searchParams.get('agent') ?? 'claude'
+        const sessionId = url.searchParams.get('session')
+        if (agent === 'codex') {
+          const target = sessionId ? sessions.find(sessionId) : undefined
+          let skills: Awaited<ReturnType<typeof listCommands>> = []
+          if (target && target.agent === 'codex') {
+            await assertCodexSessionHome(target.codexProfile)
+            skills = await fetchCodexSkills(target.dir, codexProfileEnv(process.env, target.codexProfile?.home)).catch(() => [])
+          } else if (dir && isAbsolute(dir)) {
+            skills = await fetchCodexSkills(dir).catch(() => [])
+          }
+          return send(res, 200, [{ name: 'compact', description: 'Summarise the conversation to free context', source: 'built-in' }, ...skills])
+        }
+        if (agent === 'agy') return send(res, 200, await listAgyCommands(dir))
+        return send(res, 200, await listCommands(dir))
+      }
       if (parts[0] === 'search' && req.method === 'GET')
         return send(res, 200, await search(sessions.list(), url.searchParams.get('q') ?? '', (s) => sessions.cli(s)))
       if (parts[0] === 'agents' && parts[1] === 'codex' && parts[2] === 'usage' && req.method === 'GET') return send(res, 200, await codexUsage())
@@ -871,6 +1128,20 @@ export async function runDaemon(): Promise<void> {
       if (parts[2] === 'interrupt' && req.method === 'POST') {
         return sessions.interrupt(s) ? send(res, 200, {}) : send(res, 409, { error: 'no interruptible session is running' })
       }
+      if (parts[2] === 'respond' && req.method === 'POST') {
+        if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'prompt responses require the user' })
+        const b = await body(req)
+        const cancel = b.cancel === true
+        const choice = typeof b.choice === 'number' && Number.isInteger(b.choice) ? b.choice : undefined
+        const text = typeof b.text === 'string' ? b.text : undefined
+        if (!cancel && choice === undefined) return send(res, 400, { error: 'choice (integer) or cancel: true is required' })
+        try {
+          const ok = await sessions.respondPrompt(s, { cancel, choice, text })
+          return ok ? send(res, 200, {}) : send(res, 409, { error: 'no prompt is currently waiting on this session' })
+        } catch (e) {
+          return send(res, 400, { error: (e as Error).message })
+        }
+      }
       if (parts[2] === 'voice' && req.method === 'GET') return send(res, 200, await sessions.voiceCheck(s))
       if (parts[2] === 'voice' && req.method === 'POST') {
         const b = await body(req)
@@ -995,6 +1266,9 @@ export async function runDaemon(): Promise<void> {
         const shown = (all as { k: string }[]).filter((x) => ['user', 'assistant', 'tool', 'result'].includes(x.k))
         return send(res, 200, shown.slice(-n))
       }
+      if (parts[2] === 'media' || parts[2] === 'files' || parts[2] === 'vcs' || parts[2] === 'reviews') {
+        if (await workspace.handle(s, parts.slice(2), url, req, res, () => body(req), send)) return
+      }
       if (parts[2] === 'restart' && req.method === 'POST') {
         const b = await body(req)
         return send(res, 200, await sessions.restart(s, Number(b.cols) || undefined, Number(b.rows) || undefined))
@@ -1007,13 +1281,20 @@ export async function runDaemon(): Promise<void> {
     } catch (e) {
       send(res, 400, { error: (e as Error).message })
     }
-  })
+  }
 
   const wss = new WebSocketServer({ noServer: true })
-  server.on('upgrade', (req, socket, head) => {
+  const handleUpgrade = (
+    req: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+    _ctx: RequestContext,
+    trackWs?: (ws: WebSocket) => void
+  ): void => {
     const url = new URL(req.url ?? '/', 'http://larp')
     const parts = url.pathname.split('/').filter(Boolean)
     wss.handleUpgrade(req, socket, head, (ws) => {
+      trackWs?.(ws)
       if (parts[0] === 'events') {
         events.add(ws)
         ws.on('close', () => events.delete(ws))
@@ -1029,7 +1310,10 @@ export async function runDaemon(): Promise<void> {
           ws.close(4004, 'no such session')
           return
         }
-        const out = (items: unknown[]): void => ws.send(JSON.stringify(items))
+        const out = (items: unknown[]): void => {
+          workspace.noteMentions(t, items as { k: string; text?: unknown; args?: unknown }[])
+          ws.send(JSON.stringify(items))
+        }
         const stop = sessions.followTranscript(t, out)
         const stopAgents = sessions.cli(t).followAgents(t, out)
         ws.on('close', () => {
@@ -1077,6 +1361,18 @@ export async function runDaemon(): Promise<void> {
       })
       ws.on('close', att.detach)
     })
+  }
+
+  const localCtx: RequestContext = { remote: false, client: null, userLogin: null }
+  const server = createServer((req, res) => void handleHttp(req, res, localCtx))
+  server.on('upgrade', (req, socket, head) => handleUpgrade(req, socket, head, localCtx))
+
+  const remoteServer = new RemoteServer({
+    auth: remoteAuth,
+    getConfig: () => remoteConfig,
+    getSelfUser: () => tsCache.info.userLogin,
+    onHttp: handleHttp,
+    onUpgrade: handleUpgrade
   })
 
   // A named pipe is no file: nothing to make, clear or chmod. Its default ACL gives other users read access only,
@@ -1087,6 +1383,14 @@ export async function runDaemon(): Promise<void> {
   }
   server.listen(SOCKET, () => void (isPipe(SOCKET) ? null : chmod(SOCKET, 0o600)))
   console.log(`larp: listening on ${SOCKET}`)
+  if (remoteConfig.enabled) {
+    try {
+      await remoteServer.start(remoteConfig.port)
+      console.log(`larp: remote listening on ${remoteServer.listenUrl}`)
+    } catch (e) {
+      console.error(`larp: could not start remote listener on 127.0.0.1:${remoteConfig.port}: ${(e as Error).message}`)
+    }
+  }
   const stop = (): void => {
     try {
       projects.close()
@@ -1095,7 +1399,10 @@ export async function runDaemon(): Promise<void> {
     }
     review?.stop()
     models?.stop()
+    workspace?.stop()
+    stopUsagePoller?.()
     sessions.stopAll()
+    void remoteServer.stop()
     server.close()
     process.exit(0)
   }
