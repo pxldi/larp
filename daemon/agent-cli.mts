@@ -5,7 +5,7 @@ import type { AgentKind } from '../shared/agent-kind.mts'
 import type { HelperMode } from '../shared/helpers.mts'
 import type { OmpDialog, OmpDialogAnswer } from '../shared/omp.mts'
 import type { AgentCalls } from '../shared/pending.mts'
-import type { CodexApproval, CodexBackgroundTerminal, CodexChildAction, CodexDecision, Session, Status, TranscriptItem } from '../shared/protocol.ts'
+import type { ClaudePrompt, ClaudePromptAnswer, CodexApproval, CodexBackgroundTerminal, CodexChildAction, CodexDecision, Session, Status, TranscriptItem } from '../shared/protocol.ts'
 import type { ScreenState } from '../shared/screen.mts'
 import type { LineParser } from './transcript.mts'
 
@@ -29,6 +29,10 @@ export interface SessionProcess {
   interrupt?(): void
   compact?(): boolean
   approve?(id: string, decision: CodexDecision): boolean
+  answerClaudePrompt?(id: string, answer: ClaudePromptAnswer): boolean
+  setModel?(model: string | null, effort: string | null): Promise<void>
+  setMode?(mode: string): Promise<string | null>
+  backgroundTasks?(toolUseId?: string): Promise<boolean>
   respondDialog?(id: string, answer: OmpDialogAnswer): boolean
   startBackground?(command: string): Promise<void>
   stopBackground?(itemId: string, processId: string): Promise<boolean>
@@ -40,6 +44,12 @@ export type Launch = TerminalLaunch | {
     state(state: string, wake?: boolean): void
     thread(id: string): void
     approval?(approval: CodexApproval | null): void
+    claudePrompt?(prompt: ClaudePrompt | null): void
+    claudeMode?(mode: string | null): void
+    cwd?(dir: string | null): void
+    tasks?(items: TranscriptItem[]): void
+    promptSubmitted?(payload: Record<string, unknown>): void
+    turnStopped?(payload: Record<string, unknown>): void
     dialog?(dialog: OmpDialog | null): void
     media?(paths: string[]): void
     live?(live: NonNullable<Session['live']>): void

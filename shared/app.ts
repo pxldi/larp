@@ -2,7 +2,7 @@
 import type { AccountUsage } from './accounts.mts'
 import type { OmpDialogAnswer } from './omp.mts'
 import type { CodexAccountStatus, NoFolder } from './setup.ts'
-import type { AccountChoice, AgentInfo, CheckResult, CodexChildAction, CodexDecision, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
+import type { AccountChoice, AgentInfo, CheckResult, ClaudePromptAnswer, CodexChildAction, CodexDecision, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
 import type { Project, ProjectColor, ProjectPatch } from './projects.mts'
 import type { Result } from './session-tools.mts'
 
@@ -79,6 +79,11 @@ export interface AgentApi {
   /** Interrupt the current SDK turn and keep the session open. */
   interrupt(id: string): Promise<void>
   approveCodex(id: string, approval: string, decision: CodexDecision): Promise<void>
+  answerClaudePrompt(session: string, id: string, answer: ClaudePromptAnswer): Promise<void>
+  setClaudeModel(id: string, model: string | null, effort: string | null): Promise<Session>
+  setClaudeMode(id: string, mode: string): Promise<Session>
+  compactClaude(id: string): Promise<void>
+  backgroundTask(id: string): Promise<boolean>
   answerOmpDialog(session: string, id: string, answer: OmpDialogAnswer): Promise<void>
   codexModels(profile: string | null, session?: string): Promise<AgentInfo['models']>
   codexAccount(profile: string, fresh?: boolean): Promise<CodexAccountStatus>

@@ -14,7 +14,8 @@ import * as pty from 'node-pty'
 import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } from '../shared/accounts.mts'
 import { type AgentKind, agentOf, isAgentKind } from '../shared/agent-kind.mts'
 import type { OmpDialogAnswer } from '../shared/omp.mts'
-import type { CodexChildAction, CodexDecision, CodexDefaults, DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem, WaitsOn } from '../shared/protocol.ts'
+import type { ClaudePromptAnswer, CodexChildAction, CodexDecision, CodexDefaults, DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem, WaitsOn } from '../shared/protocol.ts'
+import { claudePromptToAsk } from '../shared/claude-sdk.mts'
 import { AUTO_MODEL, CODEX_EFFORT_RE, OMP_EFFORT_RE, type ModelPick } from '../shared/model-choice.mts'
 import { notesLine } from '../shared/clarify.mts'
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
@@ -65,7 +66,8 @@ import { agyCli, type AgyOptions } from './agy-cli.mts'
 import { ompExecutable } from '../shared/omp-executable.mts'
 import { ompCli, type OmpHostTools } from './omp-agent.mts'
 import { askTitle, signedInDir } from './auto-title.mts'
-import { claudeCli, type ClaudeOptions } from './claude-cli.mts'
+import { claudeAgentCli, type ClaudeQueryFn } from './claude-agent.mts'
+import type { ClaudeOptions } from './claude-cli.mts'
 import { codexCli } from './codex-agent.mts'
 import { assertCodexSessionHome, codexProfileEnv } from './codex-profiles.mts'
 import { DEFAULT_CODEX_PROFILE, type CodexProfile } from '../shared/codex-profiles.mts'
@@ -137,6 +139,12 @@ export interface Options extends ClaudeOptions, AgyOptions {
     /** What a check before this start found (shared/clarify.mts): its pick and the research notes it named. */
     checked?: (req: StartRequest & { dir: string }) => { pick: ModelPick; notes: string[] } | null
   }
+  /** Explicitly configured claude binary path from config.json (false/unset: use the Agent SDK's bundled binary). */
+  useCustomClaudeExecutable?: boolean
+  /** Extra system prompt appended to every Claude Code session (e.g. task list instructions). */
+  appendSystemPrompt?: string | null
+  /** Injectable Agent SDK query() factory for tests. */
+  claudeQuery?: ClaudeQueryFn
 }
 
 /** A start's folder as the session gets it: ~ expanded, absolute. */
@@ -227,6 +235,8 @@ interface Live {
   unfollow: () => void
   /** Reads new lines of the task hook's file. */
   readTasks: () => void
+  /** Feeds live task items from an in-process SDK hook directly into the task list. */
+  addTasks: (items: TranscriptItem[]) => void
   /** Tool calls of the main transcript that have no result yet, to show the one a prompt is about. */
   calls: () => TranscriptItem[]
   /** The subagents' calls, read again for each prompt (`key`) and, while none fits it, a few times more. */
@@ -331,7 +341,7 @@ export class Sessions {
   /** Shutting down: sessions end because of us, so they stay marked running and resume on the next start. */
   private stopping = false
   private readonly registry = new Registry<SavedSession>(REGISTRY, () => [
-    ...this.all.map(({ ompDialog: _dialog, ...s }) => s),
+    ...this.all.map(({ ompDialog: _dialog, claudePrompt: _prompt, ...s }) => s),
     ...this.retired
   ])
   private watcher: ReturnType<typeof watch> | null = null
@@ -373,9 +383,28 @@ export class Sessions {
   constructor(opts: Options, emit: (e: DaemonEvent) => void) {
     this.opts = opts
     this.emit = emit
-    this.clis = { claude: claudeCli(opts), agy: agyCli(opts), omp: ompCli({ command: ompExecutable(opts.omp) ?? opts.omp, tools: opts.ompTools }), codex: codexCli((env, session, role, subagents, background, childDone) => appServerRuntime(env, opts.mcp, role?.window ?? opts.codex?.compactAt, {
-      role, subagents, background, childDone, approvalsReviewer: () => opts.codex?.approvalsReviewer, ...(session.parent ? { gate: { session: session.id, socket: SOCKET, cwd: session.dir } } : {})
-    })) }
+    this.clis = {
+      claude: claudeAgentCli({
+        claude: opts.claude,
+        useCustomClaudeExecutable: opts.useCustomClaudeExecutable,
+        args: opts.args,
+        env: opts.env,
+        get autoCompactWindow() { return opts.autoCompactWindow },
+        mcp: opts.mcp,
+        appendSystemPrompt: opts.appendSystemPrompt,
+        queryFn: opts.claudeQuery,
+        callbacks: {
+          gate: (s, command) => this.gate(s, command),
+          preCompact: (s) => this.compactBrief(s),
+          afterCompact: (s) => this.crew(s)
+        }
+      }),
+      agy: agyCli(opts),
+      omp: ompCli({ command: ompExecutable(opts.omp) ?? opts.omp, tools: opts.ompTools }),
+      codex: codexCli((env, session, role, subagents, background, childDone) => appServerRuntime(env, opts.mcp, role?.window ?? opts.codex?.compactAt, {
+        role, subagents, background, childDone, approvalsReviewer: () => opts.codex?.approvalsReviewer, ...(session.parent ? { gate: { session: session.id, socket: SOCKET, cwd: session.dir } } : {})
+      }))
+    }
   }
 
   /** The CLI a session runs with. */
@@ -414,6 +443,7 @@ export class Sessions {
       // A restart calls off an archive the session asked for (see shared/self-archive.mts).
       s.archiveAfterTurn = stepArchive(s.archiveAfterTurn ?? null, { k: 'gone' })
       delete s.ompDialog
+      delete s.claudePrompt
       s.status = await this.readStatus(s.id)
       if (s.agent === 'codex') {
         s.codexApproval = null
@@ -679,7 +709,8 @@ export class Sessions {
     const live = this.live.get(leadId)
     // The last screen check can be 250 ms old: a dialog that just came up must not get the notes.
     if (!canDeliver(lead, !!live) || this.menuOnScreen(lead)) return
-    const wait = live!.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()
+    const settleMs = this.opts.settleMs ?? (live!.pty.submit ? 0 : SETTLE_MS)
+    const wait = live!.since + settleMs - Date.now()
     if (wait > 0) {
       const t = setTimeout(() => {
         this.timers.delete(t)
@@ -1083,6 +1114,37 @@ export class Sessions {
         this.changed(s)
         if (!approval) this.flushOutbox(s)
       },
+      claudePrompt: (prompt) => {
+        s.claudePrompt = prompt
+        s.ask = prompt ? claudePromptToAsk(prompt) : null
+        this.signal(s, { pending: !!prompt })
+        this.changed(s)
+        if (!prompt) {
+          this.flushNotes(s.id)
+          this.flushOutbox(s)
+        }
+      },
+      claudeMode: (mode) => {
+        if (s.claudeMode !== mode) {
+          s.claudeMode = mode
+          this.changed(s)
+        }
+      },
+      cwd: (dir) => {
+        if ((s.cwd ?? null) !== dir) {
+          s.cwd = dir
+          this.changed(s)
+        }
+      },
+      tasks: (items) => {
+        this.live.get(s.id)?.addTasks(items)
+      },
+      promptSubmitted: (payload) => {
+        void writeFile(join(STATE, `${s.id}.prompt.json`), JSON.stringify(payload)).then(() => this.readPrompt(s))
+      },
+      turnStopped: (payload) => {
+        void writeFile(join(STATE, `${s.id}.stop.json`), JSON.stringify(payload))
+      },
       dialog: (dialog) => {
         s.ompDialog = dialog?.secret ? { ...dialog, prefill: undefined } : dialog
         s.ask = dialog ? { title: dialog.title, kind: dialog.approval ? 'permission' : 'dialog', question: null, detail: dialog.message ?? null } : null
@@ -1140,6 +1202,7 @@ export class Sessions {
       live.unfollow()
       if (this.live.get(s.id) === live) this.live.delete(s.id)
       if (s.agent === 'omp') s.ompDialog = null
+      s.claudePrompt = null
       s.ask = null
       if (s.agent === 'codex') {
         s.codexApproval = null
@@ -1208,7 +1271,7 @@ export class Sessions {
    * history but Claude Code writes it in batches; the hook file has each call as it happens. History first, so
    * a new plan replaces an old one in order.
    */
-  private followTasks(s: Session, since: number): Pick<Live, 'unfollow' | 'readTasks' | 'calls' | 'agents'> {
+  private followTasks(s: Session, since: number): Pick<Live, 'unfollow' | 'readTasks' | 'addTasks' | 'calls' | 'agents'> {
     const cli = this.cli(s)
     const tasks = new TaskList()
     // Background agents this process started that have not reported back. Older ones died with an earlier process.
@@ -1344,6 +1407,15 @@ export class Sessions {
         stop()
       },
       readTasks,
+      addTasks: (items: TranscriptItem[]) => {
+        if (stopped || !items.length) return
+        if (ready) {
+          tasks.add(items)
+          apply()
+        } else {
+          early.push(...items)
+        }
+      },
       calls: () => [...calls.values()],
       agents: () => agents
     }
@@ -1972,6 +2044,40 @@ export class Sessions {
 
   approveCodex(s: Session, id: string, decision: CodexDecision): boolean {
     return this.live.get(s.id)?.pty.approve?.(id, decision) ?? false
+  }
+
+  answerClaudePrompt(s: Session, id: string, answer: ClaudePromptAnswer): boolean {
+    if (agentOf(s) !== 'claude' || s.claudePrompt?.id !== id) return false
+    return this.live.get(s.id)?.pty.answerClaudePrompt?.(id, answer) ?? false
+  }
+
+  async setClaudeModel(s: Session, model: string | null, effort: string | null): Promise<Session> {
+    if (agentOf(s) !== 'claude') throw new Error('that session does not run Claude Code')
+    const p = this.live.get(s.id)?.pty
+    if (!p?.setModel) throw new Error('session is not running')
+    await p.setModel(model, effort)
+    return s
+  }
+
+  async setClaudeMode(s: Session, mode: string): Promise<Session> {
+    if (agentOf(s) !== 'claude') throw new Error('that session does not run Claude Code')
+    const p = this.live.get(s.id)?.pty
+    if (!p?.setMode) throw new Error('session is not running')
+    await p.setMode(mode)
+    return s
+  }
+
+  compactClaude(s: Session): boolean {
+    if (agentOf(s) !== 'claude') return false
+    return this.live.get(s.id)?.pty.compact?.() ?? false
+  }
+
+  async backgroundTask(s: Session, toolUseId?: string): Promise<boolean> {
+    const p = this.live.get(s.id)?.pty
+    if (!p) return false
+    if (p.backgroundTasks) return p.backgroundTasks(toolUseId)
+    p.write('\x02')
+    return true
   }
 
   answerOmpDialog(s: Session, id: string, answer: OmpDialogAnswer): boolean {

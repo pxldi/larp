@@ -54,6 +54,7 @@ import type { Account } from './accounts.mts'
 import type { CodexProfile } from './codex-profiles.mts'
 import type { BestAccount } from './usage-routing.mts'
 import type { AgentKind } from './agent-kind.mts'
+import type { ClaudePrompt, ClaudePromptAnswer } from './claude-sdk.mts'
 import type { OmpDialog } from './omp.mts'
 import type { NameFrom } from './auto-title.mts'
 import type { NoWorktree } from './branch.mts'
@@ -69,6 +70,7 @@ import type { Question } from './clarify.mts'
 /** working: Claude is busy. attention: it needs me (permission, question). waiting: turn done, my move. */
 export type Status = 'new' | 'working' | 'attention' | 'waiting'
 
+export type { ClaudePrompt, ClaudePromptAnswer }
 export type CodexDecision = 'accept' | 'decline'
 export interface CodexBackgroundTerminal {
   itemId: string
@@ -143,6 +145,10 @@ export interface Session {
   } | null
   /** A pending approval from the connected Codex App Server. */
   codexApproval?: CodexApproval | null
+  /** A pending interactive prompt (permission, question, or plan approval) from the Claude Agent SDK. */
+  claudePrompt?: ClaudePrompt | null
+  /** Current Claude Code permission mode label (e.g. "manual", "accept edits", "plan", "auto"). */
+  claudeMode?: string | null
   /** A native OMP dialog. The user responds through the app and LARP keeps it in memory. */
   ompDialog?: OmpDialog | null
   /** Native Codex child turns observed on this session's active App Server connection. */

@@ -363,6 +363,16 @@ ipcMain.handle('omp-dialog', (_e, id: string, prompt: string, answer: unknown) =
   api('POST', `/sessions/${encodeURIComponent(id)}/omp-dialog`, { id: prompt, answer }))
 ipcMain.handle('codex-approval', (_e, id: string, approval: string, decision: unknown) =>
   api('POST', `/sessions/${encodeURIComponent(id)}/codex-approval`, { id: approval, decision }))
+ipcMain.handle('claude-prompt', (_e, id: string, prompt: string, answer: unknown) =>
+  api('POST', `/sessions/${encodeURIComponent(id)}/claude-prompt`, { id: prompt, answer }))
+ipcMain.handle('claude-model', (_e, id: string, model: string | null, effort: string | null) =>
+  api('PATCH', `/sessions/${encodeURIComponent(id)}/claude-model`, { model, effort }))
+ipcMain.handle('claude-mode', (_e, id: string, mode: string) =>
+  api('PATCH', `/sessions/${encodeURIComponent(id)}/claude-mode`, { mode }))
+ipcMain.handle('claude-compact', (_e, id: string) =>
+  api('POST', `/sessions/${encodeURIComponent(id)}/claude-compact`))
+ipcMain.handle('background-task', (_e, id: string) =>
+  api<{ ok: boolean }>('POST', `/sessions/${encodeURIComponent(id)}/background`, {}).then((r) => r.ok))
 ipcMain.handle('codex-compact', (_e, id: string) => api('POST', `/sessions/${encodeURIComponent(id)}/codex-compact`))
 ipcMain.handle('codex-models', (_e, profile: string | null, session?: string) =>
   api('GET', session ? `/sessions/${encodeURIComponent(session)}/codex-models`

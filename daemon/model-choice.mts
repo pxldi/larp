@@ -351,9 +351,21 @@ export class ModelChoice {
   }
 
   /**
-   * Claude Code on another model in place: stop and resume with --model/--effort (pickModel). Typing /model in
-   * the running TUI asks "Switch model?" first (2.1.345) and saves the model as the account's default for new
-   * sessions, and /effort typed next lands in that dialog.
+   * Claude Code on another model in place via the Agent SDK (`setModel` + `applyFlagSettings`), falling back to
+   * a restart if the live process has no in-place switcher.
+   */
+  private async switchClaudeInPlace(s: Session, model: string | null, effort: string | null): Promise<void> {
+    if (s.escalation?.queued) s.escalation = { ...s.escalation, queued: false }
+    try {
+      await this.h.sessions.setClaudeModel(s, model, effort)
+      this.changed(s)
+    } catch {
+      await this.restartOn(s)
+    }
+  }
+
+  /**
+   * Claude Code on another model in place: stop and resume with --model/--effort (pickModel).
    */
   private async restartOn(s: Session): Promise<void> {
     // live holds the model the process runs on now; pickModel takes it over the escalation.
@@ -372,7 +384,7 @@ export class ModelChoice {
     if (e.how === 'switch') {
       const was = { model: s.live?.model || s.pick?.model || null, effort: s.live?.effort ?? s.pick?.effort ?? null }
       s.escalation = { ...e, state: 'done', by: 'user', was, queued: false }
-      if (agentOf(s) === 'claude') s.escalation.queued = this.later(s, () => void this.restartOn(s))
+      if (agentOf(s) === 'claude') s.escalation.queued = this.later(s, () => void this.switchClaudeInPlace(s, e.model, e.effort))
       // Codex reads this preference for its next turn on the same thread.
       else if (agentOf(s) === 'codex') this.h.sessions.setCodexModel(s, e.model, modelName(e.model, 'codex'), e.effort)
       // agy takes /model in a running TUI, also mid-turn (from its next turn on); it has no /effort.
@@ -438,8 +450,8 @@ export class ModelChoice {
       if (s.ask || this.h.sessions.menuOnScreen(s)) throw new Error(`${s.key ?? s.name} waits at a prompt: answer it first`)
       const was = e.was ?? { model: s.pick?.model ?? null, effort: s.pick?.effort ?? null }
       s.escalation = { ...e, state: 'undone', queued: false }
-      // Claude Code: back through a restart (pickModel reads the pick again once the escalation is undone).
-      if (agentOf(s) === 'claude') this.later(s, () => void this.restartOn(s))
+      // Claude Code: back in place via Agent SDK (or restart fallback).
+      if (agentOf(s) === 'claude') this.later(s, () => void this.switchClaudeInPlace(s, was.model, was.effort))
       else if (agentOf(s) === 'codex') this.h.sessions.setCodexModel(s, was.model, modelName(was.model, 'codex'), was.effort)
       else if (was.model) this.type(s, [`/model ${was.model}`])
     } else {
