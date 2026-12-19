@@ -3,13 +3,15 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { DaemonEvent, Session } from '../shared/protocol.ts'
+import type { DaemonEvent, Session, TranscriptItem } from '../shared/protocol.ts'
 import type { RangePick } from '../shared/files.mts'
 import { adapterOf, findRepo, hgWorktree, isNode, rangeChanges, type Repo, resolveRange, revisions } from '../shared/vcs.mts'
-import { changes, locate, Mentions, readRef, Trees, type Where } from './files.mts'
+import { absolutePath, changes, locate, Mentions, readRef, Trees, type Where } from './files.mts'
+import { InlineImages } from './inline-images.mts'
 import { mediaMimeForPath, streamMediaFile } from './media.mts'
 import { checkRoot, repoChoices } from './repo-choices.mts'
 import { STATE } from './state.mts'
+import { light } from './transcript-pages.mts'
 
 export interface SessionWorkspaceDeps {
   getSession: (id: string) => Session | undefined
@@ -21,6 +23,7 @@ export interface SessionWorkspaceDeps {
 export class SessionWorkspace {
   readonly mentions = new Mentions()
   readonly trees = new Trees()
+  readonly inline = new InlineImages()
   private readonly deps: SessionWorkspaceDeps
 
   constructor(deps: SessionWorkspaceDeps) {
@@ -37,9 +40,20 @@ export class SessionWorkspace {
     for (const it of items) this.mentions.note(s.id, it, bases, homedir())
   }
 
+  /** Items for a page client: the files they name may be fetched from then on, and so may the pictures inside them. */
+  pageItems(s: Session, items: TranscriptItem[]): TranscriptItem[] {
+    this.noteMentions(s, items)
+    for (const it of items) {
+      if (it.k !== 'user') continue
+      for (const u of it.images ?? []) if (u.startsWith('file://')) this.mentions.allow(s.id, absolutePath(u, s.dir, homedir()))
+    }
+    return light(items, (url) => this.inline.keep(s.id, url))
+  }
+
   forget(id: string): void {
     this.mentions.forget(id)
     this.trees.forget(id)
+    this.inline.forget(id)
   }
 
   whereOf(s: Session): Where {
@@ -78,6 +92,15 @@ export class SessionWorkspace {
       const ref = url.searchParams.get('ref')
       if (!ref) {
         sendJson(res, 400, { error: 'ref query parameter is required' })
+        return true
+      }
+      if (InlineImages.is(ref)) {
+        const picture = this.inline.get(s.id, ref)
+        if (!picture) sendJson(res, 404, { error: 'this picture is no longer loaded' })
+        else {
+          res.writeHead(200, { 'content-type': picture.mime, 'content-length': picture.bytes.length, 'cache-control': 'private, max-age=604800, immutable' })
+          res.end(method === 'HEAD' ? undefined : picture.bytes)
+        }
         return true
       }
       const at = await locate(this.whereOf(s), ref)

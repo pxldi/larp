@@ -42,6 +42,13 @@ export class Mentions {
     for (const p of paths) for (const b of bases) set.add(absolutePath(p, b, home))
   }
 
+  /** A file the person attached to a message. */
+  allow(session: string, abs: string): void {
+    const set = this.by.get(session)
+    if (set) set.add(abs)
+    else this.by.set(session, new Set([abs]))
+  }
+
   has(session: string, abs: string): boolean {
     return this.by.get(session)?.has(abs) ?? false
   }

@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import dev.atlasade.mobile.AtlasApp
 import dev.atlasade.mobile.MainActivity
+import dev.atlasade.mobile.R
 import dev.atlasade.mobile.data.AlertKind
 import dev.atlasade.mobile.data.SessionAlertEvent
 import dev.atlasade.mobile.model.NodeStatus
@@ -101,7 +102,7 @@ class AtlasMonitorService : Service() {
             else -> "$online/$total nodes online · $running running"
         }
         return NotificationCompat.Builder(this, CHANNEL_STATUS)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setSmallIcon(R.drawable.ic_stat_atlas)
             .setContentTitle("Atlas ADE")
             .setContentText(text)
             .setOngoing(true)
@@ -124,7 +125,7 @@ class AtlasMonitorService : Service() {
         val title = "${alert.session.key ?: alert.session.name} · ${if (alert.kind == AlertKind.ATTENTION) "needs you" else "your turn"}"
         val subText = alert.nodeName
         val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_atlas)
             .setContentTitle(title)
             .setContentText(alert.body)
             .setSubText(subText)
