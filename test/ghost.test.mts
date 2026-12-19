@@ -15,7 +15,7 @@ import { rmTmp } from './rm-tmp.mts'
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
 // Like the real CLI, the fake takes a while to exit after the hangup: long enough for the removal to finish first.
-const fake = fakeCli(tmp, { hangup: 300, stay: true })
+const fake = fakeCli(tmp, { hangup: 300 })
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
@@ -31,6 +31,7 @@ test('daemon: no event about a session after its removal, also when its CLI exit
   const a = new Sessions(
     {
       claude: fake.command,
+      useCustomClaudeExecutable: true,
       remoteControl: false,
       args: fake.args,
       autoCompactWindow: 250_000,

@@ -26,6 +26,7 @@ const account: Account = { id: 'only', name: 'Only', provider: 'claude', configD
 const GRACE = 150
 const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
   claude: fake.command,
+  useCustomClaudeExecutable: true,
   remoteControl: false,
   args: fake.args,
   autoCompactWindow: 250_000,

@@ -2,8 +2,7 @@
 // ("Blocked by auto mode · /permissions to review"); without these the chat said "1 failed" and the session sat
 // at "your turn" with no reason. See shared/blocked.mts for the record shapes.
 import { Hint } from '@/components/ui/tooltip'
-import { ShieldAlert, SquareTerminal, CornerDownLeft } from 'lucide-react'
-import { useState } from 'react'
+import { ShieldAlert, CornerDownLeft } from 'lucide-react'
 import { blockedLabel, type Blocked } from '../../../../shared/blocked.mts'
 import type { CallData } from '../../../../shared/chat.mts'
 import { toolPhrase } from '../../../../shared/tool-phrases.mts'
@@ -38,31 +37,17 @@ export function BlockedCall({ c, fresh }: { c: CallData; fresh: boolean }) {
 }
 
 export interface BlockActions {
-  /**
-   * Opens Claude Code's /permissions on its "Recently blocked" tab and shows the terminal. `empty`: the tab listed
-   * nothing (the CLI was restarted since the block), `busy`: a prompt or a turn was under way.
-   */
-  review: () => Promise<'open' | 'empty' | 'busy'>
   /** Types the reply that has Claude go on without the blocked action. */
   carryOn: () => void
 }
 
 /**
- * The end of a turn in which auto mode blocked calls, as Claude Code's own line after the turn. Its buttons are only
- * on the newest one while the session waits for me: neither approves anything by itself.
+ * The end of a turn in which auto mode blocked calls, as Claude Code's own line after the turn. Its button is only
+ * on the newest one while the session waits for me, and approves nothing by itself.
  */
 export function BlocksNotice({ calls, actions, fresh }: { calls: CallData[]; actions: BlockActions | null; fresh: boolean }) {
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState<'empty' | 'busy' | null>(null)
   const cats = [...new Set(calls.map((c) => c.result?.blocked).filter(Boolean))]
   const n = calls.length
-  const review = async (): Promise<void> => {
-    setBusy(true)
-    setFailed(null)
-    const r = await actions!.review().catch(() => 'busy' as const)
-    setBusy(false)
-    setFailed(r === 'open' ? null : r)
-  }
   return (
     <div data-blocks-notice className={['rounded-xl border border-line bg-surface px-3.5 py-2.5', fresh ? 'chat-in' : ''].join(' ')}>
       <div className="flex min-w-0 items-center gap-2 text-[12.5px]">
@@ -72,33 +57,18 @@ export function BlocksNotice({ calls, actions, fresh }: { calls: CallData[]; act
         </span>
       </div>
       <p className="mt-1 ml-[22px] text-[12px] leading-[1.5] text-fg-3">
-        {n === 1 ? 'It did not run.' : 'They did not run.'} Claude Code lists {n === 1 ? 'it' : 'them'} under /permissions → Recently blocked until the CLI restarts.
+        {n === 1 ? 'It did not run.' : 'They did not run.'} To allow {n === 1 ? 'it' : 'them'}, say so in a message or add a rule in Claude Code's settings.
       </p>
       {actions && (
         <div className="mt-2 ml-[22px] flex flex-wrap items-center gap-1.5">
-          <button
-            disabled={busy}
-            onClick={() => void review()}
-            className="flex h-6 items-center gap-1 rounded-md bg-fg px-2 text-[11.5px] font-medium text-[var(--bg)] hover:opacity-90 disabled:opacity-50"
-          >
-            <SquareTerminal size={11} /> Review in terminal
-          </button>
           <Hint label="Types a reply: do the rest without it and say what did not run">
             <button
-              disabled={busy}
               onClick={actions.carryOn}
               className="flex h-6 items-center gap-1 rounded-md border border-line px-2 text-[11.5px] text-fg-2 hover:bg-surface-2 disabled:opacity-50"
             >
               <CornerDownLeft size={11} /> Continue without it
             </button>
           </Hint>
-          {failed && (
-            <span data-review-failed={failed} className="text-[11.5px] text-fg-3">
-              {failed === 'empty'
-                ? 'Claude Code lists no recent blocks: it was restarted since. Continue without it, or tell it what to do.'
-                : 'Could not open it now: a prompt or a turn is under way.'}
-            </span>
-          )}
         </div>
       )}
     </div>

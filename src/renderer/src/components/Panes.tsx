@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { memo, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
+  ClaudePromptAnswer,
   Session,
   StartRequest,
 } from "../../../../shared/protocol";
@@ -36,7 +37,7 @@ import { ChatView } from "./ChatView";
 import { SessionBar } from "./SessionTools";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
 import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
-import { LocalVoiceButton, VoiceButton } from "./VoiceButton";
+import { LocalVoiceButton } from "./VoiceButton";
 import { StatusIcon } from "./StatusIcon";
 import { BoardPane, PagePane, TicketPane } from "../board/Panes";
 import { ConfluenceGlyph, usePageTitle } from "../board/Confluence";
@@ -83,7 +84,6 @@ import { backgroundOf, base, COLOR, groupOf, labelOf, stepOf } from "@/lib/sessi
 import {
   type Choice,
   formKeys,
-  modalUp,
   type FormRow,
   keysFor,
   readScreen,
@@ -887,7 +887,7 @@ function ChatPane({
   s: Session;
   running: boolean;
   focused: boolean;
-  /** The pane it shows in: "Review in terminal" switches it to the Terminal view. */
+  /** The pane it shows in: a dialog card can switch it to the Terminal view. */
   paneId: string;
   /** The tab its pane shows; a hidden one does not read the terminal or take focus. */
   active: boolean;
@@ -1067,7 +1067,24 @@ function ChatPane({
       multi: false
     };
   }, [s.codexApproval]);
-  const ask = !running || agent === "omp" ? null : agent === "codex" ? codexAsk : live.prompt;
+  // Claude Code over the Agent SDK asks through canUseTool: the daemon holds the prompt on the session, and the
+  // card answers it by index instead of typing keys into a screen.
+  const claudeAsk = useMemo((): ScreenState["prompt"] => {
+    const p = s.claudePrompt;
+    if (!p) return null;
+    return {
+      title: p.title,
+      body: p.body,
+      question: p.question,
+      reason: p.reason ?? null,
+      choices: p.choices.map((c, i) => ({
+        i, label: c.label, n: c.n ?? String(i + 1), desc: c.desc ?? null, checked: c.checked ?? null, other: !!c.other, submit: !!c.submit
+      })),
+      cursor: 0,
+      multi: p.multi
+    };
+  }, [s.claudePrompt]);
+  const ask = !running || agent === "omp" ? null : agent === "codex" ? codexAsk : agent === "claude" && s.claudePrompt ? claudeAsk : live.prompt;
   // What the card shows: the prompt, and for a moment after it went, the last one. Claude Code's screen drops a
   // prompt for a draw or two while it redraws; the card stays through that instead of going and coming back. Keys
   // and clicks go by `ask` only, so nothing reaches a CLI that no longer asks. My own answer lets it go at once.
@@ -1141,34 +1158,16 @@ function ChatPane({
     const t = setTimeout(() => setCue(0), 900);
     return () => clearTimeout(t);
   }, [cue]);
-  // Picking a permission mode: Claude Code only cycles them (Shift+Tab), so press it until the footer shows
-  // the one picked. A mode this session does not offer comes round again without being reached.
-  const cycling = useRef(false);
-  const modeTo = async (target: string): Promise<void> => {
-    if (cycling.current) return;
-    cycling.current = true;
-    // A frame drawn without the footer says nothing about the mode: keep the last one read.
-    let last = live.mode ?? "manual";
-    const now = (): string => (last = readScreen(screen(s.id)).mode ?? last);
-    // Shift+Tab in a permission prompt answers it: stop as soon as one is up.
-    const step = async (): Promise<boolean> => {
-      if (modalUp(readScreen(screen(s.id)))) return false;
-      const before = now();
-      key(s.id, "\x1b[Z");
-      await drawn(s.id, () => now() !== before, 900);
-      return true;
-    };
-    try {
-      const start = now();
-      for (let i = 0; i < 6 && now() !== target; i++) if (!(await step())) return;
-      if (now() !== target) {
-        // Not offered: go round to where it started, so a miss changes nothing.
-        for (let i = 0; i < 6 && now() !== start; i++) if (!(await step())) return;
-        toast(`${MODE[target]?.label ?? target} is not available in this session`);
-      }
-    } finally {
-      cycling.current = false;
-    }
+  // Claude Code over the Agent SDK switches model, effort and permission mode in place.
+  const claudeModel = (model: string | null, effort: string | null): void => {
+    void window.larp.setClaudeModel(s.id, model, effort).catch((error: Error) => {
+      toast.error("Could not change the model", { description: error.message });
+    });
+  };
+  const claudeMode = (mode: string): void => {
+    void window.larp.setClaudeMode(s.id, mode).catch((error: Error) => {
+      toast.error(`${MODE[mode]?.label ?? mode} is not available in this session`, { description: error.message });
+    });
   };
 
   const decideCodex = (decision: "accept" | "decline"): void => {
@@ -1188,6 +1187,25 @@ function ChatPane({
     if (!(ask.multi && !c.submit && !c.other) && !(c.other && !text.trim())) setPicked(c.i);
     if (agent === "codex") {
       decideCodex(c.i === 0 ? "accept" : "decline");
+      return;
+    }
+    if (agent === "claude" && s.claudePrompt) {
+      const id = s.claudePrompt.id;
+      const t = text.trim();
+      if (c.other && !t) {
+        input.current?.focus();
+        setCue(Date.now());
+        return;
+      }
+      const reply: ClaudePromptAnswer = ask.multi && c.submit
+        ? { kind: "submit", ...(t ? { text: t } : {}) }
+        : ask.multi && !c.other
+          ? { kind: "toggle", index: c.i }
+          : { kind: "pick", index: c.i, ...(c.other ? { text: t } : {}) };
+      if (c.other) setText("");
+      void window.larp.answerClaudePrompt(s.id, id, reply).catch((error: Error) => {
+        toast.error("Could not answer the prompt", { description: error.message });
+      });
       return;
     }
     if (c.other) {
@@ -1293,7 +1311,12 @@ function ChatPane({
       }).finally(() => { sendingRpc.current = false; });
       return;
     }
-    void submit(s.id, t, atts);
+    // Over the API pictures go along as pictures; typed into a terminal they are paths.
+    if (agent === "claude")
+      void window.larp.say(s.id, t, atts).catch((error: Error) => {
+        toast.error("Could not send the message", { description: error.message });
+      });
+    else void submit(s.id, t, atts);
     if (!t.startsWith("/")) {
       const at = Date.now();
       setSent((l) => [
@@ -1377,11 +1400,6 @@ function ChatPane({
           blockActions={
             running && !busy && !modal && s.status === "waiting" && agent === "claude"
               ? {
-                  review: async () => {
-                    const r = await window.larp.reviewBlocks(s.id);
-                    if (r.open) a.setView(paneId, "terminal");
-                    return r.open ? "open" : r.empty ? "empty" : "busy";
-                  },
                   carryOn: () => {
                     void submit(s.id, CONTINUE_TEXT, []);
                     const at = Date.now();
@@ -1440,6 +1458,8 @@ function ChatPane({
                   if (!ask) return;
                   answered.current = performance.now();
                   if (agent === "codex") decideCodex("decline");
+                  else if (agent === "claude" && s.claudePrompt)
+                    void window.larp.answerClaudePrompt(s.id, s.claudePrompt.id, { kind: "cancel" }).catch(() => {});
                   else key(s.id, "\x1b");
                 }}
                 typed={text}
@@ -1633,10 +1653,7 @@ function ChatPane({
                   }
                   className="field-sizing-content block max-h-56 min-h-8 w-full min-w-0 flex-1 resize-none bg-transparent px-2.5 py-[6px] text-[14px] leading-[1.5] text-fg outline-none placeholder:text-fg-3 select-text focus-visible:outline-none"
                 />
-                {agent === "claude" && (
-                  <VoiceButton id={s.id} voice={!!s.voice} running={running} disabled={!!ask} input={input} setText={setText} />
-                )}
-                {(agent === "codex" || agent === "omp") && <LocalVoiceButton key={s.id} disabled={!!ask} input={input} setText={setText} />}
+                {agent !== "agy" && <LocalVoiceButton key={s.id} disabled={!!ask} input={input} setText={setText} />}
                 {rpcMain && busy && !ask && !compact && canSend && (
                   <Hint label="Queue for next turn">
                     <button type="button" aria-label="Queue for next turn" onClick={() => send(true)}
@@ -1688,14 +1705,12 @@ function ChatPane({
                   model={s.live?.model || usage?.model || null}
                   modelName={s.live?.modelName || null}
                   effort={s.live?.effort ?? live.effort}
-                  onModel={(m) => void submit(s.id, `/model ${m}`, [])}
-                  onEffort={(e) =>
-                    void submit(s.id, `/effort ${e}`, [])
-                  }
+                  onModel={(m) => claudeModel(m, s.live?.effort ?? live.effort ?? null)}
+                  onEffort={(e) => claudeModel(s.live?.model || null, e)}
                 />
               )}
               {agent === "claude" && (
-                <ModeMenu mode={live.mode ?? "manual"} onPick={(m) => void modeTo(m)} />
+                <ModeMenu mode={s.claudeMode ?? "manual"} onPick={(m) => claudeMode(m)} />
               )}
               <div className="ml-auto flex items-center">
                 {usage && (can.compact || agent === "omp") && (

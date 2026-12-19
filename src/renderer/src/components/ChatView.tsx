@@ -1067,12 +1067,12 @@ export function ChatView({
   const leadRef = useRef(brief)
   leadRef.current = brief
   const leadName = brief?.lead ?? null
-  // The notice's buttons, through a ref for the same reason; only whether there are any changes the rows.
+  // The notice's button, through a ref for the same reason; only whether there are any changes the rows.
   const blockRef = useRef(blockActions)
   blockRef.current = blockActions
   const canAct = !!blockActions
   const stableActions = useMemo<BlockActions>(
-    () => ({ review: () => blockRef.current?.review() ?? Promise.resolve('busy' as const), carryOn: () => blockRef.current?.carryOn() }),
+    () => ({ carryOn: () => blockRef.current?.carryOn() }),
     []
   )
   // Only the newest notice, with no prompt of mine after it, gets the buttons.

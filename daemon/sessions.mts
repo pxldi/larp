@@ -9,25 +9,24 @@ import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import headless from '@xterm/headless'
-import type { IBufferLine } from '@xterm/headless'
 import * as pty from 'node-pty'
 import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } from '../shared/accounts.mts'
 import { type AgentKind, agentOf, CODEX_EFFORT_RE, isAgentKind, OMP_EFFORT_RE } from '../shared/agent-kind.mts'
 import type { OmpDialogAnswer } from '../shared/omp.mts'
-import type { CodexChildAction, CodexDecision, CodexDefaults, DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem, WaitsOn } from '../shared/protocol.ts'
+import { claudePromptToAsk } from '../shared/claude-sdk.mts'
+import type { ClaudePromptAnswer, CodexChildAction, CodexDecision, CodexDefaults, DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem, WaitsOn } from '../shared/protocol.ts'
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
 import { mayTitle, type NameFrom, nameFrom, wantsTitle } from '../shared/auto-title.mts'
 import { Background } from '../shared/background.mts'
 import { agentsIn, commandsIn, helpersNeedingYou, helpersOwed } from '../shared/held.mts'
 import { promptText, turnOrigin } from '../shared/turn-origin.mts'
-import { NO_RECENT, PERMISSION_TABS, RECENT_TAB, TurnBlocks } from '../shared/blocked.mts'
+import { TurnBlocks } from '../shared/blocked.mts'
 import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
 import { type AgentCalls, callDetail, matchCall } from '../shared/pending.mts'
-import { deadline, keysFor, modalUp, type Prompt, promptDetail, type ScreenState } from '../shared/screen.mts'
+import { deadline, modalUp, type Prompt, promptDetail, type ScreenState } from '../shared/screen.mts'
 import { agyKeysFor } from '../shared/agy-screen.mts'
 import { promptKind } from '../shared/prompt-kind.mts'
-import { Dictation, voiceProbe } from './voice.mts'
 import {
   type Approval,
   askNote,
@@ -64,7 +63,7 @@ import { agyCli, type AgyOptions } from './agy-cli.mts'
 import { ompExecutable } from '../shared/omp-executable.mts'
 import { ompCli, type OmpHostTools } from './omp-agent.mts'
 import { askTitle, signedInDir } from './auto-title.mts'
-import { claudeCli, type ClaudeOptions } from './claude-cli.mts'
+import { claudeAgentCli, type ClaudeQueryFn } from './claude-agent.mts'
 import { codexCli } from './codex-agent.mts'
 import { assertCodexSessionHome, codexProfileEnv } from './codex-profiles.mts'
 import { DEFAULT_CODEX_PROFILE, type CodexProfile } from '../shared/codex-profiles.mts'
@@ -79,7 +78,16 @@ export { STATE }
 const REGISTRY = join(STATE, 'sessions.json')
 const SCROLLBACK = 500_000
 
-export interface Options extends ClaudeOptions, AgyOptions {
+export interface Options extends AgyOptions {
+  claude: string
+  /** Remote Control: every Claude Code session is linked to claude.ai. */
+  remoteControl: boolean
+  /** Extra arguments for every claude process (e.g. --model). */
+  args: string[]
+  /** Extra environment for every claude process. */
+  env?: Record<string, string>
+  /** Auto-compact window (tokens) for every claude process; null = Claude Code's default. */
+  autoCompactWindow: number | null
   /** Model alias and effort for new Claude Code sessions on an account without its own. */
   model: string
   effort: string
@@ -111,8 +119,6 @@ export interface Options extends ClaudeOptions, AgyOptions {
   agentGraceMs?: number
   /** How long notes typed into a lead count as on their way while it does not start on them (ms). */
   owedMs?: number
-  /** How long a note typed into a lead may go without the lead's prompt hook showing it before it is typed again (ms). */
-  confirmMs?: number
   /** The helper part of config.json, read when it is needed so a change in Settings applies at once. */
   helpers?: () => Promise<HelperConfig>
   /** How long after its turn ended a session that asked to be archived is archived (ms): the reply reaches the
@@ -122,10 +128,14 @@ export interface Options extends ClaudeOptions, AgyOptions {
   autoTitles?: () => Promise<boolean>
   /** How long a title call may take (ms; default shared/auto-title.mts TITLE_TIMEOUT_MS). */
   titleTimeoutMs?: number
-  /** Why sessions cannot dictate on this Claude Code and login (default voice.mts voiceProbe; tests pass fakes). */
-  voiceProbe?: (claude: string, env: NodeJS.ProcessEnv) => Promise<string | null>
   /** Transcript items of a running session as they come in. */
   onItems?: (s: Session, items: TranscriptItem[]) => void
+  /** Explicitly configured claude binary path from config.json (false/unset: use the Agent SDK's bundled binary). */
+  useCustomClaudeExecutable?: boolean
+  /** Extra system prompt appended to every Claude Code session (e.g. task list instructions). */
+  appendSystemPrompt?: string | null
+  /** Injectable Agent SDK query() factory for tests. */
+  claudeQuery?: ClaudeQueryFn
 }
 
 /** A start's folder as the session gets it: ~ expanded, absolute. */
@@ -199,6 +209,9 @@ interface Live {
   /** The same screen the user would see, to tell what the session waits for. */
   term: InstanceType<typeof headless.Terminal>
   check?: NodeJS.Timeout
+  /** The status last asked for (see signal) while its write is on the way, and the writes in order. */
+  nextStatus?: Status
+  statusWrites?: Promise<void>
   /** A text typed in waits for its Enter until then (epoch ms): the next one must not land between the two. */
   typing?: number
   /** When the pending screen check was first asked for, so output that never settles still gets read. */
@@ -209,6 +222,8 @@ interface Live {
   unfollow: () => void
   /** Reads new lines of the task hook's file. */
   readTasks: () => void
+  /** Feeds live task items from an in-process SDK hook directly into the task list. */
+  addTasks: (items: TranscriptItem[]) => void
   /** Tool calls of the main transcript that have no result yet, to show the one a prompt is about. */
   calls: () => TranscriptItem[]
   /** The subagents' calls, read again for each prompt (`key`) and, while none fits it, a few times more. */
@@ -235,8 +250,6 @@ const SCREEN_MAX_WAIT_MS = 750
 const AGENT_GRACE_MS = 1500
 /** A report typed into a lead that has not started on it after this long no longer holds its wait. */
 const OWED_MS = 20_000
-/** How often a note the lead did not take is typed in again (a dialog took it, or the lead missed the Enter). */
-const RETYPES = 2
 /** LARP's own messages a session keeps while a dialog is up; the oldest go first. */
 const OUTBOX_MAX = 5
 
@@ -255,18 +268,6 @@ export function sessionEnv(base: NodeJS.ProcessEnv, extra: Record<string, string
   // Its account's login, settings and transcripts.
   if (s.configDir) env.CLAUDE_CONFIG_DIR = s.configDir
   return env
-}
-
-/** A screen line with its dim cells as spaces: Claude Code draws the empty prompt's suggestion dim. */
-function undimmed(l: IBufferLine): string {
-  let out = ''
-  const cell = l.getCell(0)
-  for (let x = 0; x < l.length; x++) {
-    const c = l.getCell(x, cell)
-    if (!c || c.getWidth() === 0) continue
-    out += c.isDim() ? ' '.repeat(c.getWidth()) : c.getChars() || ' '
-  }
-  return out.replace(/\s+$/, '')
 }
 
 /**
@@ -307,13 +308,12 @@ export class Sessions {
   private retired: SavedSession[] = []
   private all: Session[] = []
   private live = new Map<string, Live>()
-  private dictations = new Map<string, Dictation>()
   private opts: Options
   private emit: (e: DaemonEvent) => void
   /** Shutting down: sessions end because of us, so they stay marked running and resume on the next start. */
   private stopping = false
   private readonly registry = new Registry<SavedSession>(REGISTRY, () => [
-    ...this.all.map(({ ompDialog: _dialog, ...s }) => s),
+    ...this.all.map(({ ompDialog: _dialog, claudePrompt: _prompt, ...s }) => s),
     ...this.retired
   ])
   private watcher: ReturnType<typeof watch> | null = null
@@ -340,7 +340,7 @@ export class Sessions {
    * Lead id -> the notes last typed into it that its prompt hook has not shown yet, the prompt record it had then,
    * and how often they were typed. A dialog can swallow typed text whole; these go in again (see confirmNotes).
    */
-  private sent = new Map<string, { notes: Map<string, string>; prompt: string | null; tries: number }>()
+  private sent = new Map<string, { notes: Map<string, string>; prompt: string | null }>()
   /** Session id -> LARP's own messages (review comments) that wait for a dialog to close. */
   private outbox = new Map<string, string[]>()
   /** The last UserPromptSubmit payload read per session (its prompt id or file time), so each prompt counts once. */
@@ -355,9 +355,29 @@ export class Sessions {
   constructor(opts: Options, emit: (e: DaemonEvent) => void) {
     this.opts = opts
     this.emit = emit
-    this.clis = { claude: claudeCli(opts), agy: agyCli(opts), omp: ompCli({ command: ompExecutable(opts.omp) ?? opts.omp, tools: opts.ompTools }), codex: codexCli((env, session, role, subagents, background, childDone) => appServerRuntime(env, opts.mcp, role?.window ?? opts.codex?.compactAt, {
-      role, subagents, background, childDone, approvalsReviewer: () => opts.codex?.approvalsReviewer, ...(session.parent ? { gate: { session: session.id, socket: SOCKET, cwd: session.dir } } : {})
-    })) }
+    this.clis = {
+      claude: claudeAgentCli({
+        claude: opts.claude,
+        useCustomClaudeExecutable: opts.useCustomClaudeExecutable,
+        remoteControl: opts.remoteControl,
+        args: opts.args,
+        env: opts.env,
+        get autoCompactWindow() { return opts.autoCompactWindow },
+        mcp: opts.mcp,
+        appendSystemPrompt: opts.appendSystemPrompt,
+        queryFn: opts.claudeQuery,
+        callbacks: {
+          gate: (s, command) => this.gate(s, command),
+          preCompact: (s) => this.compactBrief(s),
+          afterCompact: (s) => this.crew(s)
+        }
+      }),
+      agy: agyCli(opts),
+      omp: ompCli({ command: ompExecutable(opts.omp) ?? opts.omp, tools: opts.ompTools }),
+      codex: codexCli((env, session, role, subagents, background, childDone) => appServerRuntime(env, opts.mcp, role?.window ?? opts.codex?.compactAt, {
+        role, subagents, background, childDone, approvalsReviewer: () => opts.codex?.approvalsReviewer, ...(session.parent ? { gate: { session: session.id, socket: SOCKET, cwd: session.dir } } : {})
+      }))
+    }
   }
 
   /** The CLI a session runs with. */
@@ -396,6 +416,7 @@ export class Sessions {
       // A restart calls off an archive the session asked for (see shared/self-archive.mts).
       s.archiveAfterTurn = stepArchive(s.archiveAfterTurn ?? null, { k: 'gone' })
       delete s.ompDialog
+      delete s.claudePrompt
       s.status = await this.readStatus(s.id)
       if (s.agent === 'codex') {
         s.codexApproval = null
@@ -661,7 +682,8 @@ export class Sessions {
     const live = this.live.get(leadId)
     // The last screen check can be 250 ms old: a dialog that just came up must not get the notes.
     if (!canDeliver(lead, !!live) || this.menuOnScreen(lead)) return
-    const wait = live!.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()
+    const settleMs = this.opts.settleMs ?? (live!.pty.submit ? 0 : SETTLE_MS)
+    const wait = live!.since + settleMs - Date.now()
     if (wait > 0) {
       const t = setTimeout(() => {
         this.timers.delete(t)
@@ -672,15 +694,10 @@ export class Sessions {
     }
     const text = [...queue.values()].join('\n\n')
     this.notes.delete(leadId)
-    // Kept until the lead's prompt hook shows them: typed into a dialog, they are gone without a trace.
+    // Kept until the lead's prompt hook shows them: until then its helpers keep noteDue.
     const before = this.sent.get(leadId)
-    const sent = { notes: new Map([...(before?.notes ?? []), ...queue]), prompt: this.prompts.get(leadId) ?? null, tries: (before?.tries ?? 0) + 1 }
+    const sent = { notes: new Map([...(before?.notes ?? []), ...queue]), prompt: this.prompts.get(leadId) ?? null }
     this.sent.set(leadId, sent)
-    const check = setTimeout(() => {
-      this.timers.delete(check)
-      if (this.sent.get(leadId) === sent) this.retype(leadId, sent)
-    }, this.opts.confirmMs ?? OWED_MS)
-    this.timers.add(check)
     // Until the lead starts on them (refreshStatus), these helpers still count as coming back to it.
     const typed = this.typed.get(leadId) ?? new Set<string>()
     for (const k of queue.keys()) typed.add(k.split(':')[0])
@@ -711,43 +728,6 @@ export class Sessions {
       if (!sent.notes.size) this.sent.delete(leadId)
     }
     this.rehold(leadId)
-  }
-
-  /**
-   * Notes typed into a lead that its prompt hook never showed: the lead did not take them (a dialog swallowed the
-   * text, seen with Claude Code's auto mode setup). Typed in again while the lead's input is empty, at most RETYPES
-   * times; after that the helpers keep noteDue, and the lead can still read them (LARP MCP: sessions, read_session).
-   */
-  private retype(leadId: string, sent: { notes: Map<string, string>; prompt: string | null; tries: number }): void {
-    const lead = this.find(leadId)
-    if (!lead || lead.archived || !lead.running || !sent.notes.size || sent.tries > RETYPES) {
-      this.sent.delete(leadId)
-      return
-    }
-    // Text in the lead's input may be the note itself, sent without its Enter, or the user's own words: leave it.
-    if (!this.inputEmpty(lead)) {
-      sent.tries++
-      const t = setTimeout(() => {
-        this.timers.delete(t)
-        if (this.sent.get(leadId) === sent) this.retype(leadId, sent)
-      }, this.opts.confirmMs ?? OWED_MS)
-      this.timers.add(t)
-      return
-    }
-    this.requeue(leadId, new Map(sent.notes))
-    // The count goes on with the next typing, whenever the lead can take it.
-    this.sent.set(leadId, { notes: new Map(), prompt: sent.prompt, tries: sent.tries })
-    this.flushNotes(leadId)
-  }
-
-  /** The input box at the bottom of the session's screen is there and empty. */
-  private inputEmpty(s: Session): boolean {
-    const live = this.live.get(s.id)
-    if (!live) return false
-    const lines = this.screenNow(live)
-    for (let k = lines.length - 2; k >= 0; k--)
-      if (/^[─━▔]{20,}\s*$/.test(lines[k]) && /^❯(\s|$)/.test(lines[k + 1])) return !lines[k + 1].replace(/^❯\s?/, '').trim()
-    return false
   }
 
   /** Notes still waiting for a lead (for tests and the API). */
@@ -854,8 +834,16 @@ export class Sessions {
     if (patch.state !== undefined && patch.state !== live.sig.state && live.sig.prompt) this.checkScreen(s, live)
     Object.assign(live.sig, patch)
     const st = cli.status(live.sig, s.status)
-    if (!st || st === s.status) return
-    void writeFile(join(STATE, `${s.id}.status`), st).then(() => this.refreshStatus(s))
+    if (!st || st === (live.nextStatus ?? s.status)) return
+    // One write after the other: a turn that ends right after it began must not leave the session working.
+    live.nextStatus = st
+    live.statusWrites = (live.statusWrites ?? Promise.resolve())
+      .then(() => writeFile(join(STATE, `${s.id}.status`), st))
+      .then(() => this.refreshStatus(s))
+      .catch(() => {})
+      .finally(() => {
+        if (live.nextStatus === st) live.nextStatus = undefined
+      })
   }
 
   /**
@@ -1067,6 +1055,47 @@ export class Sessions {
         this.changed(s)
         if (!approval) this.flushOutbox(s)
       },
+      claudePrompt: (prompt) => {
+        s.claudePrompt = prompt
+        s.ask = prompt ? claudePromptToAsk(prompt) : null
+        this.signal(s, { pending: !!prompt })
+        this.changed(s)
+        if (!prompt) {
+          this.flushNotes(s.id)
+          this.flushOutbox(s)
+        }
+      },
+      claudeMode: (mode) => {
+        if (s.claudeMode !== mode) {
+          s.claudeMode = mode
+          this.changed(s)
+        }
+      },
+      unsent: (messages) => {
+        // A daemon that stops keeps them for the next start.
+        if (this.stopping) return
+        s.unsent = messages.length ? messages : undefined
+        void this.registry.save()
+      },
+      remote: (url) => {
+        s.remote = url
+        this.changed(s)
+      },
+      cwd: (dir) => {
+        if ((s.cwd ?? null) !== dir) {
+          s.cwd = dir
+          this.changed(s)
+          void this.refreshGit(s)
+        }
+      },
+      tasks: (items) => {
+        this.live.get(s.id)?.addTasks(items)
+      },
+      promptSubmitted: async (payload) => {
+        await writeFile(join(STATE, `${s.id}.prompt.json`), JSON.stringify(payload))
+        await this.readPrompt(s)
+      },
+      turnStopped: (payload) => writeFile(join(STATE, `${s.id}.stop.json`), JSON.stringify(payload)),
       dialog: (dialog) => {
         s.ompDialog = dialog?.secret ? { ...dialog, prefill: undefined } : dialog
         s.ask = dialog ? { title: dialog.title, kind: dialog.approval ? 'permission' : 'dialog', question: null, detail: dialog.message ?? null } : null
@@ -1119,11 +1148,10 @@ export class Sessions {
     p.onExit(({ exitCode, signal }) => {
       clearTimeout(live.check)
       if (process.platform === 'win32' && terminal) releaseConpty(terminal)
-      this.dictations.get(s.id)?.dispose()
-      this.dictations.delete(s.id)
       live.unfollow()
       if (this.live.get(s.id) === live) this.live.delete(s.id)
       if (s.agent === 'omp') s.ompDialog = null
+      s.claudePrompt = null
       s.ask = null
       if (s.agent === 'codex') {
         s.codexApproval = null
@@ -1192,7 +1220,7 @@ export class Sessions {
    * history but Claude Code writes it in batches; the hook file has each call as it happens. History first, so
    * a new plan replaces an old one in order.
    */
-  private followTasks(s: Session, since: number): Pick<Live, 'unfollow' | 'readTasks' | 'calls' | 'agents'> {
+  private followTasks(s: Session, since: number): Pick<Live, 'unfollow' | 'readTasks' | 'addTasks' | 'calls' | 'agents'> {
     const cli = this.cli(s)
     const tasks = new TaskList()
     // Background agents this process started that have not reported back. Older ones died with an earlier process.
@@ -1328,6 +1356,15 @@ export class Sessions {
         stop()
       },
       readTasks,
+      addTasks: (items: TranscriptItem[]) => {
+        if (stopped || !items.length) return
+        if (ready) {
+          tasks.add(items)
+          apply()
+        } else {
+          early.push(...items)
+        }
+      },
       calls: () => [...calls.values()],
       agents: () => agents
     }
@@ -1947,6 +1984,40 @@ export class Sessions {
     return this.live.get(s.id)?.pty.approve?.(id, decision) ?? false
   }
 
+  answerClaudePrompt(s: Session, id: string, answer: ClaudePromptAnswer): boolean {
+    if (agentOf(s) !== 'claude' || s.claudePrompt?.id !== id) return false
+    return this.live.get(s.id)?.pty.answerClaudePrompt?.(id, answer) ?? false
+  }
+
+  async setClaudeModel(s: Session, model: string | null, effort: string | null): Promise<Session> {
+    if (agentOf(s) !== 'claude') throw new Error('that session does not run Claude Code')
+    const p = this.live.get(s.id)?.pty
+    if (!p?.setModel) throw new Error('session is not running')
+    await p.setModel(model, effort)
+    return s
+  }
+
+  async setClaudeMode(s: Session, mode: string): Promise<Session> {
+    if (agentOf(s) !== 'claude') throw new Error('that session does not run Claude Code')
+    const p = this.live.get(s.id)?.pty
+    if (!p?.setMode) throw new Error('session is not running')
+    await p.setMode(mode)
+    return s
+  }
+
+  compactClaude(s: Session): boolean {
+    if (agentOf(s) !== 'claude') return false
+    return this.live.get(s.id)?.pty.compact?.() ?? false
+  }
+
+  async backgroundTask(s: Session, toolUseId?: string): Promise<boolean> {
+    const p = this.live.get(s.id)?.pty
+    if (!p) return false
+    if (p.backgroundTasks) return p.backgroundTasks(toolUseId)
+    p.write('\x02')
+    return true
+  }
+
   answerOmpDialog(s: Session, id: string, answer: OmpDialogAnswer): boolean {
     if (s.agent !== 'omp' || s.ompDialog?.id !== id) return false
     return this.live.get(s.id)?.pty.respondDialog?.(id, answer) ?? false
@@ -1988,14 +2059,30 @@ export class Sessions {
   }
 
   /**
-   * Answer a waiting Claude Code / agy prompt (permission, question, plan, folder trust) from its live parsed screen.
+   * Answer a waiting prompt (permission, question, plan, folder trust) by its choice: Claude Code's through the SDK,
+   * agy's from its live parsed screen.
    * Returns false when no prompt is currently waiting so stale clicks can never leak stray keystrokes into the PTY.
    */
   async respondPrompt(s: Session, req: { choice?: number; text?: string; cancel?: boolean }): Promise<boolean> {
     const live = this.live.get(s.id)
     if (!live) return false
-    const st = this.cli(s).readScreen(this.screenNow(live))
-    const p = st.prompt
+    if (agentOf(s) === 'claude') {
+      const asked = s.claudePrompt
+      if (!asked) return false
+      this.cancelSelfArchive(s)
+      if (req.cancel === true) return this.answerClaudePrompt(s, asked.id, { kind: 'cancel' })
+      const c = asked.choices[req.choice ?? -1]
+      if (!c) throw new Error(`choice ${String(req.choice)} is not on the current prompt`)
+      const text = typeof req.text === 'string' ? req.text.trim() : ''
+      if (c.other && !text) throw new Error(`text is required for "${c.label}"`)
+      const index = req.choice!
+      return this.answerClaudePrompt(
+        s,
+        asked.id,
+        asked.multi && c.submit ? { kind: 'submit' } : asked.multi && !c.other ? { kind: 'toggle', index } : { kind: 'pick', index, ...(text ? { text } : {}) }
+      )
+    }
+    const p = this.cli(s).readScreen(this.screenNow(live)).prompt
     if (!p) return false
     this.cancelSelfArchive(s)
     if (req.cancel === true) {
@@ -2006,7 +2093,7 @@ export class Sessions {
     if (!choice) throw new Error(`choice ${String(req.choice)} is not on the current prompt`)
     const trimmed = typeof req.text === 'string' ? req.text.trim() : ''
     if (choice.other && !trimmed) throw new Error(`text is required for "${choice.label}"`)
-    const seq = agentOf(s) === 'agy' ? agyKeysFor(p, choice, choice.other ? trimmed : undefined) : keysFor(p, choice, choice.other ? trimmed : undefined)
+    const seq = agyKeysFor(p, choice, choice.other ? trimmed : undefined)
     for (let i = 0; i < seq.length; i++) {
       if (i > 0) await new Promise((r) => setTimeout(r, 35))
       const cur = this.live.get(s.id)
@@ -2022,66 +2109,6 @@ export class Sessions {
       this.owe(s)
     }
     this.live.get(s.id)?.pty.write(d)
-  }
-
-  /**
-   * Dictation from the chat view: `start` holds Space in Claude Code's voice mode, `stop` lets go and returns
-   * the words (taken out of Claude Code's prompt box), `cancel` lets go and drops them.
-   */
-  async voice(s: Session, action: 'start' | 'keep' | 'stop' | 'cancel'): Promise<{ text: string | null; draft?: string | null }> {
-    const live = this.live.get(s.id)
-    if (!live) throw new Error('session is not running')
-    if (this.cli(s).kind !== 'claude') throw new Error('dictation needs a Claude Code session')
-    if (!s.voice) throw new Error('this session started without voice dictation; restart it to dictate')
-    let d = this.dictations.get(s.id)
-    if (action === 'start') {
-      if (!d) {
-        const b = live.term.buffer
-        const rows = (): IBufferLine[] =>
-          Array.from({ length: live.term.rows }, (_, y) => b.active.getLine(b.active.viewportY + y)).filter((l) => !!l)
-        const made: Dictation = new Dictation(
-          s.id,
-          {
-            write: (x) => live.pty.write(x),
-            screen: () => rows().map((l) => l.translateToString(true)),
-            typed: () => rows().map(undimmed)
-          },
-          () => this.dictations.get(s.id) === made && this.dictations.delete(s.id)
-        )
-        d = made
-        this.dictations.set(s.id, d)
-      }
-      try {
-        await d.start()
-      } catch (e) {
-        if (!d.on) this.dictations.delete(s.id)
-        throw e
-      }
-      return { text: null }
-    }
-    if (!d) return { text: null }
-    if (action === 'keep') {
-      d.keep()
-      return { text: null }
-    }
-    try {
-      const text = await d.finish()
-      return { text: action === 'stop' ? text : null, draft: d.draft }
-    } finally {
-      if (this.dictations.get(s.id) === d) this.dictations.delete(s.id)
-    }
-  }
-
-  /**
-   * Whether the chat view shows the mic for this session, and why it cannot be used (null: it can). Hidden with
-   * Settings > Voice dictation off and for other CLIs.
-   */
-  async voiceCheck(s: Session): Promise<{ show: boolean; reason: string | null }> {
-    if (this.cli(s).kind !== 'claude' || (await this.opts.voice?.()) !== true) return { show: false, reason: null }
-    const why = await (this.opts.voiceProbe ?? voiceProbe)(this.opts.claude, sessionEnv(process.env, this.opts.env ?? {}, s))
-    if (why) return { show: true, reason: why }
-    if (s.running && !s.voice) return { show: true, reason: 'This session started before Voice dictation was on. Restart it to dictate.' }
-    return { show: true, reason: null }
   }
 
   /** The screen as it is now, row by row. */
@@ -2102,46 +2129,6 @@ export class Sessions {
     })
     this.kill(s)
     await gone
-  }
-
-  /**
-   * Open Claude Code's own review of what auto mode blocked: /permissions, then its "Recently blocked" tab (the
-   * dialog opens on "Allow"; ←/→ switch tabs). Only for the user, from the chat's notice: LARP types the command
-   * and moves to the tab, and the user acts in the Terminal view. `open` is false when a prompt or a turn is under
-   * way, or the tab did not come up. Claude Code 2.1.345 keeps the list in its process, so after a resume it is
-   * empty: then LARP closes the dialog again (Esc) and says so (`empty`).
-   */
-  async openBlockReview(s: Session): Promise<{ open: boolean; empty: boolean }> {
-    const live = this.live.get(s.id)
-    if (!live || this.cli(s).kind !== 'claude') throw new Error('only a running Claude Code session')
-    const no = { open: false, empty: false }
-    // The screen as it is now: the last check (s.ask) can still hold a dialog that just closed, this one included.
-    if (s.status === 'working' || this.menuOnScreen(s)) return no
-    const screen = (): string => this.screenNow(live).join('\n')
-    const wait = async (re: RegExp, ms: number): Promise<boolean> => {
-      for (let t = 0; t < ms / 100; t++) {
-        if (re.test(screen())) return true
-        await new Promise((r) => setTimeout(r, 100))
-      }
-      return re.test(screen())
-    }
-    this.input(s, '/permissions')
-    await new Promise((r) => setTimeout(r, 120))
-    this.input(s, '\r')
-    if (!(await wait(PERMISSION_TABS, 3000))) return no
-    for (let i = 0; i < 7 && !RECENT_TAB.test(screen()); i++) {
-      if (this.live.get(s.id) !== live) return no
-      this.input(s, '\x1b[D')
-      await wait(RECENT_TAB, 400)
-    }
-    if (!RECENT_TAB.test(screen())) return no
-    if (NO_RECENT.test(screen())) {
-      this.input(s, '\x1b')
-      // Until it is gone the dialog still counts as up, and the next Review would be refused.
-      for (let t = 0; t < 10 && PERMISSION_TABS.test(screen()); t++) await new Promise((r) => setTimeout(r, 100))
-      return { open: false, empty: true }
-    }
-    return { open: true, empty: false }
   }
 
   /** A message typed in and sent, as if at the prompt (multi-line text goes in as a paste). */
@@ -2200,9 +2187,8 @@ export class Sessions {
       live.pty.submit(text, o.images)
       return
     }
-    // A process that just came up drops what is typed into it (seen with agy right after a resume). While the
-    // user dictates, the Enter would send the words so far along with this.
-    const wait = this.dictations.get(s.id)?.busy ? 500 : Math.max(live.since + (this.opts.settleMs ?? SETTLE_MS), live.typing ?? 0) - Date.now()
+    // A process that just came up drops what is typed into it (seen with agy right after a resume).
+    const wait = Math.max(live.since + (this.opts.settleMs ?? SETTLE_MS), live.typing ?? 0) - Date.now()
     if (wait > 0) {
       const t = setTimeout(() => {
         this.timers.delete(t)
@@ -2255,6 +2241,8 @@ export class Sessions {
     const live = this.live.get(s.id)
     if (!live) return
     live.stopping = true
+    // Stopped on purpose: what waited does not go in when it comes back.
+    s.unsent = undefined
     live.pty.kill()
   }
 

@@ -333,16 +333,11 @@ test('a dialog the reader does not know: its title, text and hints, so LARP show
   assert.equal(review.dialog, null)
 })
 
-test('no dialog under the input box: idle, working, voice and every recorded prompt', () => {
+test('no dialog under the input box: idle, working and every recorded prompt', () => {
   for (const name of ['idle', 'spinner', 'cc345-spinner', 'cc345-blocked-resumed']) {
     const st = readScreen(fx(name))
     assert.equal(st.form, null, name)
     assert.equal(st.dialog, null, name)
-  }
-  const voice = new URL('fixtures/voice/2.1.341/', import.meta.url)
-  for (const f of readdirSync(voice).filter((x) => x.endsWith('.txt'))) {
-    const st = readScreen(readText(new URL(f, voice), 'utf8').split('\n'))
-    assert.equal(modalUp(st), false, f)
   }
   for (const f of readdirSync(new URL('fixtures/', import.meta.url)).filter((x) => x.endsWith('.json'))) {
     const rows = JSON.parse(readText(new URL(`fixtures/${f}`, import.meta.url), 'utf8')) as unknown

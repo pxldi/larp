@@ -24,10 +24,14 @@ import {
 } from '../shared/helpers.mts'
 import { helperNote, NOTE_MAX } from '../shared/subsessions.mts'
 import { projectDirName } from '../daemon/transcript.mts'
-import { roleArgs } from '../daemon/claude-cli.mts'
 import { toolsFor } from '../daemon/mcp.mts'
 import { fakeCli } from './fake-cli.mts'
 import { rmTmp } from './rm-tmp.mts'
+
+// The daemon is loaded before the first test: under --test-force-exit a file that awaits after one can be cut off.
+process.env.FAKE_DIR = join(tmp, 'fake')
+mkdirSync(process.env.FAKE_DIR, { recursive: true })
+const { Sessions, STATE } = await import('../daemon/sessions.mts')
 
 const gate = (cmd: string, shared = false) => gateFor(cmd, DEFAULT_GATES, shared)?.name ?? null
 
@@ -144,7 +148,6 @@ test('settings: config.json parts, agy flags, launch flags', () => {
   assert.deepEqual(agyModeArgs('acceptEdits'), ['--mode', 'accept-edits'])
   assert.deepEqual(agyModeArgs('bypassPermissions'), ['--dangerously-skip-permissions'])
   assert.deepEqual(agyModeArgs('manual'), [])
-  assert.deepEqual(roleArgs({ prompt: null, addDirs: ['/crew'], hooks: {}, window: null, mode: 'auto' }), ['--permission-mode', 'auto'])
   const names = toolsFor('plain').map((t) => t.name)
   assert.ok(names.includes('start_helper') && names.includes('read_report'))
   assert.ok('rule' in toolsFor('plain').find((t) => t.name === 'open_gate')!.inputSchema.properties)
@@ -175,9 +178,6 @@ test('notes and roster: a long report is cut and names read_report; standing app
 
 // ---- The daemon ----------------------------------------------------------------------------------------------
 
-process.env.FAKE_DIR = join(tmp, 'fake')
-mkdirSync(process.env.FAKE_DIR, { recursive: true })
-const { Sessions, STATE } = await import('../daemon/sessions.mts')
 assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
 const fake = fakeCli(tmp, { argsLine: '$FAKE_DIR/$LARP_SESSION.args', input: '$FAKE_DIR/$LARP_SESSION.in' })
 const repo = join(tmp, 'repo')
@@ -188,6 +188,7 @@ let orch: Partial<HelperConfig> = {}
 let facts: HelperFacts['checks'] = null
 const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
   claude: fake.command,
+  useCustomClaudeExecutable: true,
   remoteControl: false,
   args: fake.args,
   autoCompactWindow: 250_000,
@@ -240,7 +241,7 @@ test('daemon: helpers start and resume in the configured permission mode; leads 
   await until('helper stopped', () => !h.running)
   await a.resume(h)
   await until('helper resumed', () => launches(h.id).length === 2)
-  assert.ok(launches(h.id)[1].startsWith(`--resume ${h.id}`))
+  assert.ok(launches(h.id)[1].includes(`--resume ${h.id}`))
   assert.match(launches(h.id)[1], /--permission-mode acceptEdits/, 'a resume reads the setting again')
   orch = {}
 })
@@ -264,7 +265,7 @@ test('daemon: a helper started with its own tools and compact window keeps them 
   const small = await a.start({ dir: repo, parent: lead.id, prompt: 'Check it', window: 10_000 })
   assert.equal(small.window, undefined, 'a window under 50k is dropped')
   await until('small launched', () => launches(small.id).length === 1)
-  assert.ok(!launches(small.id)[0].includes('--tools'), 'without tools a helper keeps them all')
+  assert.match(launches(small.id)[0], /--tools default(\s|$)/, 'without tools a helper keeps them all')
 })
 
 test('daemon: gates.json adds gates and approvals, read once when the lead starts; standing approvals open gates and are logged', async () => {

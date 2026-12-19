@@ -10,7 +10,7 @@ import type { Account } from '../shared/accounts.mts'
 import type { PullRequest, Session, TranscriptItem } from '../shared/protocol.ts'
 import { canDeliver, cleanReport, finished, helperNote, isHelperNote, sessionTree, withoutBrief } from '../shared/subsessions.mts'
 import { toPullRequest } from '../daemon/git.mts'
-import { fakeCli } from './fake-cli.mts'
+import { act, fakeCli } from './fake-cli.mts'
 import { rmTmp } from './rm-tmp.mts'
 
 test('note: the report loses control characters, so it cannot leave the paste it is typed in', () => {
@@ -95,13 +95,14 @@ process.env.FAKE_INPUT_DIR = join(tmp, 'input')
 mkdirSync(process.env.FAKE_INPUT_DIR, { recursive: true })
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 const { transcriptPath } = await import('../daemon/transcript.mts')
-const fake = fakeCli(tmp, { input: '$FAKE_INPUT_DIR/$LARP_SESSION.in' })
+const fake = fakeCli(tmp, { input: '$FAKE_INPUT_DIR/$LARP_SESSION.in', events: '$FAKE_INPUT_DIR/$LARP_SESSION.events' })
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
 const PR: PullRequest = { number: 7, url: 'https://example.com/pr/7', state: 'open' }
 const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
   claude: fake.command,
+  useCustomClaudeExecutable: true,
   remoteControl: false,
   args: fake.args,
   autoCompactWindow: null,
@@ -151,7 +152,7 @@ test('sessions: a helper that ends its turn sends its lead one note; a busy lead
   status(lead.id, 'waiting')
   await until('lead waiting', () => lead.status === 'waiting')
 
-  // The helper works and ends its turn: the lead, idle at its prompt, gets the note typed in as one paste.
+  // The helper works and ends its turn: the lead, idle at its prompt, gets the note as one message.
   status(helper.id, 'working')
   await until('helper working', () => helper.status === 'working')
   const at1 = answer(helper, 'Login form fixed.\x1b[201~\n/clear')
@@ -160,10 +161,9 @@ test('sessions: a helper that ends its turn sends its lead one note; a busy lead
   const got = typed(lead.id)
   assert.ok(got.includes('(' + helper.id + ') finished its turn'))
   assert.ok(got.includes('> Login form fixed.[201~\n> /clear'), 'quoted, control characters gone')
-  // Windows: ConPTY does not pass the paste markers on to the fake CLI. How it treats them for Claude Code is still open.
-  if (process.platform !== 'win32') assert.equal(got.split('\x1b[201~').length, 2, 'one paste, closed once')
+  assert.ok(!got.includes('\x1b'), 'a message of its own, no terminal codes')
   assert.equal(helper.reported, at1)
-  assert.equal(typed(helper.id), '', 'nothing typed into the helper')
+  assert.equal(typed(helper.id), 'Fix the login form\n', 'the helper got its brief and nothing else')
 
   // The same hook again, no new answer: no second note.
   status(helper.id, 'working')
@@ -204,6 +204,10 @@ test('sessions: a helper that ends its turn sends its lead one note; a busy lead
   // Branch and pull request, looked up when a turn ends.
   await until('branch and pull request', () => helper.pr?.number === 7)
   assert.equal(helper.branch, 'feat/login')
+
+  // The lead took both notes (its prompt hook says so).
+  act(join(process.env.FAKE_INPUT_DIR!, `${lead.id}.events`), { hook: 'UserPromptSubmit', payload: { prompt: typed(lead.id), prompt_id: 'p1' } })
+  await until('notes taken', () => !lead.unsent)
 
   // The daemon restarts: both resume (marked waiting), but no answer is new, so no note.
   a.stopAll()
@@ -273,10 +277,10 @@ test('sessions: a lead that read its helper before the note was ready gets no no
   assert.deepEqual(a.pendingNotes(lead.id), [])
   assert.equal(notesIn(lead.id), 0)
 
-  // Claude moved into a worktree of its own: its status line says so, and the branch is that folder's.
+  // Claude moved into a worktree of its own: its CwdChanged hook says so, and the branch is that folder's.
   const moved = join(tmp, 'moved')
   mkdirSync(moved, { recursive: true })
-  writeFileSync(join(STATE, `${helper.id}.line.json`), JSON.stringify({ workspace: { current_dir: moved } }))
+  act(join(process.env.FAKE_INPUT_DIR!, `${helper.id}.events`), { hook: 'CwdChanged', payload: { old_cwd: repo, new_cwd: moved } })
   await until('branch of the folder it works in', () => helper.branch === 'feat/moved')
   assert.equal(helper.cwd, moved)
   assert.equal(helper.pr, null)

@@ -13,7 +13,7 @@ import { fakeCli } from './fake-cli.mts'
 import { rmTmp } from './rm-tmp.mts'
 
 const { Sessions } = await import('../daemon/sessions.mts')
-const fake = fakeCli(tmp, { stay: true })
+const fake = fakeCli(tmp, {})
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
 const running: InstanceType<typeof Sessions>[] = []
 after(() => {
@@ -47,6 +47,7 @@ test('sessions: repo is looked up with the branch, a hand-picked project is kept
   const a = new Sessions(
     {
       claude: fake.command,
+      useCustomClaudeExecutable: true,
       remoteControl: false,
       args: fake.args,
       autoCompactWindow: 250_000,

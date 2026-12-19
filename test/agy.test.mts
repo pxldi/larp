@@ -17,6 +17,7 @@ import { agyHook, agyOsc, agyStatus } from '../daemon/agy-cli.mts'
 import { footer, pickLine } from '../daemon/agy-line.mts'
 import { agyLastReply, agyParser, agyTranscriptPath, userText } from '../daemon/agy-transcript.mts'
 import { parseLines } from '../daemon/transcript.mts'
+import { fakeCli } from './fake-cli.mts'
 import { rmTmp } from './rm-tmp.mts'
 
 // agy has no Windows build to fake yet, and its fakes here are sh scripts.
@@ -211,16 +212,15 @@ writeFileSync(
   `#!/bin/sh\nprintf '%s\\n' "$@" > "$FAKE_LOG/$LARP_SESSION.args"\nstty -echo 2>/dev/null\nwhile read -r l; do printf '\\033]9;%s\\007' "$l"; done\n`
 )
 chmodSync(fake, 0o755)
-const claude = join(tmp, 'claude')
-writeFileSync(claude, `#!/bin/sh\nprintf '%s\\n' "$@" > "$FAKE_LOG/$LARP_SESSION.args"\nexec cat > /dev/null\n`)
-chmodSync(claude, 0o755)
+const claude = fakeCli(tmp, { argv: '$FAKE_LOG/$LARP_SESSION.args' })
 const data = join(tmp, 'agy-data')
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
 const MCP = { command: '/bin/true', args: ['mcp'], env: { LARP_SOCKET: '/x.sock' } }
 const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
-  claude,
+  claude: claude.command,
+  useCustomClaudeExecutable: true,
   agy: fake,
   agyData: data,
   mcp: MCP,

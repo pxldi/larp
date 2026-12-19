@@ -2,7 +2,7 @@
 import type { AccountUsage } from './accounts.mts'
 import type { OmpDialogAnswer } from './omp.mts'
 import type { CodexAccountStatus, NoFolder } from './setup.ts'
-import type { AccountChoice, AgentInfo, CodexChildAction, CodexDecision, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
+import type { AccountChoice, AgentInfo, ClaudePromptAnswer, CodexChildAction, CodexDecision, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
 import type { Project, ProjectColor, ProjectPatch } from './projects.mts'
 import type { Result } from './session-tools.mts'
 import type { NodeState } from './nodes.mts'
@@ -84,6 +84,11 @@ export interface AgentApi {
   /** Answer a waiting Claude Code / agy prompt card cleanly via the daemon. */
   respond(id: string, req: { choice?: number; text?: string; cancel?: boolean }): Promise<void>
   approveCodex(id: string, approval: string, decision: CodexDecision): Promise<void>
+  answerClaudePrompt(session: string, id: string, answer: ClaudePromptAnswer): Promise<void>
+  setClaudeModel(id: string, model: string | null, effort: string | null): Promise<Session>
+  setClaudeMode(id: string, mode: string): Promise<Session>
+  compactClaude(id: string): Promise<void>
+  backgroundTask(id: string): Promise<boolean>
   answerOmpDialog(session: string, id: string, answer: OmpDialogAnswer): Promise<void>
   codexModels(profile: string | null, session?: string): Promise<AgentInfo['models']>
   codexAccount(profile: string, fresh?: boolean): Promise<CodexAccountStatus>
@@ -92,16 +97,6 @@ export interface AgentApi {
   startCodexBackground(session: string, command: string): Promise<void>
   stopCodexBackground(session: string, itemId: string, processId: string): Promise<void>
   controlCodexChild(session: string, id: string, turnId: string, action: CodexChildAction): Promise<void>
-  /** Open Claude Code's /permissions on its "Recently blocked" tab; false when it could not (a prompt or a turn is up). */
-  reviewBlocks(id: string): Promise<{ open: boolean; empty: boolean }>
-  /**
-   * Dictation through Claude Code's voice mode: `start` records, `keep` every 2 s while it does, `stop` returns
-   * the words (null: they could not be read), `cancel` drops them. `draft`: text typed into Claude Code's prompt
-   * before that could not be put back there (a dialog came up), for the composer.
-   */
-  voice(id: string, action: 'start' | 'keep' | 'stop' | 'cancel'): Promise<{ text: string | null; draft?: string | null }>
-  /** Whether the composer shows the mic for that session, and why it cannot be used. */
-  voiceCheck(id: string): Promise<VoiceCheck>
   localVoiceCheck(): Promise<VoiceCheck>
   localVoiceSetup(action?: 'choose' | 'remove'): Promise<{ model: string | null; reason: string | null }>
   beginLocalVoiceCapture(id: string): Promise<void>

@@ -31,6 +31,7 @@ async function daemon() {
   const a = new Sessions(
     {
       claude: fake.command,
+      useCustomClaudeExecutable: true,
       remoteControl: false,
       args: fake.args,
       autoCompactWindow: null,

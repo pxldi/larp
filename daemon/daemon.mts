@@ -5,7 +5,8 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
-import type { ClientFrame, CodexChildAction, CodexDefaults, DaemonConfig, DaemonEvent, Session, StartRequest, UndoStep } from '../shared/protocol.ts'
+import { agentOf } from '../shared/agent-kind.mts'
+import type { ClaudePromptAnswer, ClientFrame, CodexChildAction, CodexDefaults, DaemonConfig, DaemonEvent, Session, StartRequest, UndoStep } from '../shared/protocol.ts'
 import {
   formatPairUri,
   parseRemoteConfig,
@@ -98,7 +99,7 @@ interface Config {
   approve?: Record<string, string>
   /** A session named after its first message gets a short title from a small model (default true). */
   autoTitles?: boolean
-  /** Dictation in the chat view through Claude Code's voice mode (default false). */
+  /** Dictation into the composer with the local whisper.cpp (default false). */
   voice?: boolean
   /** Session tools turned off for every session (shared/session-tools.mts SESSION_TOOL_NAMES). */
   toolsOff?: string[]
@@ -185,27 +186,12 @@ const toolsOffOf = (c: Config): string[] => (Array.isArray(c.toolsOff) ? c.tools
 
 const taskListOn = (c: Config): boolean => c.taskList !== false
 
-/** --append-system-prompt for the claude processes: the task list LARP shows. Claude Code records the system prompt once
- * per conversation, so a change reaches new sessions only. */
-function taskListArgs(c: Config): string[] {
-  if (!taskListOn(c) || (Array.isArray(c.args) && c.args.includes('--append-system-prompt'))) return []
-  return ['--append-system-prompt', typeof c.taskList === 'string' && c.taskList.trim() ? c.taskList.trim() : TASK_LIST]
-}
-
 /** The LARP MCP server as a stdio server entry, the same for every CLI. */
 const mcpServer = (): { command: string; args: string[]; env: Record<string, string> } => ({
   command: process.execPath,
   args: ['--no-warnings', join(import.meta.dirname, 'cli.mts'), 'mcp'],
   env: { LARP_SOCKET: SOCKET }
 })
-
-/** --mcp-config for the claude processes: the LARP MCP server, only for them (nothing global). */
-async function mcpArgs(): Promise<string[]> {
-  const file = join(STATE, 'mcp.json')
-  await mkdir(STATE, { recursive: true })
-  await writeFile(file, JSON.stringify({ mcpServers: { [APP_ID]: mcpServer() } }, null, 2))
-  return ['--mcp-config', file]
-}
 
 export async function runDaemon(): Promise<void> {
   const cfg = await config()
@@ -235,12 +221,12 @@ export async function runDaemon(): Promise<void> {
   const sessions = new Sessions(
     {
       claude: cfg.claude ?? defaultClaude(),
+      useCustomClaudeExecutable: typeof cfg.claude === 'string' && !!cfg.claude.trim(),
       remoteControl: cfg.remoteControl ?? true,
-      args: [
-        ...(Array.isArray(cfg.args) ? cfg.args.map(String) : []),
-        ...(cfg.mcp === false ? [] : await mcpArgs()),
-        ...taskListArgs(cfg)
-      ],
+      args: Array.isArray(cfg.args) ? cfg.args.map(String) : [],
+      appendSystemPrompt: taskListOn(cfg) && !(Array.isArray(cfg.args) && cfg.args.includes('--append-system-prompt'))
+        ? (typeof cfg.taskList === 'string' && cfg.taskList.trim() ? cfg.taskList.trim() : TASK_LIST)
+        : null,
       // Claude Code 2.1.332 offers TaskCreate/TaskUpdate to most models only with this set.
       env: taskListOn(cfg) ? { CLAUDE_CODE_ENABLE_TODO_TOOLS: '1' } : {},
       autoCompactWindow: compactOf(cfg),
@@ -267,7 +253,6 @@ export async function runDaemon(): Promise<void> {
       mcp: cfg.mcp === false ? null : mcpServer(),
       helpers: async () => parseHelperConfig((await config()) as Record<string, unknown>),
       autoTitles: async () => (await config()).autoTitles !== false,
-      voice: async () => (await config()).voice === true,
       onItems: (s, items) => workspace?.noteMentions(s, items)
     },
     emit
@@ -921,7 +906,7 @@ export async function runDaemon(): Promise<void> {
           return send(res, 400, { error: 'text or an image is required' })
         if (s.ompDialog) return send(res, 409, { error: 'respond to the Oh My Pi dialog first' })
         if (images.length) {
-          if (s.agent !== 'codex' && s.agent !== 'omp') return send(res, 400, { error: 'this session does not accept image paths through /send' })
+          if (agentOf(s) !== 'claude' && s.agent !== 'codex' && s.agent !== 'omp') return send(res, 400, { error: 'this session does not accept image paths through /send' })
           const files = await Promise.all(images.map((file) => stat(file).catch(() => null)))
           if (files.some((file) => !file?.isFile())) return send(res, 400, { error: 'an attached image file is missing' })
         }
@@ -929,10 +914,53 @@ export async function runDaemon(): Promise<void> {
         // text would land in the prompt and its Enter would pick an answer.
         if (b.unlessAsking === true && (s.ask || sessions.menuOnScreen(s))) return send(res, 409, { error: 'waits at a prompt' })
         sessions.cancelSelfArchive(s)
-        if ((s.agent === 'codex' || s.agent === 'omp') && b.unlessAsking !== true && req.headers['x-larp-caller'] === undefined)
+        if ((agentOf(s) === 'claude' || s.agent === 'codex' || s.agent === 'omp') && b.unlessAsking !== true && req.headers['x-larp-caller'] === undefined)
           await sessions.sendMessage(s, b.text, images, b.queue === true)
         else sessions.say(s, b.text, { images })
         return send(res, 200, {})
+      }
+      if (parts[2] === 'claude-prompt' && req.method === 'POST') {
+        if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'answering a prompt requires the user' })
+        const b = await body(req)
+        const answer = b.answer as ClaudePromptAnswer | undefined
+        if (typeof b.id !== 'string' || !answer || typeof answer !== 'object' || !['pick', 'toggle', 'submit', 'cancel'].includes(answer.kind))
+          return send(res, 400, { error: 'prompt id and answer are required' })
+        return sessions.answerClaudePrompt(s, b.id, answer) ? send(res, 200, {}) : send(res, 409, { error: 'that prompt is no longer waiting' })
+      }
+      if (parts[2] === 'claude-model' && req.method === 'PATCH') {
+        if (agentOf(s) !== 'claude') return send(res, 400, { error: 'that session does not run Claude Code' })
+        const b = await body(req)
+        const model = typeof b.model === 'string' ? b.model : b.model === null ? null : null
+        const effort = typeof b.effort === 'string' ? b.effort : b.effort === null ? null : null
+        try {
+          return send(res, 200, await sessions.setClaudeModel(s, model, effort))
+        } catch (e) {
+          return send(res, 409, { error: (e as Error).message })
+        }
+      }
+      if (parts[2] === 'claude-mode' && req.method === 'PATCH') {
+        if (agentOf(s) !== 'claude') return send(res, 400, { error: 'that session does not run Claude Code' })
+        const b = await body(req)
+        if (typeof b.mode !== 'string' || !b.mode.trim()) return send(res, 400, { error: 'mode is required' })
+        try {
+          return send(res, 200, await sessions.setClaudeMode(s, b.mode.trim()))
+        } catch (e) {
+          return send(res, 409, { error: (e as Error).message })
+        }
+      }
+      if (parts[2] === 'claude-compact' && req.method === 'POST') {
+        return sessions.compactClaude(s) ? send(res, 200, {}) : send(res, 409, { error: 'the Claude Code session is not running' })
+      }
+      if (parts[2] === 'background' && req.method === 'POST') {
+        if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'backgrounding tasks requires the user' })
+        const b = await body(req).catch(() => ({} as Record<string, unknown>))
+        const toolUseId = typeof b.toolUseId === 'string' && b.toolUseId ? b.toolUseId : undefined
+        try {
+          const ok = await sessions.backgroundTask(s, toolUseId)
+          return send(res, 200, { ok })
+        } catch (e) {
+          return send(res, 409, { error: (e as Error).message })
+        }
       }
       if (parts[2] === 'omp-dialog' && req.method === 'POST') {
         if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'a dialog response requires the user' })
@@ -1035,25 +1063,6 @@ export async function runDaemon(): Promise<void> {
           return ok ? send(res, 200, {}) : send(res, 409, { error: 'no prompt is currently waiting on this session' })
         } catch (e) {
           return send(res, 400, { error: (e as Error).message })
-        }
-      }
-      if (parts[2] === 'voice' && req.method === 'GET') return send(res, 200, await sessions.voiceCheck(s))
-      if (parts[2] === 'voice' && req.method === 'POST') {
-        const b = await body(req)
-        if (!['start', 'keep', 'stop', 'cancel'].includes(b.action as string)) return send(res, 400, { error: 'action is start, keep, stop or cancel' })
-        try {
-          return send(res, 200, await sessions.voice(s, b.action as 'start' | 'keep' | 'stop' | 'cancel'))
-        } catch (e) {
-          return send(res, 409, { error: (e as Error).message })
-        }
-      }
-      // The chat's "Review" on an auto mode block: only the user (the app) opens /permissions in a session.
-      if (parts[2] === 'review-blocks' && req.method === 'POST') {
-        if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the user reviews what auto mode blocked' })
-        try {
-          return send(res, 200, await sessions.openBlockReview(s))
-        } catch (e) {
-          return send(res, 409, { error: (e as Error).message })
         }
       }
       if (parts[2] === 'archive-helpers' && req.method === 'POST') return send(res, 200, sessions.archiveFinished(s))

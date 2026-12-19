@@ -26,7 +26,6 @@ import {
 } from '../shared/helpers.mts'
 import { isHelperNote, withoutBrief } from '../shared/subsessions.mts'
 import { summarizeChecks } from '../daemon/git.mts'
-import { roleArgs } from '../daemon/claude-cli.mts'
 import { capItems, toolsFor } from '../daemon/mcp.mts'
 import { SESSION_TOOL_NAMES } from '../shared/session-tools.mts'
 import { fakeCli } from './fake-cli.mts'
@@ -118,14 +117,8 @@ test('notes: questions, waits and opened gates keep the note prefix; helper text
   assert.ok(g.endsWith(`The user said: "Go 'now' please"`), 'one unquoted line with the user\'s words')
 })
 
-test('prompts and launch flags: placeholders filled; the role prompt and notes folder go on every launch', () => {
+test('prompts: placeholders filled', () => {
   assert.equal(renderPrompt('Notes in {notes}, {notes}.', { notes: '/n' }), 'Notes in /n, /n.')
-  // The notes folder goes into --settings: Claude Code asks about every --add-dir folder, and its default answer exits.
-  assert.deepEqual(roleArgs({ prompt: { file: '/p.md', text: '' }, addDirs: ['/crew'], hooks: {}, window: null }), [
-    '--append-system-prompt-file',
-    '/p.md'
-  ])
-  assert.deepEqual(roleArgs(null), [])
 })
 
 const names = (k: Parameters<typeof toolsFor>[0]) => toolsFor(k).map((t) => t.name)
@@ -206,13 +199,15 @@ assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`
 const fake = fakeCli(tmp, {
   argsLine: '$FAKE_DIR/$LARP_SESSION.args',
   failIf: { has: 'FAIL_AT_START', out: 'Starting\n\nError: Settings file not found: /nope.json\n', code: 1 },
-  input: '$FAKE_DIR/$LARP_SESSION.in'
+  input: '$FAKE_DIR/$LARP_SESSION.in',
+  control: '$FAKE_DIR/$LARP_SESSION.control'
 })
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
 const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
   claude: fake.command,
+  useCustomClaudeExecutable: true,
   remoteControl: false,
   args: fake.args,
   autoCompactWindow: 250_000,
@@ -238,7 +233,9 @@ const read = (f: string): string => (existsSync(f) ? readFileSync(f, 'utf8') : '
 const typed = (id: string): string => read(join(process.env.FAKE_DIR!, `${id}.in`))
 const launches = (id: string): string[] => read(join(process.env.FAKE_DIR!, `${id}.args`)).split('\n').filter(Boolean)
 const status = (id: string, st: string) => writeFileSync(join(STATE, `${id}.status`), st)
-const settings = (id: string) => JSON.parse(readFileSync(join(STATE, `${id}.settings.json`), 'utf8'))
+/** What the SDK told each process of the session as it came up (hooks, system prompt), and the last of them. */
+const inits = (id: string) => read(join(process.env.FAKE_DIR!, `${id}.control`)).split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.subtype === 'initialize')
+const init = (id: string) => inits(id).at(-1) ?? {}
 
 async function daemon(): Promise<InstanceType<typeof Sessions>> {
   const a = new Sessions(opts(), () => {})
@@ -292,13 +289,12 @@ test('daemon: a session and its helper get their folder and hooks on start and o
   assert.equal(lead.kind, undefined, 'a plain session')
   await until('lead launched', () => launches(lead.id).length === 1)
   const notes = crewDir(lead.id)
-  assert.ok(launches(lead.id)[0].endsWith('-- Ship v2'))
-  assert.ok(!launches(lead.id)[0].includes('--append-system-prompt-file'), 'no role prompt for a lead')
-  assert.ok(!launches(lead.id)[0].includes('--add-dir'))
-  assert.deepEqual(settings(lead.id).permissions.additionalDirectories, [notes], 'the notes folder is a workspace folder')
-  const st = settings(lead.id)
-  assert.equal(st.autoCompactWindow, 250_000, 'the daemon\'s window')
-  assert.match(st.hooks.PreCompact[0].hooks[0].command, /hook\.mts' compact-brief/)
+  await until('lead briefed', () => typed(lead.id) === 'Ship v2\n')
+  const st = init(lead.id)
+  assert.ok(!st.appendSystemPrompt, 'no role prompt for a lead')
+  assert.ok(launches(lead.id)[0].includes(`--add-dir ${notes}`), 'the notes folder is a workspace folder')
+  assert.ok(launches(lead.id)[0].includes('"autoCompactWindow":250000'), 'the daemon\'s window')
+  assert.ok(st.hooks.PreCompact)
   assert.equal(st.hooks.SessionStart[0].matcher, 'compact')
   assert.equal(a.crew(lead), '', 'no helpers: the hooks say nothing')
   assert.equal(a.compactBrief(lead), '')
@@ -311,16 +307,14 @@ test('daemon: a session and its helper get their folder and hooks on start and o
     'every helper gets the default gates'
   )
   await until('helper launched', () => launches(helper.id).length === 1)
-  assert.deepEqual(settings(helper.id).permissions.additionalDirectories, [notes], 'the helper writes to the same notes folder')
-  assert.ok(!launches(helper.id)[0].includes('--add-dir'))
-  const helperPrompt = join(STATE, `${helper.id}.prompt.md`)
-  assert.ok(launches(helper.id)[0].includes(`--append-system-prompt-file ${helperPrompt}`))
-  assert.match(readFileSync(helperPrompt, 'utf8'), /call `ask_lead`/)
-  assert.ok(readFileSync(helperPrompt, 'utf8').includes(notes), 'notes folder filled in')
-  const gate = settings(helper.id).hooks.PreToolUse.find((h: { matcher?: string }) => h.matcher === 'Bash')
-  assert.match(gate.hooks[0].command, /hook\.mts' gate/)
-  assert.equal(settings(helper.id).autoCompactWindow, 250_000)
-  assert.equal(settings(helper.id).hooks.PreCompact, undefined, 'a helper leads nobody')
+  await until('helper briefed', () => typed(helper.id) === 'Build the API\n')
+  assert.ok(launches(helper.id)[0].includes(`--add-dir ${notes}`), 'the helper writes to the same notes folder')
+  const hi = init(helper.id)
+  assert.match(hi.appendSystemPrompt, /call `ask_lead`/)
+  assert.ok(hi.appendSystemPrompt.includes(notes), 'notes folder filled in')
+  assert.ok(hi.hooks.PreToolUse.some((h: { matcher?: string }) => h.matcher === 'Bash'), 'its gates')
+  assert.ok(launches(helper.id)[0].includes('"autoCompactWindow":250000'))
+  assert.equal(hi.hooks.PreCompact, undefined, 'a helper leads nobody')
   assert.match(a.crew(lead), /Helpers of "Ship v2"/)
   assert.match(a.compactBrief(lead), /^This session leads helper sessions/)
 
@@ -331,15 +325,14 @@ test('daemon: a session and its helper get their folder and hooks on start and o
   await until('helper stopped', () => !helper.running)
   await a.resume(helper)
   await until('resumed', () => launches(helper.id).length === 2)
-  assert.ok(launches(helper.id)[1].startsWith(`--resume ${helper.id}`))
-  assert.ok(launches(helper.id)[1].includes(`--append-system-prompt-file ${helperPrompt}`), 'the prompt survives a compaction after a resume')
-  assert.equal(readFileSync(helperPrompt, 'utf8'), `My own helper rules, notes in ${notes}.`)
+  assert.ok(launches(helper.id)[1].includes(`--resume ${helper.id}`))
+  await until('rules on resume', () => init(helper.id).appendSystemPrompt === `My own helper rules, notes in ${notes}.`)
   rmSync(join(tmp, 'config', 'larp', 'prompts'), { recursive: true })
   a.kill(lead)
   await until('lead stopped', () => !lead.running)
   await a.resume(lead)
   await until('lead resumed', () => launches(lead.id).length === 2)
-  assert.match(settings(lead.id).hooks.PreCompact[0].hooks[0].command, /compact-brief/, 'on resume too')
+  await until('hooks on resume too', () => inits(lead.id).length === 2 && !!init(lead.id).hooks.PreCompact)
   await assert.rejects(a.start({ dir: repo, parent: helper.id }), /cannot start helpers/)
 })
 
@@ -374,7 +367,8 @@ test('daemon: ask_lead notes the lead; a waiting call gets the answer, a call th
   assert.equal(a.answer(h, 'Postgres.'), 'tool')
   assert.deepEqual(a.pollAsk(h, id), { answer: 'Postgres.', gone: false })
   assert.equal(h.asking, null)
-  assert.equal(typed(h.id), '', 'nothing typed into the helper')
+  await until('briefed', () => typed(h.id) !== '')
+  assert.equal(typed(h.id), 'work\n', 'the helper got its brief and nothing else')
 
   // The call gave up: the answer is typed in, marked as the lead's.
   const id2 = a.ask(h, 'And the port?', null)
@@ -461,7 +455,8 @@ test('daemon: a helper whose CLI exits at start keeps the code and its last line
   h.prompt = 'work'
   await a.resume(h)
   await until('started anew', () => launches(h.id).length === 2)
-  assert.match(launches(h.id)[1], /--session-id .* -- work$/)
+  assert.match(launches(h.id)[1], /--session-id /)
+  await until('briefed anew', () => typed(h.id) === 'work\n')
   assert.equal(h.exit, null)
   await until('resumed', () => h.running)
   a.kill(h)

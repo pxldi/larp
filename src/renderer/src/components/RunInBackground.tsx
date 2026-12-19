@@ -1,11 +1,10 @@
-// "Run in background" on a running command or subagent: types Ctrl+B into the session's Claude Code, which moves
-// its foreground calls to the background and goes on. No key of the app's own: Ctrl+B is the sidebar's key.
+// "Run in background" on a running command or subagent: moves foreground calls to the background via the
+// daemon (SDK backgroundTasks() for Claude Code, Ctrl+B fallback for terminal CLIs).
 import { ArrowDownToLine } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { key } from '@/lib/terms'
 import { useShown } from '@/lib/shown'
-import { BG_WAIT, bgControl, CTRL_B } from '../../../../shared/background.mts'
+import { BG_WAIT, bgControl } from '../../../../shared/background.mts'
 
 // When Ctrl+B last went to each session. The chat row and the working line read the same entry, so after one
 // click neither sends the key again while the transcript catches up.
@@ -19,7 +18,7 @@ const subscribe = (cb: () => void): (() => void) => {
 function send(session: string): void {
   const at = sent.get(session)
   if (at != null && Date.now() - at < BG_WAIT) return
-  key(session, CTRL_B)
+  void window.larp.backgroundTask(session).catch(() => {})
   sent.set(session, Date.now())
   for (const cb of subs) cb()
 }

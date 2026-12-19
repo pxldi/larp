@@ -395,6 +395,16 @@ ipcMain.handle('omp-dialog', (_e, id: string, prompt: string, answer: unknown) =
   apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/omp-dialog`, { id: prompt, answer }))
 ipcMain.handle('codex-approval', (_e, id: string, approval: string, decision: unknown) =>
   apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/codex-approval`, { id: approval, decision }))
+ipcMain.handle('claude-prompt', (_e, id: string, prompt: string, answer: unknown) =>
+  apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/claude-prompt`, { id: prompt, answer }))
+ipcMain.handle('claude-model', (_e, id: string, model: string | null, effort: string | null) =>
+  apiFor(id, 'PATCH', `/sessions/${encodeURIComponent(id)}/claude-model`, { model, effort }))
+ipcMain.handle('claude-mode', (_e, id: string, mode: string) =>
+  apiFor(id, 'PATCH', `/sessions/${encodeURIComponent(id)}/claude-mode`, { mode }))
+ipcMain.handle('claude-compact', (_e, id: string) =>
+  apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/claude-compact`))
+ipcMain.handle('background-task', (_e, id: string) =>
+  apiFor<{ ok: boolean }>(id, 'POST', `/sessions/${encodeURIComponent(id)}/background`, {}).then((r) => r.ok))
 ipcMain.handle('codex-compact', (_e, id: string) => apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/codex-compact`))
 ipcMain.handle('codex-models', (_e, profile: string | null, session?: string) =>
   session
@@ -410,9 +420,6 @@ ipcMain.handle('codex-child', (_e, session: string, id: string, turnId: string, 
   apiFor(session, 'POST', `/sessions/${encodeURIComponent(session)}/codex-child`, { id, turnId, action }))
 ipcMain.handle('codex-model', (_e, id: string, model: string, effort: string | null) =>
   apiFor(id, 'PATCH', `/sessions/${encodeURIComponent(id)}/codex-model`, { model, effort }))
-ipcMain.handle('review-blocks', (_e, id: string) => apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/review-blocks`, {}))
-ipcMain.handle('voice', (_e, id: string, action: string) => apiFor(id, 'POST', `${sid(id)}/voice`, { action }))
-ipcMain.handle('voice-check', (_e, id: string) => apiFor(id, 'GET', `${sid(id)}/voice`))
 ipcMain.handle('local-voice-check', async () => {
   const { voice } = await api<DaemonConfig>('GET', '/config')
   return { show: voice === true, reason: voice ? (await localDictationSetup(state.localVoiceModel)).reason : null }

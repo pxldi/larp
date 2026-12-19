@@ -143,9 +143,9 @@ top-level Codex session, the session menu copies a local `codex resume` command 
 for Codex links. The desktop app needs access to the same Codex history on the same computer.
 Codex users cannot move a running tool call to the background.
 
-**Codex and OMP dictation.** Install `ffmpeg` and [whisper.cpp](https://github.com/ggml-org/whisper.cpp#quick-start)
+**Dictation.** Install `ffmpeg` and [whisper.cpp](https://github.com/ggml-org/whisper.cpp#quick-start)
 so that both `ffmpeg` and `whisper-cli` are on Atlas ADE's PATH. Download a Whisper GGML model such as
-`ggml-base.bin` for multilingual dictation, choose the file in Settings → Agents → Codex and OMP dictation,
+`ggml-base.bin` for multilingual dictation, choose the file in Settings → Agents → Speech model,
 and enable Voice dictation. Click the composer microphone to record up to two minutes, then click
 again to transcribe. Esc discards the recording. Speech is processed on the desktop and inserted
 into the draft. Sending the message is a separate action.
@@ -184,7 +184,7 @@ The native Windows port has started. CI runs the tests on `windows-latest`, but 
 Windows yet. What is there so far: the daemon listens on the named pipe `\\.\pipe\larp-<user>`, keeps its config in
 `%APPDATA%\larp` and its state in `%LOCALAPPDATA%\larp`, and the app starts it as a detached `node` process (no
 installer, no autostart yet). Sessions run the native `claude.exe` from `%USERPROFILE%\.local\bin`, and its status
-hooks run without Git Bash. Claude Code voice dictation and agy are off. From a checkout with Node ≥ 23.6: `npm ci`,
+hooks run without Git Bash. agy is off. From a checkout with Node ≥ 23.6: `npm ci`,
 `npm run build`, `npm start`.
 
 ### Try it without Jira
