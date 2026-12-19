@@ -33,7 +33,6 @@ export const DEFAULT_CAPABILITIES: NodeCapabilities = {
   files: true,
   vcs: true,
   media: true,
-  reviews: true,
   resources: true,
   respond: true
 }

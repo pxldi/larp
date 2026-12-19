@@ -11,7 +11,6 @@ export interface NodeCapabilities {
   files: boolean
   vcs: boolean
   media: boolean
-  reviews: boolean
   resources: boolean
   respond: boolean
 }

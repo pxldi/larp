@@ -11,7 +11,6 @@ data class NodeCapabilities(
     val files: Boolean = false,
     val vcs: Boolean = false,
     val media: Boolean = false,
-    val reviews: Boolean = false,
     val resources: Boolean = false,
     val respond: Boolean = false
 )
