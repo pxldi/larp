@@ -99,7 +99,7 @@ interface Config {
   approve?: Record<string, string>
   /** A session named after its first message gets a short title from a small model (default true). */
   autoTitles?: boolean
-  /** Dictation in the chat view through Claude Code's voice mode (default false). */
+  /** Dictation into the composer with the local whisper.cpp (default false). */
   voice?: boolean
   /** Session tools turned off for every session (shared/session-tools.mts SESSION_TOOL_NAMES). */
   toolsOff?: string[]
@@ -222,7 +222,7 @@ export async function runDaemon(): Promise<void> {
     {
       claude: cfg.claude ?? defaultClaude(),
       useCustomClaudeExecutable: typeof cfg.claude === 'string' && !!cfg.claude.trim(),
-      remoteControl: cfg.remoteControl ?? false,
+      remoteControl: cfg.remoteControl ?? true,
       args: Array.isArray(cfg.args) ? cfg.args.map(String) : [],
       appendSystemPrompt: taskListOn(cfg) && !(Array.isArray(cfg.args) && cfg.args.includes('--append-system-prompt'))
         ? (typeof cfg.taskList === 'string' && cfg.taskList.trim() ? cfg.taskList.trim() : TASK_LIST)
@@ -253,7 +253,6 @@ export async function runDaemon(): Promise<void> {
       mcp: cfg.mcp === false ? null : mcpServer(),
       helpers: async () => parseHelperConfig((await config()) as Record<string, unknown>),
       autoTitles: async () => (await config()).autoTitles !== false,
-      voice: async () => (await config()).voice === true,
       onItems: (s, items) => workspace?.noteMentions(s, items)
     },
     emit
@@ -1064,25 +1063,6 @@ export async function runDaemon(): Promise<void> {
           return ok ? send(res, 200, {}) : send(res, 409, { error: 'no prompt is currently waiting on this session' })
         } catch (e) {
           return send(res, 400, { error: (e as Error).message })
-        }
-      }
-      if (parts[2] === 'voice' && req.method === 'GET') return send(res, 200, await sessions.voiceCheck(s))
-      if (parts[2] === 'voice' && req.method === 'POST') {
-        const b = await body(req)
-        if (!['start', 'keep', 'stop', 'cancel'].includes(b.action as string)) return send(res, 400, { error: 'action is start, keep, stop or cancel' })
-        try {
-          return send(res, 200, await sessions.voice(s, b.action as 'start' | 'keep' | 'stop' | 'cancel'))
-        } catch (e) {
-          return send(res, 409, { error: (e as Error).message })
-        }
-      }
-      // The chat's "Review" on an auto mode block: only the user (the app) opens /permissions in a session.
-      if (parts[2] === 'review-blocks' && req.method === 'POST') {
-        if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the user reviews what auto mode blocked' })
-        try {
-          return send(res, 200, await sessions.openBlockReview(s))
-        } catch (e) {
-          return send(res, 409, { error: (e as Error).message })
         }
       }
       if (parts[2] === 'archive-helpers' && req.method === 'POST') return send(res, 200, sessions.archiveFinished(s))

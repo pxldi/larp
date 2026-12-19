@@ -89,15 +89,6 @@ export const blockedBody = (b: Blocked): string =>
   [`Blocked by auto mode: ${b.category}`, b.command, b.count > 1 ? `and ${b.count - 1} more blocked` : ''].filter(Boolean).join('\n')
 
 /**
- * Claude Code 2.1.345's /permissions dialog, as recorded: its tab row, and the text of its "Recently blocked" tab
- * (with or without entries). It opens on "Allow"; ←/→ and Tab switch tabs. The list lives in the CLI process only.
- */
-export const PERMISSION_TABS = /Permissions\s+Recently blocked\s+Allow\s+Ask\s+Deny/
-export const RECENT_TAB = /Commands auto mode recently blocked|No recent blocks/
-/** The tab with nothing in it: the CLI was started (or resumed) after the block. */
-export const NO_RECENT = /No recent blocks/
-
-/**
  * What the chat's "Continue without it" button types: Claude does the rest without the blocked action and says
  * what it could not do. It approves nothing.
  */

@@ -37,7 +37,7 @@ import { ChatView } from "./ChatView";
 import { SessionBar } from "./SessionTools";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
 import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
-import { LocalVoiceButton, VoiceButton } from "./VoiceButton";
+import { LocalVoiceButton } from "./VoiceButton";
 import { StatusIcon } from "./StatusIcon";
 import { BoardPane, PagePane, TicketPane } from "../board/Panes";
 import { ConfluenceGlyph, usePageTitle } from "../board/Confluence";
@@ -887,7 +887,7 @@ function ChatPane({
   s: Session;
   running: boolean;
   focused: boolean;
-  /** The pane it shows in: "Review in terminal" switches it to the Terminal view. */
+  /** The pane it shows in: a dialog card can switch it to the Terminal view. */
   paneId: string;
   /** The tab its pane shows; a hidden one does not read the terminal or take focus. */
   active: boolean;
@@ -1311,7 +1311,12 @@ function ChatPane({
       }).finally(() => { sendingRpc.current = false; });
       return;
     }
-    void submit(s.id, t, atts);
+    // Over the API pictures go along as pictures; typed into a terminal they are paths.
+    if (agent === "claude")
+      void window.larp.say(s.id, t, atts).catch((error: Error) => {
+        toast.error("Could not send the message", { description: error.message });
+      });
+    else void submit(s.id, t, atts);
     if (!t.startsWith("/")) {
       const at = Date.now();
       setSent((l) => [
@@ -1395,11 +1400,6 @@ function ChatPane({
           blockActions={
             running && !busy && !modal && s.status === "waiting" && agent === "claude"
               ? {
-                  review: async () => {
-                    const r = await window.larp.reviewBlocks(s.id);
-                    if (r.open) a.setView(paneId, "terminal");
-                    return r.open ? "open" : r.empty ? "empty" : "busy";
-                  },
                   carryOn: () => {
                     void submit(s.id, CONTINUE_TEXT, []);
                     const at = Date.now();
@@ -1653,10 +1653,7 @@ function ChatPane({
                   }
                   className="field-sizing-content block max-h-56 min-h-8 w-full min-w-0 flex-1 resize-none bg-transparent px-2.5 py-[6px] text-[14px] leading-[1.5] text-fg outline-none placeholder:text-fg-3 select-text focus-visible:outline-none"
                 />
-                {agent === "claude" && (
-                  <VoiceButton id={s.id} voice={!!s.voice} running={running} disabled={!!ask} input={input} setText={setText} />
-                )}
-                {(agent === "codex" || agent === "omp") && <LocalVoiceButton key={s.id} disabled={!!ask} input={input} setText={setText} />}
+                {agent !== "agy" && <LocalVoiceButton key={s.id} disabled={!!ask} input={input} setText={setText} />}
                 {rpcMain && busy && !ask && !compact && canSend && (
                   <Hint label="Queue for next turn">
                     <button type="button" aria-label="Queue for next turn" onClick={() => send(true)}

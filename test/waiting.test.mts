@@ -3,11 +3,9 @@
 // report starts the next turn. The records are shaped like those of Claude Code 2.1.340, with generic text.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { callHookCommand, execHook } from '../daemon/claude-cli.mts'
 import { followAgents } from '../daemon/agents.mts'
 import { parseLines, projectDirName } from '../daemon/transcript.mts'
 import type { Session, TranscriptItem } from '../shared/protocol.ts'
@@ -173,30 +171,6 @@ test('a background command alone is no wait: Claude Code waits for agents only',
     })
   ]
   assert.equal(waitingAgents(items(prompt, ...bash, reply, turnEnd(4, 't1')), now), 0)
-})
-
-// The status hook for tool calls, run as Claude Code runs it: the payload on stdin.
-const status = join(tmp, 'state', 'hook-test.status')
-const hook = (payload: Record<string, unknown>, before: string): string => {
-  writeFileSync(status, before)
-  // Windows runs the same hook in exec form (daemon/status-hook.mts).
-  if (process.platform === 'win32') execFileSync(process.execPath, execHook('call', status).args, { input: JSON.stringify(payload) })
-  else execFileSync('sh', ['-c', callHookCommand(status)], { input: JSON.stringify(payload) })
-  return readFileSync(status, 'utf8')
-}
-const main = { session_id: 's1', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, tool_use_id: 't1' }
-const sub = { session_id: 's1', agent_id: AGENT, agent_type: 'general-purpose', hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'sleep 6' }, tool_use_id: 't2' }
-
-test("a call of Claude's own marks the session working", () => {
-  assert.equal(hook(main, 'waiting'), 'working')
-  assert.equal(hook(main, 'attention'), 'working')
-})
-
-test("a background agent's calls after the turn leave the session waiting", () => {
-  assert.equal(hook(sub, 'waiting'), 'waiting')
-  assert.equal(hook(sub, 'working'), 'working')
-  // A permission prompt inside the subagent was answered: back to work.
-  assert.equal(hook(sub, 'attention'), 'working')
 })
 
 test("the card's activity line: the latest call in words, past tense once its result is in", async () => {

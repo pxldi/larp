@@ -230,13 +230,14 @@ const tmp = mkdtempSync(join(tmpdir(), 'larp-accounts-'))
 process.env.XDG_STATE_HOME = join(tmp, 'state')
 const { Sessions, sessionConfigDir, sessionEnv } = await import('../daemon/sessions.mts')
 const log = join(tmp, 'claude.log')
-const fake = fakeCli(tmp, { log: { file: log, line: '${CLAUDE_CONFIG_DIR-unset}|$*' }, stay: true })
+const fake = fakeCli(tmp, { log: { file: log, line: '${CLAUDE_CONFIG_DIR-unset}|$*' } })
 const repo = join(tmp, 'repo')
 const other = join(tmp, 'other')
 for (const d of [repo, other]) mkdirSync(d, { recursive: true })
 const team: Account = { id: 'team', name: 'Team', provider: 'claude', configDir: join(tmp, 'claude-team') }
 const opts = (): ConstructorParameters<typeof Sessions>[0] => ({
   claude: fake.command,
+  useCustomClaudeExecutable: true,
   remoteControl: false,
   args: fake.args,
   autoCompactWindow: null,
@@ -342,7 +343,7 @@ test('sessions: a start that names no model gets its account model and effort, e
     throw new Error(`no start for ${id}`)
   }
   const [mine, plain, asked] = await Promise.all(ids.map(argsOf))
-  assert.match(mine, /--model sonnet --effort high/)
-  assert.match(plain, /--model opus --effort medium/)
-  assert.match(asked, /--model haiku --effort low/)
+  assert.match(mine, /--effort high --model sonnet /)
+  assert.match(plain, /--effort medium --model opus /)
+  assert.match(asked, /--effort low --model haiku /)
 })

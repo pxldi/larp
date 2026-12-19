@@ -23,6 +23,7 @@ const account: Account = { id: 'only', name: 'Only', provider: 'claude', configD
 const daemon = new Sessions(
   {
     claude: fake.command,
+    useCustomClaudeExecutable: true,
     remoteControl: false,
     args: fake.args,
     autoCompactWindow: null,

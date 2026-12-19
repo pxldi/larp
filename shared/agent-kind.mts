@@ -50,7 +50,7 @@ export const FEATURES: Record<AgentKind, Features> = {
     modelMenu: true,
     compact: true,
     autoCompact: true,
-    remoteControl: false,
+    remoteControl: true,
     slashCommands: true,
     subagentCards: true,
     usageMeter: true,

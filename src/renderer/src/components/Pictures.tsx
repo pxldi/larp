@@ -2,6 +2,7 @@
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useCallback, useRef, useState } from 'react'
+import { agentOf } from '../../../../shared/agent-kind.mts'
 import type { Session } from '../../../../shared/protocol'
 import { isReady, pasteTooSoon } from '@/lib/firstprompt.mts'
 import { submit } from '@/lib/terms'
@@ -77,7 +78,7 @@ export function PictureStrip({ files, onRemove, className }: { files: string[]; 
  * Send the first message with pictures. Terminal sessions wait for the CLI to draw its input.
  */
 export function sendWhenReady(s: Session, text: string, images: string[], timeoutMs = 20_000): Promise<void> {
-  if (s.agent === 'codex' || s.agent === 'omp') return window.larp.say(s.id, text, images).catch((error: Error) => {
+  if (agentOf(s) !== 'agy') return window.larp.say(s.id, text, images).catch((error: Error) => {
     toast.error('Could not send the first message', { description: error.message })
   })
   return new Promise((resolve) => {

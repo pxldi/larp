@@ -29,8 +29,6 @@
 //        GET    /usage                    -> AccountUsage[]   (what the app sent last)
 //        GET    /usage/report?account=    -> {report, text}   (the `usage` MCP tool: account names, limits, and available headroom; shared/usage-report.mts)
 //        POST   /sessions/:id/send        {text} -> {}   (typed in and sent, as at the prompt)
-//        GET    /sessions/:id/voice       -> VoiceCheck   (whether the chat view shows the mic, and why it is off)
-//        POST   /sessions/:id/voice       {action: start|keep|stop|cancel} -> {text}   (dictation, see daemon/voice.mts)
 //        PATCH  /sessions/:id             {name?, key?, archived?, helpers?, project?} -> Session   (helpers: archive its helpers too;
 //                                         project: a project id, null for "Other", or "auto" to let its folders decide)
 //        GET    /projects                 -> Project[]   (shared/projects.mts; ~/.config/larp/projects.json)
@@ -38,7 +36,6 @@
 //        PATCH  /projects/:id             {name?, color?, folders?, collapsed?} -> Project
 //        POST   /projects/order           {ids} -> Project[]   (the sidebar order, first to last)
 //        DELETE /projects/:id             -> {}   (its sessions go back to their folders' project, or Other)
-//        POST   /sessions/:id/review-blocks   -> {open, empty}   (the app only: /permissions on its "Recently blocked" tab)
 //        POST   /sessions/:id/archive-helpers  -> Session[]   (its helpers that are done: archived)
 //        POST   /sessions/:id/archive-self     -> Session   (only the session itself: archived once its turn ends)
 //        POST   /sessions/:id/rename   {name} -> Session   (the session itself or its lead: rename_session)
@@ -125,8 +122,6 @@ export interface Session {
   running: boolean
   /** Remote Control name, when the session can be reached from claude.ai / the Claude app. */
   remote: string | null
-  /** Its claude process started with voice dictation (Settings, read at every start and resume). */
-  voice?: boolean
   /** The git worktree it works in, when it got one for its ticket. */
   worktree?: Worktree | null
   /** It asked for a ticket worktree but runs in its folder: an hg repo or no repository (see shared/branch.mts). */
@@ -157,6 +152,8 @@ export interface Session {
   codexApproval?: CodexApproval | null
   /** A pending interactive prompt (permission, question, or plan approval) from the Claude Agent SDK. */
   claudePrompt?: ClaudePrompt | null
+  /** Messages Claude Code has not taken into a turn yet. Saved, so a daemon restart sends them again. */
+  unsent?: UnsentMessage[]
   /** Current Claude Code permission mode label (e.g. "manual", "accept edits", "plan", "auto"). */
   claudeMode?: string | null
   /** A native OMP dialog. The user responds through the app and LARP keeps it in memory. */
@@ -459,7 +456,7 @@ export interface DaemonConfig {
   approve: Record<string, Approval>
   /** A session named after its first message gets a short title from a small model (default on). */
   autoTitles: boolean
-  /** Dictation in the chat view through Claude Code's voice mode, for sessions started after it is on (default off). */
+  /** Dictation into the composer with the local whisper.cpp (default off). */
   voice: boolean
   /** Session tools turned off for every session (shared/session-tools.mts): not offered at all. */
   toolsOff: string[]
@@ -469,6 +466,13 @@ export interface DaemonConfig {
 export interface VoiceCheck {
   show: boolean
   reason: string | null
+}
+
+/** A message on its way to Claude Code: `id` is the uuid it was sent with, `images` are paths. */
+export interface UnsentMessage {
+  id: string
+  text: string
+  images: string[]
 }
 
 export interface AccountChoice {

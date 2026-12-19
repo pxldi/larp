@@ -12,8 +12,6 @@ import {
   blockedLabel,
   categoryName,
   endedBlocked,
-  PERMISSION_TABS,
-  RECENT_TAB,
   TurnBlocks
 } from '../shared/blocked.mts'
 import { chatRows, summarize, summaryText } from '../shared/chat.mts'
@@ -161,22 +159,6 @@ test('a blocked turn rings "your turn" once, also when a background event starte
   const later = sess({ status: 'working', statusAt: '2026-12-11T18:05:00Z', blocked })
   assert.equal(ringFor(later, sess({ wake: true, blocked })), null)
   assert.equal(ringFor(later, sess({ wake: true, blocked: { ...blocked, at: '2026-12-11T18:05:03Z', count: 2 } })), 'waiting', 'a new block in it rings')
-})
-
-test('/permissions as recorded: the tabs and the "Recently blocked" tab are found; neither reads as a prompt', () => {
-  const allow = JSON.parse(fixture('cc345-permissions.json')) as string[]
-  const recent = JSON.parse(fixture('cc345-permissions-recent.json')) as string[]
-  assert.ok(PERMISSION_TABS.test(allow.join('\n')))
-  assert.ok(!RECENT_TAB.test(allow.join('\n')), 'it opens on Allow')
-  assert.ok(RECENT_TAB.test(recent.join('\n')))
-  // Not a menu LARP can show as a card: the Review button shows the Terminal view instead.
-  assert.equal(readScreen(allow).prompt, null)
-  assert.equal(readScreen(recent).prompt, null)
-  // A resumed session draws the block from the transcript; the screen asks nothing.
-  const resumed = JSON.parse(fixture('cc345-blocked-resumed.json')) as string[]
-  assert.ok(resumed.some((l) => l.includes('Blocked by auto mode')))
-  assert.equal(readScreen(resumed).prompt, null)
-  assert.equal(readScreen(resumed).mode, 'auto')
 })
 
 test('the plain permission prompt still reads as before', () => {

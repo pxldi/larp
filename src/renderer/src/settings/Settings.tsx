@@ -251,7 +251,7 @@ function LocalVoiceSettings() {
     }
   }
   return (
-    <Item label="Codex and OMP dictation" text={<>
+    <Item label="Speech model" text={<>
       {setup?.model
         ? <span className="block truncate" title={setup.model}>{setup.model.split(/[\\/]/).at(-1)}</span>
         : 'Requires ffmpeg, whisper-cli and a local Whisper model.'}
@@ -369,11 +369,11 @@ function Agents() {
       <Group title="Dictation">
         <Item
           label="Voice dictation"
-          text="Puts spoken words into the chat draft. Claude Code uses its own voice mode and a claude.ai login. Earlier Claude Code sessions need a restart."
+          text="Puts spoken words into the chat draft. It runs on this computer with ffmpeg and whisper.cpp."
         >
           <Switch label="Voice dictation" on={cfg?.voice === true} disabled={!cfg} onChange={(voice) => change({ voice })} />
         </Item>
-        {codex?.installed && <LocalVoiceSettings />}
+        <LocalVoiceSettings />
       </Group>
       <SessionToolSettings cfg={cfg} change={change} />
       <HelperSettings cfg={cfg} change={change} />

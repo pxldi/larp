@@ -25,8 +25,7 @@ assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`
 // as a CLI that crashes, once <id>.die exists.
 const fake = fakeCli(tmp, {
   input: '$FAKE_DIR/$LARP_SESSION.in',
-  dieWhen: { file: '$FAKE_DIR/$LARP_SESSION.die', out: 'Error: lost the connection\n', code: 3 },
-  stay: true
+  dieWhen: { file: '$FAKE_DIR/$LARP_SESSION.die', out: 'Error: lost the connection\n', code: 3 }
 })
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
@@ -52,6 +51,7 @@ async function daemon(agentGraceMs = 300): Promise<{ a: InstanceType<typeof Sess
   const a = new Sessions(
     {
       claude: fake.command,
+      useCustomClaudeExecutable: true,
       remoteControl: false,
       args: fake.args,
       autoCompactWindow: null,

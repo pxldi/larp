@@ -1,18 +1,17 @@
 // Turns a background event starts: Monitor events, a finished background command, a scheduled wake-up. Claude Code
 // 2.1.345 fires UserPromptSubmit and Stop for each of them, so every Monitor event used to end in "your turn" and a
 // desktop notification. The payloads in fixtures/cc345-wake-hooks.jsonl are recorded from the real CLI (fake
-// Messages API, throwaway config, paths and ids replaced). The daemon tests run LARP's own hook commands on them.
+// Messages API, throwaway config, paths and ids replaced). In the daemon tests a fake CLI fires its hooks with them.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
 import { RingGap, ringFor } from '../shared/held.mts'
 import { turnOrigin } from '../shared/turn-origin.mts'
-import { fakeCli } from './fake-cli.mts'
+import { act, fakeCli } from './fake-cli.mts'
 import { rmTmp } from './rm-tmp.mts'
 
 type Rec = { run: string; event: 'UserPromptSubmit' | 'Stop' | 'Notification'; payload: Record<string, unknown> & { prompt?: string; prompt_id?: string } }
@@ -112,14 +111,15 @@ test('at most one "your turn" per session a minute; "needs you" always; looking 
   assert.equal(g.take('a', 'waiting', 60_001), true)
 })
 
-// ---- The daemon, with LARP's hook commands run on the recorded payloads -----------------------------------------
+// ---- The daemon, whose fake CLI fires the recorded payloads -----------------------------------------
 
 process.env.FAKE_DIR = join(tmp, 'fake')
 mkdirSync(process.env.FAKE_DIR, { recursive: true })
 const { Sessions, STATE } = await import('../daemon/sessions.mts')
 assert.ok(STATE.startsWith(tmp), `state dir ${STATE} is outside the test folder`)
 const rings = (list: Session[]): string[] => list.slice(1).flatMap((s, i) => ringFor(list[i], s) ?? [])
-const fake = fakeCli(tmp, { input: '$FAKE_DIR/$LARP_SESSION.in', stay: true })
+const fake = fakeCli(tmp, { input: '$FAKE_DIR/$LARP_SESSION.in', events: '$FAKE_DIR/$LARP_SESSION.events' })
+const events = (s: Session): string => join(process.env.FAKE_DIR!, `${s.id}.events`)
 const repo = join(tmp, 'repo')
 mkdirSync(repo, { recursive: true })
 const account: Account = { id: 'only', name: 'Only', provider: 'claude', configDir: join(tmp, 'claude-config') }
@@ -139,6 +139,7 @@ async function daemon(): Promise<{ a: InstanceType<typeof Sessions>; sent: (id: 
   const a = new Sessions(
     {
       claude: fake.command,
+      useCustomClaudeExecutable: true,
       remoteControl: false,
       args: fake.args,
       autoCompactWindow: null,
@@ -158,24 +159,20 @@ async function daemon(): Promise<{ a: InstanceType<typeof Sessions>; sent: (id: 
   return { a, sent: (id) => events.filter((s) => s.id === id) }
 }
 
-/** Runs the session's hook for `event` as Claude Code does: the command from its --settings file, the payload on stdin. */
-function hook(s: Session, event: string, payload: unknown): void {
-  type Hook = { command: string; args?: string[] }
-  const settings = JSON.parse(readFileSync(join(STATE, `${s.id}.settings.json`), 'utf8')) as { hooks: Record<string, { hooks: Hook[] }[]> }
-  // A hook with args is exec form (Windows): the program itself, no shell.
-  for (const h of settings.hooks[event].flatMap((g) => g.hooks))
-    if (h.args) execFileSync(h.command, h.args, { input: JSON.stringify(payload) })
-    else execFileSync('sh', ['-c', h.command], { input: JSON.stringify(payload) })
-}
+/** The session's Claude Code fires its hook for `event`, as the real one does. */
+const hook = (s: Session, event: string, payload: unknown): void => act(events(s), { hook: event, payload })
+/** Its turn ends: the Stop hook, then the turn's result message. */
+const stop = (s: Session, payload: unknown): void =>
+  act(events(s), { hook: 'Stop', payload }, { message: { type: 'result', subtype: 'success', is_error: false, result: '', modelUsage: {}, session_id: s.id } })
 const typedPrompt = (text: string, id: string) => ({ ...ups('monitor')[0].payload, prompt: text, prompt_id: id })
 const monitorEvent = (i: number) => ({ ...ups('monitor')[1].payload, prompt_id: `event-${i}`, prompt: String(ups('monitor')[1].payload.prompt).replace('tick 1', `tick ${i}`) })
 const stopWithMonitor = stops('monitor')[0].payload
 
 /** One whole turn: the prompt's hook, then Stop's, each seen by the daemon. */
-async function turn(s: Session, prompt: unknown, stop: unknown = stopWithMonitor): Promise<void> {
+async function turn(s: Session, prompt: unknown, stopped: unknown = stopWithMonitor): Promise<void> {
   hook(s, 'UserPromptSubmit', prompt)
   await until('working', () => s.status === 'working')
-  hook(s, 'Stop', stop)
+  stop(s, stopped)
   await until('turn ended', () => s.status === 'waiting')
 }
 
@@ -203,14 +200,14 @@ test('a wake that ends on a permission prompt rings "needs you"; its end after t
   await until('started', () => sent(s.id).length > 0)
   await turn(s, typedPrompt('DEMO-bgperm please', 'mine-1'))
   const from = sent(s.id).length
-  // Recorded: the finished command's turn calls Bash, and Claude Code sends Notification for the permission prompt.
+  // Recorded: the finished command's turn calls Bash, which needs a permission.
   hook(s, 'UserPromptSubmit', ups('bgperm')[1].payload)
   await until('working', () => s.status === 'working')
-  hook(s, 'Notification', recs.find((r) => r.event === 'Notification')!.payload)
+  act(events(s), { request: { subtype: 'can_use_tool', tool_name: 'Bash', tool_use_id: 'toolu_1', input: { command: 'rm -rf build/cache' } } })
   await until('asks', () => s.status === 'attention')
-  hook(s, 'PreToolUse', { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf build/cache' } })
+  assert.equal(a.answerClaudePrompt(s, s.claudePrompt!.id, { kind: 'pick', index: 0 }), true)
   await until('working again', () => s.status === 'working')
-  hook(s, 'Stop', stops('bgbash')[1].payload)
+  stop(s, stops('bgbash')[1].payload)
   await until('turn ended', () => s.status === 'waiting')
   assert.deepEqual(rings(sent(s.id).slice(from - 1)), ['attention'])
 })
@@ -229,7 +226,7 @@ test('a scheduled wake-up does not ring; my prompt queued into a wake does', asy
   hook(s, 'UserPromptSubmit', monitorEvent(1))
   await until('working', () => s.status === 'working')
   a.say(s, 'and check the logs too')
-  hook(s, 'Stop', stopWithMonitor)
+  stop(s, stopWithMonitor)
   await until('turn ended', () => s.status === 'waiting')
   assert.deepEqual(rings(sent(s.id).slice(from - 1)), ['waiting'], 'my message')
 })

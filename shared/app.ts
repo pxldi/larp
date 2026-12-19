@@ -97,16 +97,6 @@ export interface AgentApi {
   startCodexBackground(session: string, command: string): Promise<void>
   stopCodexBackground(session: string, itemId: string, processId: string): Promise<void>
   controlCodexChild(session: string, id: string, turnId: string, action: CodexChildAction): Promise<void>
-  /** Open Claude Code's /permissions on its "Recently blocked" tab; false when it could not (a prompt or a turn is up). */
-  reviewBlocks(id: string): Promise<{ open: boolean; empty: boolean }>
-  /**
-   * Dictation through Claude Code's voice mode: `start` records, `keep` every 2 s while it does, `stop` returns
-   * the words (null: they could not be read), `cancel` drops them. `draft`: text typed into Claude Code's prompt
-   * before that could not be put back there (a dialog came up), for the composer.
-   */
-  voice(id: string, action: 'start' | 'keep' | 'stop' | 'cancel'): Promise<{ text: string | null; draft?: string | null }>
-  /** Whether the composer shows the mic for that session, and why it cannot be used. */
-  voiceCheck(id: string): Promise<VoiceCheck>
   localVoiceCheck(): Promise<VoiceCheck>
   localVoiceSetup(action?: 'choose' | 'remove'): Promise<{ model: string | null; reason: string | null }>
   beginLocalVoiceCapture(id: string): Promise<void>

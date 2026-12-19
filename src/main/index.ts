@@ -420,9 +420,6 @@ ipcMain.handle('codex-child', (_e, session: string, id: string, turnId: string, 
   apiFor(session, 'POST', `/sessions/${encodeURIComponent(session)}/codex-child`, { id, turnId, action }))
 ipcMain.handle('codex-model', (_e, id: string, model: string, effort: string | null) =>
   apiFor(id, 'PATCH', `/sessions/${encodeURIComponent(id)}/codex-model`, { model, effort }))
-ipcMain.handle('review-blocks', (_e, id: string) => apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/review-blocks`, {}))
-ipcMain.handle('voice', (_e, id: string, action: string) => apiFor(id, 'POST', `${sid(id)}/voice`, { action }))
-ipcMain.handle('voice-check', (_e, id: string) => apiFor(id, 'GET', `${sid(id)}/voice`))
 ipcMain.handle('local-voice-check', async () => {
   const { voice } = await api<DaemonConfig>('GET', '/config')
   return { show: voice === true, reason: voice ? (await localDictationSetup(state.localVoiceModel)).reason : null }

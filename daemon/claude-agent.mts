@@ -36,7 +36,7 @@ import {
   type ClaudePromptAnswer
 } from '../shared/claude-sdk.mts'
 import { modelName } from '../shared/advisor.mts'
-import type { Session, TranscriptItem } from '../shared/protocol.ts'
+import type { Session, TranscriptItem, UnsentMessage } from '../shared/protocol.ts'
 import { hookItems } from '../shared/tasks.mts'
 import type { AgentCli, Launch, Role, SessionProcess } from './agent-cli.mts'
 import { agentFile, agentTails, followAgents, runningAgents } from './agents.mts'
@@ -60,6 +60,8 @@ export interface ClaudeAgentOptions {
   args: string[]
   /** Extra environment for every Claude Code session. */
   env?: Record<string, string>
+  /** Link every session to claude.ai (Remote Control). */
+  remoteControl?: boolean
   /** Auto-compact window (tokens) for every session; null = Claude Code's default. */
   autoCompactWindow: number | null
   /** The LARP MCP server definition, passed directly via SDK mcpServers. */
@@ -226,6 +228,14 @@ function connect(
     window: s.live?.window ?? 0
   }
   let inAttention = false
+  // What an earlier process never took goes in again first.
+  let unsent: UnsentMessage[] = []
+  const took = (gone: (m: UnsentMessage) => boolean): void => {
+    const left = unsent.filter((m) => !gone(m))
+    if (left.length === unsent.length) return
+    unsent = left
+    notify.unsent?.(unsent)
+  }
 
   const emitExit = (exitCode: number): void => {
     if (exitEmitted) return
@@ -311,7 +321,10 @@ function connect(
   }
 
   const onPromptSubmit: HookCallback = async (input) => {
-    notify.promptSubmitted?.(input as unknown as Record<string, unknown>)
+    // Who started the turn is read with the status, so the payload has to be there first.
+    const said = (input as { prompt?: string }).prompt ?? ''
+    took((m) => !!m.text && said.includes(m.text))
+    await notify.promptSubmitted?.(input as unknown as Record<string, unknown>)
     notify.state('working')
     return {}
   }
@@ -354,7 +367,7 @@ function connect(
   addHook('PostToolUse', { matcher: 'TaskCreate|TaskUpdate|TodoWrite', hooks: [onTaskHook] })
 
   const onStopHook: HookCallback = async (input) => {
-    notify.turnStopped?.(input as unknown as Record<string, unknown>)
+    await notify.turnStopped?.(input as unknown as Record<string, unknown>)
     return {}
   }
   addHook('Stop', { hooks: [onStopHook] })
@@ -449,6 +462,8 @@ function connect(
 
   const handleMessage = (msg: SDKMessage): void => {
     if (closed) return
+    const taken = (msg as { user_message_uuids?: string[] }).user_message_uuids
+    if (taken?.length) took((m) => taken.includes(m.id))
     if (msg.type === 'system') {
       if (msg.subtype === 'init') {
         if (msg.cwd) notify.cwd?.(msg.cwd !== s.dir ? msg.cwd : null)
@@ -501,22 +516,45 @@ function connect(
             : msg.subtype
         if (errText) show(`Claude Code error: ${errText}`)
       }
+      if (msg.queued_turn_count === 0) took((m) => !fresh.has(m.id))
+      fresh.clear()
       if (!msg.queued_turn_count && !pending.length) notify.state('idle')
     }
   }
 
-  const sendUserMessage = async (text: string, images: string[], isQueued: boolean): Promise<void> => {
+  /** Sent since the last result message, which may have been on its way already and so not know them. */
+  const fresh = new Set<string>()
+  /** `later`: after the turn that runs. Without it Claude Code takes the message in at its next tool result. */
+  const sendUserMessage = async (text: string, images: string[], later: boolean, id: string = randomUUID(), keep = true): Promise<void> => {
     if (closed) throw new Error('session is not running')
     const content = await buildUserContent(text, images)
     if (text.trim()) show(`› ${text.trim()}`)
+    // A slash command fires no prompt hook, so nothing would say it was taken, and a restart would run it twice.
+    if (keep && !text.trimStart().startsWith('/')) {
+      fresh.add(id)
+      unsent = [...unsent, { id, text, images }]
+      notify.unsent?.(unsent)
+    }
     queue.push({
       type: 'user',
+      uuid: id as NonNullable<SDKUserMessage['uuid']>,
       session_id: s.id,
       parent_tool_use_id: null,
-      priority: isQueued ? 'later' : 'now',
+      priority: later ? 'later' : 'next',
       message: { role: 'user', content }
     })
-    notify.state('working')
+  }
+
+  /** Remote Control, as `claude --remote-control <name>` has it. The SDK ships the call without typing it. */
+  const startRemote = async (query: Query): Promise<void> => {
+    const enable = (query as unknown as { enableRemoteControl?: (on: boolean, name?: string) => Promise<{ session_url?: string } | undefined> }).enableRemoteControl
+    if (!enable) return
+    try {
+      const r = await enable.call(query, true, s.name)
+      if (!closed) notify.remote?.(r?.session_url ?? null)
+    } catch (error) {
+      if (!closed) show(`Remote Control is off: ${error instanceof Error ? error.message : String(error)}`)
+    }
   }
 
   queueMicrotask(() => {
@@ -532,10 +570,16 @@ function connect(
       return
     }
     if (!init.resume && s.prompt) {
-      void sendUserMessage(s.prompt, [], false).catch((error) => {
+      // Not kept: a session that never got its brief starts anew with it.
+      void sendUserMessage(s.prompt, [], false, randomUUID(), false).catch((error) => {
         show(error instanceof Error ? error.message : String(error))
       })
     }
+    if (init.resume)
+      void (async () => {
+        for (const m of s.unsent ?? []) await sendUserMessage(m.text, m.images, false, m.id)
+      })().catch((error) => show(error instanceof Error ? error.message : String(error)))
+    if (opts.remoteControl) void startRemote(q)
     void (async () => {
       try {
         for await (const msg of q!) {
@@ -544,8 +588,10 @@ function connect(
         emitExit(0)
       } catch (error) {
         if (!closed && !abort.signal.aborted) {
-          show(error instanceof Error ? error.message : String(error))
-          emitExit(1)
+          const message = error instanceof Error ? error.message : String(error)
+          // Its stderr is on the terminal already.
+          show(message.split('. stderr:')[0])
+          emitExit(Number(/exited with code (\d+)/.exec(message)?.[1] ?? 1))
         } else {
           emitExit(0)
         }
@@ -747,7 +793,6 @@ export function claudeAgentCli(opts: ClaudeAgentOptions): AgentCli {
     async start(s, { model, effort, role }) {
       s.compactAt = role?.window ?? opts.autoCompactWindow
       s.remote = null
-      s.voice = false
       return {
         open: (env, notify) =>
           connect(s, env, notify, opts, {
@@ -761,7 +806,6 @@ export function claudeAgentCli(opts: ClaudeAgentOptions): AgentCli {
     async resume(s, role) {
       s.compactAt = role?.window ?? opts.autoCompactWindow
       s.remote = null
-      s.voice = false
       const picked = pickClaudeModel(s)
       return {
         open: (env, notify) =>

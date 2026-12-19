@@ -269,6 +269,8 @@ export function claudePromptToAsk(p: ClaudePrompt): {
   kind: 'permission' | 'question' | 'plan'
   options?: string[] | null
   multi?: boolean
+  choices: Choice[]
+  body: string[]
 } {
   const detail = p.call?.command ?? p.body.find((line) => line.trim())?.trim() ?? p.reason ?? null
   return {
@@ -279,6 +281,9 @@ export function claudePromptToAsk(p: ClaudePrompt): {
     ...(p.call ? { call: p.call } : {}),
     kind: p.kind,
     options: p.kind === 'question' ? p.choices.filter((c) => !c.submit && !c.other).map((c) => c.label) : null,
-    multi: p.multi
+    multi: p.multi,
+    // A phone draws its card from these and answers by the choice's index (Sessions.respondPrompt).
+    choices: claudePromptToScreen(p)!.choices,
+    body: p.body
   }
 }
