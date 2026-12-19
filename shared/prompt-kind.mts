@@ -7,7 +7,8 @@ import type { Prompt } from './screen.mts'
 export type PromptKind = 'question' | 'permission' | 'plan' | 'trust' | 'dialog'
 
 /** What the prompt asks for, from its title and choices. */
-export function promptKind(p: Pick<Prompt, 'title' | 'choices'>): PromptKind {
+export function promptKind(p: Pick<Prompt, 'title' | 'choices' | 'kind'>): PromptKind {
+  if (p.kind) return p.kind
   const t = p.title ?? ''
   const labels = p.choices.map((c) => c.label)
   if (/^Accessing workspace\b/i.test(t) || labels.some((l) => /\btrust this folder\b/i.test(l))) return 'trust'
@@ -15,3 +16,6 @@ export function promptKind(p: Pick<Prompt, 'title' | 'choices'>): PromptKind {
   if (/^(Ask\b|Question\b)/.test(t) || p.choices.some((c) => c.other)) return 'question'
   return 'permission'
 }
+
+/** Whether a digit typed into the empty composer starts an answer of my own; otherwise it picks that choice. */
+export const digitsType = (p: Pick<Prompt, 'title' | 'choices' | 'kind'>): boolean => promptKind(p) === 'question' && p.choices.some((c) => c.other)

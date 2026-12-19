@@ -99,8 +99,6 @@ interface Config {
   approve?: Record<string, string>
   /** A session named after its first message gets a short title from a small model (default true). */
   autoTitles?: boolean
-  /** Dictation into the composer with the local whisper.cpp (default false). */
-  voice?: boolean
   /** Session tools turned off for every session (shared/session-tools.mts SESSION_TOOL_NAMES). */
   toolsOff?: string[]
   codex?: Partial<CodexDefaults>
@@ -178,7 +176,6 @@ const configView = async (c: Config): Promise<DaemonConfig> => ({
   accounts: await accounts(),
   ...parseHelperConfig(c as Record<string, unknown>),
   autoTitles: c.autoTitles !== false,
-  voice: c.voice === true,
   toolsOff: toolsOffOf(c)
 })
 
@@ -589,10 +586,6 @@ export async function runDaemon(): Promise<void> {
           if ('autoTitles' in b) {
             if (typeof b.autoTitles !== 'boolean') return send(res, 400, { error: 'autoTitles: true or false' })
             next.autoTitles = b.autoTitles
-          }
-          if ('voice' in b) {
-            if (typeof b.voice !== 'boolean') return send(res, 400, { error: 'voice: true or false' })
-            next.voice = b.voice
           }
           if ('toolsOff' in b) {
             if (!Array.isArray(b.toolsOff) || !b.toolsOff.every(isSessionTool)) return send(res, 400, { error: 'toolsOff: names of session tools' })

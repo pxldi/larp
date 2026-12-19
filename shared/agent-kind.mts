@@ -42,6 +42,8 @@ export interface Features {
   /** "Run in background" on a running command or subagent (Ctrl+B in Claude Code). agy has the key for shell
    * commands, but how its transcript records the move is not known, so it stays off there. */
   runInBackground: boolean
+  /** Runs in a real terminal the app can show; the others talk to the daemon over an API and have no screen. */
+  terminal: boolean
 }
 
 export const FEATURES: Record<AgentKind, Features> = {
@@ -55,7 +57,8 @@ export const FEATURES: Record<AgentKind, Features> = {
     subagentCards: true,
     usageMeter: true,
     turnStats: true,
-    runInBackground: true
+    runInBackground: true,
+    terminal: false
   },
   agy: {
     accounts: false,
@@ -67,7 +70,8 @@ export const FEATURES: Record<AgentKind, Features> = {
     subagentCards: true,
     usageMeter: true,
     turnStats: false,
-    runInBackground: false
+    runInBackground: false,
+    terminal: true
   },
   codex: {
     accounts: false,
@@ -79,7 +83,8 @@ export const FEATURES: Record<AgentKind, Features> = {
     subagentCards: true,
     usageMeter: true,
     turnStats: true,
-    runInBackground: false
+    runInBackground: false,
+    terminal: false
   },
   omp: {
     accounts: false,
@@ -91,7 +96,8 @@ export const FEATURES: Record<AgentKind, Features> = {
     subagentCards: true,
     usageMeter: false,
     turnStats: true,
-    runInBackground: false
+    runInBackground: false,
+    terminal: false
   }
 }
 

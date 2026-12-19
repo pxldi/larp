@@ -22,12 +22,12 @@ The desktop app is now **Atlas ADE**. Existing installations keep the `larp` com
 ## What it does
 
 **Sessions that survive.** Closing the app or the terminal does not stop a session; a stopped one resumes
-with `claude --resume`, and a daemon restart resumes the ones that were running. Status comes from hooks
-given to each `claude` via `--settings` (only that process, nothing global): `working`, `attention` (a
+where it was, and a daemon restart resumes the ones that were running. Status comes from hooks
+given to each session (only that process, nothing global): `working`, `attention` (a
 permission or a question waits) or `waiting` (my turn).
 
-**The real Claude Code, shown as a chat.** Each pane runs Claude Code hidden in a headless terminal; what
-you see is its transcript (markdown, diffs, tool calls, images) plus what only the screen has:
+**The real Claude Code, shown as a chat.** The daemon runs Claude Code over the Agent SDK; what you see is
+its transcript (markdown, diffs, tool calls, images) plus what is going on right now:
 
 - **Prompts as cards.** Permissions, questions (single and multiple choice, "type something else"), plan
   approval and folder trust become buttons; digits pick numbered choices. While a prompt waits nothing
@@ -70,7 +70,7 @@ all the limits its plan has. Light, dark, or whatever the system uses.
 
 **A side panel per session.** The toggle in a session's header opens a panel next to the chat, with its
 own tabs: Changes (the session's diff, file by file), Files (the worktree as a tree with git marks, a
-filter, and a reader for code, markdown and images), Terminal (the session's Claude Code screen, next to
+filter, and a reader for code, markdown and images), Terminal (an Antigravity session's own screen, next to
 the chat) and Background tasks (subagents, background commands and helpers). Ctrl+Shift+D, Ctrl+Shift+F
 and Ctrl+` open them directly. The panel can pop out into a pane of its own, and each session keeps its
 own width and tabs.
@@ -142,13 +142,6 @@ top-level Codex session, the session menu copies a local `codex resume` command 
 **Open in Codex** opens a stopped session from the default profile in the desktop app registered
 for Codex links. The desktop app needs access to the same Codex history on the same computer.
 Codex users cannot move a running tool call to the background.
-
-**Dictation.** Install `ffmpeg` and [whisper.cpp](https://github.com/ggml-org/whisper.cpp#quick-start)
-so that both `ffmpeg` and `whisper-cli` are on Atlas ADE's PATH. Download a Whisper GGML model such as
-`ggml-base.bin` for multilingual dictation, choose the file in Settings → Agents → Speech model,
-and enable Voice dictation. Click the composer microphone to record up to two minutes, then click
-again to transcribe. Esc discards the recording. Speech is processed on the desktop and inserted
-into the draft. Sending the message is a separate action.
 
 **Antigravity CLI.** When `agy` is installed, New Session asks which agent to run.
 An agy session gets the same chat, prompt cards, live task list, status dot, ticket worktrees, helpers

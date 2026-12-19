@@ -11,6 +11,7 @@ import {
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Hint } from '@/components/ui/tooltip'
+import { agentOf, FEATURES } from '../../../../../shared/agent-kind.mts'
 import type { Session } from '../../../../../shared/protocol'
 import { setDragging } from '@/lib/terms'
 import { KEYS } from '@/lib/shortcuts'
@@ -76,10 +77,11 @@ export const SIDE_TABS: SideEntry[] = [
 
 export const sideEntry = (id: SideTab): SideEntry => SIDE_TABS.find((t) => t.id === id) ?? SIDE_TABS[0]
 
-/** The views the launcher, the tab strip and the palette offer. */
-export function useSideTabs(): SideEntry[] {
-  return SIDE_TABS.filter((t) => !t.hidden)
-}
+/** Whether a session has this view: only one whose agent runs in a terminal has that. */
+export const hasSideTab = (s: Session, id: SideTab): boolean => id !== 'terminal' || FEATURES[agentOf(s)].terminal
+
+/** The views the launcher and the palette offer for a session. */
+export const sideTabsOf = (s: Session): SideEntry[] => SIDE_TABS.filter((t) => !t.hidden && hasSideTab(s, t.id))
 
 /** A side tab coming and going. */
 const TAB_IN = {
@@ -92,8 +94,9 @@ const TAB_IN = {
  * popping it out are the pane header's buttons, docked or popped out.
  */
 export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx: SideCtx }) {
-  const tabs = state.tabs
-  const shown = state.tab
+  // A panel saved while every session had a terminal may still list it.
+  const tabs = state.tabs.filter((t) => hasSideTab(s, t))
+  const shown = state.tab && hasSideTab(s, state.tab) ? state.tab : null
   const kept = useRef<SideTab[]>([])
   kept.current = keptSide(kept.current, shown, tabs)
   // A pane that keeps this panel's tab hidden (the session's tab, or the popped-out panel's) hides every view.
@@ -109,7 +112,7 @@ export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx
           <AnimatePresence initial={false} mode="popLayout">
           {tabs.map((id) => {
             const t = sideEntry(id)
-            const on = state.tab === id
+            const on = shown === id
             return (
               <motion.div
                 key={id}
@@ -164,7 +167,7 @@ export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx
             )
           })}
           <motion.span key="+" layout="position" layoutDependency={tabs.join()} transition={MOVE} className="flex">
-            <ReaderButton label="Open a view" onClick={() => showLauncher(s.id)} on={!state.tab}>
+            <ReaderButton label="Open a view" onClick={() => showLauncher(s.id)} on={!shown}>
               <Plus size={13} />
             </ReaderButton>
           </motion.span>
@@ -272,7 +275,7 @@ const sameState = (a: SideState, b: SideState): boolean => a === b || JSON.strin
 
 /** The panel with nothing chosen: every view it can show, with its shortcut. */
 function Launcher({ s }: { s: Session }) {
-  const views = useSideTabs()
+  const views = sideTabsOf(s)
   return (
     <div data-side-launcher className="grid h-full place-items-center overflow-y-auto p-4">
       <div className="w-full max-w-[300px]">

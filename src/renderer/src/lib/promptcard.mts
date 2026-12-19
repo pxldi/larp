@@ -3,10 +3,10 @@
 // Choice as screen.mts read it, so what reaches the CLI does not depend on anything here. Pure, tested in
 // test/promptcard.test.mts.
 import type { Choice, Prompt } from '../../../../shared/screen.mts'
-import { promptKind, type PromptKind } from '../../../../shared/prompt-kind.mts'
+import { digitsType, promptKind, type PromptKind } from '../../../../shared/prompt-kind.mts'
 
 export type Kind = PromptKind
-export { promptKind }
+export { digitsType, promptKind }
 
 const KIND_LABEL: Record<Kind, string> = { question: 'Question', permission: 'Permission', plan: 'Plan', trust: 'Folder trust', dialog: 'Claude Code' }
 
@@ -86,7 +86,7 @@ export function hintOf(p: Prompt): string {
   const range = digits.length > 1 ? `${Math.min(...digits)}–${Math.max(...digits)}` : digits.length ? String(digits[0]) : ''
   const parts = ['↑/↓ to move']
   if (p.multi) parts.push('enter to tick')
-  else if (range && !other) parts.push(`enter or ${range} to pick`)
+  else if (range && !digitsType(p)) parts.push(`enter or ${range} to pick`)
   else parts.push('enter to pick')
   if (other) parts.push('type below to answer')
   parts.push('esc to cancel')

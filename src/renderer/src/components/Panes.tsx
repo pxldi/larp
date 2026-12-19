@@ -37,7 +37,6 @@ import { ChatView } from "./ChatView";
 import { SessionBar } from "./SessionTools";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
 import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
-import { LocalVoiceButton } from "./VoiceButton";
 import { StatusIcon } from "./StatusIcon";
 import { BoardPane, PagePane, TicketPane } from "../board/Panes";
 import { ConfluenceGlyph, usePageTitle } from "../board/Confluence";
@@ -83,17 +82,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { backgroundOf, base, COLOR, groupOf, labelOf, stepOf } from "@/lib/session";
 import {
   type Choice,
-  formKeys,
-  type FormRow,
-  keysFor,
-  readScreen,
   type ScreenState,
 } from "../../../../shared/screen.mts";
 import { PromptCard } from "./PromptCard";
 import { OmpPromptCard } from "./OmpPromptCard";
-import { DialogCard, FormCard } from "./DialogCards";
-import { selectOptions, stepToward } from "@/lib/dialogcard.mts";
-import { composerKey, promptKey } from "@/lib/promptcard.mts";
+import { composerKey, digitsType, promptKey } from "@/lib/promptcard.mts";
 import { fits } from "../../../../shared/pending.mts";
 import { agyKeysFor, readAgyScreen } from "../../../../shared/agy-screen.mts";
 import { type AgentKind, agentOf, AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, FEATURES } from "../../../../shared/agent-kind.mts";
@@ -352,15 +345,16 @@ const MAX_MS = SLIDE.duration * 1000;
 /** Pane ids that have shown in this window. */
 const seenPanes = new Set<string>();
 
+/** A pane switched to the terminal shows it for the sessions that have one. */
+const viewOf = (pane: Pane, s: Session | undefined): View =>
+  s && pane.view === "terminal" && FEATURES[agentOf(s)].terminal ? "terminal" : "chat";
+
 function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: object }) {
   const tool = isTool(pane.session) ? pane.session : null;
   const s = pane.session && !tool ? a.sessions[pane.session] : undefined;
   const ref = useRef<HTMLDivElement>(null);
   const focused = a.focused === pane.id;
-  const defaultView = usePref("pane.view");
-  // A pane saved with the crew view (gone since helpers show as cards in the chat) shows the chat.
-  const want: View = (pane.view as string) === "crew" ? "chat" : (pane.view ?? defaultView);
-  const view = want;
+  const view = viewOf(pane, s);
   // The tabs that stay mounted, hidden, after a switch away: in a stable order, since moving a kept view in the
   // DOM would lose its scroll position. A session tab waits until its session is known.
   const kept = useRef<string[]>([]);
@@ -506,7 +500,7 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
             brings, so switching tabs does not resize the tabs. */}
         <div
           data-pane-tools
-          style={{ minWidth: toolsWidth(pane, a, pane.view ?? defaultView) }}
+          style={{ minWidth: toolsWidth(pane, a) }}
           className={[
             "flex h-6 shrink-0 items-center justify-end gap-0.5 pl-1 transition-opacity",
             a.only ? "hidden" : "",
@@ -579,7 +573,7 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
                 key={id}
                 s={k}
                 paneId={pane.id}
-                view={want}
+                view={viewOf(pane, k)}
                 focused={focused}
                 active={active}
                 a={bodyA}
@@ -652,22 +646,22 @@ const SessionBody = memo(
     const box = useRef<HTMLDivElement>(null);
     const host = useRef<HTMLDivElement>(null);
     const running = !!s.running;
-    const terminalDialog = view === "terminal" && running && s.agent === "omp" ? s.ompDialog : null;
+    const terminal = running && FEATURES[agentOf(s)].terminal;
     // The chat's hidden host yields the terminal to the side panel's Terminal tab; the terminal view keeps it.
     // A hidden tab keeps its host at the lowest priority: the terminal stays in the document across switches.
     const prio = active && view !== "chat" ? 2 : 0;
     const prioNow = useRef(prio);
     prioNow.current = prio;
     useEffect(() => {
-      if (!running || !host.current) return;
+      if (!terminal || !host.current) return;
       return mount(s.id, host.current, prioNow.current);
-    }, [s.id, running, view]);
+    }, [s.id, terminal, view]);
     useEffect(() => {
-      if (running && host.current) reprioritize(s.id, host.current, prio);
-    }, [s.id, running, prio]);
+      if (terminal && host.current) reprioritize(s.id, host.current, prio);
+    }, [s.id, terminal, prio]);
     useEffect(() => {
-      if (active && focused && running && view === "terminal" && !terminalDialog) focusTerm(s.id);
-    }, [active, focused, s.id, running, view, terminalDialog]);
+      if (active && focused && running && view === "terminal") focusTerm(s.id);
+    }, [active, focused, s.id, running, view]);
     // Loaders in it left the frame loop while it was hidden.
     useLayoutEffect(() => {
       if (active && box.current) wakeIn(box.current);
@@ -718,14 +712,7 @@ const SessionBody = memo(
           {view === "chat" ? (
             <ChatPane s={s} running={running} focused={focused} active={active} host={host} a={a} paneId={paneId} />
           ) : running ? (
-            <div className="absolute inset-0 flex flex-col">
-              <div ref={host} className="min-h-0 flex-1 pr-1 pb-1 pl-2.5" style={active ? undefined : PARKED} />
-              {terminalDialog && (
-                <div className="mx-auto w-full max-w-[760px] px-4">
-                  <OmpPromptCard key={terminalDialog.id} session={s.id} dialog={terminalDialog} focused={focused && active} />
-                </div>
-              )}
-            </div>
+            <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={active ? undefined : PARKED} />
           ) : (
             <div className="grid h-full place-items-center text-[12.5px] text-fg-3">
               <button onClick={() => a.resume(s.id)} className="flex items-center gap-1.5 hover:text-fg">
@@ -815,12 +802,12 @@ const ToolBody = memo(
  * its place is kept, so opening the panel does not resize the tabs. A popped-out panel's tab needs the button
  * that puts it back.
  */
-function toolsWidth(pane: Pane, a: PaneActions, view: View): number {
+function toolsWidth(pane: Pane, a: PaneActions): number {
   const sessions = pane.tabs.map((t) => a.sessions[t]).filter(Boolean);
   const n =
     2 +
     (sessions.length ? 2 : pane.tabs.some(isSideTab) ? 1 : 0) +
-    (sessions.length && view === "terminal" ? 1 : 0);
+    (sessions.some((s) => viewOf(pane, s) === "terminal") ? 1 : 0);
   // size-6 buttons, gap-0.5 between them, pl-1 before them.
   return n * 24 + (n - 1) * 2 + 4;
 }
@@ -940,7 +927,6 @@ function ChatPane({
   const can = FEATURES[agent];
   const usage = agent === "omp" && s.live?.window ? s.live : transcriptUsage;
   const ompDialog = running && agent === "omp" ? s.ompDialog ?? null : null;
-  const keysForPrompt = agent === "agy" ? agyKeysFor : keysFor;
   const commandPrefix = agent === "codex" && text.startsWith("$") ? "$" : "/";
   const slash =
     !childTarget && can.slashCommands && (agent === "codex" ? /^[$/][\w:-]*$/ : /^\/[\w:-]*$/).test(text)
@@ -985,13 +971,11 @@ function ChatPane({
     input.current?.focus();
   };
   useEffect(() => {
-    if (!running || !active || agent === "codex" || agent === "omp") return;
+    if (!running || !active || !can.terminal) return;
     // The mode line is hidden while a prompt is up: keep the last one seen.
     const update = (): void =>
       setLive((prev) => {
-        const next = (agent === "agy" ? readAgyScreen : readScreen)(
-          screen(s.id),
-        );
+        const next = readAgyScreen(screen(s.id));
         const live = {
           ...next,
           mode: next.mode ?? prev.mode,
@@ -1002,7 +986,7 @@ function ChatPane({
       });
     update();
     return onDraw(s.id, update);
-  }, [s.id, running, agent, active]);
+  }, [s.id, running, can.terminal, active]);
   useEffect(() => {
     if (focused && running && active) return afterPaint(() => input.current?.focus());
   }, [focused, running, active]);
@@ -1016,7 +1000,7 @@ function ChatPane({
   useEffect(() => setSent([]), [s.id]);
   // A turn held at a permission prompt or question still holds the queue.
   const midTurn =
-    busy || (running && (s.status === "attention" || !!live.prompt || !!live.form || !!live.dialog || !!ompDialog));
+    busy || (running && (s.status === "attention" || !!live.prompt || !!ompDialog));
   const idleSince = useRef<number | null>(midTurn ? null : Date.now());
   useEffect(() => {
     idleSince.current = midTurn ? null : Date.now();
@@ -1081,7 +1065,8 @@ function ChatPane({
         i, label: c.label, n: c.n ?? String(i + 1), desc: c.desc ?? null, checked: c.checked ?? null, other: !!c.other, submit: !!c.submit
       })),
       cursor: 0,
-      multi: p.multi
+      multi: p.multi,
+      kind: p.kind
     };
   }, [s.claudePrompt]);
   const ask = !running || agent === "omp" ? null : agent === "codex" ? codexAsk : agent === "claude" && s.claudePrompt ? claudeAsk : live.prompt;
@@ -1091,47 +1076,8 @@ function ChatPane({
   const answered = useRef(0);
   const card = useLinger(ask, PROMPT_HOLD_MS, () => performance.now() - answered.current < 1000);
   const call = card && s.ask?.call && fits(card, s.ask.call) ? s.ask.call : null;
-  // Claude Code's own dialogs: a settings form the chat can drive, or one it can only show (shared/screen.mts).
-  const form = running && agent !== "omp" ? (live.form ?? null) : null;
-  const dialog = running && agent !== "omp" ? (live.dialog ?? null) : null;
-  const formCard = useLinger(form, PROMPT_HOLD_MS, () => performance.now() - answered.current < 1000);
-  const dialogCard = useLinger(dialog, PROMPT_HOLD_MS, () => false);
-  const modal = !!(ask || form || dialog || ompDialog);
-  const anyCard = !!(card || formCard || dialogCard || ompDialog);
-  const [formBusy, setFormBusy] = useState(false);
-  // A form row changes by keys: the arrows to it, then Space, Enter or a step. A select's values are not on the
-  // screen, so it steps one at a time and reads the screen again until the value picked shows, as modeTo does.
-  const formDo = async (r: FormRow, how: { value?: string; step?: 1 | -1; cancel?: boolean }): Promise<void> => {
-    if (formBusy || !readScreen(screen(s.id)).form) return;
-    setFormBusy(true);
-    answered.current = performance.now();
-    try {
-      if (how.cancel) {
-        key(s.id, "\x1b");
-        return;
-      }
-      if (how.value == null) {
-        const f = readScreen(screen(s.id)).form!;
-        const now = f.rows[r.i];
-        if (!now || now.label !== r.label) return;
-        const before = JSON.stringify(f);
-        await keys(s.id, formKeys(f, now, how.step ?? 1));
-        await drawn(s.id, () => JSON.stringify(readScreen(screen(s.id)).form ?? null) !== before, 900);
-        return;
-      }
-      for (let i = 0; i < 8; i++) {
-        const f = readScreen(screen(s.id)).form;
-        const now = f?.rows[r.i];
-        if (!f || !now || now.label !== r.label || now.value === how.value) return;
-        const dir = stepToward(selectOptions(now), now.value, how.value);
-        if (!dir) return;
-        await keys(s.id, formKeys(f, now, dir));
-        await drawn(s.id, () => readScreen(screen(s.id)).form?.rows[r.i]?.value !== now.value, 900);
-      }
-    } finally {
-      setFormBusy(false);
-    }
-  };
+  const modal = !!(ask || ompDialog);
+  const anyCard = !!(card || ompDialog);
   // Which command the card shows whole. Kept here: the card goes while the screen redraws and comes back.
   const [unfolded, setUnfolded] = useState<string | null>(null);
   const other = ask?.choices.find((c) => c.other) ?? null;
@@ -1215,11 +1161,11 @@ function ChatPane({
         setCue(Date.now());
         return;
       }
-      void keys(s.id, keysForPrompt(ask, c, t));
+      void keys(s.id, agyKeysFor(ask, c, t));
       setText("");
       return;
     }
-    void keys(s.id, keysForPrompt(ask, c));
+    void keys(s.id, agyKeysFor(ask, c));
   };
 
   const stop = (): void => {
@@ -1287,11 +1233,6 @@ function ChatPane({
     if (ask && !childTarget && agent !== "codex") {
       // While a prompt waits, typing would land in it (a digit could approve something): only free answers.
       if (other && t) answer(other);
-      return;
-    }
-    // A dialog of Claude Code's own takes keys too: the text stays in the composer until it closes.
-    if (!childTarget && (form || dialog)) {
-      toast("Claude Code shows a dialog: answer it first");
       return;
     }
     if (agent === "codex" || agent === "omp") {
@@ -1365,12 +1306,13 @@ function ChatPane({
         void addFiles([...e.dataTransfer.files]);
       }}
     >
-      {/* The real Claude Code runs here, invisible; it keeps Remote Control and the rest. The pane's Terminal view
-          shows it. It takes the whole pane, as the Terminal view does: sized to the chat above the composer, it
-          lost rows to a tall prompt card, Claude Code then drew the prompt cut, the card shrank, and round again. */}
-      <div className="pointer-events-none absolute inset-0 -z-10 opacity-0">
-        <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={PARKED} />
-      </div>
+      {/* An agent with a terminal draws its prompts there, invisible. It takes the whole pane, as the Terminal view
+          does: sized to the chat above the composer, it lost rows to a tall prompt card and drew the prompt cut. */}
+      {can.terminal && (
+        <div className="pointer-events-none absolute inset-0 -z-10 opacity-0">
+          <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={PARKED} />
+        </div>
+      )}
       <SessionBar s={s} />
       <div className="relative min-h-0 flex-1">
         <ChatView
@@ -1468,23 +1410,6 @@ function ChatPane({
                 picked={picked}
               />
             )}
-          </Reveal>
-          <Reveal show={!card && !!formCard} clip="moving" className={form ? undefined : "pointer-events-none"}>
-            {!card && formCard && (
-              <FormCard
-                f={formCard}
-                busy={formBusy || !form}
-                onToggle={(r) => void formDo(r, {})}
-                onSelect={(r, value) => void formDo(r, { value })}
-                onStep={(r, step) => void formDo(r, { step })}
-                onAction={(r) => void formDo(r, {})}
-                onCancel={() => void formDo(formCard.rows[0], { cancel: true })}
-                onTerminal={() => a.setView(paneId, "terminal")}
-              />
-            )}
-          </Reveal>
-          <Reveal show={!card && !formCard && !!dialogCard} clip="moving" className={dialog ? undefined : "pointer-events-none"}>
-            {!card && !formCard && dialogCard && <DialogCard d={dialogCard} onTerminal={() => a.setView(paneId, "terminal")} />}
           </Reveal>
           <Reveal show={running && matches.length > 0}>
             <div className="mb-1.5 overflow-hidden rounded-xl border border-line-strong bg-surface shadow-[var(--shadow-lift)]">
@@ -1609,7 +1534,7 @@ function ChatPane({
                         return;
                       }
                     }
-                    if (!childTarget && ask && !text && !other && /^[1-9]$/.test(e.key)) {
+                    if (!childTarget && ask && !text && !digitsType(ask) && /^[1-9]$/.test(e.key)) {
                       const c = ask.choices.find((x) => x.n === e.key);
                       if (c) {
                         e.preventDefault();
@@ -1653,7 +1578,6 @@ function ChatPane({
                   }
                   className="field-sizing-content block max-h-56 min-h-8 w-full min-w-0 flex-1 resize-none bg-transparent px-2.5 py-[6px] text-[14px] leading-[1.5] text-fg outline-none placeholder:text-fg-3 select-text focus-visible:outline-none"
                 />
-                {agent !== "agy" && <LocalVoiceButton key={s.id} disabled={!!ask} input={input} setText={setText} />}
                 {rpcMain && busy && !ask && !compact && canSend && (
                   <Hint label="Queue for next turn">
                     <button type="button" aria-label="Queue for next turn" onClick={() => send(true)}
@@ -1783,20 +1707,6 @@ const MODE: Record<
     quiet: "text-[var(--bad-text)]",
   },
 };
-
-/** Resolves once `ok()` holds after the session's screen redraws, or after `ms`. */
-function drawn(id: string, ok: () => boolean, ms: number): Promise<void> {
-  return new Promise((done) => {
-    let off = (): void => {};
-    const t = setTimeout(finish, ms);
-    function finish(): void {
-      clearTimeout(t);
-      off();
-      done();
-    }
-    off = onDraw(id, () => ok() && finish());
-  });
-}
 
 /** Claude Code's modes in the order Shift+Tab goes through them. */
 const MODE_ORDER = ["manual", "accept edits", "plan", "auto", "bypass permissions"];

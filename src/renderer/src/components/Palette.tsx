@@ -1,7 +1,7 @@
 import { Columns2, KanbanSquare, Maximize2, MessageSquareText, Monitor, Moon, PanelLeft, PanelRight, Play, Plus, Power, Rows2, Settings, Smartphone, SquareArrowOutDownLeft, SquareArrowOutUpRight, SquareTerminal, Sun, Trash2, X } from 'lucide-react'
 import { KEYS, keyText } from '@/lib/shortcuts'
 import { useEffect, useState } from 'react'
-import { agentOf, AGENT_SHORT } from '../../../../shared/agent-kind.mts'
+import { agentOf, AGENT_SHORT, FEATURES } from '../../../../shared/agent-kind.mts'
 import type { SearchHit, Session } from '../../../../shared/protocol'
 import type { InboxItem } from '../../../../shared/inbox.mts'
 import { StatusIcon } from './StatusIcon'
@@ -19,7 +19,7 @@ import { openSettings } from '../settings/store'
 import { useBoards } from '../board/store'
 import { navItems, navTabs } from '@/lib/nav.mts'
 import type { SideTab } from '@/lib/sidepanel'
-import { useSideTabs } from './side/SidePanel'
+import { sideTabsOf } from './side/SidePanel'
 
 export interface PaletteProps {
   open: boolean
@@ -65,7 +65,6 @@ const SEARCH: Record<string, string> = {
 /** Ctrl+K: jump to a session or run an action, by typing. */
 export function Palette(p: PaletteProps) {
   const all = useBoards()
-  const sideTabs = useSideTabs()
   // The demo never writes trackers.json.
   const demo = all.trackers.some((t) => t.kind === 'demo')
   const run = (f: () => void) => () => {
@@ -216,11 +215,13 @@ export function Palette(p: PaletteProps) {
               <CommandItem value="split below down new pane" onSelect={run(() => p.onSplit('bottom'))}>
                 <Rows2 /> Split below <CommandShortcut>{keyText(KEYS.splitDown)}</CommandShortcut>
               </CommandItem>
-              <CommandItem onSelect={run(p.onToggleView)}>
-                <SquareTerminal /> Chat / terminal view
-              </CommandItem>
+              {p.session && FEATURES[agentOf(p.session)].terminal && (
+                <CommandItem onSelect={run(p.onToggleView)}>
+                  <SquareTerminal /> Chat / terminal view
+                </CommandItem>
+              )}
               {p.session &&
-                sideTabs.filter((t) => !t.soon).map((t) => (
+                sideTabsOf(p.session).filter((t) => !t.soon).map((t) => (
                   <CommandItem key={t.id} value={`side panel ${t.label}`} onSelect={run(() => p.onSideView(t.id))}>
                     <t.Icon /> Side panel: {t.label}
                     {t.keys && <CommandShortcut>{keyText(t.keys)}</CommandShortcut>}

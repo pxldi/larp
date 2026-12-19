@@ -89,7 +89,7 @@ export function shortcutGroups(send: Keys): ShortcutGroup[] {
         { label: 'Changes', keys: [KEYS.sideChanges] },
         { label: 'Browser', keys: [KEYS.sideBrowser] },
         { label: 'Files', keys: [KEYS.sideFiles] },
-        { label: 'Terminal', keys: [KEYS.sideTerminal] }
+        { label: 'Terminal', keys: [KEYS.sideTerminal], note: 'Antigravity sessions only.' }
       ]
     },
     {
