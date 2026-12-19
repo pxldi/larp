@@ -26,6 +26,7 @@ import { browseDirectory, missingDirs, noFolder, otherFolders, recentRepos } fro
 import { listAgyCommands, listCommands } from './commands.mts'
 import { readResources } from './resources.mts'
 import { SessionWorkspace } from './session-files-routes.mts'
+import { renewLogin } from './renew-login.mts'
 import { UsagePoller } from './usage-poller.mts'
 import type { AccountUsage } from '../shared/accounts.mts'
 import { cacheDir } from '../shared/paths.mts'
@@ -265,6 +266,8 @@ export async function runDaemon(): Promise<void> {
       readText: (p) => readFile(p, 'utf8').catch(() => null),
       fetch: (url, init) => fetch(url, init),
       home: homedir(),
+      renew: (dir) =>
+        renewLogin({ claude: cfg.claude ?? defaultClaude(), configDir: dir === join(homedir(), '.claude') ? null : dir, cwd: join(STATE, 'renew') }),
       agy: () => agyUsage(cfg.agy),
       codex: async () => {
         const meters = await Promise.all((await codexProfiles(await config())).map((profile) => codexUsage(profile)))

@@ -1,7 +1,7 @@
 // Plan usage per account for the meters in the sidebar, fetched from Anthropic's OAuth usage endpoint with
 // each account's own login. Claude Code keeps that login in <config dir>/.credentials.json and renews it
-// itself while a session runs; LARP only reads the file (renewing would rotate the refresh token under
-// Claude Code's feet), so an account whose token ran out shows "Sign-in expired" until a session renews it.
+// itself while a session runs. LARP only reads the file (renewing would rotate the refresh token under
+// Claude Code's feet); for an account whose token ran out it has Claude Code renew it (`renew`).
 // The token goes to api.anthropic.com and nowhere else: not into logs, errors or the cache file.
 // Antigravity and each Codex profile have their own quota meters from the daemon.
 import { join } from 'node:path'
@@ -20,6 +20,8 @@ export interface UsageDeps {
   readText: (path: string) => Promise<string | null>
   fetch: (url: string, init: RequestInit) => Promise<Pick<Response, 'ok' | 'status' | 'json'>>
   home: string
+  /** Has Claude Code renew the login in this config dir (absolute). */
+  renew?: (dir: string) => Promise<void>
   now?: () => number
   /** The current Antigravity and Codex plan meters; null when there is no applicable login. */
   agy?: () => Promise<AccountUsage | null>
@@ -124,16 +126,23 @@ export class UsagePoller {
     const base = { account: pick(a), hint: null }
     const dir = expandHome(a.configDir, this.deps.home)
     const login = `CLAUDE_CONFIG_DIR=${a.configDir} claude /login`
-    let oauth: Oauth | null = null
-    try {
-      const raw = await this.deps.readText(join(dir, '.credentials.json'))
-      oauth = raw ? ((JSON.parse(raw) as { claudeAiOauth?: Oauth }).claudeAiOauth ?? null) : null
-    } catch {
-      oauth = null
+    const read = async (): Promise<Oauth | null> => {
+      try {
+        const raw = await this.deps.readText(join(dir, '.credentials.json'))
+        return raw ? ((JSON.parse(raw) as { claudeAiOauth?: Oauth }).claudeAiOauth ?? null) : null
+      } catch {
+        return null
+      }
+    }
+    const expired = (o: Oauth | null): boolean => typeof o?.expiresAt === 'number' && o.expiresAt <= this.now()
+    let oauth = await read()
+    if (oauth?.accessToken && expired(oauth) && this.deps.renew) {
+      await this.deps.renew(dir).catch(() => {})
+      oauth = await read()
     }
     if (!oauth?.accessToken)
       return { ...base, windows: [], problem: 'Not signed in', hint: `No Claude Code login in ${a.configDir}. Run: ${login}`, updatedAt: null }
-    if (typeof oauth.expiresAt === 'number' && oauth.expiresAt <= this.now())
+    if (expired(oauth))
       return {
         ...base,
         windows: [],
