@@ -194,6 +194,29 @@ test('poller: an expired token is not sent; the meter says so', async () => {
   assert.equal(list[0].problem, 'Sign-in expired')
 })
 
+test('poller: an expired login is renewed by Claude Code and then asked with', async () => {
+  let token = creds(NOW - 1)
+  const renewed: string[] = []
+  const p = new UsagePoller(
+    {
+      accounts: async () => [{ id: 'default', name: 'Personal', provider: 'claude', configDir: '~/.claude' }],
+      readText: async () => token,
+      fetch: async () => ({ ok: true, status: 200, json: async () => ANSWER }),
+      home: HOME,
+      now: () => NOW,
+      renew: async (dir) => {
+        renewed.push(dir)
+        token = creds(NOW + 3_600_000)
+      }
+    },
+    () => {}
+  )
+  const list = await p.poll()
+  assert.deepEqual(renewed, [`${HOME}/.claude`])
+  assert.equal(list[0].problem, null)
+  assert.ok(list[0].windows.length)
+})
+
 test('poller: asks every few minutes only; a 429 keeps the last numbers and backs off', async () => {
   let status = 200
   const { p, calls, later } = poller(
