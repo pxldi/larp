@@ -20,6 +20,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
+            // The app is installed by hand, over a debug build too. The same key lets it update in place and keep its nodes.
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
