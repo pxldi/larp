@@ -1,17 +1,15 @@
-// The sessions the daemon keeps: one agent process (Claude Code or Antigravity CLI) per session in its own pty,
-// its status from what only this process reports (hooks and status line given per process), a scrollback buffer
-// for clients that attach later. What differs between the CLIs is behind AgentCli (agent-cli.mts).
+// The sessions the daemon keeps: one agent process per session, its status from what that process and its hooks
+// report. What differs between the agents is behind AgentCli (agent-cli.mts).
 import { Registry } from './registry.mts'
 import { latestActivity } from '../shared/session-order.mts'
 import { randomUUID } from 'node:crypto'
-import { existsSync, watch, writeFileSync } from 'node:fs'
+import { existsSync, watch } from 'node:fs'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import headless from '@xterm/headless'
-import * as pty from 'node-pty'
+import { stripVTControlCharacters } from 'node:util'
 import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } from '../shared/accounts.mts'
-import { type AgentKind, agentOf, CODEX_EFFORT_RE, isAgentKind, OMP_EFFORT_RE } from '../shared/agent-kind.mts'
+import { AGENT_NAMES, type AgentKind, agentOf, CODEX_EFFORT_RE, FEATURES, isAgentKind, OMP_EFFORT_RE } from '../shared/agent-kind.mts'
 import type { OmpDialogAnswer } from '../shared/omp.mts'
 import { claudePromptToAsk } from '../shared/claude-sdk.mts'
 import type { ClaudePromptAnswer, CodexChildAction, CodexDecision, CodexDefaults, DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem, TranscriptPage, WaitsOn } from '../shared/protocol.ts'
@@ -21,12 +19,8 @@ import { Background } from '../shared/background.mts'
 import { agentsIn, commandsIn, helpersNeedingYou, helpersOwed } from '../shared/held.mts'
 import { promptText, turnOrigin } from '../shared/turn-origin.mts'
 import { TurnBlocks } from '../shared/blocked.mts'
-import { archiveDue, type ArchiveEvent, sends, stepArchive } from '../shared/self-archive.mts'
+import { archiveDue, type ArchiveEvent, stepArchive } from '../shared/self-archive.mts'
 import { exitLines, exitNote, failedExit, startErrorNote } from '../shared/exit.mts'
-import { type AgentCalls, callDetail, matchCall } from '../shared/pending.mts'
-import { deadline, modalUp, type Prompt, promptDetail, type ScreenState } from '../shared/screen.mts'
-import { agyKeysFor } from '../shared/agy-screen.mts'
-import { promptKind } from '../shared/prompt-kind.mts'
 import {
   type Approval,
   askNote,
@@ -142,19 +136,6 @@ export interface Options extends AgyOptions {
 /** A start's folder as the session gets it: ~ expanded, absolute. */
 export const startDir = (dir: string): string => resolve(expandHomeDir(dir))
 
-/**
- * node-pty 1.1.0 with its own ConPTY keeps the output worker of a process that exited by itself, so the daemon would
- * hold one per session that quit. Disposed a second after the exit, once the last output is in.
- */
-function releaseConpty(p: pty.IPty): void {
-  const worker = (p as unknown as { _agent?: { _conoutSocketWorker?: { dispose(): void } } })._agent?._conoutSocketWorker
-  setTimeout(() => {
-    try {
-      worker?.dispose()
-    } catch {}
-  }, 1000)
-}
-
 /** The crew's notes folder: a lead and its helpers hand long material over here. */
 export const crewDir = (leadId: string): string => join(STATE, 'crews', leadId)
 
@@ -205,33 +186,20 @@ export function sessionConfigDir(a: Account, home = homedir()): string | null {
 
 interface Live {
   pty: SessionProcess
+  /** The end of what the process printed, for a failed exit. */
   buffer: string
-  listeners: Set<(data: string) => void>
-  /** The same screen the user would see, to tell what the session waits for. */
-  term: InstanceType<typeof headless.Terminal>
-  check?: NodeJS.Timeout
   /** The status last asked for (see signal) while its write is on the way, and the writes in order. */
   nextStatus?: Status
   statusWrites?: Promise<void>
-  /** A text typed in waits for its Enter until then (epoch ms): the next one must not land between the two. */
-  typing?: number
-  /** When the pending screen check was first asked for, so output that never settles still gets read. */
-  checkFrom?: number
-  /** The last read found no prompt where there was one; the next read decides. */
-  promptGone?: boolean
   /** Stops following the task list. */
   unfollow: () => void
   /** Reads new lines of the task hook's file. */
   readTasks: () => void
   /** Feeds live task items from an in-process SDK hook directly into the task list. */
   addTasks: (items: TranscriptItem[]) => void
-  /** Tool calls of the main transcript that have no result yet, to show the one a prompt is about. */
-  calls: () => TranscriptItem[]
-  /** The subagents' calls, read again for each prompt (`key`) and, while none fits it, a few times more. */
-  side?: { key: string; agents: AgentCalls[]; tries: number; loading: boolean }
-  /** When the process started: a claude that just came up may not take typed input yet. */
+  /** When the process started. */
   since: number
-  /** What the process showed that bears on its status (agy). */
+  /** What the process reported that bears on its status. */
   sig: Signals
   /** Subagent conversations at work, from the hooks (agy). */
   children: Set<string>
@@ -241,9 +209,6 @@ interface Live {
   agents: () => number
 }
 
-const SETTLE_MS = 4000
-/** The longest a screen check waits for output to settle. */
-const SCREEN_MAX_WAIT_MS = 750
 /**
  * A background agent's report can start a turn (older Claude Code), and the transcript may show it before the
  * prompt hook marks the session working: one that reported back stops counting only this much later.
@@ -291,17 +256,6 @@ function title(prompt: string): string {
   return `${cut.slice(0, cut.lastIndexOf(' ') > 24 ? cut.lastIndexOf(' ') : 48)}…`
 }
 
-/**
- * What a session waits for when Claude Code shows one of its own dialogs (a settings form, or one the reader does not
- * know): the user answers it in the chat or the terminal, and nothing LARP types may go in meanwhile.
- */
-function dialogAsk(st: ScreenState): Session['ask'] {
-  const d = st.form ?? st.dialog
-  if (!d) return null
-  const question = d.title && /\?$/.test(d.title) ? d.title : null
-  return { title: d.title ?? 'Claude Code dialog', question, detail: d.body.find((l) => l.trim())?.trim().slice(0, 160) ?? null, kind: 'dialog', options: null, multi: false }
-}
-
 type SavedSession = Session & { manager?: boolean }
 
 export class Sessions {
@@ -314,7 +268,7 @@ export class Sessions {
   /** Shutting down: sessions end because of us, so they stay marked running and resume on the next start. */
   private stopping = false
   private readonly registry = new Registry<SavedSession>(REGISTRY, () => [
-    ...this.all.map(({ ompDialog: _dialog, claudePrompt: _prompt, ...s }) => s),
+    ...this.all.map(({ ompDialog: _dialog, claudePrompt: _prompt, notice: _notice, ...s }) => s),
     ...this.retired
   ])
   private watcher: ReturnType<typeof watch> | null = null
@@ -465,12 +419,10 @@ export class Sessions {
     this.watcher = watch(STATE, (_ev, file) => {
       const name = file?.toString() ?? ''
       const st = name.match(/^(.+)\.status$/)?.[1]
-      const ln = name.match(/^(.+)\.line\.json$/)?.[1]
       const tk = name.match(/^(.+)\.(?:tasks|hooks)\.jsonl$/)?.[1]
       if (tk) this.live.get(tk)?.readTasks()
-      const s = this.all.find((x) => x.id === (st ?? ln))
-      if (s && st) void this.refreshStatus(s)
-      if (s && ln) void this.refreshLive(s)
+      const s = this.all.find((x) => x.id === st)
+      if (s) void this.refreshStatus(s)
     })
   }
 
@@ -681,10 +633,8 @@ export class Sessions {
       return
     }
     const live = this.live.get(leadId)
-    // The last screen check can be 250 ms old: a dialog that just came up must not get the notes.
-    if (!canDeliver(lead, !!live) || this.menuOnScreen(lead)) return
-    const settleMs = this.opts.settleMs ?? (live!.pty.submit ? 0 : SETTLE_MS)
-    const wait = live!.since + settleMs - Date.now()
+    if (!canDeliver(lead, !!live)) return
+    const wait = live!.since + (this.opts.settleMs ?? 0) - Date.now()
     if (wait > 0) {
       const t = setTimeout(() => {
         this.timers.delete(t)
@@ -789,50 +739,18 @@ export class Sessions {
     this.changed(s)
   }
 
-  /** Model, effort and context as the CLI's status line last reported them. */
-  private async refreshLive(s: Session): Promise<void> {
-    let json: unknown
-    try {
-      json = JSON.parse(await readFile(join(STATE, `${s.id}.line.json`), 'utf8'))
-    } catch {
-      return // being written
-    }
-    const cli = this.cli(s)
-    const line = cli.readLine(json, s)
-    if (line.cwd !== (s.cwd ?? null)) {
-      s.cwd = line.cwd
-      this.changed(s)
-      void this.refreshGit(s)
-    }
-    if (line.agentId && line.agentId !== s.agentId) this.setAgentId(s, line.agentId)
-    if (line.state !== undefined) this.signal(s, { state: line.state, pending: !!line.pending })
-    if (!line.live || JSON.stringify(line.live) === JSON.stringify(s.live ?? null)) return
-    s.live = line.live
-    this.changed(s)
-  }
-
   /** The CLI's own conversation id became known (agy picks it with the first prompt): resume and transcript need it. */
   private setAgentId(s: Session, id: string): void {
     if (!/^[\w-]+$/.test(id)) return
     s.agentId = id
-    const live = this.live.get(s.id)
-    if (live) live.sig.started = true
     this.changed(s)
   }
 
-  /**
-   * Something the process showed changed (status line state, OSC 9, a prompt on screen, subagents). For a CLI
-   * that derives its status from these (agy), the new status goes to the status file, as Claude Code's hooks do.
-   */
+  /** The process reported a state or a prompt: the new status goes to the status file, as Claude Code's hooks do. */
   private signal(s: Session, patch: Partial<Signals>): void {
     const live = this.live.get(s.id)
     const cli = this.cli(s)
     if (!live || !cli.status) return
-    // An OSC 9 note holds until what it was about is over: the agent moved on, or the prompt left the screen.
-    const moved = (patch.state !== undefined && patch.state !== live.sig.state) || (patch.prompt === false && live.sig.prompt)
-    if (moved && !patch.osc) live.sig.osc = null
-    // The agent moved on while a prompt was up: it was answered, so look at the screen now.
-    if (patch.state !== undefined && patch.state !== live.sig.state && live.sig.prompt) this.checkScreen(s, live)
     Object.assign(live.sig, patch)
     const st = cli.status(live.sig, s.status)
     if (!st || st === (live.nextStatus ?? s.status)) return
@@ -845,96 +763,6 @@ export class Sessions {
       .finally(() => {
         if (live.nextStatus === st) live.nextStatus = undefined
       })
-  }
-
-  /**
-   * Read the session's screen (a moment after output settles) for a prompt that waits for me. Output that never
-   * settles is still read every SCREEN_MAX_WAIT_MS: agy's spinner redraws several times a second while it works, and
-   * an answered prompt stayed on the session (attention, its card, the Inbox) until the turn ended.
-   */
-  private checkScreen(s: Session, live: Live): void {
-    const now = Date.now()
-    live.checkFrom ??= now
-    if (live.check && now - live.checkFrom >= SCREEN_MAX_WAIT_MS) return
-    clearTimeout(live.check)
-    live.check = setTimeout(() => {
-      live.check = undefined
-      live.checkFrom = undefined
-      if (this.live.get(s.id) !== live) return
-      const st = this.cli(s).readScreen(this.screenNow(live))
-      const p = st.prompt
-      // A frame read mid-redraw can lack a prompt (or dialog) that is still up: it counts as gone when a second read agrees.
-      if (!modalUp(st) && (s.ask || live.sig.prompt) && !live.promptGone) {
-        live.promptGone = true
-        // The second read comes in 250 ms, whatever the output does meanwhile.
-        live.checkFrom = Date.now() - SCREEN_MAX_WAIT_MS
-        this.checkScreen(s, live)
-        return
-      }
-      live.promptGone = false
-      let call = p ? matchCall(p, live.calls()) : null
-      // An agent's call is in its own transcript; a prompt cut at the top no longer says it is from an agent.
-      if (p && (p.title === 'Bash command' || p.title === 'Permission') && (p.from || !call)) {
-        call = matchCall(p, live.calls(), this.agentCalls(s, live, p))
-        if (!call) this.agentCallsAgain(s, live)
-      }
-      const kind = p ? promptKind(p) : null
-      const ask = p
-        ? {
-            title: p.title,
-            question: p.question,
-            detail: call ? callDetail(call) : promptDetail(p),
-            // A prompt cut at the top has lost the row that names its agent; the call's transcript still does.
-            from: p.from ?? (call?.agent ? `the ${call.agent} agent` : null),
-            blocks: deadline(p, s.ask?.blocks),
-            call,
-            // A prompt whose head is off screen is never taken for a question.
-            kind: p.cut ? 'permission' as const : kind!,
-            options: kind === 'question' && !p.cut ? p.choices.filter((c) => !c.submit).map((c) => c.label) : null,
-            multi: p.multi,
-            choices: p.choices,
-            body: p.body
-          }
-        : dialogAsk(st)
-      this.signal(s, { prompt: !!p })
-      if (JSON.stringify(ask) === JSON.stringify(s.ask ?? null)) return
-      s.ask = ask
-      this.changed(s)
-      if (!ask) {
-        this.flushNotes(s.id)
-        this.flushOutbox(s)
-      }
-    }, 250)
-  }
-
-  /**
-   * The subagents' calls for a prompt, read once per prompt; a read on the way checks the screen again when done.
-   * Until then the last read stands: a redraw half seen must not take the call off the card.
-   */
-  private agentCalls(s: Session, live: Live, p: Prompt): AgentCalls[] {
-    const key = JSON.stringify([p.title, p.from, p.body])
-    live.side ??= { key: '', agents: [], tries: 0, loading: false }
-    if (live.side.key !== key) {
-      live.side.key = key
-      live.side.tries = 0
-      this.agentCallsAgain(s, live)
-    }
-    return live.side.agents
-  }
-
-  /** Read the subagents' transcripts again: a call can reach the file after its prompt reaches the screen. */
-  private agentCallsAgain(s: Session, live: Live): void {
-    const side = live.side
-    const read = this.cli(s).agentTails
-    if (!side || !read || side.loading || side.tries >= 4) return
-    side.loading = true
-    void (async () => {
-      if (side.tries) await new Promise((ok) => setTimeout(ok, 1000))
-      side.agents = await read(s).catch(() => side.agents)
-      side.tries++
-      side.loading = false
-      if (live.side === side && this.live.get(s.id) === live) this.checkScreen(s, live)
-    })()
   }
 
   private changed(s: Session): void {
@@ -1020,7 +848,7 @@ export class Sessions {
   }
 
   /** Stop and resume: new settings apply, the conversation goes on. */
-  async restart(s: Session, cols?: number, rows?: number): Promise<Session> {
+  async restart(s: Session): Promise<Session> {
     this.cancelSelfArchive(s, { k: 'gone' })
     const live = this.live.get(s.id)
     if (live) {
@@ -1031,22 +859,19 @@ export class Sessions {
         setTimeout(ok, 4000)
       })
     }
-    return this.resume(s, cols, rows)
+    return this.resume(s)
   }
 
-  private spawn(s: Session, l: Launch, cols = 120, rows = 34): void {
-    // Windows: node-pty's own ConPTY (conpty.dll and OpenConsole.exe), newer than the one built into Windows. With
-    // the built-in one, processes on the CI runner did not exit after their sessions were killed.
-    const terminal = 'open' in l ? null : pty.spawn(l.command, l.args, {
-      name: 'xterm-256color', cols, rows, cwd: s.dir, env: sessionEnv(process.env, l.env, s), useConptyDll: true
-    })
-    const p = 'open' in l ? l.open(codexProfileEnv(sessionEnv(process.env, {}, s), s.codexProfile?.home), {
+  private spawn(s: Session, l: Launch): void {
+    const p = l.open(codexProfileEnv(sessionEnv(process.env, {}, s), s.codexProfile?.home), {
       state: (state, wake) => {
         if (wake !== undefined && !!s.wake !== wake) {
           s.wake = wake
           this.changed(s)
         }
         this.signal(s, { state })
+        // An agy prompt ends once its subagents are done; one that was stopped reports no end.
+        if (s.agent === 'agy' && state === 'idle') this.children(s, (c) => c.clear())
       },
       thread: (id) => this.setAgentId(s, id),
       approval: (approval) => {
@@ -1082,13 +907,12 @@ export class Sessions {
         s.remote = url
         this.changed(s)
       },
-      cwd: (dir) => {
-        if ((s.cwd ?? null) !== dir) {
-          s.cwd = dir
-          this.changed(s)
-          void this.refreshGit(s)
-        }
+      notice: (text) => {
+        if ((s.notice ?? null) === text) return
+        s.notice = text
+        this.changed(s)
       },
+      cwd: (dir) => this.setCwd(s, dir),
       tasks: (items) => {
         this.live.get(s.id)?.addTasks(items)
       },
@@ -1123,36 +947,21 @@ export class Sessions {
           this.changed(s)
         }
       }
-    }) : terminal!
-    // A little scrollback, so an exit keeps the lines above the last screen (see exitLines).
-    const term = new headless.Terminal({ cols, rows, scrollback: 100, allowProposedApi: true })
-    const sig: Signals = { state: null, pending: false, osc: null, prompt: false, children: 0, started: !!s.agentId }
+    })
     const since = Date.now()
-    const live: Live = { pty: p, buffer: '', listeners: new Set(), term, since, sig, children: new Set(), ...this.followTasks(s, since) }
+    const live: Live = { pty: p, buffer: '', since, sig: { state: null, pending: false }, children: new Set(), ...this.followTasks(s, since) }
     this.live.set(s.id, live)
-    // agy says through OSC 9 that a tool waits for confirmation or that its turn is over.
-    const cli = this.cli(s)
-    if (cli.osc)
-      term.parser.registerOscHandler(9, (text) => {
-        const osc = cli.osc!(text)
-        if (osc) this.signal(s, { osc })
-        return true
-      })
     s.running = true
     s.exit = null
     p.onData((d) => {
       live.buffer = (live.buffer + d).slice(-SCROLLBACK)
-      for (const l of live.listeners) l(d)
-      term.write(d)
-      if (terminal) this.checkScreen(s, live)
     })
     p.onExit(({ exitCode, signal }) => {
-      clearTimeout(live.check)
-      if (process.platform === 'win32' && terminal) releaseConpty(terminal)
       live.unfollow()
       if (this.live.get(s.id) === live) this.live.delete(s.id)
       if (s.agent === 'omp') s.ompDialog = null
       s.claudePrompt = null
+      s.notice = null
       s.ask = null
       if (s.agent === 'codex') {
         s.codexApproval = null
@@ -1162,7 +971,6 @@ export class Sessions {
       }
       const ours = live.stopping || this.stopping
       const done = (lines: string[]): void => {
-        term.dispose()
         if (this.stopping) return
         // Resumed in the meantime: that process is the session now.
         if (this.live.has(s.id)) return
@@ -1176,18 +984,7 @@ export class Sessions {
         this.changed(s)
       }
       if (ours) return done([])
-      // The last output may still be in the terminal's write queue: read the screen once it is drawn.
-      term.write('', () => {
-        const b = term.buffer.active
-        const lines: string[] = []
-        for (let y = 0; y < b.length; y++) {
-          const l = b.getLine(y)
-          // A long line the terminal wrapped is one line again.
-          if (l?.isWrapped && lines.length) lines[lines.length - 1] += l.translateToString(true)
-          else lines.push(l?.translateToString(true) ?? '')
-        }
-        done(exitLines(lines))
-      })
+      done(exitLines(stripVTControlCharacters(live.buffer).split(/\r?\n/)))
     })
     this.changed(s)
     // A lead that comes back takes the notes that waited for it (once it is up, see flushNotes).
@@ -1244,7 +1041,7 @@ export class Sessions {
    * history but Claude Code writes it in batches; the hook file has each call as it happens. History first, so
    * a new plan replaces an old one in order.
    */
-  private followTasks(s: Session, since: number): Pick<Live, 'unfollow' | 'readTasks' | 'addTasks' | 'calls' | 'agents'> {
+  private followTasks(s: Session, since: number): Pick<Live, 'unfollow' | 'readTasks' | 'addTasks' | 'agents'> {
     const cli = this.cli(s)
     const tasks = new TaskList()
     // Background agents this process started that have not reported back. Older ones died with an earlier process.
@@ -1274,8 +1071,6 @@ export class Sessions {
       }, this.opts.agentGraceMs ?? AGENT_GRACE_MS)
       this.timers.add(t)
     }
-    // Tool calls without a result: a permission prompt is about one of them.
-    const calls = new Map<string, TranscriptItem>()
     // Calls auto mode blocked in the turn (shared/blocked.mts): the list and the notification say so once it ends.
     const blocks = new TurnBlocks()
     const track = (items: TranscriptItem[]): void => {
@@ -1289,7 +1084,6 @@ export class Sessions {
       bg.add(items)
       countAgents(bg.reported > reported)
       countCommands()
-      let tool = false
       // A turn record counts only for a turn that is mine (see refreshStatus): not while the Stop hook's status is
       // still on its way, and not while helpers or agents work on.
       const mine = s.status !== 'working' && !this.waitsOn(s) && !s.wake
@@ -1298,18 +1092,7 @@ export class Sessions {
         s.activeAt = active
         this.changed(s)
       }
-      for (const i of items)
-        if (i.k === 'user' && !i.queued) this.autoTitle(s, i.text)
-        else if (i.k === 'tool') {
-          // The advisor runs on the server and never asks for permission.
-          if (i.tool !== 'advisor') calls.set(i.id, i)
-          tool = true
-        } else if (i.k === 'result') calls.delete(i.id)
-        // A call left without a result when its turn ended (interrupted, killed) waits for nothing.
-        else if (i.k === 'turn') calls.clear()
-      // The call can reach the transcript after its prompt reached the screen.
-      const live = this.live.get(s.id)
-      if (tool && ready && live && s.ask) this.checkScreen(s, live)
+      for (const i of items) if (i.k === 'user' && !i.queued) this.autoTitle(s, i.text)
     }
     const hookFile = cli.hookFile(s)
     let hookAt = 0
@@ -1332,6 +1115,7 @@ export class Sessions {
         for (const l of lines) {
           const h = cli.readHook(l)
           if (h.agentId && !s.agentId) this.setAgentId(s, h.agentId)
+          if (h.cwd) this.setCwd(s, h.cwd === s.dir ? null : h.cwd)
           if (h.child) this.children(s, (c) => c.add(h.child!))
           if (h.idle) this.children(s, (c) => c.clear())
           if (h.items?.length) early.push(...h.items)
@@ -1389,7 +1173,6 @@ export class Sessions {
           early.push(...items)
         }
       },
-      calls: () => [...calls.values()],
       agents: () => agents
     }
   }
@@ -1403,7 +1186,14 @@ export class Sessions {
       s.agents = live.children.size
       this.changed(s)
     }
-    this.signal(s, { children: live.children.size })
+  }
+
+  /** The folder the session works in now; null: the one it was started in. */
+  private setCwd(s: Session, dir: string | null): void {
+    if ((s.cwd ?? null) === dir) return
+    s.cwd = dir
+    this.changed(s)
+    void this.refreshGit(s)
   }
 
   async start(req: StartRequest): Promise<Session> {
@@ -1481,7 +1271,7 @@ export class Sessions {
     // A ticket session gets its worktree on request; a helper without a ticket too (one named after it).
     if (req.worktree && (req.key || parent)) await this.checkout(s, req.title, base)
     this.all.unshift(s)
-    await this.launch(s, model, effort, req.cols, req.rows)
+    await this.launch(s, model, effort)
     // The prompt is the first message; one typed later comes through the transcript (followTasks).
     if (s.prompt) this.autoTitle(s, s.prompt)
     void this.refreshRepo(s)
@@ -1509,8 +1299,8 @@ export class Sessions {
   }
 
   /** The process for a new session, with what its kind adds. */
-  private async launch(s: Session, model: string | null, effort: string | null, cols?: number, rows?: number): Promise<void> {
-    this.spawn(s, await this.cli(s).start(s, { model, effort, role: await this.role(s) }), cols, rows)
+  private async launch(s: Session, model: string | null, effort: string | null): Promise<void> {
+    this.spawn(s, await this.cli(s).start(s, { model, effort, role: await this.role(s) }))
   }
 
   /**
@@ -1967,7 +1757,7 @@ export class Sessions {
   }
 
   /** A stopped session continues where it was (claude --resume <id>). */
-  async resume(s: Session, cols?: number, rows?: number): Promise<Session> {
+  async resume(s: Session): Promise<Session> {
     // Archived and taken back at once: the old process is still on its way out, and its exit would mark the new one
     // stopped. Its exit handler drops it from `live`, so while it is there the exit has not come yet.
     const old = this.live.get(s.id)
@@ -1986,22 +1776,14 @@ export class Sessions {
     const never = failedExit(s.exit) && !(path && existsSync(path))
     const back = never ? null : await cli.resume(s, role)
     if (back) {
-      this.spawn(s, back, cols, rows)
+      this.spawn(s, back)
       return s
     }
     // Nothing to resume (agy stopped before its first prompt made a conversation): start it again.
     await writeFile(join(STATE, `${s.id}.status`), 'new')
     s.status = 'new'
-    this.spawn(s, await cli.start(s, { model: s.agent === 'omp' ? s.live?.model || null : null, effort: s.agent === 'omp' ? s.live?.effort ?? null : null, role }), cols, rows)
+    this.spawn(s, await cli.start(s, { model: s.agent === 'omp' ? s.live?.model || null : null, effort: s.agent === 'omp' ? s.live?.effort ?? null : null, role }))
     return s
-  }
-
-  /** Follow a session's terminal; returns the scrollback so far and a function to stop following. */
-  attach(s: Session, onData: (d: string) => void): { scrollback: string; detach: () => void } | null {
-    const live = this.live.get(s.id)
-    if (!live) return null
-    live.listeners.add(onData)
-    return { scrollback: live.buffer, detach: () => live.listeners.delete(onData) }
   }
 
   approveCodex(s: Session, id: string, decision: CodexDecision): boolean {
@@ -2009,12 +1791,12 @@ export class Sessions {
   }
 
   answerClaudePrompt(s: Session, id: string, answer: ClaudePromptAnswer): boolean {
-    if (agentOf(s) !== 'claude' || s.claudePrompt?.id !== id) return false
+    if (s.claudePrompt?.id !== id) return false
     return this.live.get(s.id)?.pty.answerClaudePrompt?.(id, answer) ?? false
   }
 
   async setClaudeModel(s: Session, model: string | null, effort: string | null): Promise<Session> {
-    if (agentOf(s) !== 'claude') throw new Error('that session does not run Claude Code')
+    if (!FEATURES[agentOf(s)].modes) throw new Error(`${AGENT_NAMES[agentOf(s)]} has no such switch`)
     const p = this.live.get(s.id)?.pty
     if (!p?.setModel) throw new Error('session is not running')
     await p.setModel(model, effort)
@@ -2022,7 +1804,7 @@ export class Sessions {
   }
 
   async setClaudeMode(s: Session, mode: string): Promise<Session> {
-    if (agentOf(s) !== 'claude') throw new Error('that session does not run Claude Code')
+    if (!FEATURES[agentOf(s)].modes) throw new Error(`${AGENT_NAMES[agentOf(s)]} has no such switch`)
     const p = this.live.get(s.id)?.pty
     if (!p?.setMode) throw new Error('session is not running')
     await p.setMode(mode)
@@ -2030,16 +1812,14 @@ export class Sessions {
   }
 
   compactClaude(s: Session): boolean {
-    if (agentOf(s) !== 'claude') return false
+    if (!FEATURES[agentOf(s)].modes) return false
     return this.live.get(s.id)?.pty.compact?.() ?? false
   }
 
   async backgroundTask(s: Session, toolUseId?: string): Promise<boolean> {
     const p = this.live.get(s.id)?.pty
     if (!p) return false
-    if (p.backgroundTasks) return p.backgroundTasks(toolUseId)
-    p.write('\x02')
-    return true
+    return (await p.backgroundTasks?.(toolUseId)) ?? false
   }
 
   answerOmpDialog(s: Session, id: string, answer: OmpDialogAnswer): boolean {
@@ -2073,74 +1853,30 @@ export class Sessions {
   interrupt(s: Session): boolean {
     const live = this.live.get(s.id)
     if (!live) return false
-    if (live.pty.interrupt) {
-      live.pty.interrupt()
-      return true
-    }
-    // Claude Code and agy run in a PTY: Esc interrupts the active turn.
-    live.pty.write('\x1b')
+    live.pty.interrupt()
     return true
   }
 
   /**
-   * Answer a waiting prompt (permission, question, plan, folder trust) by its choice: Claude Code's through the SDK,
-   * agy's from its live parsed screen.
-   * Returns false when no prompt is currently waiting so stale clicks can never leak stray keystrokes into the PTY.
+   * Answer a waiting prompt (permission, question, plan) by its choice. Returns false when none waits.
    */
   async respondPrompt(s: Session, req: { choice?: number; text?: string; cancel?: boolean }): Promise<boolean> {
     const live = this.live.get(s.id)
     if (!live) return false
-    if (agentOf(s) === 'claude') {
-      const asked = s.claudePrompt
-      if (!asked) return false
-      this.cancelSelfArchive(s)
-      if (req.cancel === true) return this.answerClaudePrompt(s, asked.id, { kind: 'cancel' })
-      const c = asked.choices[req.choice ?? -1]
-      if (!c) throw new Error(`choice ${String(req.choice)} is not on the current prompt`)
-      const text = typeof req.text === 'string' ? req.text.trim() : ''
-      if (c.other && !text) throw new Error(`text is required for "${c.label}"`)
-      const index = req.choice!
-      return this.answerClaudePrompt(
-        s,
-        asked.id,
-        asked.multi && c.submit ? { kind: 'submit' } : asked.multi && !c.other ? { kind: 'toggle', index } : { kind: 'pick', index, ...(text ? { text } : {}) }
-      )
-    }
-    const p = this.cli(s).readScreen(this.screenNow(live)).prompt
-    if (!p) return false
+    const asked = s.claudePrompt
+    if (!asked) return false
     this.cancelSelfArchive(s)
-    if (req.cancel === true) {
-      live.pty.write('\x1b')
-      return true
-    }
-    const choice = p.choices.find((c) => c.i === req.choice)
-    if (!choice) throw new Error(`choice ${String(req.choice)} is not on the current prompt`)
-    const trimmed = typeof req.text === 'string' ? req.text.trim() : ''
-    if (choice.other && !trimmed) throw new Error(`text is required for "${choice.label}"`)
-    const seq = agyKeysFor(p, choice, choice.other ? trimmed : undefined)
-    for (let i = 0; i < seq.length; i++) {
-      if (i > 0) await new Promise((r) => setTimeout(r, 35))
-      const cur = this.live.get(s.id)
-      if (!cur) return false
-      cur.pty.write(seq[i])
-    }
-    return true
-  }
-
-  input(s: Session, d: string): void {
-    if (sends(d)) {
-      this.cancelSelfArchive(s)
-      this.owe(s)
-    }
-    this.live.get(s.id)?.pty.write(d)
-  }
-
-  /** The screen as it is now, row by row. */
-  private screenNow(live: Live): string[] {
-    const b = live.term.buffer.active
-    const lines: string[] = []
-    for (let y = 0; y < live.term.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '')
-    return lines
+    if (req.cancel === true) return this.answerClaudePrompt(s, asked.id, { kind: 'cancel' })
+    const c = asked.choices[req.choice ?? -1]
+    if (!c) throw new Error(`choice ${String(req.choice)} is not on the current prompt`)
+    const text = typeof req.text === 'string' ? req.text.trim() : ''
+    if (c.other && !text) throw new Error(`text is required for "${c.label}"`)
+    const index = req.choice!
+    return this.answerClaudePrompt(
+      s,
+      asked.id,
+      asked.multi && c.submit ? { kind: 'submit' } : asked.multi && !c.other ? { kind: 'toggle', index } : { kind: 'pick', index, ...(text ? { text } : {}) }
+    )
   }
 
   /** Stop its process and wait until it is gone (at most `ms`), so what comes next finds it stopped. */
@@ -2155,81 +1891,33 @@ export class Sessions {
     await gone
   }
 
-  /** A message typed in and sent, as if at the prompt (multi-line text goes in as a paste). */
-  /**
-   * A prompt or a numbered menu on the screen right now, read without waiting for the screen check: text typed with
-   * Enter would pick its first option. A menu the prompt reader does not know still has a cursor on "1.".
-   */
-  menuOnScreen(s: Session): boolean {
-    const live = this.live.get(s.id)
-    if (!live) return false
-    const b = live.term.buffer.active
-    const lines: string[] = []
-    for (let y = 0; y < live.term.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '')
-    return modalUp(this.cli(s).readScreen(lines)) || lines.some((l) => /^\s*[❯›>]\s*1[.)]\s/.test(l))
-  }
-
-  /** A prompt or dialog is up, by the last screen check or by the screen right now: nothing LARP types may go in. */
-  private asking(s: Session): boolean {
-    return !!s.ask || this.menuOnScreen(s)
-  }
-
-  /** How long until text typed into a session is no longer held back (just started or resumed), in ms. */
-  settleLeft(s: Session): number {
-    const live = this.live.get(s.id)
-    return live ? Math.max(0, live.since + (this.opts.settleMs ?? SETTLE_MS) - Date.now()) : 0
-  }
-
   async sendMessage(s: Session, text: string, images: string[], queue: boolean): Promise<void> {
     const process = this.live.get(s.id)?.pty
-    if (!process?.sendMessage) throw new Error('session is not running')
+    if (!process) throw new Error('session is not running')
     if (s.ompDialog) throw new Error('respond to the Oh My Pi dialog first')
     await process.sendMessage(text, images, queue)
     this.owe(s)
   }
 
   /**
-   * Type text and Enter. `unlessAsking` (LARP's own messages: review comments and nudges): while a prompt
-   * or dialog is up nothing is typed; the text waits in the session's outbox and goes in once the dialog closes.
-   * `held`: the caller keeps the text itself (helper notes) and hears of it instead. Both read the screen again
-   * before the text and before its Enter, so the Enter can never pick an answer.
+   * Send a message. `unlessAsking` (LARP's own messages: review comments and nudges): while a prompt waits nothing is
+   * sent; the text stays in the session's outbox and goes in once the prompt closes.
+   * `held`: the caller keeps the text itself (helper notes) and hears of it instead.
    */
   say(s: Session, text: string, o: { unlessAsking?: boolean; held?: () => void; images?: string[] } = {}): void {
     const live = this.live.get(s.id)
     if (!live) throw new Error('session is not running')
     const gated = !!o.unlessAsking || !!o.held
     const hold = (): void => (o.held ? o.held() : this.hold(s, text))
-    if (gated && this.asking(s)) return hold()
+    if (gated && s.ask) return hold()
     // Messages that waited for a dialog go first, in one message with this one.
     const waiting = o.unlessAsking ? this.outbox.get(s.id) : undefined
     if (waiting?.length) {
       this.outbox.delete(s.id)
       return this.say(s, [...waiting.filter((t) => t !== text), text].join('\n\n'), o)
     }
-    if (live.pty.submit) {
-      this.owe(s)
-      live.pty.submit(text, o.images)
-      return
-    }
-    // A process that just came up drops what is typed into it (seen with agy right after a resume).
-    const wait = Math.max(live.since + (this.opts.settleMs ?? SETTLE_MS), live.typing ?? 0) - Date.now()
-    if (wait > 0) {
-      const t = setTimeout(() => {
-        this.timers.delete(t)
-        if (this.live.get(s.id) === live) this.say(s, text, o)
-      }, wait)
-      this.timers.add(t)
-      return
-    }
-    live.pty.write(text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text)
     this.owe(s)
-    live.typing = Date.now() + 120
-    // 80 ms is enough for both CLIs (agy took a 4 KB paste with 20 ms).
-    setTimeout(() => {
-      // A dialog that came up meanwhile took the text; its Enter would answer the dialog.
-      if (gated && this.live.get(s.id) === live && this.menuOnScreen(s)) return hold()
-      live.pty.write('\r')
-    }, 80)
+    live.pty.submit(text, o.images)
   }
 
   /** Keep one of LARP's own messages for when the dialog in the session closes. */
@@ -2242,7 +1930,7 @@ export class Sessions {
   /** The messages that waited for a dialog to close go in as one. */
   private flushOutbox(s: Session): void {
     const q = this.outbox.get(s.id)
-    if (!q?.length || !s.running || !this.live.has(s.id) || this.asking(s)) return
+    if (!q?.length || !s.running || !this.live.has(s.id) || s.ask) return
     this.outbox.delete(s.id)
     this.say(s, q.join('\n\n'), { unlessAsking: true })
   }
@@ -2250,14 +1938,6 @@ export class Sessions {
   /** LARP's own messages that wait for a dialog in the session to close (for tests). */
   outboxOf(id: string): string[] {
     return [...(this.outbox.get(id) ?? [])]
-  }
-
-  resize(s: Session, cols: number, rows: number): void {
-    const live = this.live.get(s.id)
-    if (live && cols > 1 && rows > 1) {
-      live.pty.resize(Math.floor(cols), Math.floor(rows))
-      live.term.resize(Math.floor(cols), Math.floor(rows))
-    }
   }
 
   kill(s: Session): void {

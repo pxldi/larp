@@ -9,7 +9,6 @@ import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import type { HelperFacts, Session } from '../shared/protocol.ts'
 import {
-  agyModeArgs,
   askNote,
   crewText,
   DEFAULT_GATES,
@@ -136,7 +135,7 @@ test('gates: the merge rule is a setting; repository and brief gates only add', 
   assert.equal(gateFor('python3 shipit.py', all, false), null)
 })
 
-test('settings: config.json parts, agy flags, launch flags', () => {
+test('settings: config.json parts, launch flags', () => {
   assert.deepEqual(parseHelperConfig({}), { helperMode: 'auto', sharedGates: 'when-shared', approve: {} })
   assert.deepEqual(
     parseHelperConfig({ helperMode: 'default', delegation: 'subagents-only', maxHelpers: 2, sharedGates: 'off', approve: { merge: 'ci-green' } }),
@@ -144,10 +143,6 @@ test('settings: config.json parts, agy flags, launch flags', () => {
     'the old orchestrator keys are ignored'
   )
   assert.equal(parseHelperConfig({ helperMode: 'yolo' }).helperMode, 'auto')
-  assert.deepEqual(agyModeArgs('auto'), ['--mode', 'auto'])
-  assert.deepEqual(agyModeArgs('acceptEdits'), ['--mode', 'accept-edits'])
-  assert.deepEqual(agyModeArgs('bypassPermissions'), ['--dangerously-skip-permissions'])
-  assert.deepEqual(agyModeArgs('manual'), [])
   const names = toolsFor('plain').map((t) => t.name)
   assert.ok(names.includes('start_helper') && names.includes('read_report'))
   assert.ok('rule' in toolsFor('plain').find((t) => t.name === 'open_gate')!.inputSchema.properties)

@@ -1,32 +1,21 @@
 // What the daemon needs from an agent to run a session with it: how to start and resume it, where
-// its transcript is and how to read it, what its status line and hooks say, and how its screen shows a prompt.
-// Claude Code and Antigravity use terminals. Codex uses the SDK and OMP uses RPC.
+// its transcript is and how to read it, and what its hooks say. No agent runs in a terminal: Claude Code uses the
+// Agent SDK, Codex its App Server, Antigravity ACP and OMP RPC.
 import type { AgentKind } from '../shared/agent-kind.mts'
 import type { HelperMode } from '../shared/helpers.mts'
 import type { OmpDialog, OmpDialogAnswer } from '../shared/omp.mts'
-import type { AgentCalls } from '../shared/pending.mts'
 import type { ClaudePrompt, ClaudePromptAnswer, CodexApproval, CodexBackgroundTerminal, CodexChildAction, CodexDecision, Session, Status, TranscriptItem, UnsentMessage } from '../shared/protocol.ts'
-import type { ScreenState } from '../shared/screen.mts'
 import type { LineParser } from './transcript.mts'
 
-/** A process to spawn in the session's pty. */
-export interface TerminalLaunch {
-  command: string
-  args: string[]
-  /** Added to the session's clean environment. */
-  env: Record<string, string>
-}
-
-/** Session I/O shared by terminal agents and SDK-backed agents. */
+/** One running agent process and what LARP can ask of it. */
 export interface SessionProcess {
+  /** What the process printed, as plain text: a failed exit shows the end of it. */
   onData(listener: (text: string) => void): unknown
   onExit(listener: (event: { exitCode: number; signal?: number }) => void): unknown
-  write(text: string): void
-  resize(cols: number, rows: number): void
   kill(): void
-  submit?(text: string, images?: string[]): void
-  sendMessage?(text: string, images: string[], queue: boolean): Promise<void>
-  interrupt?(): void
+  submit(text: string, images?: string[]): void
+  sendMessage(text: string, images: string[], queue: boolean): Promise<void>
+  interrupt(): void
   compact?(): boolean
   approve?(id: string, decision: CodexDecision): boolean
   answerClaudePrompt?(id: string, answer: ClaudePromptAnswer): boolean
@@ -39,7 +28,7 @@ export interface SessionProcess {
   controlChild?(id: string, turnId: string, action: CodexChildAction): Promise<boolean>
 }
 
-export type Launch = TerminalLaunch | {
+export type Launch = {
   open(env: Record<string, string>, events: {
     state(state: string, wake?: boolean): void
     thread(id: string): void
@@ -50,6 +39,8 @@ export type Launch = TerminalLaunch | {
     unsent?(messages: UnsentMessage[]): void
     /** Its Remote Control link to claude.ai. */
     remote?(url: string | null): void
+    /** Something the agent said that its transcript does not have (a used-up quota); null clears it. */
+    notice?(text: string | null): void
     cwd?(dir: string | null): void
     tasks?(items: TranscriptItem[]): void
     promptSubmitted?(payload: Record<string, unknown>): Promise<void>
@@ -62,18 +53,6 @@ export type Launch = TerminalLaunch | {
   }): SessionProcess
 }
 
-/** What a status line update says, in LARP's terms. */
-export interface LineInfo {
-  live: NonNullable<Session['live']> | null
-  /** The folder it works in now, when the status line says. */
-  cwd: string | null
-  /** The CLI's own conversation id, when it picks it itself (agy) and has one. */
-  agentId?: string | null
-  /** agy: agent_state and tool_confirmation_pending, for the status. */
-  state?: string | null
-  pending?: boolean
-}
-
 /** What one line of the session's hook file says. */
 export interface HookInfo {
   /** Transcript items it stands for (the task list comes live from these). */
@@ -84,21 +63,15 @@ export interface HookInfo {
   child?: string
   /** A turn ended somewhere in the session's tree: true when nothing of it runs any more (agy's fullyIdle). */
   idle?: boolean
+  /** The folder the session works in now. */
+  cwd?: string
 }
 
-/** Everything the process has shown so far that bears on its status (agy). */
+/** What the process reported that bears on the session's status. */
 export interface Signals {
-  /** The status line's agent_state, and whether a tool waits for confirmation. */
   state: string | null
+  /** A prompt waits for the user. */
   pending: boolean
-  /** The last OSC 9 notification: a tool or question waits, or the turn is over. */
-  osc: 'attention' | 'ready' | null
-  /** A prompt card is on the screen. */
-  prompt: boolean
-  /** Subagents still at work. */
-  children: number
-  /** The conversation exists (it had its first prompt). */
-  started: boolean
 }
 
 /**
@@ -106,7 +79,7 @@ export interface Signals {
  * Claude Code renders an appended prompt again from the flags after a compaction.
  */
 export interface Role {
-  /** The role's prompt: a file for --append-system-prompt-file (claude), the text before the first prompt (agy). */
+  /** The role's prompt: a file for --append-system-prompt-file (claude), the text agy adds to its system prompt. */
   prompt: { file: string; text: string } | null
   /** Folders the session may use besides its own (the crew's notes folder): --settings for claude, --add-dir for agy. */
   addDirs: string[]
@@ -138,18 +111,11 @@ export interface AgentCli {
   followAgents(s: Session, onItems: (items: TranscriptItem[]) => void): () => void
   /** One subagent's own transcript, when the CLI keeps one LARP can show. */
   agentFile(s: Session, agentId: string): string | null
-  /** The end of each subagent's transcript at work, to find the call one of them asks permission for. */
-  agentTails?(s: Session): Promise<AgentCalls[]>
-  readScreen(lines: string[]): ScreenState
-  /** One status line update (the JSON the status line command saved). */
-  readLine(json: unknown, s: Session): LineInfo
   /** The file the session's hooks append to, one JSON line per call. */
   hookFile(s: Session): string
   readHook(line: string): HookInfo
   /** The status from what the process shows; undefined when its hooks write the status file themselves. */
   status?(sig: Signals, current: Status): Status | null
-  /** OSC 9 text as a signal (agy's notifications). */
-  osc?(text: string): Signals['osc']
   /** Files and folders of the session to remove with it. */
   files(s: Session): string[]
 }

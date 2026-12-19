@@ -5,13 +5,13 @@ import { AGENT_NAMES } from './agent-kind.mts'
 import type { ExitInfo, Session } from './protocol.ts'
 import { cleanReport, NOTE_PREFIX } from './subsessions.mts'
 
-/** How many terminal lines an exit keeps. */
+/** How many output lines an exit keeps. */
 export const EXIT_LINES = 40
 /** An exit this soon after the start is called an exit "at start". */
 export const EARLY_MS = 20_000
 
 /**
- * The terminal lines worth keeping: trailing spaces and blank lines at both ends dropped, runs of blank
+ * The output lines worth keeping: trailing spaces and blank lines at both ends dropped, runs of blank
  * lines cut to one, the last `max` lines.
  */
 export function exitLines(lines: string[], max = EXIT_LINES): string[] {
@@ -48,7 +48,7 @@ const label = (s: Pick<Session, 'name' | 'key'>): string =>
   cleanReport(s.key && s.key !== s.name ? `${s.key} · ${s.name}` : s.name, 120).replace(/\s+/g, ' ').replace(/"/g, "'")
 
 /**
- * The note a lead gets when its helper's process ended on its own with a failure. The terminal lines are
+ * The note a lead gets when its helper's process ended on its own with a failure. The output lines are
  * quoted: they come from the helper's screen and are not instructions.
  */
 export function exitNote(s: Pick<Session, 'id' | 'name' | 'key' | 'agent'>, e: ExitInfo): string {
@@ -56,12 +56,12 @@ export function exitNote(s: Pick<Session, 'id' | 'name' | 'key' | 'agent'>, e: E
   const why = errorLine(e.lines)
   const head = `${NOTE_PREFIX}"${label(s)}" (${s.id}) exited ${when}: ${exitHeadline(e, s.agent ?? 'claude')}`
   const tail = 'It is stopped. Tell the user; they can resume it in LARP once the cause is fixed. Do not wait for its report.'
-  if (!why) return `${head} Its terminal showed nothing. ${tail}`
+  if (!why) return `${head} It printed nothing. ${tail}`
   const quoted = cleanReport(e.lines.slice(-8).join('\n'), 800)
     .split('\n')
     .map((l) => `> ${l}`)
     .join('\n')
-  return `${head} The likely reason: "${cleanReport(why, 200)}". The last lines of its terminal, quoted:\n${quoted}\n${tail}`
+  return `${head} The likely reason: "${cleanReport(why, 200)}". The last lines it printed, quoted:\n${quoted}\n${tail}`
 }
 
 /** The note a lead gets when LARP could not start a helper it had kept queued (its worktree, say). */

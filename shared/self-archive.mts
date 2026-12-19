@@ -34,11 +34,5 @@ export function archiveDue(p: PendingArchive | null | undefined, status: Status,
   return !!p && p.turnEnded === endedAt && status === 'waiting'
 }
 
-/**
- * Terminal input that sends something: Enter (a message from the composer, an answer to a prompt) or an interrupt
- * (Esc, Ctrl+C). Other input (typing without sending, focus reports, terminal replies) leaves the mark alone.
- */
-export const sends = (d: string): boolean => d.includes('\r') || d === '\x1b' || d === '\x03'
-
 /** The chat's last line for a session that archived itself. */
 export const SELF_ARCHIVED_LINE = "Archived at the session's request"

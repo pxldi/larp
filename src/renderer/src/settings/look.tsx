@@ -199,7 +199,7 @@ export function Sessions() {
         <PrefSeg
           k="browser.links"
           label="Web links open in"
-          text="Links in a session's chat and terminal. Ctrl+click opens a link in the other one."
+          text="Links in a session's chat. Ctrl+click opens a link in the other one."
           options={[
             { v: 'panel', label: 'Side panel' },
             { v: 'system', label: 'Your browser' }
@@ -228,15 +228,6 @@ export function Sessions() {
           ]}
           width={180}
         />
-      </Group>
-      <Group title="Terminal">
-        <PrefSeg
-          k="terminal.fontSize"
-          label="Font size"
-          options={[11, 12, 13, 14, 15, 16].map((v) => ({ v, label: String(v) }))}
-          width={260}
-        />
-        <PrefSwitch k="terminal.cursorBlink" label="Blinking cursor" />
       </Group>
     </>
   )

@@ -17,7 +17,6 @@ import {
 import { chatRows, summarize, summaryText } from '../shared/chat.mts'
 import { ringFor } from '../shared/held.mts'
 import type { Session, TranscriptItem } from '../shared/protocol.ts'
-import { readScreen } from '../shared/screen.mts'
 
 const fixture = (name: string): string => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
 const lines = fixture('cc345-automode-blocked.jsonl').split('\n').filter(Boolean)
@@ -159,11 +158,4 @@ test('a blocked turn rings "your turn" once, also when a background event starte
   const later = sess({ status: 'working', statusAt: '2026-12-11T18:05:00Z', blocked })
   assert.equal(ringFor(later, sess({ wake: true, blocked })), null)
   assert.equal(ringFor(later, sess({ wake: true, blocked: { ...blocked, at: '2026-12-11T18:05:03Z', count: 2 } })), 'waiting', 'a new block in it rings')
-})
-
-test('the plain permission prompt still reads as before', () => {
-  const bash = JSON.parse(fixture('cc345-bash.json')) as string[]
-  const p = readScreen(bash).prompt
-  assert.ok(p)
-  assert.ok(p.choices.length >= 2)
 })

@@ -12,8 +12,6 @@ import type { NodeIdentity, PairOffer, PairedClient, RemotePeer, RemoteStatus } 
 import { runDaemon, SOCKET } from './daemon.mts'
 import { runMcp } from './mcp.mts'
 
-const DETACH = '\x1d' // Ctrl+]
-
 let activeTransport: DaemonTransport = createLocalTransport(SOCKET)
 
 async function selectNode(nodeRef: string | undefined): Promise<void> {
@@ -85,43 +83,6 @@ async function ls(project?: string): Promise<void> {
     const proj = projects.length ? `${(nameOf(s) ?? '·').slice(0, width).padEnd(width)}  ` : ''
     console.log(`${state}  ${proj}${(s.key ?? s.name).padEnd(12)} ${ago(s.statusAt ?? s.createdAt).padStart(4)}  ${dir}  \x1b[90m${s.id.slice(0, 8)}\x1b[0m`)
   }
-}
-
-/** Raw terminal <-> session until Ctrl+] (detach) or the session ends. */
-function attach(target: string): Promise<void> {
-  return new Promise((done) => {
-    const { columns: cols = 120, rows = 34 } = process.stdout
-    const ws = activeTransport.ws(`/sessions/${encodeURIComponent(target)}/attach?cols=${cols}&rows=${rows}`)
-    const stdin = process.stdin
-    const restore = (): void => {
-      if (stdin.isTTY) stdin.setRawMode(false)
-      stdin.pause()
-      process.stdout.off('resize', onResize)
-    }
-    const onResize = (): void =>
-      ws.send(JSON.stringify({ t: 'resize', cols: process.stdout.columns, rows: process.stdout.rows }))
-    ws.on('open', () => {
-      if (stdin.isTTY) stdin.setRawMode(true)
-      stdin.resume()
-      stdin.on('data', (d) => {
-        const s = d.toString('utf8')
-        if (s === DETACH) return ws.close()
-        ws.send(JSON.stringify({ t: 'in', d: s }))
-      })
-      process.stdout.on('resize', onResize)
-    })
-    ws.on('message', (d) => process.stdout.write(d.toString()))
-    ws.on('close', (code, reason) => {
-      restore()
-      process.stdout.write(code === 4004 ? `\nlarp: ${reason}\n` : '\n\x1b[90m[detached]\x1b[0m\n')
-      done()
-    })
-    ws.on('error', (e) => {
-      restore()
-      console.error(`larp: ${e.message}`)
-      done()
-    })
-  })
 }
 
 /** `larp project …`: the sidebar's projects (shared/projects.mts). */
@@ -314,15 +275,8 @@ async function main(): Promise<void> {
       const account = flag('account')
       const name = flag('name')
       const dir = rest[0] ?? process.cwd()
-      const { columns: cols, rows } = process.stdout
-      const s = await api<Session>('POST', '/sessions', { dir, key, prompt, account, name, agent, cols, rows })
-      return attach(s.id)
-    }
-    case 'attach':
-    case 'a': {
-      const s = await api<Session>('GET', `/sessions/${encodeURIComponent(rest[0] ?? '')}`)
-      if (!s.running) await api('POST', `/sessions/${s.id}/resume`, { cols: process.stdout.columns, rows: process.stdout.rows })
-      return attach(s.id)
+      const s = await api<Session>('POST', '/sessions', { dir, key, prompt, account, name, agent })
+      return console.log(s.id)
     }
     case 'kill':
       await api('POST', `/sessions/${encodeURIComponent(rest[0])}/kill`)
@@ -360,8 +314,7 @@ async function main(): Promise<void> {
   larp [--node N] [ls] [--project P] list sessions (N: local or paired Tailscale node name)
   larp nodes                         list local and paired remote Tailscale nodes
   larp [--node N] new [dir] [--key K] [--prompt P] [--account A] [--name N] [--agent claude|agy|codex|omp]
-                                      start one and attach
-  larp [--node N] attach <key|id>    attach (resumes a stopped one); Ctrl+] detaches
+                                      start one and print its id
   larp [--node N] kill | rm <key|id> stop or forget a session
   larp project [ls|add|rename|rm]    manage projects
   larp mv <key|id> <project|other|auto>

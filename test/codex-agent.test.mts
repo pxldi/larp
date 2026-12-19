@@ -85,8 +85,7 @@ test('Codex streams a transcript, queues messages with images, interrupts and re
   assert.ok('open' in launch)
   const process = launch.open({}, notify)
   await started.promise
-  process.write('\x1b[200~Second prompt\nwith two lines\x1b[201~')
-  process.write('\r')
+  process.submit('Second prompt\nwith two lines')
   process.submit?.('', [picture])
   const idle = once(events, 'idle')
   const prompt = once(events, 'approval')

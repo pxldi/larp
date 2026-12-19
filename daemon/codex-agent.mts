@@ -57,7 +57,6 @@ function connect(s: Session, env: Record<string, string>, notify: Notify, option
   let wakeStopped = false
   // A stopped session remains attached until its active SDK turn has released the thread.
   let exitCode: number | null = null
-  let input = ''
   let nativeCommands: CodexBackgroundTerminal[] = []
   let userCommands: CodexBackgroundTerminal[] = []
   const publishBackground = (): void => {
@@ -283,7 +282,6 @@ function connect(s: Session, env: Record<string, string>, notify: Notify, option
     wakeStopped = true
     clearWake()
     active?.abort()
-    input = ''
   }
   return {
     onData: (listener) => io.on('data', listener),
@@ -316,30 +314,6 @@ function connect(s: Session, env: Record<string, string>, notify: Notify, option
       publishApproval()
       return true
     },
-    write(data) {
-      if (exitCode !== null) return
-      if (data === '\x1b' || data === '\x03') {
-        interrupt()
-        return
-      }
-      const paste = /^\x1b\[200~([\s\S]*)\x1b\[201~$/.exec(data)
-      if (paste) {
-        input += paste[1]
-        return
-      }
-      if (data.startsWith('\x1b')) return
-      for (const [i, line] of data.split(/\r\n|\r|\n/).entries()) {
-        if (i > 0) {
-          submit(input)
-          input = ''
-        }
-        for (const ch of line) {
-          if (ch === '\x7f' || ch === '\b') input = Array.from(input).slice(0, -1).join('')
-          else if (ch >= ' ') input += ch
-        }
-      }
-    },
-    resize() {},
     kill() {
       if (exitCode !== null) return
       exitCode = 0
@@ -382,8 +356,6 @@ export function codexCli(createRuntime: CreateRuntime = (env, _session, _role, s
     runningAgents: async () => null,
     followAgents: () => () => {},
     agentFile: () => null,
-    readScreen: () => ({ working: null, mode: null, effort: null, prompt: null }),
-    readLine: () => ({ live: null, cwd: null }),
     hookFile: (s) => join(STATE, `${s.id}.hooks.jsonl`),
     readHook: () => ({}),
     status: (sig) => sig.pending ? 'attention' : sig.state === 'working' ? 'working' : sig.state === 'idle' ? 'waiting' : null,

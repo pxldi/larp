@@ -1,0 +1,565 @@
+{
+ "ask": {
+  "title": "Ask · Color",
+  "body": [],
+  "question": "Which colour should the button use?",
+  "choices": [
+   {
+    "i": 0,
+    "label": "Blue",
+    "n": "1",
+    "desc": "Matches the header",
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 1,
+    "label": "Green",
+    "n": "2",
+    "desc": "Stands out more",
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 2,
+    "label": "Type something else",
+    "n": "3",
+    "desc": null,
+    "checked": null,
+    "other": true,
+    "submit": false
+   }
+  ],
+  "cursor": 0,
+  "multi": false,
+  "reason": null,
+  "autoBlock": null,
+  "from": null
+ },
+ "ask-recommended": {
+  "title": "Ask · Color",
+  "body": [],
+  "question": "Which colour should the button use?",
+  "choices": [
+   {
+    "i": 0,
+    "label": "Blue (Recommended)",
+    "n": "1",
+    "desc": "Matches the header",
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 1,
+    "label": "Green",
+    "n": "2",
+    "desc": "Stands out more",
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 2,
+    "label": "Type something else",
+    "n": "3",
+    "desc": null,
+    "checked": null,
+    "other": true,
+    "submit": false
+   }
+  ],
+  "cursor": 0,
+  "multi": false,
+  "reason": null,
+  "autoBlock": null,
+  "from": null
+ },
+ "bash": {
+  "title": "Bash command",
+  "body": [
+   "Remove the build cache",
+   "",
+   "rm -rf build/cache"
+  ],
+  "question": "Do you want to proceed?",
+  "choices": [
+   {
+    "i": 0,
+    "label": "Yes",
+    "n": "1",
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 1,
+    "label": "Yes, and always allow access to /home/demo/projects/acme/build from this project",
+    "n": "2",
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 2,
+    "label": "Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "n": "3",
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 3,
+    "label": "No",
+    "n": "4",
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": false
+   }
+  ],
+  "cursor": 0,
+  "multi": false,
+  "reason": null,
+  "autoBlock": null,
+  "from": null
+ },
+ "write": {
+  "title": "Create file",
+  "body": [
+   "notes.txt",
+   "",
+   " 1 hello"
+  ],
+  "question": "Do you want to create notes.txt?",
+  "choices": [
+   {
+    "i": 0,
+    "label": "Yes",
+    "n": "1",
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 1,
+    "label": "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session",
+    "n": "2",
+    "desc": "(shift+tab)",
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 2,
+    "label": "No",
+    "n": "3",
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": false
+   }
+  ],
+  "cursor": 0,
+  "multi": false,
+  "reason": null,
+  "autoBlock": null,
+  "from": null
+ },
+ "plan": {
+  "title": "Ready to code?",
+  "body": [
+   " Here is Claude's plan:",
+   "",
+   " Plan: add a greeting",
+   "",
+   " 1. Add \"Hello\" to README.md.",
+   " 2. Run the tests.",
+   "",
+   "──────────────────────────────────────────────────────────────────────────────────────────────────────────"
+  ],
+  "question": "Would you like to proceed?",
+  "choices": [
+   {
+    "i": 0,
+    "label": "Yes, and use auto mode",
+    "n": "1",
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 1,
+    "label": "Yes, manually approve edits",
+    "n": "2",
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 2,
+    "label": "Tell Claude what to change",
+    "n": "3",
+    "desc": "shift+tab to approve with this feedback",
+    "checked": null,
+    "other": false,
+    "submit": false
+   }
+  ],
+  "cursor": 0,
+  "multi": false,
+  "reason": null,
+  "autoBlock": null,
+  "from": null
+ },
+ "plan-exit": {
+  "title": "Exit plan mode?",
+  "body": [
+   "Claude wants to exit plan mode"
+  ],
+  "question": null,
+  "choices": [
+   {
+    "i": 0,
+    "label": "Yes, and switch to default (ask each time) for this session",
+    "n": "1",
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 1,
+    "label": "No",
+    "n": "2",
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": false
+   }
+  ],
+  "cursor": 0,
+  "multi": false,
+  "reason": null,
+  "autoBlock": null,
+  "from": null
+ },
+ "trust": {
+  "title": "Accessing workspace:",
+  "body": [
+   "/home/demo/projects/acme",
+   "",
+   "Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open",
+   "source project, or work from your team). If not, take a moment to review what's in this folder first.",
+   "",
+   "Claude Code'll be able to read, edit, and execute files here.",
+   "",
+   "Security guide"
+  ],
+  "question": null,
+  "choices": [
+   {
+    "i": 0,
+    "label": "No, exit",
+    "n": null,
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 1,
+    "label": "Yes, I trust this folder",
+    "n": null,
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": false
+   }
+  ],
+  "cursor": 0,
+  "multi": false,
+  "reason": null,
+  "autoBlock": null,
+  "from": null
+ },
+ "multi": {
+  "title": "Ask · Checks",
+  "body": [],
+  "question": "Which checks should run?",
+  "choices": [
+   {
+    "i": 0,
+    "label": "Lint",
+    "n": "1",
+    "desc": "Style rules",
+    "checked": true,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 1,
+    "label": "Tests",
+    "n": "2",
+    "desc": "Unit tests",
+    "checked": false,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 2,
+    "label": "Type something else",
+    "n": "3",
+    "desc": null,
+    "checked": false,
+    "other": true,
+    "submit": false
+   },
+   {
+    "i": 3,
+    "label": "Submit",
+    "n": null,
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": true
+   }
+  ],
+  "cursor": 0,
+  "multi": true,
+  "reason": null,
+  "autoBlock": null,
+  "from": null
+ },
+ "multi-submit": {
+  "title": "Ask · Fruits",
+  "body": [],
+  "question": "Which fruits do you like?",
+  "choices": [
+   {
+    "i": 0,
+    "label": "Apple",
+    "n": "1",
+    "desc": "Apple",
+    "checked": false,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 1,
+    "label": "Banana",
+    "n": "2",
+    "desc": "Banana",
+    "checked": true,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 2,
+    "label": "Cherry",
+    "n": "3",
+    "desc": "Cherry",
+    "checked": false,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 3,
+    "label": "Date",
+    "n": "4",
+    "desc": "Date",
+    "checked": true,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 4,
+    "label": "Type something else",
+    "n": "5",
+    "desc": null,
+    "checked": false,
+    "other": true,
+    "submit": false
+   },
+   {
+    "i": 5,
+    "label": "Submit",
+    "n": null,
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": true
+   }
+  ],
+  "cursor": 5,
+  "multi": true,
+  "reason": null,
+  "autoBlock": null,
+  "from": null
+ },
+ "multi-toggled": {
+  "title": "Ask · Fruits",
+  "body": [],
+  "question": "Which fruits do you like?",
+  "choices": [
+   {
+    "i": 0,
+    "label": "Apple",
+    "n": "1",
+    "desc": "Apple",
+    "checked": false,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 1,
+    "label": "Banana",
+    "n": "2",
+    "desc": "Banana",
+    "checked": true,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 2,
+    "label": "Cherry",
+    "n": "3",
+    "desc": "Cherry",
+    "checked": false,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 3,
+    "label": "Date",
+    "n": "4",
+    "desc": "Date",
+    "checked": false,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 4,
+    "label": "Type something else",
+    "n": "5",
+    "desc": null,
+    "checked": false,
+    "other": true,
+    "submit": false
+   },
+   {
+    "i": 5,
+    "label": "Submit",
+    "n": null,
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": true
+   }
+  ],
+  "cursor": 0,
+  "multi": true,
+  "reason": null,
+  "autoBlock": null,
+  "from": null
+ },
+ "ask-wrapped": {
+  "title": "Ask · Upload test",
+  "body": [],
+  "question": "The upload test failed in 3 of the last 10 CI runs. How should we handle it?",
+  "choices": [
+   {
+    "i": 0,
+    "label": "Look at the CI logs first",
+    "n": "1",
+    "desc": "Inspect the failing CI run logs before deciding whether to quarantine or fix.",
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 1,
+    "label": "Quarantine it for now",
+    "n": "2",
+    "desc": "Temporarily exclude the flaky upload test from the required CI path while it is investigated.",
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 2,
+    "label": "Fix it right away",
+    "n": "3",
+    "desc": "Start fixing the upload test immediately without quarantining it first.",
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 3,
+    "label": "Type something else",
+    "n": "4",
+    "desc": null,
+    "checked": null,
+    "other": true,
+    "submit": false
+   }
+  ],
+  "cursor": 0,
+  "multi": false,
+  "reason": null,
+  "autoBlock": null,
+  "from": null
+ },
+ "long-bash-80": {
+  "title": "Bash command",
+  "body": [
+   "    for f in tmp.iterdir():",
+   "        if f.suffix in {\".part\", \".lock\"}:",
+   "            f.unlink()",
+   "            print(f\"removed {f}\")",
+   "stamp = root / \".last-clean\"",
+   "stamp.write_text(\"ok\\n\")",
+   "print(f\"done: {len(drop)} removed, {len(keep)} kept, newest is {keep[0].name i",
+   "f keep else 'none'} in {root}\")",
+   "EOF"
+  ],
+  "question": "Do you want to proceed?",
+  "choices": [
+   {
+    "i": 0,
+    "label": "Yes",
+    "n": "1",
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": false
+   },
+   {
+    "i": 1,
+    "label": "No",
+    "n": "2",
+    "desc": null,
+    "checked": null,
+    "other": false,
+    "submit": false
+   }
+  ],
+  "cursor": 0,
+  "multi": false,
+  "reason": "Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal. Read the command, and don't go ahead if you can't tell what it does.",
+  "autoBlock": {
+   "ms": 96000,
+   "about": false
+  },
+  "from": null
+ }
+}

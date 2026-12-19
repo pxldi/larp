@@ -5,8 +5,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
-import { agentOf } from '../shared/agent-kind.mts'
-import type { ClaudePromptAnswer, ClientFrame, CodexChildAction, CodexDefaults, DaemonConfig, DaemonEvent, Session, StartRequest, UndoStep } from '../shared/protocol.ts'
+import type { ClaudePromptAnswer, CodexChildAction, CodexDefaults, DaemonConfig, DaemonEvent, Session, StartRequest, UndoStep } from '../shared/protocol.ts'
 import {
   formatPairUri,
   parseRemoteConfig,
@@ -287,7 +286,7 @@ export async function runDaemon(): Promise<void> {
     say: async (id, text) => {
       const target = sessions.find(id)
       if (!target) throw new Error('no such session')
-      if (target.ask || sessions.menuOnScreen(target)) throw new Error('waits at a prompt')
+      if (target.ask) throw new Error('waits at a prompt')
       sessions.cancelSelfArchive(target)
       sessions.say(target, text)
     },
@@ -891,8 +890,7 @@ export async function runDaemon(): Promise<void> {
         return send(res, 200, {})
       }
       if (parts[2] === 'resume' && req.method === 'POST') {
-        const b = await body(req)
-        return send(res, 200, await sessions.resume(s, Number(b.cols) || undefined, Number(b.rows) || undefined))
+        return send(res, 200, await sessions.resume(s))
       }
       if (parts[2] === 'send' && req.method === 'POST') {
         const b = await body(req)
@@ -903,15 +901,14 @@ export async function runDaemon(): Promise<void> {
           return send(res, 400, { error: 'text or an image is required' })
         if (s.ompDialog) return send(res, 409, { error: 'respond to the Oh My Pi dialog first' })
         if (images.length) {
-          if (agentOf(s) !== 'claude' && s.agent !== 'codex' && s.agent !== 'omp') return send(res, 400, { error: 'this session does not accept image paths through /send' })
           const files = await Promise.all(images.map((file) => stat(file).catch(() => null)))
           if (files.some((file) => !file?.isFile())) return send(res, 400, { error: 'an attached image file is missing' })
         }
         // A caller that holds its text for later (Send review) asks to be refused while a prompt waits: the
         // text would land in the prompt and its Enter would pick an answer.
-        if (b.unlessAsking === true && (s.ask || sessions.menuOnScreen(s))) return send(res, 409, { error: 'waits at a prompt' })
+        if (b.unlessAsking === true && s.ask) return send(res, 409, { error: 'waits at a prompt' })
         sessions.cancelSelfArchive(s)
-        if ((agentOf(s) === 'claude' || s.agent === 'codex' || s.agent === 'omp') && b.unlessAsking !== true && req.headers['x-larp-caller'] === undefined)
+        if (b.unlessAsking !== true && req.headers['x-larp-caller'] === undefined)
           await sessions.sendMessage(s, b.text, images, b.queue === true)
         else sessions.say(s, b.text, { images })
         return send(res, 200, {})
@@ -925,7 +922,6 @@ export async function runDaemon(): Promise<void> {
         return sessions.answerClaudePrompt(s, b.id, answer) ? send(res, 200, {}) : send(res, 409, { error: 'that prompt is no longer waiting' })
       }
       if (parts[2] === 'claude-model' && req.method === 'PATCH') {
-        if (agentOf(s) !== 'claude') return send(res, 400, { error: 'that session does not run Claude Code' })
         const b = await body(req)
         const model = typeof b.model === 'string' ? b.model : b.model === null ? null : null
         const effort = typeof b.effort === 'string' ? b.effort : b.effort === null ? null : null
@@ -936,7 +932,6 @@ export async function runDaemon(): Promise<void> {
         }
       }
       if (parts[2] === 'claude-mode' && req.method === 'PATCH') {
-        if (agentOf(s) !== 'claude') return send(res, 400, { error: 'that session does not run Claude Code' })
         const b = await body(req)
         if (typeof b.mode !== 'string' || !b.mode.trim()) return send(res, 400, { error: 'mode is required' })
         try {
@@ -946,7 +941,7 @@ export async function runDaemon(): Promise<void> {
         }
       }
       if (parts[2] === 'claude-compact' && req.method === 'POST') {
-        return sessions.compactClaude(s) ? send(res, 200, {}) : send(res, 409, { error: 'the Claude Code session is not running' })
+        return sessions.compactClaude(s) ? send(res, 200, {}) : send(res, 409, { error: 'the session is not running or is at work' })
       }
       if (parts[2] === 'background' && req.method === 'POST') {
         if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'backgrounding tasks requires the user' })
@@ -1160,8 +1155,7 @@ export async function runDaemon(): Promise<void> {
         if (await workspace.handle(s, parts.slice(2), url, req, res, () => body(req), send)) return
       }
       if (parts[2] === 'restart' && req.method === 'POST') {
-        const b = await body(req)
-        return send(res, 200, await sessions.restart(s, Number(b.cols) || undefined, Number(b.rows) || undefined))
+        return send(res, 200, await sessions.restart(s))
       }
       if (parts[2] === 'kill' && req.method === 'POST') {
         sessions.kill(s)
@@ -1243,26 +1237,7 @@ export async function runDaemon(): Promise<void> {
         ws.on('close', stop)
         return
       }
-      const s = parts[0] === 'sessions' && parts[2] === 'attach' ? sessions.find(decodeURIComponent(parts[1])) : undefined
-      const att = s && sessions.attach(s, (d) => ws.send(d))
-      if (!s || !att) {
-        ws.close(4004, s ? 'not running' : 'no such session')
-        return
-      }
-      const cols = Number(url.searchParams.get('cols'))
-      const rows = Number(url.searchParams.get('rows'))
-      if (cols && rows) sessions.resize(s, cols, rows)
-      if (att.scrollback) ws.send(att.scrollback)
-      ws.on('message', (raw) => {
-        try {
-          const f = JSON.parse(String(raw)) as ClientFrame
-          if (f.t === 'in') sessions.input(s, f.d)
-          else if (f.t === 'resize') sessions.resize(s, f.cols, f.rows)
-        } catch {
-          /* ignore garbage */
-        }
-      })
-      ws.on('close', att.detach)
+      ws.close(4004, 'no such stream')
     })
   }
 

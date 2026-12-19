@@ -1,5 +1,5 @@
 // "Run in background" on a running command or subagent: moves foreground calls to the background via the
-// daemon (SDK backgroundTasks() for Claude Code, Ctrl+B fallback for terminal CLIs).
+// daemon (SDK backgroundTasks()).
 import { ArrowDownToLine } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useState, useSyncExternalStore } from 'react'

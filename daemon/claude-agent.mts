@@ -10,7 +10,6 @@ import {
   type HookEvent,
   type McpServerConfig,
   type Options as SdkOptions,
-  type PermissionMode,
   type PermissionResult,
   type PermissionUpdate,
   type Query,
@@ -36,10 +35,10 @@ import {
   type ClaudePromptAnswer
 } from '../shared/claude-sdk.mts'
 import { modelName } from '../shared/advisor.mts'
-import type { Session, TranscriptItem, UnsentMessage } from '../shared/protocol.ts'
+import type { Session, UnsentMessage } from '../shared/protocol.ts'
 import { hookItems } from '../shared/tasks.mts'
 import type { AgentCli, Launch, Role, SessionProcess } from './agent-cli.mts'
-import { agentFile, agentTails, followAgents, runningAgents } from './agents.mts'
+import { agentFile, followAgents, runningAgents } from './agents.mts'
 import { STATE } from './state.mts'
 import { claudeParser, lastReply, transcriptPath } from './transcript.mts'
 
@@ -218,7 +217,6 @@ function connect(
   const pending: PendingPrompt[] = []
   let closed = false
   let exitEmitted = false
-  let inputBuf = ''
   let q: Query | null = null
   let currentLive: NonNullable<Session['live']> = {
     model: init.model ?? s.live?.model ?? '',
@@ -741,36 +739,6 @@ function connect(
       if (closed || !q) return false
       return q.backgroundTasks(toolUseId)
     },
-    write(data) {
-      if (closed) return
-      if (data === '\x1b' || data === '\x03') {
-        void q?.interrupt().catch(() => {})
-        inputBuf = ''
-        return
-      }
-      if (data === '\x02') {
-        void q?.backgroundTasks().catch(() => {})
-        return
-      }
-      const paste = /^\x1b\[200~([\s\S]*)\x1b\[201~$/.exec(data)
-      if (paste) {
-        inputBuf += paste[1]
-        return
-      }
-      if (data.startsWith('\x1b')) return
-      for (const [i, line] of data.split(/\r\n|\r|\n/).entries()) {
-        if (i > 0) {
-          const text = inputBuf.trim()
-          inputBuf = ''
-          if (text) void sendUserMessage(text, [], false).catch((error) => show(error instanceof Error ? error.message : String(error)))
-        }
-        for (const ch of line) {
-          if (ch === '\x7f' || ch === '\b') inputBuf = Array.from(inputBuf).slice(0, -1).join('')
-          else if (ch >= ' ') inputBuf += ch
-        }
-      }
-    },
-    resize() {},
     kill() {
       if (closed) return
       closed = true
@@ -823,9 +791,6 @@ export function claudeAgentCli(opts: ClaudeAgentOptions): AgentCli {
     runningAgents: (s) => runningAgents(s.dir, s.id, s.configDir),
     followAgents: (s, onItems) => followAgents(s.dir, s.id, onItems, s.configDir),
     agentFile: (s, agentId) => agentFile(s.dir, s.id, agentId, s.configDir),
-    agentTails: (s) => agentTails(s.dir, s.id, s.configDir),
-    readScreen: () => ({ working: null, mode: null, effort: null, prompt: null }),
-    readLine: () => ({ live: null, cwd: null }),
     hookFile: (s) => join(STATE, `${s.id}.tasks.jsonl`),
     readHook: (line) => ({ items: hookItems(line) }),
     status: (sig) => (sig.pending ? 'attention' : sig.state === 'working' ? 'working' : sig.state === 'idle' ? 'waiting' : null),

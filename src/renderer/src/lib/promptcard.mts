@@ -1,6 +1,5 @@
 // How a prompt card (components/PromptCard.tsx) presents one of Claude Code's prompts: which kind it is, what each
-// choice looks like, the hint row, and what a key does. Presentation only: picks still go through keysFor with the
-// Choice as screen.mts read it, so what reaches the CLI does not depend on anything here. Pure, tested in
+// choice looks like, the hint row, and what a key does. Presentation only. Pure, tested in
 // test/promptcard.test.mts.
 import type { Choice, Prompt } from '../../../../shared/screen.mts'
 import { digitsType, promptKind, type PromptKind } from '../../../../shared/prompt-kind.mts'

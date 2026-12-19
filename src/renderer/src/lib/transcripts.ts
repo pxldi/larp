@@ -12,7 +12,7 @@ const EMPTY: TranscriptItem[] = []
 let listening = false
 /**
  * Sessions no view shows any more, most recently left last. They stay followed, with their items, so a view
- * that mounts again (a tab its pane let go, a pane maximized, chat after terminal) has the whole chat at once
+ * that mounts again (a tab its pane let go, a pane maximized) has the whole chat at once
  * instead of reloading it from the daemon (120 kB to 1.1 MB) behind "Nothing yet". The oldest one past WARM lets go.
  */
 const warm = new Set<string>()

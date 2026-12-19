@@ -3,7 +3,7 @@
 // Slugs without an effort ("Orchestrator (Neon)") are models of their own.
 
 export interface AgyModel {
-  /** The slug /model takes for this model at `efforts[i]`, in the same order. */
+  /** The slug for this model at `efforts[i]`, in the same order. */
   slugs: string[]
   efforts: string[]
   name: string
@@ -42,14 +42,17 @@ export function groupAgyModels(list: { id: string; name: string }[]): AgyModel[]
   return out
 }
 
-/** The model the status line names ("Gemini 4 Neon (High)") and its effort; null when the list does not have it. */
-export function currentAgyModel(models: AgyModel[], name: string | null | undefined): { model: AgyModel; effort: string | null } | null {
-  if (!name) return null
-  const exact = models.find((m) => m.name === name && !m.efforts.length)
-  if (exact) return { model: exact, effort: null }
-  const s = name.match(SPLIT)
-  const m = s && models.find((x) => x.name === s[1] && x.efforts.includes(s[2].toLowerCase()))
-  return m ? { model: m, effort: s![2].toLowerCase() } : null
+/** The model a slug ("gemini-4-neon-high") names, and its effort; null when the list does not have it. */
+export function currentAgyModel(models: AgyModel[], slug: string | null | undefined): { model: AgyModel; effort: string | null } | null {
+  if (!slug) return null
+  for (const model of models) {
+    const i = model.slugs.indexOf(slug)
+    if (i >= 0) return { model, effort: model.efforts[i] ?? null }
+  }
+  // At an effort the list does not have.
+  const base = slug.replace(/-(low|medium|high|xhigh|max)$/, '')
+  const model = models.find((m) => m.slugs.some((s, i) => s === base || s === `${base}-${m.efforts[i]}`))
+  return model ? { model, effort: null } : null
 }
 
 /** The slug for switching to `m`: at the effort running now when it has that one, else high (agy's default), else its highest. */

@@ -37,13 +37,6 @@ export function shownStore(now: boolean): ShownStore & { set: (v: boolean) => vo
   return st
 }
 
-/**
- * A terminal host nobody sees: a hidden tab's, and the chat's own. The host keeps its size, so the session's
- * screen keeps its size too, and the terminal stays in the document (see reprioritize in terms.ts). Its content
- * is not drawn, and xterm's own visibility check pauses the terminal's drawing. Out of layout (display: none),
- * showing the tab laid out the whole terminal again, 15 to 40 ms with the DOM renderer.
- */
-export const PARKED: React.CSSProperties = { contentVisibility: 'hidden' }
 
 /**
  * How a kept tab hides: it keeps its box and its layout (so its scroll position), but paints nothing. Content

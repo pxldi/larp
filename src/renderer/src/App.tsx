@@ -50,7 +50,6 @@ import { EndSessionDialog } from './components/EndSessionDialog'
 import { Settings as SettingsDialog } from './settings/Settings'
 import { openSettings } from './settings/store'
 import * as SidePanel from './lib/sidepanel'
-import { hasSideTab } from './components/side/SidePanel'
 import { BrandIcon, Wordmark } from './components/Brand'
 import { DragLayer } from './components/DragLayer'
 import { TicketGhost } from './components/TicketGhost'
@@ -91,7 +90,7 @@ import { isTicketKey } from '../../../shared/keys.mts'
 import { toolName } from '../../../shared/tracker-name.mts'
 import { addTicketContext } from '@/lib/ticketctx'
 import { backgroundOf, COLOR, type Group, groupOf, labelOf } from '@/lib/session'
-import { drop as dropTerm, retheme } from '@/lib/terms'
+import { syncScheme } from './themes/apply'
 import { APP_NAME } from '../../../shared/brand.mts'
 import { codexDesktopLink } from '../../../shared/codex-desktop.mts'
 import { ProposalCards, SessionToolEffects, useProposalDraft } from './components/SessionTools'
@@ -450,7 +449,7 @@ export function App() {
       setInitialNodes(b.nodes)
       setTheme(b.theme)
       document.documentElement.classList.toggle('dark', resolveDark(b.theme))
-      retheme()
+      syncScheme(getPref('look.scheme'))
       const map = Object.fromEntries(b.sessions.map((s) => [s.id, s]))
       known.current = { ...map }
       setSessions(map)
@@ -489,13 +488,11 @@ export function App() {
           action: { label: 'Undo', onClick: () => void act('Could not unarchive', () => window.larp.archive(s.id, false)) }
         })
       setSessions((m) => {
-        if (m[s.id]?.running && !s.running) dropTerm(s.id)
         return { ...m, [s.id]: s }
       })
     })
     const offR = window.larp.onRemoved((id) => {
       delete known.current[id]
-      dropTerm(id)
       forgetTranscript(id)
       setSessions(({ [id]: _, ...rest }) => rest)
       setLayout((l) => L.prune(l, (x) => L.ownerOf(x) !== id))
@@ -539,7 +536,7 @@ export function App() {
     const apply = (): void => {
       setTheme(mode)
       document.documentElement.classList.toggle('dark', resolveDark(mode))
-      retheme()
+      syncScheme(getPref('look.scheme'))
       try {
         localStorage.setItem('theme', mode)
       } catch {
@@ -571,7 +568,7 @@ export function App() {
     const mq = matchMedia('(prefers-color-scheme: dark)')
     const follow = (): void => {
       document.documentElement.classList.toggle('dark', mq.matches)
-      retheme()
+      syncScheme(getPref('look.scheme'))
     }
     mq.addEventListener('change', follow)
     return () => mq.removeEventListener('change', follow)
@@ -694,7 +691,6 @@ export function App() {
     },
     toggleMax: (paneId) => setMaximized((m) => (m === paneId ? null : paneId)),
     resize: (splitId, sizes) => setLayout((l) => L.resize(l, splitId, sizes)),
-    setView: (paneId, view) => setLayout((l) => L.setView(l, paneId, view)),
     setStrip: (paneId, px) => setLayout((l) => L.setStrip(l, paneId, px)),
     popOut: (id) => {
       const cur = layoutRef.current
@@ -716,7 +712,7 @@ export function App() {
     },
     isPopped: (id) => !!L.paneOf(layout, L.sideTab(id)),
     stop: (id) => void act('Could not stop', () => window.larp.kill(id)),
-    resume: (id) => void act('Could not resume', () => window.larp.resume(id, 120, 34)),
+    resume: (id) => void act('Could not resume', () => window.larp.resume(id)),
     show: (id, from) => show(id, from)
   }
 
@@ -758,7 +754,6 @@ export function App() {
     const h = (e: KeyboardEvent): void => {
       const k = e.key.toLowerCase()
       // Tab keys. Like the side panel keys, they stop here, in the capture phase, so they work from the composer
-      // and from a focused terminal, which never sees them.
       const page = e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 'PageUp' || e.key === 'PageDown')
       const toPane = e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.startsWith('Arrow')
       if ((page || toPane) && focusedRef.current) {
@@ -777,21 +772,16 @@ export function App() {
         return
       }
       // Side panel views. Matched on e.code: Backquote is a dead key on German layouts, and Shift changes e.key.
-      // This listener runs in the capture phase, so a focused terminal never sees these keys.
+      // This listener runs in the capture phase, before a focused field.
       const view = e.ctrlKey && !e.altKey && !e.metaKey
         ? e.shiftKey
           ? ({ KeyD: 'changes', KeyB: 'browser', KeyF: 'files' } as const)[e.code as 'KeyD' | 'KeyB' | 'KeyF']
-          : e.code === 'Backquote'
-            ? ('terminal' as const)
-            : undefined
+          : undefined
         : undefined
       if (view) {
         const p = focusedRef.current ? L.findPane(layoutRef.current, focusedRef.current) : null
         const owner = p?.session && (L.isSideTab(p.session) ? L.ownerOf(p.session) : p.session)
         if (!owner || L.isTool(owner)) return
-        const of = sessionsRef.current[owner]
-        // The key stays with whatever has the focus when the session has no such view.
-        if (of && !hasSideTab(of, view)) return
         e.preventDefault()
         e.stopPropagation()
         SidePanel.toggleTab(owner, view)
@@ -820,14 +810,14 @@ export function App() {
       } else if (e.ctrlKey && e.key === 'Tab' && focusedRef.current) {
         const p = L.findPane(layoutRef.current, focusedRef.current)
         if (!p || p.tabs.length < 2) return
-        // Stopped here too: a focused terminal would also send a tab to its session.
+        // Stopped here too: a focused text field would also take the tab.
         e.preventDefault()
         e.stopPropagation()
         setLayout((l) => L.stepTab(l, p.id, e.shiftKey ? -1 : 1))
       } else if (e.ctrlKey && !e.shiftKey && k === 'w' && focusedRef.current) {
         const p = L.findPane(layoutRef.current, focusedRef.current)
         if (!p?.session) return
-        // Stopped here too: a focused terminal would also send ^W (delete a word) to its session.
+        // Stopped here too: a focused text field would also delete a word.
         e.preventDefault()
         e.stopPropagation()
         setLayout((l) => L.removeTab(l, p.id, p.session!, true))
@@ -847,7 +837,7 @@ export function App() {
         setLayout((l) => L.close(l, focusedRef.current!))
       } else if (e.altKey && !e.shiftKey && e.key.startsWith('Arrow')) {
         if (!focusedRef.current) return
-        // Stopped here too: a focused terminal would also move its cursor a word.
+        // Stopped here too: a focused text field would also move its cursor a word.
         e.preventDefault()
         e.stopPropagation()
         const to = neighbour(e.key)
@@ -1426,10 +1416,6 @@ export function App() {
         onResume={(id) => actions.resume(id)}
         onSideView={(v) => focusedSession && SidePanel.showTab(focusedSession.id, v)}
         sidePanel={sidePanel}
-        onToggleView={() => {
-          const p = focused && L.findPane(layoutRef.current, focused)
-          if (p) setLayout((l) => L.setView(l, p.id, p.view === 'terminal' ? 'chat' : 'terminal'))
-        }}
         onTheme={(m) => changeTheme(m)}
         onRemote={remote ? () => window.larp.openUrl(remote) : null}
         onReveal={(session, item) => {

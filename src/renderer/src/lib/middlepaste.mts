@@ -3,14 +3,9 @@
 // (a tab, a card, a link). Blink skips that paste when the default of the release is prevented, and click and
 // auxclick still fire, so middle-click actions (closing a tab, a ticket in a new tab, links) keep working.
 // Both pointerup and mouseup are cancelled: after a cancelled pointerdown Chromium sends no mouseup at all.
-// The terminal keeps it: there a middle click pasting the selection is what Linux users expect.
 
-/** Whether a mouse event should not paste the primary selection: the middle button, outside the terminal. */
-export function blocksPaste(e: { button: number; target: EventTarget | null }): boolean {
-  if (e.button !== 1) return false
-  const t = e.target as { closest?: (selector: string) => unknown } | null
-  return !t?.closest?.('.xterm')
-}
+/** Whether a mouse event should not paste the primary selection: the middle button. */
+export const blocksPaste = (e: { button: number }): boolean => e.button === 1
 
 const UP = ['pointerup', 'mouseup'] as const
 

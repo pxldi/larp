@@ -28,7 +28,6 @@ export const KEYS = {
   sideChanges: ['Ctrl', 'Shift', 'D'],
   sideBrowser: ['Ctrl', 'Shift', 'B'],
   sideFiles: ['Ctrl', 'Shift', 'F'],
-  sideTerminal: ['Ctrl', '`']
 } satisfies Record<string, Keys>
 
 /** Keys as one short string for the palette: "Ctrl ⇧ W". */
@@ -72,7 +71,7 @@ export function shortcutGroups(send: Keys): ShortcutGroup[] {
     },
     {
       title: 'Tabs',
-      text: 'In the focused pane. These work while the composer or the terminal has the keyboard.',
+      text: 'In the focused pane. These work while the composer has the keyboard.',
       items: [
         { label: 'Next tab', keys: [KEYS.nextTab, ['Ctrl', 'Tab']] },
         { label: 'Previous tab', keys: [KEYS.prevTab, ['Ctrl', 'Shift', 'Tab']] },
@@ -88,8 +87,7 @@ export function shortcutGroups(send: Keys): ShortcutGroup[] {
       items: [
         { label: 'Changes', keys: [KEYS.sideChanges] },
         { label: 'Browser', keys: [KEYS.sideBrowser] },
-        { label: 'Files', keys: [KEYS.sideFiles] },
-        { label: 'Terminal', keys: [KEYS.sideTerminal], note: 'Antigravity sessions only.' }
+        { label: 'Files', keys: [KEYS.sideFiles] }
       ]
     },
     {

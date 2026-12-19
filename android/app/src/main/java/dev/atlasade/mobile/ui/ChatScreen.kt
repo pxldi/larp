@@ -190,11 +190,7 @@ fun ChatScreen(
                 runCatching {
                     val (bytes, type) = readForUpload(context, uri)
                     val path = node.uploadImage(bytes, type)
-                    if (session?.agent == "agy") {
-                        // Antigravity takes no attachments, only a path in the text.
-                        draft = if (draft.isBlank()) path else "$draft $path"
-                        attachments -= picture
-                    } else picture.path = path
+                    picture.path = path
                 }.onFailure {
                     attachments -= picture
                     if (it is CancellationException) throw it

@@ -1,5 +1,5 @@
-// What a session's CLI showed when it exited on its own: the exit code and its last terminal lines, so a
-// failed start says why instead of leaving an empty chat and terminal.
+// What a session's CLI showed when it exited on its own: the exit code and its last output lines, so a
+// failed start says why instead of leaving an empty chat.
 import { Play } from 'lucide-react'
 import type { AgentKind } from '../../../../shared/agent-kind.mts'
 import { exitHeadline } from '../../../../shared/exit.mts'
@@ -10,7 +10,7 @@ export function ExitReport({ exit, agent, onResume }: { exit: ExitInfo; agent: A
     <div data-exit-report className="w-full max-w-[760px] text-left">
       <div className="mb-1.5 text-[12.5px] font-medium text-[var(--bad-text)]">
         {exitHeadline(exit, agent)}
-        {exit.lines.length ? ' Its terminal showed:' : ' Its terminal showed nothing.'}
+        {exit.lines.length ? ' Its last output:' : ' It printed nothing.'}
       </div>
       {exit.lines.length > 0 && (
         <pre className="max-h-[360px] overflow-auto rounded-lg border border-line bg-surface px-3 py-2 font-mono text-[11.5px] leading-[1.45] whitespace-pre-wrap text-fg-2">

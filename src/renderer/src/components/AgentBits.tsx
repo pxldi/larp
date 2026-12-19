@@ -193,12 +193,13 @@ export function AgentMark({ agent }: { agent: AgentKind }) {
 }
 
 /**
- * The model and effort of a running agy session, switched with agy's own /model and /effort. `name` is the
- * status line's model ("Gemini 4 Neon (High)"); what Atlas ADE cannot do for agy sits at the bottom.
+ * The model and effort of a running agy session, switched in place. `slug` and
+ * `name` are what it runs on; what Atlas ADE cannot do for agy sits at the bottom.
  */
 export function AgyModelSwitch({
   models,
   name,
+  slug,
   effort,
   onModel,
   onEffort,
@@ -206,6 +207,7 @@ export function AgyModelSwitch({
 }: {
   models: AgentInfo['models']
   name: string | null
+  slug: string | null
   effort: string | null
   onModel: (slug: string) => void
   onEffort: (level: string) => void
@@ -214,10 +216,10 @@ export function AgyModelSwitch({
 }) {
   const [open, setOpen] = useState(false)
   const grouped = useMemo(() => groupAgyModels(models), [models])
-  // What was just picked shows at once; agy's status line confirms it a moment later.
+  // What was just picked shows at once; the session confirms it a moment later.
   const [picked, setPicked] = useState<{ model: string; effort: string | null } | null>(null)
-  useEffect(() => setPicked(null), [name, effort])
-  const now = currentAgyModel(grouped, name)
+  useEffect(() => setPicked(null), [slug, effort])
+  const now = currentAgyModel(grouped, slug)
   const model = grouped.find((m) => m.name === picked?.model) ?? now?.model ?? null
   const cur = picked ? picked.effort : (now?.effort ?? effort)
   const label = model?.name ?? name ?? AGENT_NAMES.agy

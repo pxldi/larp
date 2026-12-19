@@ -1,9 +1,8 @@
-import { Check, Copy, CornerDownLeft, FilePen, FolderLock, ListChecks, MessageCircleQuestion, PencilLine, ShieldQuestion, SquareTerminal, Timer, X } from 'lucide-react'
+import { Check, Copy, CornerDownLeft, FilePen, FolderLock, ListChecks, MessageCircleQuestion, PencilLine, ShieldQuestion, SquareTerminal, X } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useRef, useState } from 'react'
-import { type Choice, deadline, type Prompt } from '../../../../shared/screen.mts'
+import { type Choice, type Prompt } from '../../../../shared/screen.mts'
 import type { PendingCall } from '../../../../shared/pending.mts'
 import { bodyLines, cardKey, headOf, hintOf, type Kind, type Look, lookOf, promptKind, rowsOf } from '@/lib/promptcard.mts'
-import { Countdown } from './Countdown'
 
 /** A command's first lines before "Show all". */
 const COMMAND_LINES = 8
@@ -97,9 +96,6 @@ export function PromptCard({
   const submit = p.choices.find((c) => c.submit) ?? null
   const ticked = p.choices.filter((c) => c.checked).length
   const answer = typed.trim()
-  // The screen redraws the countdown every second; the card keeps one deadline and ticks on its own.
-  const blocks = useRef<{ at: number; about: boolean } | null>(null)
-  blocks.current = deadline(p, blocks.current)
   const box = useRef<HTMLDivElement>(null)
   const [copied, setCopied] = useState(false)
   const pick = (c: Choice): void => onPick(c)
@@ -265,11 +261,6 @@ export function PromptCard({
             )}
           </div>
         )}
-        {!call && p.cut && !!p.hidden && (
-          <div className="mb-2 text-[12px] leading-[1.45] text-fg-3">
-            This prompt is taller than Claude Code's screen: {p.hidden} lines above are cut off. Read it whole in the terminal.
-          </div>
-        )}
         {body && kind === 'trust' ? (
           <div className="mb-2.5">
             <div className="rounded-lg border border-line bg-surface-2 px-3 py-1.5 font-mono text-[12px] leading-[1.55] text-fg [overflow-wrap:anywhere]">
@@ -298,17 +289,6 @@ export function PromptCard({
           )
         )}
         {p.reason && <div className="mb-2.5 border-l-2 border-[var(--warn)]/60 pl-2.5 text-[12.5px] leading-[1.45] text-fg-2">{p.reason}</div>}
-        {blocks.current && (
-          <div className="mb-2.5 flex items-start gap-1.5 text-[12px] leading-[1.45] text-[var(--warn-text)]">
-            <Timer className="mt-[2px] size-3.5 shrink-0" />
-            <span>
-              <span className="font-medium">
-                <Countdown at={blocks.current.at} about={blocks.current.about} prefix="Blocks in" />
-              </span>
-              . If nobody answers, Claude Code refuses the request and tells Claude.
-            </span>
-          </div>
-        )}
         {kind !== 'question' && p.question && <div className="mb-1.5 text-[13.5px] leading-[1.45] font-medium text-fg">{p.question}</div>}
       </div>
       <div role="group" aria-label={p.question ?? head.label} className="flex flex-col gap-1 px-2 pb-1">

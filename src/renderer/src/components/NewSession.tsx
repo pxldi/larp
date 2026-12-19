@@ -9,7 +9,7 @@ import { Popover, Select } from 'radix-ui'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import type { Session, StartRequest } from '../../../../shared/protocol'
-import { PictureStrip, pastedFiles, sendWhenReady, usePictureFiles } from './Pictures'
+import { PictureStrip, pastedFiles, sendFirst, usePictureFiles } from './Pictures'
 import { type Account, startDefaults } from '../../../../shared/accounts.mts'
 import { DEFAULT_CODEX_PROFILE } from '../../../../shared/codex-profiles.mts'
 import type { AccountChoice, AgentInfo, DaemonConfig } from '../../../../shared/protocol'
@@ -310,7 +310,7 @@ export function NewSession({
       } catch {
         /* storage off */
       }
-      if (send) void sendWhenReady(s, send.text, send.images)
+      if (send) void sendFirst(s, send.text, send.images)
       // The folder this ticket's project starts in next time (the ticket's session button preselects it).
       // "No folder" is no folder of the project's, so it is not remembered.
       if (req.key && f.dir) void window.board.claudeUsed(req.key, forTicket?.key === req.key ? forTicket.epic : null, f.dir).catch(() => {})

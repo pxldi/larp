@@ -13,7 +13,7 @@
 
 ![Atlas ADE with two game projects](docs/screenshots/overview.png)
 
-A small daemon owns the `claude` processes (one pty each), knows what each of them is doing and lets any
+A small daemon owns the agent processes, knows what each of them is doing and lets any
 client attach: the Atlas ADE app and the `larp` CLI. The app puts the Jira sprint board, a ticket and the
 sessions working on it side by side, as panes and tabs you arrange yourself.
 
@@ -21,7 +21,7 @@ The desktop app is now **Atlas ADE**. Existing installations keep the `larp` com
 
 ## What it does
 
-**Sessions that survive.** Closing the app or the terminal does not stop a session; a stopped one resumes
+**Sessions that survive.** Closing the app does not stop a session; a stopped one resumes
 where it was, and a daemon restart resumes the ones that were running. Status comes from hooks
 given to each session (only that process, nothing global): `working`, `attention` (a
 permission or a question waits) or `waiting` (my turn).
@@ -70,9 +70,9 @@ all the limits its plan has. Light, dark, or whatever the system uses.
 
 **A side panel per session.** The toggle in a session's header opens a panel next to the chat, with its
 own tabs: Changes (the session's diff, file by file), Files (the worktree as a tree with git marks, a
-filter, and a reader for code, markdown and images), Terminal (an Antigravity session's own screen, next to
-the chat) and Background tasks (subagents, background commands and helpers). Ctrl+Shift+D, Ctrl+Shift+F
-and Ctrl+` open them directly. The panel can pop out into a pane of its own, and each session keeps its
+filter, and a reader for code, markdown and images)
+and Background tasks (subagents, background commands and helpers). Ctrl+Shift+D and
+Ctrl+Shift+F open the first two directly. The panel can pop out into a pane of its own, and each session keeps its
 own width and tabs.
 
 ![A session with its side panel open](docs/screenshots/side-panel.png)
@@ -145,16 +145,12 @@ Codex users cannot move a running tool call to the background.
 
 **Antigravity CLI.** When `agy` is installed, New Session asks which agent to run.
 An agy session gets the same chat, prompt cards, live task list, status dot, ticket worktrees, helpers
-under a lead, and resume after a daemon restart. Atlas ADE gives each agy process its status line and
-notifications through `--settings`, and its hooks and the Atlas ADE MCP server through a folder of its own
-(`~/.local/state/larp/agy/<id>/`) passed with `--add-dir`. The status line carries the account's email;
-larp keeps only the fields it needs and never writes the email to disk. Model and effort switch in the
-running session through agy's own `/model` and `/effort`; agy saves the pick as its default for new
-sessions, and Atlas ADE resumes a session on the model it last ran. Subagents are cards with their own
-conversation, `/compact` and slash completion work, and the sidebar shows Antigravity's quota from
+under a lead, and resume after a daemon restart. The daemon runs `agy acp` (Agent
+Client Protocol over stdio) for each session and passes the Atlas ADE MCP server with it; its hooks are in a folder of
+its own (`~/.local/state/larp/agy/<id>/`) added with `--add-dir`. The chat comes from the transcript agy writes. Model,
+effort and permission mode switch in the running session and leave agy's own default alone. Subagents are cards with their own
+conversation, pictures, `/compact` and slash completion work, and the sidebar shows Antigravity's quota from
 `agy usage`. What does not map is listed in the session: no Remote Control, no auto-compact window.
-The Atlas ADE MCP tools work from the second message on because agy loads workspace MCP
-servers after the first turn.
 
 ## Install
 
@@ -231,8 +227,8 @@ run on their lead's account. A session keeps its account when it is resumed or t
 more than one account, a session's tab and list row show its account's name.
 
 The usage meters come from Anthropic's usage endpoint, asked every 5 minutes with each account's own
-login from `<configDir>/.credentials.json`. Atlas ADE never renews a login: when one has run out, the meter
-says "Sign-in expired" until a session on that account lets Claude Code renew it. `provider` is `claude`
+login from `<configDir>/.credentials.json`. When one has run out, Atlas ADE has
+Claude Code renew it; the meter says "Sign-in expired" only if that fails. `provider` is `claude`
 for now.
 
 `agy` is the Antigravity CLI (default `~/.local/bin/agy`); `agyArgs` go
@@ -314,7 +310,6 @@ To replay setup, launch with `LARP_INTRO=1`. Demo mode skips the welcome screen.
 ```
 larp                                list sessions
 larp new [dir] --key PROJ-123 --prompt "/ticket PROJ-123" [--name N] [--account A]
-larp attach PROJ-123                attach (resumes a stopped one); Ctrl+] detaches
 larp kill PROJ-123 | rm PROJ-123
 larp watch                          follow status changes
 ```
@@ -365,8 +360,8 @@ Sessions saved as orchestrators (a lead kind before 2026-12-11) load as plain se
 `maxHelpers` and `delegation` in `config.json` are ignored.
 
 - `helperMode` is the `--permission-mode` helpers start and resume in: `auto` (default), `acceptEdits`,
-  `manual`, `bypassPermissions`, `dontAsk` or `plan`. agy helpers get `--mode auto`, `--mode accept-edits`,
-  `--mode plan` or `--dangerously-skip-permissions`; agy has nothing for `manual` and `dontAsk`. The lead
+  `manual`, `bypassPermissions`, `dontAsk` or `plan`. agy helpers run in agy's mode of the same name
+  or with `--dangerously-skip-permissions`; agy has nothing like `dontAsk`. The lead
   itself keeps the account's own mode.
 - `sharedGates` is how the merge gate applies: `when-shared` (only while another helper of the same lead
   works in the same repository), `always`, or `off`. A brief can set it per helper.

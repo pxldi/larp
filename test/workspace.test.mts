@@ -7,7 +7,7 @@ test('each project and the global view have separate layouts, even for the same 
   assert.equal(new Set(['', 'all', 'p1', 'p2'].map(workspaceKey)).size, 4)
   const left = L.newPane('a')
   const { root, pane } = L.split(left, left.id, 'right', 'b')
-  const layout = L.setView(L.setSession(root, pane.id, 'c'), pane.id, 'terminal')
+  const layout = L.setSession(root, pane.id, 'c')
   const saved = { layout, focused: pane.id, maximized: left.id, width: 316, rail: true, archived: true, board: 'tracker2' }
   assert.deepEqual(restoreWorkspace(JSON.stringify(saved), L.newPane(), 254, false), saved)
   const clean = restoreWorkspace('{', left, 240, false)

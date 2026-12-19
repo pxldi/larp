@@ -13,7 +13,6 @@ import {
   Hand,
   ListEnd,
   Maximize2,
-  MessageSquareText,
   Minimize2,
   Play,
   ShieldOff,
@@ -36,7 +35,7 @@ import type {
 import { ChatView } from "./ChatView";
 import { SessionBar } from "./SessionTools";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
-import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
+import { togglePanel, useSide, useSideDefaults } from "@/lib/sidepanel";
 import { StatusIcon } from "./StatusIcon";
 import { BoardPane, PagePane, TicketPane } from "../board/Panes";
 import { ConfluenceGlyph, usePageTitle } from "../board/Confluence";
@@ -75,20 +74,17 @@ import {
   PAGE,
   type Split,
   TICKET,
-  type View,
   TICKET_TAB,
 } from "@/lib/layout";
 import { AnimatePresence, motion } from "motion/react";
 import { backgroundOf, base, COLOR, groupOf, labelOf, stepOf } from "@/lib/session";
 import {
   type Choice,
-  type ScreenState,
+  type Prompt,
 } from "../../../../shared/screen.mts";
 import { PromptCard } from "./PromptCard";
 import { OmpPromptCard } from "./OmpPromptCard";
 import { composerKey, digitsType, promptKey } from "@/lib/promptcard.mts";
-import { fits } from "../../../../shared/pending.mts";
-import { agyKeysFor, readAgyScreen } from "../../../../shared/agy-screen.mts";
 import { type AgentKind, agentOf, AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, FEATURES } from "../../../../shared/agent-kind.mts";
 import { failedExit } from "../../../../shared/exit.mts";
 import { CONTINUE_TEXT } from "../../../../shared/blocked.mts";
@@ -98,25 +94,13 @@ import { AgentView } from "./AgentView";
 import { AgentMark } from "./AgentCard";
 import { useAgents as useSessionAgents } from "@/lib/agents";
 import { agentHeadWithoutText, agentStatus } from "../../../../shared/agent-view.mts";
-import {
-  focus as focusTerm,
-  holdFits,
-  reprioritize,
-  key,
-  keys,
-  mount,
-  onDraw,
-  screen,
-  setDragging,
-  submit,
-} from "@/lib/terms";
 import { onTicketContext, ticketContext } from "@/lib/ticketctx";
 import { TicketContext } from "@/lib/tickets";
 import { clearQuotes, onQuoteAdded, removeQuote, useQuotes } from "@/lib/quotes";
 import { withQuotes } from "../../../../shared/quotes.mts";
 import { QuoteChips } from "./Quotes";
 import { useTranscript } from "@/lib/transcripts";
-import { afterPaint, HIDDEN, PARKED, Shown, useLetGo, useShown } from "@/lib/shown";
+import { afterPaint, HIDDEN, Shown, useLetGo, useShown } from "@/lib/shown";
 import { overlay, useLatest } from "@/lib/stable";
 import { wakeIn } from "./dots/engine";
 import { sentAlive, shownWaiting, unsent, waiting, type Sent } from "../../../../shared/queue.mts";
@@ -124,7 +108,7 @@ import {
   fileUrl,
   PictureStrip,
   pastedFiles,
-  sendWhenReady,
+  sendFirst,
   useEarlyPasteGuard,
   usePictureFiles,
 } from "./Pictures";
@@ -168,7 +152,6 @@ export interface PaneActions {
   close: (paneId: string) => void;
   toggleMax: (paneId: string) => void;
   resize: (splitId: string, sizes: number[]) => void;
-  setView: (paneId: string, view: View) => void;
   setStrip: (paneId: string, px: number) => void;
   /** The session's context menu items (the same as in the list). */
   sessionMenu: (s: Session) => React.ReactNode;
@@ -227,7 +210,6 @@ function SplitView({ split, a, stamp }: { split: Split; a: PaneActions; stamp: o
   useLayoutEffect(() => {
     const left = movingUntil.current - performance.now();
     if (left <= 0) return;
-    holdFits(left);
     const t = setTimeout(() => {
       growing.current = new Set();
       settle((n) => n + 1);
@@ -246,7 +228,6 @@ function SplitView({ split, a, stamp }: { split: Split; a: PaneActions; stamp: o
     const pair = sizes[i] + sizes[i + 1];
     const min = 120 / total;
     let next = sizes;
-    setDragging(true);
     const move = (ev: PointerEvent): void => {
       const d = ((row ? ev.clientX : ev.clientY) - start) / total;
       const left = Math.min(pair - min, Math.max(min, sizes[i] + d));
@@ -262,7 +243,6 @@ function SplitView({ split, a, stamp }: { split: Split; a: PaneActions; stamp: o
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       document.body.style.cursor = "";
-      setDragging(false);
       a.resize(split.id, next);
     };
     document.body.style.cursor = row ? "col-resize" : "row-resize";
@@ -345,16 +325,11 @@ const MAX_MS = SLIDE.duration * 1000;
 /** Pane ids that have shown in this window. */
 const seenPanes = new Set<string>();
 
-/** A pane switched to the terminal shows it for the sessions that have one. */
-const viewOf = (pane: Pane, s: Session | undefined): View =>
-  s && pane.view === "terminal" && FEATURES[agentOf(s)].terminal ? "terminal" : "chat";
-
 function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: object }) {
   const tool = isTool(pane.session) ? pane.session : null;
   const s = pane.session && !tool ? a.sessions[pane.session] : undefined;
   const ref = useRef<HTMLDivElement>(null);
   const focused = a.focused === pane.id;
-  const view = viewOf(pane, s);
   // The tabs that stay mounted, hidden, after a switch away: in a stable order, since moving a kept view in the
   // DOM would lose its scroll position. A session tab waits until its session is known.
   const kept = useRef<string[]>([]);
@@ -393,7 +368,6 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
     // A browser page in any pane is a native view on top of the window: a picture of it stands in while this moves.
     const area = el.offsetParent;
     area?.setAttribute("data-sliding", "");
-    holdFits(MAX_MS + 40);
     maxAnim.current?.cancel();
     const an = el.animate(maxedNow ? [place, whole] : [whole, place], { duration: MAX_MS, easing: `cubic-bezier(${SLIDE.ease.join(",")})`, fill: maxedNow ? "none" : "forwards" });
     maxAnim.current = an;
@@ -529,11 +503,6 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
               {defaults.side === "left" ? <PanelLeft size={12} /> : <PanelRight size={12} />}
             </Icon>
           )}
-          {s && view === "terminal" && (
-            <Icon label="Chat view" onClick={() => a.setView(pane.id, "chat")}>
-              <MessageSquareText size={12} />
-            </Icon>
-          )}
           <Icon
             label={a.maximized === pane.id ? "Restore" : "Maximize"}
             onClick={() => a.toggleMax(pane.id)}
@@ -573,7 +542,6 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
                 key={id}
                 s={k}
                 paneId={pane.id}
-                view={viewOf(pane, k)}
                 focused={focused}
                 active={active}
                 a={bodyA}
@@ -619,7 +587,7 @@ function HoldWhileHidden({ children }: { children: ReactNode }) {
 }
 
 /**
- * A session tab's content: its chat or terminal view, or the resume button. A pane keeps this mounted
+ * A session tab's content: its chat, or the resume button. A pane keeps this mounted
  * while the tab is hidden, so a switch back shows it at once and where it was scrolled to. While hidden it does
  * not render (the comparator below) and what is in it holds still (`Shown`): new transcript lines, timers and
  * loaders wait until it shows. Inert, it takes no focus, keys or find-in-page hits.
@@ -628,14 +596,12 @@ const SessionBody = memo(
   function SessionBody({
     s,
     paneId,
-    view,
     focused,
     active,
     a,
   }: {
     s: Session;
     paneId: string;
-    view: View;
     focused: boolean;
     /** The tab the pane shows. */
     active: boolean;
@@ -644,24 +610,7 @@ const SessionBody = memo(
     a: PaneActions;
   }) {
     const box = useRef<HTMLDivElement>(null);
-    const host = useRef<HTMLDivElement>(null);
     const running = !!s.running;
-    const terminal = running && FEATURES[agentOf(s)].terminal;
-    // The chat's hidden host yields the terminal to the side panel's Terminal tab; the terminal view keeps it.
-    // A hidden tab keeps its host at the lowest priority: the terminal stays in the document across switches.
-    const prio = active && view !== "chat" ? 2 : 0;
-    const prioNow = useRef(prio);
-    prioNow.current = prio;
-    useEffect(() => {
-      if (!terminal || !host.current) return;
-      return mount(s.id, host.current, prioNow.current);
-    }, [s.id, terminal, view]);
-    useEffect(() => {
-      if (terminal && host.current) reprioritize(s.id, host.current, prio);
-    }, [s.id, terminal, prio]);
-    useEffect(() => {
-      if (active && focused && running && view === "terminal") focusTerm(s.id);
-    }, [active, focused, s.id, running, view]);
     // Loaders in it left the frame loop while it was hidden.
     useLayoutEffect(() => {
       if (active && box.current) wakeIn(box.current);
@@ -676,18 +625,7 @@ const SessionBody = memo(
     const instant = dockInstant({ was: s.id, now: s.id, popped });
     // The same object while nothing in it changed, so a side tab switch does not render the view it shows.
     const sessions = a.sessions;
-    const ctx: SideCtx = useMemo(
-      () => ({
-        sessions,
-        show: a.show,
-        paneTerminal: view === "terminal",
-        toPaneTerminal: () => {
-          a.setView(paneId, "terminal");
-          closeSideTab(s.id, "terminal");
-        },
-      }),
-      [sessions, a, view, paneId, s.id],
-    );
+    const ctx: SideCtx = useMemo(() => ({ sessions, show: a.show }), [sessions, a]);
     const dock = (at: "left" | "right") => (
       // Positioned (the body): a closing panel leaves the layout at once and slides out over the chat from here.
       <AnimatePresence initial={false} mode="popLayout" custom={instant}>
@@ -709,17 +647,7 @@ const SessionBody = memo(
           {dock("left")}
           {/* Its own container, so the chat's container queries measure the chat, not chat plus panel. */}
           <div className="@container/pane relative min-h-0 min-w-0 flex-1">
-          {view === "chat" ? (
-            <ChatPane s={s} running={running} focused={focused} active={active} host={host} a={a} paneId={paneId} />
-          ) : running ? (
-            <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={active ? undefined : PARKED} />
-          ) : (
-            <div className="grid h-full place-items-center text-[12.5px] text-fg-3">
-              <button onClick={() => a.resume(s.id)} className="flex items-center gap-1.5 hover:text-fg">
-                <Play size={12} /> Resume {s.key ?? s.name}
-              </button>
-            </div>
-          )}
+            <ChatPane s={s} running={running} focused={focused} active={active} a={a} />
           </div>
           {dock("right")}
           </HoldWhileHidden>
@@ -770,7 +698,7 @@ const ToolBody = memo(
           {isDraftTab(tool) ? (
             a.online === false ? <DaemonDown /> : <QuickStart paneId={paneId} draft={tool} big={false} a={a} />
           ) : sideOwner ? (
-            <PoppedPanel s={sideOwner} ctx={{ sessions: a.sessions, show: a.show, paneTerminal: false }} />
+            <PoppedPanel s={sideOwner} ctx={{ sessions: a.sessions, show: a.show }} />
           ) : isSideTab(tool) ? (
             <div className="grid h-full place-items-center text-[12.5px] text-fg-3">That session is gone.</div>
           ) : isAgentTab(tool) ? (
@@ -797,7 +725,7 @@ const ToolBody = memo(
 );
 
 /**
- * Room for the pane's buttons: maximize and close, plus the side panel and chat view buttons its tabs bring.
+ * Room for the pane's buttons: maximize and close, plus the side panel buttons its tabs bring.
  * A session tab needs the side panel's toggle and its pop-out. The pop-out shows only while the panel is open, but
  * its place is kept, so opening the panel does not resize the tabs. A popped-out panel's tab needs the button
  * that puts it back.
@@ -806,8 +734,7 @@ function toolsWidth(pane: Pane, a: PaneActions): number {
   const sessions = pane.tabs.map((t) => a.sessions[t]).filter(Boolean);
   const n =
     2 +
-    (sessions.length ? 2 : pane.tabs.some(isSideTab) ? 1 : 0) +
-    (sessions.some((s) => viewOf(pane, s) === "terminal") ? 1 : 0);
+    (sessions.length ? 2 : pane.tabs.some(isSideTab) ? 1 : 0);
   // size-6 buttons, gap-0.5 between them, pl-1 before them.
   return n * 24 + (n - 1) * 2 + 4;
 }
@@ -861,32 +788,21 @@ function useLinger<T>(v: T | null, ms: number, now: () => boolean): T | null {
   return gone ? (over || now() ? null : last.current) : v;
 }
 
-/** The conversation, Claude's spinner line, its prompts as cards, and an input box; the terminal stays hidden. */
+/** The conversation, Claude's spinner line, its prompts as cards, and an input box. */
 function ChatPane({
   s,
   running,
   focused,
   active,
-  host,
   a,
-  paneId,
 }: {
   s: Session;
   running: boolean;
   focused: boolean;
-  /** The pane it shows in: a dialog card can switch it to the Terminal view. */
-  paneId: string;
-  /** The tab its pane shows; a hidden one does not read the terminal or take focus. */
+  /** The tab its pane shows; a hidden one does not take focus. */
   active: boolean;
-  host: React.RefObject<HTMLDivElement | null>;
   a: PaneActions;
 }) {
-  const [live, setLive] = useState<ScreenState>({
-    working: null,
-    mode: null,
-    effort: null,
-    prompt: null,
-  });
   const [text, setTextRaw] = useState(() => loadDraft(s.id));
   const setText = (t: string): void => {
     setTextRaw(t);
@@ -971,36 +887,19 @@ function ChatPane({
     input.current?.focus();
   };
   useEffect(() => {
-    if (!running || !active || !can.terminal) return;
-    // The mode line is hidden while a prompt is up: keep the last one seen.
-    const update = (): void =>
-      setLive((prev) => {
-        const next = readAgyScreen(screen(s.id));
-        const live = {
-          ...next,
-          mode: next.mode ?? prev.mode,
-          effort: next.effort ?? prev.effort,
-        };
-        // Most draws change nothing this reads (output scrolling by): keep the old state, so the pane does not render.
-        return JSON.stringify(live) === JSON.stringify(prev) ? prev : live;
-      });
-    update();
-    return onDraw(s.id, update);
-  }, [s.id, running, can.terminal, active]);
-  useEffect(() => {
     if (focused && running && active) return afterPaint(() => input.current?.focus());
   }, [focused, running, active]);
 
-  const busy = running && (s.status === "working" || !!live.working);
+  const busy = running && s.status === "working";
   // What I sent, greyed until the transcript has it. Sent while Claude works, it waits in Claude Code's queue and
   // shows as queued until Claude Code hands it over mid-turn or makes it the next prompt. The transcript logs that
-  // queue, so it also holds messages typed in the terminal view; a message of mine shows from the transcript once
+  // queue; a message of mine shows from the transcript once
   // its enqueue is there.
   const [sent, setSent] = useState<Sent[]>([]);
   useEffect(() => setSent([]), [s.id]);
   // A turn held at a permission prompt or question still holds the queue.
   const midTurn =
-    busy || (running && (s.status === "attention" || !!live.prompt || !!ompDialog));
+    busy || (running && (s.status === "attention" || !!ompDialog));
   const idleSince = useRef<number | null>(midTurn ? null : Date.now());
   useEffect(() => {
     idleSince.current = midTurn ? null : Date.now();
@@ -1036,7 +935,7 @@ function ChatPane({
         : [],
     [running, items, midTurn, now, left],
   );
-  const codexAsk = useMemo((): ScreenState["prompt"] => {
+  const codexAsk = useMemo((): Prompt | null => {
     const approval = s.codexApproval;
     if (!approval) return null;
     return {
@@ -1051,9 +950,8 @@ function ChatPane({
       multi: false
     };
   }, [s.codexApproval]);
-  // Claude Code over the Agent SDK asks through canUseTool: the daemon holds the prompt on the session, and the
-  // card answers it by index instead of typing keys into a screen.
-  const claudeAsk = useMemo((): ScreenState["prompt"] => {
+  // Claude Code and Antigravity: the daemon holds the prompt on the session, and the card answers it by index.
+  const claudeAsk = useMemo((): Prompt | null => {
     const p = s.claudePrompt;
     if (!p) return null;
     return {
@@ -1069,13 +967,12 @@ function ChatPane({
       kind: p.kind
     };
   }, [s.claudePrompt]);
-  const ask = !running || agent === "omp" ? null : agent === "codex" ? codexAsk : agent === "claude" && s.claudePrompt ? claudeAsk : live.prompt;
-  // What the card shows: the prompt, and for a moment after it went, the last one. Claude Code's screen drops a
-  // prompt for a draw or two while it redraws; the card stays through that instead of going and coming back. Keys
-  // and clicks go by `ask` only, so nothing reaches a CLI that no longer asks. My own answer lets it go at once.
+  const ask = !running || agent === "omp" ? null : agent === "codex" ? codexAsk : claudeAsk;
+  // What the card shows: the prompt, and for a moment after it went, the last one, so a question with several steps
+  // does not close and open again. Keys and clicks go by `ask` only. My own answer lets it go at once.
   const answered = useRef(0);
   const card = useLinger(ask, PROMPT_HOLD_MS, () => performance.now() - answered.current < 1000);
-  const call = card && s.ask?.call && fits(card, s.ask.call) ? s.ask.call : null;
+  const call = (card && s.ask?.call) || null;
   const modal = !!(ask || ompDialog);
   const anyCard = !!(card || ompDialog);
   // Which command the card shows whole. Kept here: the card goes while the screen redraws and comes back.
@@ -1104,7 +1001,7 @@ function ChatPane({
     const t = setTimeout(() => setCue(0), 900);
     return () => clearTimeout(t);
   }, [cue]);
-  // Claude Code over the Agent SDK switches model, effort and permission mode in place.
+  // Claude Code and Antigravity switch model, effort and permission mode in place.
   const claudeModel = (model: string | null, effort: string | null): void => {
     void window.larp.setClaudeModel(s.id, model, effort).catch((error: Error) => {
       toast.error("Could not change the model", { description: error.message });
@@ -1135,7 +1032,7 @@ function ChatPane({
       decideCodex(c.i === 0 ? "accept" : "decline");
       return;
     }
-    if (agent === "claude" && s.claudePrompt) {
+    if (s.claudePrompt) {
       const id = s.claudePrompt.id;
       const t = text.trim();
       if (c.other && !t) {
@@ -1154,25 +1051,12 @@ function ChatPane({
       });
       return;
     }
-    if (c.other) {
-      const t = text.trim();
-      if (!t) {
-        input.current?.focus();
-        setCue(Date.now());
-        return;
-      }
-      void keys(s.id, agyKeysFor(ask, c, t));
-      setText("");
-      return;
-    }
-    void keys(s.id, agyKeysFor(ask, c));
   };
 
   const stop = (): void => {
-    if (agent === "codex" || agent === "omp") void window.larp.interrupt(s.id).catch((error: Error) => {
+    void window.larp.interrupt(s.id).catch((error: Error) => {
       toast.error("Could not stop the turn", { description: error.message });
     });
-    else key(s.id, "\x1b");
   };
 
   const canSend = !!(text.trim() || atts.length || ctx.length || quotes.length)
@@ -1204,6 +1088,12 @@ function ChatPane({
         <ArrowUp size={15} strokeWidth={2.4} />
       </motion.button>
     );
+
+  const say = (t: string, images: string[] = []): void => {
+    void window.larp.say(s.id, t, images).catch((error: Error) => {
+      toast.error("Could not send the message", { description: error.message });
+    });
+  };
 
   const send = (queue = false): void => {
     const typed = text.trim();
@@ -1252,12 +1142,7 @@ function ChatPane({
       }).finally(() => { sendingRpc.current = false; });
       return;
     }
-    // Over the API pictures go along as pictures; typed into a terminal they are paths.
-    if (agent === "claude")
-      void window.larp.say(s.id, t, atts).catch((error: Error) => {
-        toast.error("Could not send the message", { description: error.message });
-      });
-    else void submit(s.id, t, atts);
+    say(t, atts);
     if (!t.startsWith("/")) {
       const at = Date.now();
       setSent((l) => [
@@ -1306,13 +1191,6 @@ function ChatPane({
         void addFiles([...e.dataTransfer.files]);
       }}
     >
-      {/* An agent with a terminal draws its prompts there, invisible. It takes the whole pane, as the Terminal view
-          does: sized to the chat above the composer, it lost rows to a tall prompt card and drew the prompt cut. */}
-      {can.terminal && (
-        <div className="pointer-events-none absolute inset-0 -z-10 opacity-0">
-          <div ref={host} className="absolute inset-0 pr-1 pb-1 pl-2.5" style={PARKED} />
-        </div>
-      )}
       <SessionBar s={s} />
       <div className="relative min-h-0 flex-1">
         <ChatView
@@ -1337,13 +1215,13 @@ function ChatPane({
           }
           agent={agent}
           exit={!running && failedExit(s.exit) ? s.exit : null}
-          endNote={s.archived && s.archivedBySelf ? SELF_ARCHIVED_LINE : null}
+          endNote={s.archived && s.archivedBySelf ? SELF_ARCHIVED_LINE : (s.notice ?? null)}
           background={running && !anyCard && can.runInBackground ? s.id : null}
           blockActions={
             running && !busy && !modal && s.status === "waiting" && agent === "claude"
               ? {
                   carryOn: () => {
-                    void submit(s.id, CONTINUE_TEXT, []);
+                    say(CONTINUE_TEXT);
                     const at = Date.now();
                     setSent((l) => [
                       ...l,
@@ -1358,7 +1236,7 @@ function ChatPane({
             !anyCard && (
               <WorkingLine
                 items={items}
-                word={live.working}
+                word={null}
                 busy={busy}
                 onStop={stop}
                 session={can.runInBackground ? s.id : null}
@@ -1400,9 +1278,8 @@ function ChatPane({
                   if (!ask) return;
                   answered.current = performance.now();
                   if (agent === "codex") decideCodex("decline");
-                  else if (agent === "claude" && s.claudePrompt)
+                  else if (s.claudePrompt)
                     void window.larp.answerClaudePrompt(s.id, s.claudePrompt.id, { kind: "cancel" }).catch(() => {});
-                  else key(s.id, "\x1b");
                 }}
                 typed={text}
                 hi={ask ? hi : null}
@@ -1542,9 +1419,9 @@ function ChatPane({
                         return;
                       }
                     }
-                    if (agent !== "omp" && !childTarget && e.key === "Tab" && e.shiftKey && !modal) {
+                    if (can.modes && !childTarget && e.key === "Tab" && e.shiftKey && !modal) {
                       e.preventDefault();
-                      key(s.id, "\x1b[Z");
+                      claudeMode(nextMode(agent, s.claudeMode ?? "manual"));
                       return;
                     }
                     if (sendKey(e)) {
@@ -1599,11 +1476,10 @@ function ChatPane({
                   quiet
                   models={agyModels}
                   name={s.live?.modelName || s.live?.model || null}
-                  effort={s.live?.effort ?? live.effort ?? null}
-                  onModel={(m) => void submit(s.id, `/model ${m}`, [])}
-                  onEffort={(e) =>
-                    void submit(s.id, `/effort ${e}`, [])
-                  }
+                  slug={s.live?.model || null}
+                  effort={s.live?.effort ?? null}
+                  onModel={(m) => claudeModel(m, null)}
+                  onEffort={(e) => claudeModel(null, e)}
                 />
               ) : agent === "codex" ? (
                 <CodexModelMenu
@@ -1628,13 +1504,13 @@ function ChatPane({
                   quiet
                   model={s.live?.model || usage?.model || null}
                   modelName={s.live?.modelName || null}
-                  effort={s.live?.effort ?? live.effort}
-                  onModel={(m) => claudeModel(m, s.live?.effort ?? live.effort ?? null)}
+                  effort={s.live?.effort ?? null}
+                  onModel={(m) => claudeModel(m, s.live?.effort ?? null)}
                   onEffort={(e) => claudeModel(s.live?.model || null, e)}
                 />
               )}
-              {agent === "claude" && (
-                <ModeMenu mode={s.claudeMode ?? "manual"} onPick={(m) => claudeMode(m)} />
+              {can.modes && (
+                <ModeMenu agent={agent} mode={s.claudeMode ?? "manual"} onPick={(m) => claudeMode(m)} />
               )}
               <div className="ml-auto flex items-center">
                 {usage && (can.compact || agent === "omp") && (
@@ -1644,7 +1520,7 @@ function ChatPane({
                     window={agent === "claude" ? null : s.live?.window || null}
                     autoCompact={can.autoCompact}
                     onCompact={!can.compact ? undefined : () => {
-                      if (agent !== "codex") void submit(s.id, "/compact", []);
+                      if (agent !== "codex") say("/compact");
                       else void window.larp.compactCodex(s.id).catch((error: Error) =>
                         toast.error("Could not compact the Codex session", { description: error.message }));
                     }}
@@ -1676,7 +1552,7 @@ function ChatPane({
   );
 }
 
-/** Claude Code's permission modes, as the composer shows them. */
+/** The permission modes of Claude Code and Antigravity, as the composer shows them. */
 const MODE: Record<
   string,
   { label: string; icon: React.ReactNode; quiet: string }
@@ -1708,13 +1584,21 @@ const MODE: Record<
   },
 };
 
-/** Claude Code's modes in the order Shift+Tab goes through them. */
-const MODE_ORDER = ["manual", "accept edits", "plan", "auto", "bypass permissions"];
+/** The modes in the order Shift+Tab goes through them. Antigravity takes bypass only at the start. */
+const modesOf = (agent: AgentKind): string[] =>
+  ["manual", "accept edits", "plan", "auto", ...(agent === "claude" ? ["bypass permissions"] : [])];
+
+/** The mode Shift+Tab goes to; it never goes to bypass, which only the menu offers. */
+const nextMode = (agent: AgentKind, mode: string): string => {
+  const all = modesOf(agent).filter((m) => m !== "bypass permissions");
+  return all[(all.indexOf(mode) + 1) % all.length];
+};
 
 /** The permission mode under the box: the current one, quiet; a click lists the others. */
-function ModeMenu({ mode, onPick }: { mode: string; onPick: (m: string) => void }) {
+function ModeMenu({ agent, mode, onPick }: { agent: AgentKind; mode: string; onPick: (m: string) => void }) {
   const m = MODE[mode] ?? { label: mode, icon: <Hand size={12} />, cls: "" };
-  const all = MODE_ORDER.includes(mode) ? MODE_ORDER : [...MODE_ORDER, mode];
+  const modes = modesOf(agent);
+  const all = modes.includes(mode) ? modes : [...modes, mode];
   return (
     <DropdownMenu>
         <DropdownMenuTrigger
@@ -1874,7 +1758,7 @@ function QuickStart({
       landIn(s, place);
       rememberPlace(place);
     }
-    if (s && first.send) void sendWhenReady(s, first.send.text, first.send.images);
+    if (s && first.send) void sendFirst(s, first.send.text, first.send.images);
     setBusy(false);
   };
   return (

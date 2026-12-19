@@ -51,12 +51,10 @@ export const DEFAULTS = {
   'chat.toolsOpen': false,
   /** Enter sends (Shift+Enter: new line), or Ctrl+Enter sends (Enter: new line). */
   'composer.send': 'enter' as 'enter' | 'ctrl-enter',
-  'terminal.fontSize': 13,
-  'terminal.cursorBlink': true,
   /** The File and Changes panel beside a session's chat: which side, and whether a session opens with it. */
   'panel.side': 'right' as 'right' | 'left',
   'panel.open': false,
-  /** Web links in a session's chat and terminal open in the side panel's browser, or in the person's browser. */
+  /** Web links in a session's chat open in the side panel's browser, or in the person's browser. */
   'browser.links': 'panel' as 'panel' | 'system',
   // Colour scheme: an id from themes/schemes.mts. theme-boot.ts reads it from storage before React.
   'look.scheme': 'larp' as string,

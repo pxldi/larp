@@ -43,6 +43,6 @@ test('exit note: a helper note with the reason and the quoted terminal; escape s
   assert.match(n, /The likely reason: "Error: bad \[201~flag"/)
   assert.ok(n.includes('> Starting\n> Error: bad [201~flag'))
   assert.ok(!n.includes('\u001b'))
-  assert.match(exitNote({ id: 'h1', name: 'x', key: null }, exit({ afterMs: 90_000 })), /exited on its own: .* Its terminal showed nothing\./)
+  assert.match(exitNote({ id: 'h1', name: 'x', key: null }, exit({ afterMs: 90_000 })), /exited on its own: .* It printed nothing\./)
   assert.ok(isHelperNote(startErrorNote({ id: 'h2', name: 'DEMO-3', key: 'DEMO-3' }, "fatal: invalid reference: HEAD")))
 })
