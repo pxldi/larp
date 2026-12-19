@@ -16,6 +16,7 @@ import {
   safeStorage,
   shell
 } from 'electron'
+import { readFileSync } from 'node:fs'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, extname, isAbsolute, join } from 'node:path'
@@ -37,22 +38,19 @@ import type { TokenCipher } from '../../shared/nodes-store.mts'
 import { pickerStart } from './repos.mts'
 import { demoUsage, UsagePoller } from './usage.mts'
 import { DEMO } from './jira/demo'
-import { boardTickets, checkTicketBrief, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
-import { keyringName, listening, migrateFromAgentdash, migrateFromWusel, oldAppRunning, oldSocket, renamePairs } from '../../shared/migrate.mts'
-import { baseDirs, cacheDir, configDir, stateDir } from '../../shared/paths.mts'
+import { boardTickets, onWindowFocus, openInApp, setupBoard, startTicketSession, stopBoard } from './board'
+import { cacheDir, configDir, stateDir } from '../../shared/paths.mts'
 import { APP_NAME, KEYRING_NAME } from '../../shared/brand.mts'
 import { codexDesktopLink } from '../../shared/codex-desktop.mts'
 import { appEnv } from '../../shared/env.mts'
 import { loopbackLogin, revoke } from '../../shared/quest-oauth.mts'
 import type { McpConnection } from '../../shared/setup'
 import { openBrowser } from './browser'
-import { appsChanged, closePagesOf, hideAllPages, setupPages } from './pages'
-import { normalizeApps, type WebApp } from '../../shared/webapps.mts'
+import { closePagesOf, hideAllPages, setupPages } from './pages'
 import { checkAgents, claudeDirs, env as setupEnv, roots as setupRoots, setNoFolder, setRoots } from './setup.mts'
 import { defaultTextApp, editorCommand, locate, Mentions, type Where } from './files.mts'
 import { unknownSession } from '../../shared/session-mirror.mts'
-import type { HeldReview, RangePick, Review } from '../../shared/review.mts'
-import { setupReviewQueue } from './review-queue.mts'
+import type { RangePick } from '../../shared/files.mts'
 import { localDictationSetup, transcribeDictation } from './local-dictation.mts'
 
 const DATA = stateDir()
@@ -60,9 +58,7 @@ const STATE = join(DATA, 'app.json')
 const BG = { light: '#f6f6f7', dark: '#0c0d0f' }
 
 let win: BrowserWindow | null = null
-let state: { theme: ThemeMode; bounds?: Electron.Rectangle; zoom?: number; notify?: NotifyPrefs; apps?: WebApp[]; localVoiceModel?: string } = { theme: 'system' }
-/** The pinned web apps (Settings → Web apps), the presets first. */
-let webApps: WebApp[] = normalizeApps([])
+let state: { theme: ThemeMode; bounds?: Electron.Rectangle; zoom?: number; notify?: NotifyPrefs; localVoiceModel?: string } = { theme: 'system' }
 let daemonError: string | null = null
 let transcribing: { id: string; abort: AbortController } | null = null
 let microphone: { id: string; until: number } | null = null
@@ -99,8 +95,6 @@ const nodes = new NodeManager({
       if (e.type === 'session-tool') toolEvent(e)
       else if (e.type === 'project-change') send('project-change', e)
       else if (e.type === 'ticket-change') send('ticket-change', e)
-      else if (e.type === 'review-queue') send('review-queue', e)
-      else if (e.type === 'reviews') send('reviews', e.session)
       else if (e.type === 'usage') {
         if (!DEMO) send('usage', e.list)
       }
@@ -119,30 +113,20 @@ const focusArg = (argv: string[]): string | null =>
   argv.find((a) => a.startsWith('--session='))?.slice('--session='.length) || null
 let pendingFocus = focusArg(process.argv)
 
-// The folders of the app's old names move over before Electron opens its own (Local Storage, cookies …), unless
-// the old app still has them open. The state folder waits while the old daemon still writes to it.
-const oldAppUp = oldAppRunning(renamePairs(baseDirs()).config[0])
-if (!oldAppUp) {
-  try {
-    migrateFromWusel({ holdState: listening(oldSocket()) })
-    migrateFromAgentdash()
-  } catch (e) {
-    console.error(`larp: moving the old folders failed: ${(e as Error).message}`)
-  }
-}
 // Electron's own data lives in the config folder, whatever the app's name.
 app.setPath('userData', configDir())
-// safeStorage finds its key in the keyring under the app's name at startup. An install that came from wusel
-// made that key as "wusel", so the name stays that until Electron has read it; the window, notifications and
-// WM_CLASS get the real name once the app is ready.
+// safeStorage finds its key in the keyring under the app's name at startup. Keep honouring an existing
+// `keyring-name` file so secrets encrypted under a previous keyring entry remain readable.
+const keyringName = (dir: string, fallback: string): string => {
+  try {
+    return readFileSync(join(dir, 'keyring-name'), 'utf8').trim() || fallback
+  } catch {
+    return fallback
+  }
+}
 app.setName(keyringName(configDir(), KEYRING_NAME))
 
-if (oldAppUp) {
-  void app.whenReady().then(() => {
-    dialog.showErrorBox(APP_NAME, `wusel is still running. Quit it, then start ${APP_NAME} again: it moves wusel's data over on its first start.`)
-    app.quit()
-  })
-} else if (!app.requestSingleInstanceLock()) app.quit()
+if (!app.requestSingleInstanceLock()) app.quit()
 app.on('second-instance', (_e, argv) => {
   if (!win) return
   if (win.isMinimized()) win.restore()
@@ -365,11 +349,6 @@ ipcMain.handle('start', async (_e, req: StartRequest) => {
   const node = nodes.getNode(targetNode)
   return { ...s, nodeId: targetNode, nodeName: node?.name }
 })
-ipcMain.handle('check', (_e, req: StartRequest) => {
-  const targetNode = req.nodeId ?? LOCAL_NODE_ID
-  const { nodeId: _drop, ...payload } = req
-  return checkTicketBrief(payload, (m, p, b) => apiOf(targetNode, m, p, b))
-})
 ipcMain.handle('resume', (_e, id: string, cols: number, rows: number) =>
   onSession(id, () => apiFor<Session>(id, 'POST', `/sessions/${encodeURIComponent(id)}/resume`, { cols, rows }), goneError)
 )
@@ -406,12 +385,6 @@ ipcMain.handle('tool-results', (_e, id: string) => apiFor(id, 'GET', `${sid(id)}
 ipcMain.handle('tool-drop', (_e, id: string, what: string, item: string) => {
   if (!['results', 'proposals'].includes(what)) throw new Error(`not a list: ${what}`)
   return apiFor(id, 'DELETE', `${sid(id)}/${what}/${encodeURIComponent(item)}`)
-})
-// The review queue and the end-of-day report (src/main/review-queue.mts).
-setupReviewQueue()
-ipcMain.handle('escalate', (_e, id: string, action: string) => {
-  if (!['apply', 'dismiss', 'undo'].includes(action)) throw new Error(`not an escalation action: ${action}`)
-  return apiFor(id, 'POST', `${sid(id)}/escalate`, { action })
 })
 ipcMain.handle('say', (_e, id: string, text: string, images?: string[], queue?: boolean) =>
   apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/send`, { text, images, queue }))
@@ -646,27 +619,12 @@ ipcMain.handle('files:show', (_e, id: string, node: unknown, path: unknown, root
   if (typeof root === 'string' && root) q.set('root', root)
   return apiFor(id, 'GET', `${sid(id)}/vcs/show?${q}`)
 })
-ipcMain.handle('files:text', (_e, id: string, path: unknown, root: unknown) => {
-  const q = new URLSearchParams({ path: String(path ?? '') })
-  if (typeof root === 'string' && root) q.set('root', root)
-  return apiFor(id, 'GET', `${sid(id)}/vcs/text?${q}`)
-})
 ipcMain.handle('files:repos', (_e, id: string) => apiFor(id, 'GET', `${sid(id)}/files/repos`))
 ipcMain.handle('files:pick-repo', async () => {
   if (!win) return null
-  const r = await dialog.showOpenDialog(win, { title: 'A repository to review', defaultPath: await pickerStart(), properties: ['openDirectory'] })
+  const r = await dialog.showOpenDialog(win, { title: 'Choose a repository', defaultPath: await pickerStart(), properties: ['openDirectory'] })
   return r.canceled ? null : (r.filePaths[0] ?? null)
 })
-ipcMain.handle('reviews:list', (_e, session: string) => apiFor(session, 'GET', `${sid(session)}/reviews`))
-ipcMain.handle('reviews:put', (_e, review: Review) => apiFor(review.session, 'PUT', `${sid(review.session)}/reviews`, review))
-ipcMain.handle('reviews:remove', (_e, session: string, id: string) =>
-  apiFor(session, 'DELETE', `${sid(session)}/reviews/${encodeURIComponent(String(id))}`)
-)
-ipcMain.handle('reviews:send', (_e, h: Omit<HeldReview, 'at'>) => apiFor(h.session, 'POST', `${sid(h.session)}/reviews/send`, h))
-ipcMain.handle('reviews:held', (_e, session: string) => apiFor(session, 'GET', `${sid(session)}/reviews/held`))
-ipcMain.handle('reviews:cancel', (_e, session: string, id: string) =>
-  apiFor(session, 'DELETE', `${sid(session)}/reviews/held/${encodeURIComponent(String(id))}`)
-)
 ipcMain.handle('files:tree', (_e, id: string, dirs: unknown, fresh: unknown) =>
   apiFor(id, 'POST', `${sid(id)}/files/tree`, { dirs: Array.isArray(dirs) ? dirs.map(String) : [''], fresh: fresh === true })
 )
@@ -822,19 +780,8 @@ setupPages(
   () => win,
   appKey,
   (channel, f) => ipcMain.handle(channel, (_e, ...args) => (f as (...a: unknown[]) => unknown)(...args)),
-  (channel, f) => ipcMain.on(channel, (_e, ...args) => (f as (...a: unknown[]) => void)(...args)),
-  () => webApps
+  (channel, f) => ipcMain.on(channel, (_e, ...args) => (f as (...a: unknown[]) => void)(...args))
 )
-ipcMain.handle('webapps:list', () => webApps)
-ipcMain.handle('webapps:save', async (_e, list: unknown) => {
-  const before = webApps
-  webApps = normalizeApps(list)
-  appsChanged(before, webApps)
-  state.apps = webApps
-  await saveState()
-  send('webapps', webApps)
-  return webApps
-})
 ipcMain.handle('copy-image', async (_e, src: string) => {
   const img = src.startsWith('data:')
     ? nativeImage.createFromDataURL(src)
@@ -908,7 +855,6 @@ ipcMain.handle('set-theme', async (_e, mode: ThemeMode) => {
 app.whenReady().then(async () => {
   // safeStorage has its key by now (see the setName above).
   app.setName(APP_NAME)
-  if (oldAppUp) return
   try {
     state = { ...state, ...(JSON.parse(await readFile(STATE, 'utf8')) as typeof state) }
   } catch {
@@ -916,7 +862,6 @@ app.whenReady().then(async () => {
   }
   nativeTheme.themeSource = state.theme
   setNotifyPrefs(state.notify)
-  webApps = normalizeApps(state.apps)
   protocol.handle('adfile', async (req) => {
     // Remote daemon media proxy: adfile://node/<nodeId>/sessions/<sessionId>/media?ref=...
     if (req.url.startsWith('adfile://node/')) {

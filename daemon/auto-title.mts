@@ -24,7 +24,7 @@ export interface TitleCall {
 export function titleEnv(base: NodeJS.ProcessEnv, configDir: string | null): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(base))
-    if (v != null && !/^(CLAUDE|ANTHROPIC_|ELECTRON_|LARP_|WUSEL_)/.test(k) && k !== 'NODE_OPTIONS') env[k] = v
+    if (v != null && !/^(CLAUDE|ANTHROPIC_|ELECTRON_|LARP_)/.test(k) && k !== 'NODE_OPTIONS') env[k] = v
   if (configDir) env.CLAUDE_CONFIG_DIR = configDir
   return env
 }

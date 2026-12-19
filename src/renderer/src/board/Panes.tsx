@@ -1,14 +1,11 @@
 // The board's panes inside Atlas ADE's layout: a tracker's board, the ticket in focus, Confluence pages.
-// Plus what belongs to the boards once, wherever they are shown: hover previews, confetti.
-import { useShown } from '@/lib/shown'
-import { getPref, reducedMotion } from '@/lib/prefs'
+// Plus what belongs to the boards once, wherever they are shown: hover previews and ticket popup.
 import { defaultDropAnimationSideEffects, DndContext, DragOverlay, type DropAnimation } from '@dnd-kit/core'
 import { motion } from 'motion/react'
 import { useEffect, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { CardView } from './Card'
 import { Column } from './Column'
-import { Cursors, reportCardDrag, setCursorDrag, useCursorSender } from './Cursors'
 import { ConfluencePage } from './Confluence'
 import { FocusPane } from './Detail'
 import { closeTicketPopup, openTicketPopup, useTicketPopup } from './popup'
@@ -17,7 +14,6 @@ import { SprintBar } from './Header'
 import { HoverPreview } from './HoverPreview'
 import { openSettings } from '../settings/store'
 import { type Board, categoryOf, colId, type DragState, type Live, TrackerScope, useBoards, useLive } from './store'
-import { Confetti, type ConfettiRef } from '@/components/ui/confetti'
 import { keyInHref } from '../../../../shared/keys.mts'
 import type { Issue } from '../../../../shared/board'
 
@@ -47,12 +43,6 @@ export function BoardPane({ tracker }: { tracker: string | null }) {
 }
 
 function BoardOf({ b }: { b: Board }) {
-  // The others' pointers, and mine to them, only where the tracker relays them (QUEST).
-  // A board tab its pane keeps hidden sends no pointer and draws none.
-  const shown = useShown()
-  const live = !!b.tracker.capabilities.cursors && !!b.snap && shown
-  const area = useRef<HTMLElement>(null)
-  useCursorSender(b.tracker.id, area, live)
   if (!b.snap)
     return b.error ? <ErrorState title={`${b.tracker.name} not reachable`} message={b.error} onRetry={b.refresh} /> : <Skeleton />
   return (
@@ -70,27 +60,17 @@ function BoardOf({ b }: { b: Board }) {
       <DndContext
         sensors={b.dnd.sensors}
         collisionDetection={b.dnd.collision}
-        onDragStart={(e) => {
-          b.dnd.onDragStart(e)
-          if (live) reportCardDrag(area.current, String(e.active.id), e.activatorEvent)
-        }}
+        onDragStart={b.dnd.onDragStart}
         onDragOver={b.dnd.onDragOver}
-        onDragEnd={(e) => {
-          if (live) setCursorDrag(null)
-          b.dnd.onDragEnd(e)
-        }}
-        onDragCancel={() => {
-          if (live) setCursorDrag(null)
-          b.dnd.onDragCancel()
-        }}
+        onDragEnd={b.dnd.onDragEnd}
+        onDragCancel={b.dnd.onDragCancel}
       >
-        <main ref={area} className="min-h-0 flex-1 overflow-x-auto p-2">
+        <main className="min-h-0 flex-1 overflow-x-auto p-2">
           <div className="flex h-full" style={{ gap: COL_GAP }}>
             {b.columns.map((c, i) => (
               <Column
                 key={c.name}
                 id={colId(i)}
-                anchor={live ? c.statusIds[0] : undefined}
                 index={i}
                 name={c.name}
                 category={c.category}
@@ -112,7 +92,6 @@ function BoardOf({ b }: { b: Board }) {
         </main>
         {createPortal(<Lifted drag={b.dnd.state} issues={b.issues} progress={b.progress} />, document.body)}
       </DndContext>
-      {live && <Cursors tracker={b.tracker.id} root={area} issues={b.issues} columns={b.columns} progress={b.progress} />}
     </div>
   )
 }
@@ -201,31 +180,11 @@ export function PagePane({ url }: { url: string }) {
   return <ConfluencePage url={url} site={b.snap.site} tracker={b.tracker.id} />
 }
 
-/** Once per window: hover cards for ticket keys, and confetti. */
+/** Once per window: hover cards for ticket keys and the ticket popup. */
 export function BoardOverlays() {
   const all = useBoards()
-  const confetti = useRef<ConfettiRef>(null)
   const lookup = (key: string) => all.boardFor(key)?.lookup(key)
   const progress = useMemo(() => Object.assign({}, ...Object.values(all.boards).map((b) => b.progress)), [all.boards])
-  const celebrate = useRef((key: string) =>
-      // Settings → Board can turn it off; it also stays still when motion is reduced.
-      getPref('board.confetti') && !reducedMotion() &&
-      requestAnimationFrame(() => {
-        const r = document.querySelector(`[data-key="${key}"]`)?.getBoundingClientRect()
-        void confetti.current?.fire({
-          origin: { x: r ? (r.left + r.width / 2) / innerWidth : 0.5, y: r ? (r.top + r.height / 2) / innerHeight : 0.4 },
-          particleCount: 90,
-          spread: 78,
-          startVelocity: 34,
-          ticks: 190,
-          scalar: 0.9,
-          colors: ['#3fae78', '#c2603f', '#e9b02c', '#5e8cf0', '#8d93a5']
-        })
-      })
-  )
-  useEffect(() => {
-    for (const b of Object.values(all.boards)) b.celebrateRef.current = celebrate.current
-  }, [all.boards])
   return (
     <>
       <HoverPreview
@@ -236,12 +195,6 @@ export function BoardOverlays() {
         keyIn={(href) => keyInHref(href, all.trackers.map((t) => t.issueUrl).filter(Boolean))}
       />
       <TicketPopup />
-      <Confetti
-        ref={confetti}
-        manualstart
-        globalOptions={{ resize: true, useWorker: false }}
-        className="pointer-events-none fixed inset-0 z-[60] size-full"
-      />
     </>
   )
 }

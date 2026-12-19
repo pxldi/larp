@@ -1,5 +1,5 @@
 // Tests for Phase 2 daemonized capabilities: media upload/range-streaming, remote folder browser,
-// and SessionWorkspace HTTP routes (files, media access boundary, reviews).
+// and SessionWorkspace HTTP routes (files, media access boundary).
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer, request as httpRequest } from 'node:http'
@@ -94,7 +94,7 @@ test('daemon/repos: browseDirectory lists subdirectories, flags git repos, and h
   }
 })
 
-test('daemon/session-files-routes: serves files, enforces media access boundary, and manages reviews', async () => {
+test('daemon/session-files-routes: serves files and enforces the media access boundary', async () => {
   const root = await mkdtemp(join(tmpdir(), 'larp-ws-'))
   const sessionDir = join(root, 'repo')
   const outsideDir = join(root, 'outside')
@@ -171,35 +171,6 @@ test('daemon/session-files-routes: serves files, enforces media access boundary,
 
     const deniedMedia = await reqRaw(port, 'GET', `/media?ref=${encodeURIComponent(join(outsideDir, 'secret.png'))}`)
     assert.equal(deniedMedia.status, 403)
-
-    // 4. Reviews PUT / GET / DELETE emit DaemonEvent
-    const now = Date.now()
-    const rev = {
-      v: 1,
-      id: 'rv-1234',
-      session: session.id,
-      root: sessionDir,
-      vcs: 'git',
-      range: { kind: 'worktree', from: 'a'.repeat(40), to: null, label: 'Working tree' },
-      created: now,
-      updated: now,
-      comments: [],
-      viewed: {}
-    }
-    const putRev = await reqRaw(port, 'PUT', '/reviews', {
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(rev)
-    })
-    assert.equal(putRev.status, 200)
-    assert.ok(emitted.some((e) => e.type === 'reviews' && e.session === session.id))
-
-    const listRev = await reqRaw(port, 'GET', '/reviews')
-    assert.equal(JSON.parse(listRev.body.toString()).length, 1)
-
-    const delRev = await reqRaw(port, 'DELETE', '/reviews/rv-1234')
-    assert.equal(delRev.status, 200)
-    const afterDel = await reqRaw(port, 'GET', '/reviews')
-    assert.equal(JSON.parse(afterDel.body.toString()).length, 0)
   } finally {
     ws.stop()
     srv.closeAllConnections()

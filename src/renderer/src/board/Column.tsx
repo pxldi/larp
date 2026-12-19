@@ -7,7 +7,7 @@ import { ChevronsRightLeft } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { memo, useEffect, useMemo, useRef } from 'react'
 import { SLIDE } from '@/lib/sidedock.mts'
-import { FADE, MOVE, quiet } from '@/lib/viewmotion.mts'
+import { FADE, MOVE } from '@/lib/viewmotion.mts'
 import type { AgentSession, Issue, StatusCategory } from '../../../../shared/board'
 import { Fresh } from '@/components/Grow'
 import { SortableCard } from './Card'
@@ -21,7 +21,7 @@ const STRIP = { flexGrow: 0, minWidth: '40px', maxWidth: '40px' }
 
 /**
  * A card coming or going (a refresh, another user, a move from the menu); `custom` is whether it does so at once:
- * during a drag (dnd-kit moves the cards then), right after the drop, and in zen unless the user just acted.
+ * during a drag (dnd-kit moves the cards then) and right after the drop.
  */
 const CARD = {
   in: { opacity: 1, scale: 1, transition: FADE },
@@ -41,8 +41,6 @@ const EMPTY: Record<StatusLook['kind'], string> = {
 
 interface Props {
   id: string
-  /** The tracker's column id where the board shows live cursors (QUEST), as `data-col` for their anchors. */
-  anchor?: string
   name: string
   category?: StatusCategory
   /** The store's order; a running drag (`drag`) shows its own. */
@@ -65,7 +63,6 @@ interface Props {
 /** Memoised: during a drag only the columns whose cards or highlight change render again. */
 export const Column = memo(function Column({
   id,
-  anchor,
   name,
   category,
   keys: stored,
@@ -87,8 +84,6 @@ export const Column = memo(function Column({
   const keys = useLive(drag, (d) => d.cols?.[id]) ?? stored
   const dragging = useLive(drag, (d) => d.activeKey != null)
   const showEmpty = usePref('board.emptyColumns')
-  // Zen: counts change without rolling digits; the remote changes behind them are not mine.
-  const zen = usePref('zen')
   const highlight = useLive(drag, (d) => d.activeKey != null && d.overCol === id && d.originCol !== id)
   const points = keys.reduce((s, k) => s + (issues[k]?.inSprint ? (issues[k].points ?? 0) : 0), 0)
   const sprintCount = keys.filter((k) => issues[k]?.inSprint).length
@@ -107,10 +102,9 @@ export const Column = memo(function Column({
   // Empty columns can fold the same way (Settings → Board); a running drag opens them as drop targets.
   const emptyFold = !showEmpty && keys.length === 0 && !dragging
   const folded = fold === 'closed' || emptyFold
-  // Folding and unfolding slide the width (the side panel's slide) and fade the new content in. Reduced motion
-  // and zen without the user's hand in it (a card that left the column) change at once.
-  const still = !!useReducedMotionConfig()
-  const instant = still || quiet(zen)
+  // Folding and unfolding slide the width (the side panel's slide) and fade the new content in. Under reduced motion
+  // it changes at once.
+  const instant = !!useReducedMotionConfig()
   const mounted = useRef(false)
   useEffect(() => void (mounted.current = true), [])
   // Cards: at once while dnd-kit moves them, and for a moment after the drop, which dnd-kit animates itself.
@@ -118,7 +112,7 @@ export const Column = memo(function Column({
   const dropped = useRef(-Infinity)
   if (was.current && !dragging) dropped.current = performance.now()
   was.current = dragging
-  const cardsNow = dragging || performance.now() - dropped.current < SETTLE_MS || quiet(zen)
+  const cardsNow = dragging || performance.now() - dropped.current < SETTLE_MS
   const width = folded ? STRIP : OPEN
   const place = useMemo(() => new Map(stored.map((k, i) => [k, i])), [stored])
 
@@ -133,11 +127,10 @@ export const Column = memo(function Column({
       }}
       // One element folded or not, so the slide has something to run on; the content inside swaps.
       className="flex h-full basis-0 flex-col overflow-hidden"
-      data-col={anchor}
     >
       <motion.div
         key={folded ? 'strip' : 'open'}
-        initial={mounted.current && !quiet(zen) ? { opacity: 0 } : false}
+        initial={mounted.current ? { opacity: 0 } : false}
         animate={{ opacity: 1 }}
         transition={FADE}
         className={['flex h-full flex-col', folded ? 'w-10' : 'w-full min-w-[164px]'].join(' ')}
@@ -163,7 +156,7 @@ export const Column = memo(function Column({
         <StatusIcon look={look} />
         <span className="text-[13px] font-semibold tracking-[-0.005em] text-fg">{name}</span>
         <span className="flex items-center text-[12px] tabular-nums text-fg-3">
-          <NumberFlow value={sprintCount} animated={!dragging && !zen} />
+          <NumberFlow value={sprintCount} animated={!dragging} />
           <AnimatePresence initial={false}>
             {backlogCount > 0 && (
               <motion.span
@@ -172,14 +165,14 @@ export const Column = memo(function Column({
                 exit={{ opacity: 0, x: -4 }}
                 className="ml-1 flex items-center text-fg-3/60"
               >
-                +<NumberFlow value={backlogCount} animated={!dragging && !zen} />
+                +<NumberFlow value={backlogCount} animated={!dragging} />
               </motion.span>
             )}
           </AnimatePresence>
         </span>
         {points > 0 && (
           <span className="ml-auto flex items-center text-[11px] tabular-nums text-fg-3">
-            <NumberFlow value={points} animated={!dragging && !zen} />
+            <NumberFlow value={points} animated={!dragging} />
             &nbsp;SP
           </span>
         )}
@@ -247,13 +240,12 @@ export const Column = memo(function Column({
               ) : null
             )}
             </AnimatePresence>
-            {/* In zen a column that empties on its own shows the note at once, without its fade. */}
             <AnimatePresence>
               {keys.length === 0 && (
                 <motion.div
-                  initial={quiet(zen) ? false : { opacity: 0 }}
+                  initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  exit={quiet(zen) ? undefined : { opacity: 0 }}
+                  exit={{ opacity: 0 }}
                   className={[
                     'flex h-32 flex-col items-center justify-center gap-2.5 rounded-[10px] border border-dashed text-[12px] transition-colors duration-200',
                     dragging ? 'border-line-strong text-fg-2' : 'border-transparent text-fg-3/70'

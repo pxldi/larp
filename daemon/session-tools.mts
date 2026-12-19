@@ -1,7 +1,7 @@
 // The daemon's side of the session tools (shared/session-tools.mts): it checks every call and keeps results and
 // proposals on the session (sessions.json). A session acts on itself only; the app acts for the user (dismiss).
 import { existsSync } from 'node:fs'
-import { realpath, rm, stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { isAbsolute, join, sep } from 'node:path'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
@@ -24,7 +24,6 @@ import {
 } from '../shared/session-tools.mts'
 import { checkTarget, expand, foldersOf } from './panel.mts'
 import type { Sessions } from './sessions.mts'
-import { STATE } from './state.mts'
 
 export interface ToolOptions {
   /** Windows listening for events (the daemon's /events sockets): a view or a notification nobody sees is said so. */
@@ -52,21 +51,6 @@ export class SessionTools {
     this.opts = opts
     this.now = opts.clock ?? Date.now
     this.notifyLimit = new Limiter(opts.notifyEveryMs ?? NOTIFY_EVERY_MS, this.now)
-  }
-
-  /**
-   * set_progress and wake_me were removed on 2026-12-11, a day after they came in (#71). A daemon from that day left
-   * wakes.json and a progress line or wakes on some sessions: nothing reads them any more, so they go.
-   */
-  async load(file = join(STATE, 'wakes.json')): Promise<void> {
-    await rm(file, { force: true }).catch(() => {})
-    for (const s of this.sessions.list()) {
-      const old = s as Session & { progress?: unknown; wakes?: unknown }
-      if (!('progress' in old) && !('wakes' in old)) continue
-      delete old.progress
-      delete old.wakes
-      this.sessions.update(s, {})
-    }
   }
 
   /** A tool call from the session itself. */

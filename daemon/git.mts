@@ -65,7 +65,7 @@ export function toPullRequest(j: { number?: number; url?: string; state?: string
   return { number: j.number, url: j.url, state, ...(ci ? { ci } : {}), ...when }
 }
 
-/** The branch's PR and its checks in one gh call for the sidebar and review queue. */
+/** The branch's PR and its checks in one gh call for the sidebar. */
 export async function pullRequest(dir: string, branch: string): Promise<PullRequest | null> {
   if (TRUNK.has(branch)) return null
   const out = await run('gh', ['pr', 'view', branch, '--json', 'number,url,state,isDraft,statusCheckRollup,title,createdAt,mergedAt'], dir, 10_000)

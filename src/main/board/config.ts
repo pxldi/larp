@@ -1,6 +1,6 @@
-// The trackers to run: the demo boards with LARP_DEMO, else trackers.json (migrated once from jiradash's
-// config.toml). API tokens live in secrets.json, encrypted with safeStorage. Without a keyring behind it
-// (safeStorage's "basic_text" on Linux) nothing is encrypted for real, so tokens then stay in their own file.
+// The trackers to run: the demo boards with LARP_DEMO, else trackers.json. API tokens live in secrets.json,
+// encrypted with safeStorage. Without a keyring behind it (safeStorage's "basic_text" on Linux) nothing is
+// encrypted for real, so tokens then stay in their own file.
 import { nativeImage, safeStorage } from 'electron'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -28,27 +28,20 @@ import { type Grant, loopbackLogin, revoke, TokenSource, type TokenSet } from '.
 import {
   boardDataDir,
   expandHome,
-  extDataDir,
-  migrateJiradash,
-  migrateSchnipsel,
   type Paths,
   paths,
   readSecrets,
   trackersPath,
   writeSecrets
-} from './migrate.mts'
+} from './paths.mts'
 import { APP_ID, APP_NAME } from '../../../shared/brand.mts'
 import { appEnv } from '../../../shared/env.mts'
 
 export interface Setup {
   trackers: Tracker[]
-  /** Sections of trackers.json's "extensions", by extension id. */
-  extensions: Record<string, unknown>
   projectsDir: string
   /** Where caches and state go. */
   dataDir: string
-  /** Where extensions keep their state. */
-  extDir: string
   /** trackers.json could not be read. */
   error: string | null
 }
@@ -339,22 +332,10 @@ export async function loadSetup(): Promise<Setup> {
     // The demo never reads trackers.json or the keyring, and keeps its cache apart from real data.
     const trackers = [new DemoTracker(DEMO_MAIN), ...(appEnv('DEMO') === '2' ? [new DemoTracker(DEMO_SIDE)] : [])]
     const dir = join(tmpdir(), 'larp-demo')
-    return { trackers, extensions: {}, projectsDir: DEFAULT_PROJECTS_DIR, dataDir: dir, extDir: join(dir, 'ext'), error: null }
+    return { trackers, projectsDir: DEFAULT_PROJECTS_DIR, dataDir: dir, error: null }
   }
   const p = paths()
-  const base = { trackers: [], extensions: {}, projectsDir: DEFAULT_PROJECTS_DIR, dataDir: boardDataDir(p), extDir: extDataDir(p) }
-  try {
-    const m = await migrateJiradash(p, encryptor())
-    if (m) console.log(`board: moved ~/.config/jiradash/config.toml to ${trackersPath(p)} (token: ${m.token})`)
-  } catch (e) {
-    return { ...base, error: `Moving jiradash's config failed: ${(e as Error).message}` }
-  }
-  try {
-    const ids = await migrateSchnipsel(p)
-    if (ids) console.log(`board: schnipsel boards are QUEST boards now (ids: ${JSON.stringify(ids)})`)
-  } catch (e) {
-    return { ...base, error: `Renaming the schnipsel boards to QUEST failed: ${(e as Error).message}` }
-  }
+  const base = { trackers: [], projectsDir: DEFAULT_PROJECTS_DIR, dataDir: boardDataDir(p) }
   if (!existsSync(trackersPath(p))) return { ...base, error: null }
   let file
   try {
@@ -363,7 +344,7 @@ export async function loadSetup(): Promise<Setup> {
     return { ...base, error: `${trackersPath(p)}: ${(e as Error).message}` }
   }
   const trackers = await Promise.all(file.trackers.map((c) => make(c, p)))
-  return { ...base, trackers, extensions: file.extensions, projectsDir: file.projectsDir, error: null }
+  return { ...base, trackers, projectsDir: file.projectsDir, error: null }
 }
 
 /** The demo has no trackers.json: its switches live in memory. */

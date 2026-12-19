@@ -49,11 +49,11 @@ export const SLIDE = { duration: 0.2, ease: [0.215, 0.61, 0.355, 1] } as const
 
 /**
  * Whether the panel appears or goes without sliding. It slides only when I open or close it on the session the
- * pane already shows. A tab switch to a session whose panel is in another state, a pop-out (the panel moves to a
- * pane of its own) and, in zen, a change I did not just ask for all show the new state at once.
+ * pane already shows. A tab switch to a session whose panel is in another state and a pop-out (the panel moves to a
+ * pane of its own) show the new state at once.
  */
-export function dockInstant(o: { was: string | undefined; now: string | undefined; popped: boolean; zen: boolean; acted: boolean }): boolean {
-  return o.was !== o.now || o.popped || (o.zen && !o.acted)
+export function dockInstant(o: { was: string | undefined; now: string | undefined; popped: boolean }): boolean {
+  return o.was !== o.now || o.popped
 }
 
 /**

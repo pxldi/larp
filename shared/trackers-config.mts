@@ -49,11 +49,6 @@ export interface TrackersFile {
   trackers: TrackerConfig[]
   /** Where ticket repos are looked for by key (`~/work/projects/proj-123-…`). */
   projectsDir: string
-  /**
-   * Sections of optional extensions by id (src/extensions/<id>/). An extension runs only when its section
-   * exists; each one checks its own section.
-   */
-  extensions: Record<string, unknown>
 }
 
 export const DEFAULT_PROJECTS_DIR = '~/work/projects'
@@ -140,8 +135,7 @@ export function parseTrackersFile(raw: unknown): TrackersFile {
       ...(t.sessions === false ? { sessions: false as const } : {})
     }
   })
-  const extensions = o.extensions && typeof o.extensions === 'object' ? { ...(o.extensions as Record<string, unknown>) } : {}
-  return { trackers, projectsDir: typeof o.projectsDir === 'string' && o.projectsDir ? o.projectsDir : DEFAULT_PROJECTS_DIR, extensions }
+  return { trackers, projectsDir: typeof o.projectsDir === 'string' && o.projectsDir ? o.projectsDir : DEFAULT_PROJECTS_DIR }
 }
 
 /** trackers.json with one more tracker; everything else in the file stays as it is. Throws when it clashes. */
@@ -206,32 +200,4 @@ export function freeId(raw: unknown, base: string): string {
   let id = base
   for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
   return id
-}
-
-/**
- * jiradash's config.toml (already parsed) as trackers.json, plus where its token file is. Keeps its own
- * defaults where they are not personal: token in ~/.config/jiradash/token, `backlog_jql = ""` turns the
- * backlog off. Board and query must be in the toml; when they are not, trackers.json says so on the board.
- */
-export function fromJiradash(toml: Record<string, unknown>): { file: Record<string, unknown>; tokenFile: string } {
-  const j = (toml.jira ?? {}) as Record<string, unknown>
-  const c = (toml.claude ?? {}) as Record<string, unknown>
-  if (!j.site || !j.email) throw new Error('[jira] site and email missing in the config')
-  const jql = typeof j.jql === 'string' ? j.jql : undefined
-  const project = jql ? jqlProject(jql) : null
-  const jira = {
-    id: 'jira',
-    kind: 'jira',
-    name: 'Jira',
-    site: String(j.site).replace(/\/+$/, ''),
-    email: String(j.email),
-    ...(j.board != null ? { board: Number(j.board) } : {}),
-    ...(jql ? { jql } : {}),
-    ...(j.backlog_jql === '' ? { backlogJql: null } : typeof j.backlog_jql === 'string' ? { backlogJql: j.backlog_jql } : {}),
-    prefixes: project ? [project] : []
-  }
-  return {
-    file: { trackers: [jira], projectsDir: String(c.projects_dir ?? DEFAULT_PROJECTS_DIR), extensions: {} },
-    tokenFile: String(j.token_file ?? '~/.config/jiradash/token')
-  }
 }

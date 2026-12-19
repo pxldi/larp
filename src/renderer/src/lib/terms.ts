@@ -42,13 +42,11 @@ export function holdFits(ms: number): void {
   }, ms)
 }
 
-/** A blinking cursor moves on its own, so zen keeps it still whatever the setting says. */
-const blink = (): boolean => getPref('terminal.cursorBlink') && !getPref('zen')
+const blink = (): boolean => getPref('terminal.cursorBlink')
 
 /**
  * The terminal colours: the colour scheme's terminal port, or LARP's own. The background is the pane's --surface,
  * so no seam shows at the edge. LARP's own foreground and cursor come from the tokens, as they did before schemes.
- * Zen: the output keeps its colours; the cursor and the selection, which are the app's, go grey.
  */
 function theme(): Record<string, string> {
   const css = getComputedStyle(document.documentElement)
@@ -59,10 +57,6 @@ function theme(): Record<string, string> {
   if (!r.attr) {
     t.foreground = v('--text')
     t.cursor = v('--accent')
-  }
-  if (getPref('zen')) {
-    t.cursor = v('--text')
-    t.selectionBackground = dark ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.16)'
   }
   return t
 }
@@ -301,14 +295,6 @@ export function drop(id: string): void {
 // Settings → Sessions: font size and cursor apply to the open terminals at once.
 onPrefs((k) => {
   if (k === 'look.scheme') return retheme()
-  if (k === 'zen') {
-    const t = theme()
-    for (const e of entries.values()) {
-      e.term.options.theme = t
-      e.term.options.cursorBlink = blink()
-    }
-    return
-  }
   if (k !== 'terminal.fontSize' && k !== 'terminal.cursorBlink') return
   for (const e of entries.values()) {
     e.term.options.fontSize = getPref('terminal.fontSize')

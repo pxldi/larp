@@ -1,7 +1,6 @@
-// The boards, ticket, extension panels and pinned web apps all have switches in Settings → Sidebar and setup.
-// A choice is kept in localStorage as `pref:nav.<id>` ("true" or "false"), like the prefs in prefs.ts,
-// but outside its DEFAULTS: extension ids are not known in advance, and the board's default depends on whether
-// a board is set up. No stored value means the entry's default.
+// The boards and ticket entries have switches in Settings → Sidebar and setup.
+// A choice is kept in localStorage as `pref:nav.<id>` ("true" or "false"), like the prefs in prefs.ts.
+// No stored value means the entry's default.
 import { Columns3, FileText } from 'lucide-react'
 import { type ComponentType, useSyncExternalStore } from 'react'
 import { BOARD, boardTab, TICKET } from './layout.ts'
@@ -13,7 +12,7 @@ export interface NavFacts {
 }
 
 export interface NavItem {
-  /** `board`, `ticket`, an extension's id, or `app:<id>`. */
+  /** `board` or `ticket`. */
   id: string
   label: string
   /** One line for its switch in Settings and in the setup. */
@@ -41,29 +40,8 @@ const BUILTIN: NavItem[] = [
   }
 ]
 
-/** What an extension panel declares for its entry; `text` and `nav` are optional. */
-export interface NavPanel {
-  id: string
-  label: string
-  Icon: ComponentType<{ size?: number }>
-  /** One line for its switch. */
-  text?: string
-  /** Its entry on a fresh install; on when left out. */
-  nav?: boolean
-}
-
-/**
- * Every entry that can be switched, in sidebar order: the built-in ones, the running extensions' panels, then the
- * web apps (lib/webapp-nav.mts makes their entries). A web app's entry is off until the person switches it on.
- */
-export const navItems = (panels: NavPanel[], apps: NavPanel[] = []): NavItem[] => [
-  ...BUILTIN,
-  ...panels.map((p) => ({ id: p.id, label: p.label, text: p.text ?? `The ${p.label} panel.`, Icon: p.Icon, on: p.nav ?? true })),
-  ...apps.map((p) => ({ id: p.id, label: p.label, text: p.text ?? p.label, Icon: p.Icon, on: p.nav ?? false }))
-]
-
-/** Whether an entry is a web app's (`app:<id>`); its tab is `@app:<id>`. */
-export const isAppNav = (id: string): boolean => id.startsWith('app:')
+/** Every entry that can be switched, in sidebar order. */
+export const navItems = (): NavItem[] => [...BUILTIN]
 
 /** The tabs an entry brings into view, with their names: one per board when there are several. */
 export function navTabs(item: NavItem, trackers: { id: string; name: string }[]): { tab: string; label: string }[] {
@@ -76,7 +54,6 @@ export function navTabs(item: NavItem, trackers: { id: string; name: string }[])
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
 
 const KEY = (id: string): string => `pref:nav.${id}`
-/** localStorage: `legacy` until a profile from before these switches has kept its extension entries, then `done`. */
 export const NAV_MARK = 'larp.nav'
 const EVENT = 'larp:nav'
 
@@ -134,14 +111,6 @@ export function migrateNav(s: Store | null = storage()): void {
   if (!s || s.getItem(NAV_MARK) != null) return
   const before = s.getItem('board-added') != null
   if (before) for (const it of BUILTIN) if (chosen(it.id, s) === undefined) s.setItem(KEY(it.id), 'true')
-  s.setItem(NAV_MARK, before ? 'legacy' : 'done')
-}
-
-/** At boot, once main says which extensions run: on a profile from before the switches their panels showed, so
- * they stay, whatever an extension declares for a fresh install. */
-export function adoptPanels(ids: string[], s: Store | null = storage()): void {
-  if (!s || s.getItem(NAV_MARK) !== 'legacy') return
-  for (const id of ids) if (chosen(id, s) === undefined) s.setItem(KEY(id), 'true')
   s.setItem(NAV_MARK, 'done')
 }
 

@@ -12,11 +12,9 @@ import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
 import { ASK_TIMEOUT_MS, crewState, type Kind, kindOf } from '../shared/helpers.mts'
 import { waitsOn, waitsOnText } from '../shared/held.mts'
-import type { AccountChoice, HeldStart, Session, TranscriptItem } from '../shared/protocol.ts'
-import { HELD_HELPER, isHeld, withClarified } from '../shared/clarify.mts'
+import type { AccountChoice, Session, TranscriptItem } from '../shared/protocol.ts'
 import { errorLine, failedExit } from '../shared/exit.mts'
 import { noWorktreeLine } from '../shared/branch.mts'
-import { archiveNote, defaultStore, PLAIN as PLAIN_TEXT, type Plain, type ReviewCtx, reviewCall, REVIEW_TOOL_NAMES, REVIEW_TOOLS } from './review-mcp.mts'
 import { findTask, PANEL_TOOL, panelArgs } from '../shared/panel.mts'
 import { checkTarget } from './panel.mts'
 import { APP_ID } from '../shared/brand.mts'
@@ -29,10 +27,11 @@ import { statSync } from 'node:fs'
 import { ticketCall, ticketTools } from './mcp-ticket-tools.mts'
 import { isTicketTool } from '../shared/tickets.mts'
 import type { TicketBoard } from '../shared/trackers-config.mts'
-import { pickLine } from '../shared/model-choice.mts'
 
 const SOCKET = socketPath()
 const ME = appEnv('SESSION') ?? null
+const PLAIN_TEXT = Symbol('plain')
+type Plain = { [PLAIN_TEXT]: string }
 /** read_session's whole answer, unless `full`: one call must not fill the lead's context. */
 const READ_CAP = 12_000
 
@@ -208,7 +207,7 @@ const TOOLS: Tool[] = [
   {
     name: 'start_helper',
     description:
-      `Start a helper: a session of its own that the user sees under this one, as a card in your chat, and can talk to directly. Use it instead of a subagent (Agent tool) for work that should be visible, runs long, needs its own worktree and branch, should run on another agent or account, or that the user may want to steer. A subagent fits a short piece whose result you need in this turn. You choose agent, model, account and worktree. It starts at once. With ask_first (or the user's setting) LARP reads the brief first: one that leaves questions open starts nothing, and the result has the questions. Its merges and pushes to main are gated: it asks you first. Give it a complete, self-contained brief. A helper (Claude Code or agy) wakes by itself when a background command it started finishes, so do not tell it to poll or to keep its turn open for a build or a check. Returns its id.`,
+      `Start a helper: a session of its own that the user sees under this one, as a card in your chat, and can talk to directly. Use it instead of a subagent (Agent tool) for work that should be visible, runs long, needs its own worktree and branch, should run on another agent or account, or that the user may want to steer. A subagent fits a short piece whose result you need in this turn. You choose agent, model, account and worktree. It starts at once. Its merges and pushes to main are gated: it asks you first. Give it a complete, self-contained brief. A helper (Claude Code or agy) wakes by itself when a background command it started finishes, so do not tell it to poll or to keep its turn open for a build or a check. Returns its id.`,
     inputSchema: {
       type: 'object',
       required: ['dir', 'prompt'],
@@ -222,7 +221,7 @@ const TOOLS: Tool[] = [
         },
         name: { type: 'string', description: 'Short name for its card and pane.' },
         agent: { type: 'string', enum: ['claude', 'agy', 'codex'], description: 'claude (Claude Code), agy (Antigravity CLI), or codex (OpenAI Codex). Default: yours.' },
-        model: { type: 'string', description: 'Claude: opus, or sonnet for a small, well-defined task. agy: a slug from `agy models`. Codex: a model ID from Settings → Agents. Default: auto, LARP picks by the brief (the user can turn that off; then the account\'s).' },
+        model: { type: 'string', description: 'Claude: opus, or sonnet for a small, well-defined task. agy: a slug from `agy models`. Codex: a model ID from Settings → Agents. Default: the account\'s default.' },
         effort: { type: 'string', enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] },
         account: { type: 'string', description: 'Claude Code account id from config.json. Default: the one with the most headroom on its plan limits, else yours.' },
         base: { type: 'string', description: "Branch its worktree is cut from (default origin's default branch)." },
@@ -245,14 +244,6 @@ const TOOLS: Tool[] = [
         compact_window: {
           type: 'number',
           description: 'Claude Code and Codex: compact its conversation once it holds this many tokens (at least 50000), in place of the user\'s setting. Each turn reads the whole context again.'
-        },
-        ask_first: {
-          type: 'boolean',
-          description: "Let LARP read the brief first and return what it leaves open (questions with suggested answers) instead of starting. Default: the user's setting (off unless turned on)."
-        },
-        answers: {
-          type: 'string',
-          description: 'Your answers to the questions a held start returned, one line each ("question answer"). The brief gets them as a "Clarified:" block and the helper starts without asking again.'
         }
       }
     }
@@ -426,8 +417,6 @@ const TOOLS_FOR: Record<'plain' | 'helper', string[]> = {
  */
 const namesFor = (kind: Kind, off: readonly string[] = []): string[] => [
   ...(kind === 'helper' ? TOOLS_FOR.helper : TOOLS_FOR.plain),
-  // Every session may read and answer its own code reviews.
-  ...REVIEW_TOOL_NAMES,
   // And change what LARP shows about itself (daemon/session-tools.mts).
   ...SESSION_TOOL_NAMES.filter((n) => !off.includes(n))
 ]
@@ -440,7 +429,7 @@ async function mine(): Promise<Kind> {
 
 /** `accounts`: the account ids in config.json; with more than one, start_helper's `account` lists them. */
 export function toolsFor(kind: Kind, off: readonly string[] = [], accounts: readonly string[] = []): Tool[] {
-  const all = [...TOOLS, ...PROJECT_TOOLS, ...REVIEW_TOOLS, ...SESSION_TOOLS]
+  const all = [...TOOLS, ...PROJECT_TOOLS, ...SESSION_TOOLS]
   return namesFor(kind, off).map((n) => {
     const t = all.find((x) => x.name === n)!
     if (n !== 'start_helper' || accounts.length < 2) return t
@@ -497,7 +486,6 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
   if (isTicketTool(name)) return ticketCall(api, name, a)
   if (isSessionTool(name)) return sessionToolCall(api, ME, name, a)
   if (!namesFor(kind).includes(name)) throw new Error(`${name} is not available to a ${kind} session`)
-  if (REVIEW_TOOL_NAMES.includes(name)) return reviewCall(await reviewCtx(), name, a)
   switch (name) {
     case 'sessions': {
       const [all, projects] = await Promise.all([
@@ -514,12 +502,9 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
       if (!ME) throw new Error('only sessions started by LARP can start helpers')
       const key = str(a, 'key').toUpperCase() || undefined
       const picked = str(a, 'account') ? {} : await helperAccount(a)
-      const answers = str(a, 'answers')
-      const r = await api<Session | HeldStart>('POST', '/sessions', {
+      const s = await api<Session>('POST', '/sessions', {
         dir: str(a, 'dir'),
-        // Answered: the questions go with the brief, and the start never asks again (no loop).
-        prompt: withClarified(str(a, 'prompt'), answers),
-        ...(answers ? { ask: false } : typeof a.ask_first === 'boolean' ? { ask: a.ask_first } : {}),
+        prompt: str(a, 'prompt'),
         key,
         name: str(a, 'name') || undefined,
         worktree: typeof a.worktree === 'boolean' ? a.worktree : !!key,
@@ -534,9 +519,7 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
         window: typeof a.compact_window === 'number' ? a.compact_window : undefined,
         parent: ME
       })
-      if (isHeld(r)) return { started: false, why: HELD_HELPER, questions: r.questions }
-      const s = r
-      return { ...brief(s), ...startedNotes(s), ...(picked.line ? { account: picked.line } : {}), ...(s.pick ? { model: pickLine(s.pick) } : {}) }
+      return { ...brief(s), ...startedNotes(s), ...(picked.line ? { account: picked.line } : {}) }
     }
     case 'message_helper': {
       // A helper waiting in ask_lead gets the text as its answer; otherwise it is typed in.
@@ -643,13 +626,10 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
       // Only the caller: the daemon refuses any other session (x-larp-caller must be the session archived).
       if (!ME) throw new Error('only sessions started by LARP can archive themselves')
       const s = await api<Session>('POST', `/sessions/${encodeURIComponent(ME)}/archive-self`)
-      // Open review comments do not stop the archive: the agent hears of them once, here, and can tell the user.
-      const reviews = await archiveNote({ session: ME, store: defaultStore() }).catch(() => null)
       return {
         archive: s.key ?? s.name,
         when: 'when this turn ends',
-        note: 'Finish your reply now and call no more tools. LARP archives this session once the turn ends; a new message from the user calls it off.',
-        ...(reviews ? { reviews } : {})
+        note: 'Finish your reply now and call no more tools. LARP archives this session once the turn ends; a new message from the user calls it off.'
       }
     }
     case 'usage': {
@@ -834,13 +814,6 @@ async function call(name: string, a: Args, ctx: CallCtx = NO_CTX): Promise<unkno
     }
   }
   throw new Error(`unknown tool ${name}`)
-}
-
-/** The review tools' caller: this session, and the folder its Changes tab shows. */
-async function reviewCtx(): Promise<ReviewCtx> {
-  if (!ME) throw new Error('only sessions started by LARP have code reviews')
-  const me = await api<Session>('GET', `/sessions/${encodeURIComponent(ME)}`)
-  return { session: ME, dir: me.worktree?.path ?? me.dir, store: defaultStore() }
 }
 
 /** One tools/call in flight: whether Claude Code cancelled it, and a way to tell it the call is still alive. */

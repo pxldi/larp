@@ -1,4 +1,4 @@
-// The review's commit ranges on real temp repositories: git and Mercurial, with a rename, a binary file and a
+// Commit ranges on real temp repositories: git and Mercurial, with a rename, a binary file and a
 // deleted file, a range of several commits, one commit, a typed range and the working copy.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'

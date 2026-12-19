@@ -1,18 +1,17 @@
 // The session tools' daemon side (daemon/session-tools.mts) on a real Sessions with a fake claude: results and
-// proposals that survive a daemon restart, file roots, the notify limit, and the clean-up of what set_progress and
-// wake_me left behind. The argument checks (shared/session-tools.mts) first.
+// proposals that survive a daemon restart, file roots, and the notify limit. The argument checks (shared/session-tools.mts) first.
 import { tmp } from './isolate.mts'
 import { fakeCli } from './fake-cli.mts'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
-import type { DaemonEvent, Session } from '../shared/protocol.ts'
+import type { DaemonEvent } from '../shared/protocol.ts'
 import { Limiter, resultArgs } from '../shared/session-tools.mts'
 import { rmTmp } from './rm-tmp.mts'
 
-const { Sessions, STATE } = await import('../daemon/sessions.mts')
+const { Sessions } = await import('../daemon/sessions.mts')
 const { SessionTools } = await import('../daemon/session-tools.mts')
 const fake = fakeCli(tmp, {})
 const repo = join(tmp, 'repo')
@@ -24,7 +23,7 @@ after(() => {
   return rmTmp(tmp)
 })
 /** A daemon's sessions with the session tools on top, as runDaemon wires them, with a short notify limit. */
-async function daemon(file = join(tmp, 'wakes.json')) {
+async function daemon() {
   const events: DaemonEvent[] = []
   const emit = (e: DaemonEvent): void => {
     events.push(JSON.parse(JSON.stringify(e)) as DaemonEvent)
@@ -46,7 +45,6 @@ async function daemon(file = join(tmp, 'wakes.json')) {
   )
   await a.load()
   const tools = new SessionTools(a, emit, { notifyEveryMs: 300, listeners: () => 1 })
-  await tools.load(file)
   const stop = (): void => a.stopAll()
   stops.push(stop)
   return { a, tools, events, stop }
@@ -84,24 +82,6 @@ test('results and proposals survive a daemon restart', async () => {
   assert.deepEqual(s2.results?.map((r) => r.text), ['rounded twice'], 'results kept with the session')
   assert.deepEqual(s2.proposals?.map((p) => p.title), ['Invoice PDF'], 'proposals kept with the session')
   two.stop()
-})
-
-test('what set_progress and wake_me left behind goes at the start: wakes.json, progress and wakes on sessions', async () => {
-  const file = join(tmp, 'old-wakes.json')
-  const one = await daemon(file)
-  const s = await one.a.start({ dir: repo, prompt: 'go' })
-  Object.assign(s, { progress: { text: 'tests 1/5', fraction: null, at: '' }, wakes: [{ id: 'w1', why: 'x', due: '', watch: null, state: 'pending' }] })
-  one.a.update(s, {})
-  one.stop()
-  writeFileSync(file, JSON.stringify([{ id: 'w1', session: s.id, why: 'x', due: new Date().toISOString(), when: null, state: 'pending' }]))
-  const two = await daemon(file)
-  const s2 = two.a.find(s.id)!
-  assert.ok(!existsSync(file), 'wakes.json removed')
-  assert.ok(!('progress' in s2) && !('wakes' in s2), 'stale fields dropped')
-  assert.equal(await two.tools.call(s2, 'notify', { text: 'still works' }).then(() => 'sent'), 'sent')
-  two.stop()
-  const saved = JSON.parse(readFileSync(join(STATE, 'sessions.json'), 'utf8')) as Session[]
-  assert.ok(saved.every((x) => !('progress' in x) && !('wakes' in x)), 'and gone from sessions.json')
 })
 
 test('results: files only from the session’s folders or the temp folder, metadata only; gone when deleted', async () => {

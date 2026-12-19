@@ -19,10 +19,8 @@ import type {
   Tracker,
   Upload,
   Uploaded,
-  TrackerCapabilities,
-  TrackerCursors
+  TrackerCapabilities
 } from '../../../shared/board.ts'
-import { cursorFrame, type CursorMessage } from '../../../shared/cursors.mts'
 import { needsLogin, OAuthError } from '../../../shared/quest-oauth.mts'
 import type * as S from './api.mts'
 import { PRIORITIES } from './api.mts'
@@ -190,7 +188,7 @@ export class QuestTracker implements Tracker {
   readonly site: string
   readonly prefixes: string[]
   readonly issueUrl: string
-  readonly capabilities: TrackerCapabilities = { confluence: false, checklists: true, archive: true, attachments: true, cursors: true }
+  readonly capabilities: TrackerCapabilities = { confluence: false, checklists: true, archive: true, attachments: true }
   #o: QuestOptions
   #api: Api
   #me: S.Me | null = null
@@ -204,29 +202,6 @@ export class QuestTracker implements Tracker {
   #debounce: ReturnType<typeof setTimeout> | null = null
   /** The newest event of this board seen live; a board fetched before it is stale. */
   #newest = 0
-  #feed: LiveFeed | null = null
-  /** A window shows this board: the feed joins its pointers. */
-  #showing = false
-  #cursorFns = new Set<(m: CursorMessage | null) => void>()
-
-  readonly cursors: TrackerCursors = {
-    show: (on) => {
-      this.#showing = on
-      this.#join()
-    },
-    send: (f) => {
-      if (this.#showing) this.#feed?.send({ t: 'cursor', ...cursorFrame(f.at, f.drag, f.ts) })
-    },
-    listen: (fn) => {
-      this.#cursorFns.add(fn)
-      return () => void this.#cursorFns.delete(fn)
-    }
-  }
-
-  /** Join the board's pointers while a window shows it. The board id is known only once the first board is resolved. */
-  #join(): void {
-    this.#feed?.join(this.#showing ? this.#boardId : null)
-  }
 
   constructor(o: QuestOptions) {
     this.#o = o
@@ -296,7 +271,6 @@ export class QuestTracker implements Tracker {
     const [me, id] = await Promise.all([this.#meNow(), this.#resolveBoard()])
     const board = await this.#api.get<S.BoardSnapshot>(`/boards/${id}`)
     this.#board = board
-    this.#join()
     if (!this.prefixes.includes(board.project.key)) this.prefixes.push(board.project.key)
     await this.#sync(board)
     const ctx = this.#ctx(me, board)
@@ -538,19 +512,10 @@ export class QuestTracker implements Tracker {
         this.#newest = Math.max(this.#newest, e.id)
         this.#poke()
       },
-      onCursor: (m) => {
-        if (m.boardId === this.#boardId) for (const fn of this.#cursorFns) fn(m)
-      },
-      onDown: () => {
-        for (const fn of this.#cursorFns) fn(null)
-      },
       log: this.#o.log
     })
-    this.#feed = feed
-    this.#join()
     feed.start()
     return () => {
-      this.#feed = null
       feed.stop()
       if (this.#debounce) clearTimeout(this.#debounce)
       this.#changed = null

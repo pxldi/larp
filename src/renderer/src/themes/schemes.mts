@@ -26,7 +26,7 @@ export const TOKENS = [
 ] as const
 export type Token = (typeof TOKENS)[number]
 
-/** Tokens styles.css derives from --accent (so zen's grey accent carries into them); the CSS sets no --s- value. */
+/** Tokens styles.css derives from --accent; the CSS sets no --s- value. */
 export const FROM_ACCENT: readonly Token[] = ['accent-soft', 'ring', 'glow']
 /** Tokens that belong to the mode, not the scheme: every scheme keeps Atlas ADE's light or dark value. */
 export const FROM_MODE: readonly Token[] = ['shadow-card', 'shadow-hover', 'shadow-lift', 'backdrop']
@@ -726,7 +726,6 @@ export function schemeCss(): string {
     }
   }
   const pin = (t: Record<Token, string>): [string, string][] => TOKENS.map((k) => [`--${k}`, t[k]])
-  // Kept at the specificity of one attribute, so zen's block in styles.css still applies to these screens.
   out.push(block(':where(:root[data-scheme]) [data-arrival]', pin(LARP_LIGHT)))
   out.push(block(':where(:root.dark[data-scheme]) [data-arrival]', pin(LARP_DARK)))
   return out.join('\n')

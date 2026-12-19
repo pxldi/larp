@@ -1,13 +1,11 @@
-// Daemon HTTP route handlers for session files, media, VCS diffs, and code reviews.
+// Daemon HTTP route handlers for session files, media and VCS diffs.
 // Keeps daemon.mts clean while giving both local and remote clients identical security checks.
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { DaemonEvent, Session } from '../shared/protocol.ts'
-import type { HeldReview, RangePick, Review } from '../shared/review.mts'
-import { ReviewOutbox } from '../shared/review-outbox.mts'
-import { ReviewStore } from '../shared/review-store.mts'
-import { adapterOf, findRepo, hgWorktree, isNode, rangeChanges, type Repo, repoText, resolveRange, revisions } from '../shared/vcs.mts'
+import type { RangePick } from '../shared/files.mts'
+import { adapterOf, findRepo, hgWorktree, isNode, rangeChanges, type Repo, resolveRange, revisions } from '../shared/vcs.mts'
 import { changes, locate, Mentions, readRef, Trees, type Where } from './files.mts'
 import { mediaMimeForPath, streamMediaFile } from './media.mts'
 import { checkRoot, repoChoices } from './repo-choices.mts'
@@ -23,47 +21,20 @@ export interface SessionWorkspaceDeps {
 export class SessionWorkspace {
   readonly mentions = new Mentions()
   readonly trees = new Trees()
-  readonly reviews: ReviewStore
-  readonly outbox: ReviewOutbox
   private readonly deps: SessionWorkspaceDeps
-  private unwatchReviews: (() => void) | null = null
 
   constructor(deps: SessionWorkspaceDeps) {
     this.deps = deps
-    const dir = deps.stateDir ?? STATE
-    this.reviews = new ReviewStore(join(dir, 'reviews'))
-    this.outbox = new ReviewOutbox(join(dir, 'review-outbox.json'), {
-      session: (id) => deps.getSession(id),
-      review: async (session, id) => (await this.reviews.list(session)).find((r) => r.id === id),
-      say: (id, text) => deps.say(id, text),
-      sent: async (session, id, ns, at) => {
-        await this.reviews.update(session, id, (r) =>
-          r ? { ...r, updated: at, comments: r.comments.map((c) => (ns.includes(c.n) ? { ...c, sent: at, status: 'open' as const, updated: at } : c)) } : undefined
-        )
-      },
-      changed: (session) => deps.emit({ type: 'reviews', session })
-    })
   }
 
-  async start(): Promise<void> {
-    this.unwatchReviews = this.reviews.watch((session) => this.deps.emit({ type: 'reviews', session }))
-    await this.outbox.ready()
-    for (const id of this.outbox.sessions()) void this.outbox.deliver(id)
-  }
+  async start(): Promise<void> {}
 
-  stop(): void {
-    this.unwatchReviews?.()
-    this.unwatchReviews = null
-  }
+  stop(): void {}
 
   noteMentions(s: Session, items: { k: string; text?: unknown; args?: unknown }[]): void {
     if (!Array.isArray(items) || !items.length) return
     const bases = [...new Set([s.cwd, s.worktree?.path, s.dir].filter((d): d is string => !!d))]
     for (const it of items) this.mentions.note(s.id, it, bases, homedir())
-  }
-
-  onSessionUpdated(s: Session): void {
-    if (!s.ask && s.running) void this.outbox.deliver(s.id)
   }
 
   forget(id: string): void {
@@ -87,7 +58,7 @@ export class SessionWorkspace {
   }
 
   /**
-   * Handle `/sessions/:id/{media,files,vcs,reviews}` routes.
+   * Handle `/sessions/:id/{media,files,vcs}` routes.
    * Returns `true` if handled (response already written), `false` otherwise.
    */
   async handle(
@@ -209,62 +180,6 @@ export class SessionWorkspace {
         }
         const repo = await this.repoOf(s, rootParam)
         sendJson(res, 200, await adapterOf(repo).show(repo, node, filePath))
-        return true
-      }
-      if (action === 'text' && method === 'GET') {
-        const filePath = url.searchParams.get('path') ?? ''
-        sendJson(res, 200, await repoText(await this.repoOf(s, rootParam), filePath))
-        return true
-      }
-      return false
-    }
-
-    // ---- Reviews & ReviewOutbox
-    if (section === 'reviews') {
-      if (rest.length === 1 && method === 'GET') {
-        sendJson(res, 200, await this.reviews.list(s.id))
-        return true
-      }
-      if (rest.length === 1 && method === 'PUT') {
-        const b = (await readJson()) as unknown as Review
-        if (!b || typeof b !== 'object' || b.session !== s.id) {
-          sendJson(res, 400, { error: 'review session mismatch' })
-          return true
-        }
-        await this.reviews.put(b)
-        this.deps.emit({ type: 'reviews', session: s.id })
-        sendJson(res, 200, {})
-        return true
-      }
-      if (rest[1] === 'send' && rest.length === 2 && method === 'POST') {
-        const h = (await readJson()) as unknown as Omit<HeldReview, 'at'>
-        if (typeof h?.review !== 'string' || !Array.isArray(h.ns)) {
-          sendJson(res, 400, { error: 'review id and comment numbers are required' })
-          return true
-        }
-        const r = await this.outbox.send({
-          session: s.id,
-          review: h.review,
-          ns: h.ns.filter((n) => Number.isInteger(n)),
-          followUp: h.followUp === true,
-          ...(h.now && typeof h.now === 'object' ? { now: h.now } : {}),
-          ...(typeof h.note === 'string' && h.note.trim() ? { note: h.note } : {})
-        })
-        sendJson(res, 200, r)
-        return true
-      }
-      if (rest[1] === 'held' && rest.length === 2 && method === 'GET') {
-        sendJson(res, 200, this.outbox.held(s.id))
-        return true
-      }
-      if (rest[1] === 'held' && rest[2] && rest.length === 3 && method === 'DELETE') {
-        sendJson(res, 200, { cancelled: await this.outbox.cancel(s.id, decodeURIComponent(rest[2])) })
-        return true
-      }
-      if (rest[1] && rest.length === 2 && method === 'DELETE') {
-        await this.reviews.remove(s.id, decodeURIComponent(rest[1]))
-        this.deps.emit({ type: 'reviews', session: s.id })
-        sendJson(res, 200, {})
         return true
       }
       return false

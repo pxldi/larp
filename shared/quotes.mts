@@ -15,7 +15,7 @@ export function quoteBlock(text: string): string {
 
 /**
  * The message as sent: each quote as a blockquote, a blank line between them, then the typed text. A `raw`
- * quote (a review from the Changes tab) goes out as it is: it holds code fences that `>` would break.
+ * quote goes out as it is, without `>` prefixes.
  */
 export function withQuotes(quotes: (string | { text: string; raw?: boolean })[], typed: string): string {
   const block = (q: string | { text: string; raw?: boolean }): string => (typeof q === 'string' ? quoteBlock(q) : q.raw ? lf(q.text).trim() : quoteBlock(q.text))

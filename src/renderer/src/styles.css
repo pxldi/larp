@@ -1,6 +1,4 @@
 @import 'tailwindcss';
-/* Extension panels live outside the renderer's root; Tailwind only scans there when told. */
-@source '../../extensions';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -70,8 +68,7 @@
 /* ---- Colour schemes (Settings → General → Color scheme)
    themes/schemes.mts holds the palettes. theme-boot.ts puts them in the page as --s- properties under
    <html data-scheme="<id>-<mode>">; LARP's own palette sets no attribute. The two rules below map them onto the
-   tokens above with the specificity of :root and :root.dark, so a later rule that overrides LARP's tokens (zen's
-   greys) overrides a scheme's the same way. Keep such rules after this block. */
+   tokens above with the specificity of :root and :root.dark. */
 :root {
   --code-keyword: #8b6cf0;
   --code-string: #3fae78;
@@ -126,10 +123,6 @@
 }
 @theme inline {
   --color-on-brand: var(--on-accent);
-}
-/* Zen turns the accent into the text colour (on body), so text on an accent fill takes the background's. */
-:root[data-zen] :is(body, [data-arrival]) {
-  --on-accent: var(--bg);
 }
 
 @theme inline {
@@ -611,83 +604,6 @@ body {
 .side-diff .sd-hunk .sd-t {
   color: var(--muted);
 }
-/* Review mode: the line numbers are where a comment starts; a comment sits under its lines at the panel's width.
-   Outside review mode the line numbers start one too (it switches review mode on). */
-.side-diff.reviewing {
-  container-type: inline-size;
-}
-.side-diff.commentable .sd:not(.sd-hunk) .sd-n {
-  cursor: pointer;
-}
-.side-diff.commentable .sd:not(.sd-hunk):hover .sd-n {
-  color: var(--accent);
-  opacity: 1;
-  background: var(--accent-soft);
-}
-/* The + on a line under the pointer or with the keys on it: a comment on that one line. */
-.side-diff .sd-t {
-  position: relative;
-}
-.side-diff .sd-plus {
-  position: absolute;
-  top: 2px;
-  left: -6px;
-  display: grid;
-  width: 14px;
-  height: 14px;
-  place-items: center;
-  border-radius: 4px;
-  background: var(--accent);
-  color: var(--on-accent);
-  cursor: pointer;
-  opacity: 0;
-  transform: scale(0.8);
-  transition:
-    opacity 0.12s ease-out,
-    transform 0.12s ease-out;
-}
-.side-diff .sd:hover .sd-plus,
-.side-diff .sd:focus-visible .sd-plus {
-  opacity: 1;
-  transform: none;
-}
-.side-diff .sd-plus:hover {
-  filter: brightness(1.1);
-}
-:root.reduce-motion .side-diff .sd-plus,
-:root[data-zen] .side-diff .sd-plus {
-  transform: none;
-  transition: none;
-}
-.side-diff .sd[data-row]:focus {
-  outline: none;
-}
-.side-diff .sd[data-row]:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--ring);
-}
-.side-diff .sd-cm .sd-n:first-child {
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-.side-diff .sd-sel,
-.side-diff .sd-sel .sd-n {
-  background: color-mix(in oklab, var(--accent) 16%, transparent);
-}
-.side-diff .sd-sel .sd-n {
-  color: var(--accent);
-  opacity: 1;
-}
-.side-diff .sd-note {
-  position: sticky;
-  left: 0;
-  width: 100cqw;
-  padding: 0 10px;
-  white-space: normal;
-  font-family: var(--font-sans);
-}
-.chat-md.review-md {
-  font-size: 12.5px;
-  line-height: 1.55;
-}
 
 @keyframes chat-in {
   from {
@@ -876,23 +792,6 @@ body {
 .chat-md a.ticket-link:hover {
   color: var(--accent);
   border-bottom: 1px solid var(--accent);
-}
-/* An R number of the session's review: a chip that opens the comment in Changes. */
-.chat-md a.review-chip {
-  display: inline-block;
-  padding: 0 5px;
-  border-radius: 5px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-family: var(--font-mono);
-  font-size: 0.86em;
-  font-weight: 600;
-  line-height: 1.5;
-  text-decoration: none;
-  transition: background-color 0.15s;
-}
-.chat-md a.review-chip:hover {
-  background: color-mix(in oklab, var(--accent) 22%, transparent);
 }
 
 /* ---- Board (formerly jiradash): ticket descriptions, comments, Confluence pages ---- */
@@ -1404,11 +1303,6 @@ body.dragging-tab * {
     --pop-out-scale: 1;
   }
 }
-/* Zen: what opens on hover (tooltips, the usage popover) is there or gone at once. Menus and dialogs open on a
-   press and keep their short fade. */
-:root[data-zen] :is([data-slot='tooltip-content'], [data-usage-pop]) {
-  animation: none !important;
-}
 
 /* The sidebar folding to the rail and back ([data-sidebar], App.tsx): the labels, badges and the resize edge stay
    mounted and fade while the width springs, instead of vanishing on the first frame and popping back on the last.
@@ -1475,8 +1369,7 @@ body.dragging-tab * {
   }
 }
 
-/* A session's dot (StatusIcon) changes colour and shape with a short cross-fade. Zen: at once ([data-still]),
-   since a state change is the session's doing, not mine. */
+/* A session's dot (StatusIcon) changes colour and shape with a short cross-fade. */
 .status-icon > *,
 .status-icon circle {
   transition:
@@ -1484,22 +1377,16 @@ body.dragging-tab * {
     background-color 0.2s ease,
     stroke 0.2s ease;
 }
-.status-icon[data-still] > *,
-.status-icon[data-still] circle {
-  transition: none;
-}
 /* `motion-safe:` follows only the desktop's setting; this follows the app's Appearance choice too. */
 :root.reduce-motion .motion-app {
   animation: none !important;
 }
 
-/* The usage meter's bars move to new numbers in 250 ms, as short as the rest; not in zen (the numbers arrive on their own), not under reduced
-   motion. */
+/* The usage meter's bars move to new numbers in 250 ms, as short as the rest; not under reduced motion. */
 [data-usage-bar] {
   transition-duration: 0.25s;
   transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
-:root[data-zen] [data-usage-bar],
 :root.reduce-motion [data-usage-bar] {
   transition: none;
 }
@@ -1510,12 +1397,11 @@ body.dragging-tab * {
 }
 
 /* The palette's list follows its content's height (cmdk measures it into --cmdk-list-height) instead of jumping
-   on each letter. Typing does not count as a press, so in zen it jumps. */
+   on each letter. */
 [cmdk-list] {
   height: var(--cmdk-list-height);
   transition: height 0.15s cubic-bezier(0.2, 0, 0, 1);
 }
-:root[data-zen] [cmdk-list],
 :root.reduce-motion [cmdk-list] {
   transition: none;
 }
@@ -1523,152 +1409,6 @@ body.dragging-tab * {
   [cmdk-list] {
     transition: none;
   }
-}
-
-
-/* ---- Zen mode (lib/zen.mts, <html data-zen>): the same layout, greyscale chrome, fewer marks, no motion of
-   its own. Everything here keys on [data-zen]; with it off none of it applies. ---- */
-
-/* The status and accent colours of the theme or scheme, saved on :root before body turns them grey. Content
-   that keeps its colour (diffs, ticket text) takes them back below. */
-:root[data-zen] {
-  --zen-ok: var(--ok);
-  --zen-warn: var(--warn);
-  --zen-bad: var(--bad);
-  --zen-blue: var(--blue);
-  --zen-amber: var(--amber);
-  --zen-ok-text: var(--ok-text);
-  --zen-warn-text: var(--warn-text);
-  --zen-bad-text: var(--bad-text);
-}
-/* Set on body: a value declared there wins over the one body inherits from :root, whichever theme or scheme
-   set it and with whatever specificity. The greys are mixed from that theme's own text and background.
-   The intro and the setup ([data-arrival]) re-declare LARP's tokens under a colour scheme, so zen is set there too. */
-:root[data-zen] :is(body, [data-arrival]) {
-  --zen-grey: color-mix(in oklab, var(--text) 45%, var(--bg));
-  --accent: var(--text);
-  --accent-soft: color-mix(in oklab, var(--text) 9%, transparent);
-  --ring: color-mix(in oklab, var(--text) 38%, transparent);
-  --glow: transparent;
-  --shimmer-band: currentColor;
-  --amber: var(--text-2);
-  --blue: var(--text-2);
-  /* Importance by contrast: a failure is as strong as text, a warning a step quieter, done is grey. */
-  --ok: var(--zen-grey);
-  --warn: var(--text-2);
-  --bad: var(--text);
-  --ok-text: var(--muted);
-  --warn-text: var(--text-2);
-  --bad-text: var(--text);
-  /* Thinner lines: the hairlines between parts fade further back. */
-  --border: color-mix(in oklab, var(--text) 5%, transparent);
-}
-:root[data-zen] ::selection {
-  background: color-mix(in oklab, var(--text) 20%, transparent);
-}
-/* Content stays in colour: diffs, the side panel's code, ticket and Confluence text. */
-:root[data-zen] :is(.chat-diff, .side-diff, .reader-code, .prose-jira, .ansi) {
-  --ok: var(--zen-ok);
-  --warn: var(--zen-warn);
-  --bad: var(--zen-bad);
-  --blue: var(--zen-blue);
-  --amber: var(--zen-amber);
-  --ok-text: var(--zen-ok-text);
-  --warn-text: var(--zen-warn-text);
-  --bad-text: var(--zen-bad-text);
-}
-/* Filled buttons: the accent is the text colour now, so their label takes the background's. */
-:root[data-zen] :is(.bg-brand, .bg-primary, .bg-destructive, [class~='bg-[var(--bad)]']):is(.text-white, .text-on-brand, .text-primary-foreground),
-:root[data-zen] [class~='hover:bg-[var(--bad)]']:hover {
-  color: var(--bg);
-}
-
-/* Nothing moves on its own: spinners, loaders, shimmer, pulsing dots, the fade-in of rows that arrive. */
-:root[data-zen] :is(.skeleton, .skel, .status-breathe, .chat-in, [class*='animate-pulse'], [class*='animate-ping']) {
-  animation: none !important;
-}
-:root[data-zen] .chat-reveal {
-  animation: none;
-  mask-image: none;
-}
-:root[data-zen] .shimmer {
-  animation: none;
-  background-image: none;
-  -webkit-text-fill-color: currentColor;
-}
-:root[data-zen] .page-loading {
-  animation: none;
-  width: 100%;
-  opacity: 0.6;
-}
-/* A spinner icon becomes a still grey dot in its place. */
-:root[data-zen] svg[class*='animate-spin'] {
-  animation: none;
-  border-radius: 50%;
-  background: radial-gradient(circle closest-side, var(--zen-grey) 0 42%, transparent 48%);
-}
-:root[data-zen] svg[class*='animate-spin'] > * {
-  display: none;
-}
-
-/* Project marks (lib/projectcolors.mts) go grey: the name next to each one says which project it is. */
-:root[data-zen] .pc-mark:not([data-pc-keep]) {
-  background: var(--muted) !important;
-}
-
-/* Fewer marks: badges, counters, run times and recaps go; meta rows of the chat step back. */
-:root[data-zen] [data-zen-hide] {
-  display: none !important;
-}
-:root[data-zen] [data-zen-meta] {
-  opacity: 0.55;
-}
-/* The chat keeps what was said: a run of tool calls goes, unless one of them failed or it shows images. */
-:root[data-zen] [data-zen-tools]:not(:has([data-tool-keep])) {
-  display: none;
-}
-/* Cards lose their frame and fill. */
-:root[data-zen] [data-zen-card] {
-  border-color: transparent !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-/* Close buttons and decorative icons show under the pointer only. */
-:root[data-zen] [data-zen-hover-host]:not(:hover, :focus-within) [data-zen-hover] {
-  opacity: 0 !important;
-}
-/* Model, effort, mode and context under the composer: only while I am in the composer or over it, or its menu
-   is open. */
-:root[data-zen] [data-composer-status] {
-  transition: opacity 0.15s ease;
-}
-:root[data-zen] [data-composer-wrap]:not(:hover, :focus-within, :has([data-state='open'])) [data-composer-status] {
-  opacity: 0;
-}
-/* A permission prompt or question stays the loudest thing on screen: a full-contrast frame. */
-:root[data-zen] [data-prompt-card] {
-  border: 1.5px solid var(--text);
-}
-/* Icons drawn in fixed colours (tracker types and priorities, pull request states, initials): grey. */
-:root[data-zen] [data-zen-grey] {
-  filter: grayscale(1);
-}
-/* Links are text-coloured now, so an underline tells them apart. */
-:root[data-zen] :is(.chat-md, .prose-jira) a:not(.ticket-link, .review-chip, .file-link) {
-  text-decoration: underline;
-  text-decoration-color: color-mix(in oklab, var(--text) 35%, transparent);
-  text-underline-offset: 2px;
-}
-/* A switch that is on has a text-coloured track now; its knob takes the background's colour. */
-:root[data-zen] [role='switch'][aria-checked='true'] > span {
-  background: var(--bg);
-}
-:root[data-zen] [class~='bg-[var(--ok)]'].text-white {
-  color: var(--bg);
-}
-/* Tooltips sit in a portal outside the chrome's containers; their icons and marks go grey with it. */
-:root[data-zen] [data-slot='tooltip-content'] {
-  filter: grayscale(1);
 }
 
 /* ---- Chat, composer and pane transitions (fix/smooth-chat-panes). Classes start with sm-. ---- */
@@ -1721,10 +1461,6 @@ body.dragging-tab * {
   :is(.chat-in, .pane-in, .sm-pop) {
     animation-name: sm-fade;
   }
-}
-/* Zen: what comes on its own does not move or fade. */
-:root[data-zen] :is(.sm-settle, .sm-pop, .sm-swap, .sm-loaded) {
-  animation: none;
 }
 /* Panes in a split (Panes.tsx SplitView): while a pane comes or goes, the others take or give room smoothly, and
    the new one grows from nothing. Only for that moment: a dragged divider moves them directly. */

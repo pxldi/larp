@@ -4,8 +4,7 @@
 import { toast } from 'sonner'
 import type { PanelTarget } from '../../../../shared/panel.mts'
 import { openPage } from './browser'
-import { openChanges } from './reviews'
-import { openFile, setSide } from './sidepanel'
+import { openChanges, openFile, setSide } from './sidepanel'
 
 const show = (session: string): void => {
   dispatchEvent(new CustomEvent('larp:side-show', { detail: session }))

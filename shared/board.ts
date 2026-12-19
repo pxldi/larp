@@ -2,7 +2,6 @@
 // columns, comments, activity, and the Tracker interface every provider implements.
 import type { ConfluencePage } from './jira.ts'
 import type { Session as AgentSession } from './protocol.ts'
-import type { CursorFrame, CursorMessage } from './cursors.mts'
 
 export type StatusCategory = 'new' | 'indeterminate' | 'done'
 
@@ -210,18 +209,6 @@ export interface TrackerCapabilities {
   archive?: boolean
   /** Tickets have files (`attachments()`, `attachment()`). */
   attachments?: boolean
-  /** The board shows the other people's pointers and sends mine (`cursors`). */
-  cursors?: boolean
-}
-
-/** Live pointers on a board (capabilities.cursors), in QUEST's format (shared/cursors.mts). */
-export interface TrackerCursors {
-  /** Whether a window shows this board: joins its pointers, or leaves them. */
-  show(on: boolean): void
-  /** This window's pointer. */
-  send(frame: CursorFrame): void
-  /** The others' pointers; null when the connection dropped and they all went with it. Returns a stop function. */
-  listen(fn: (m: CursorMessage | null) => void): () => void
 }
 
 /**
@@ -294,8 +281,6 @@ export interface Tracker {
   addItem?(listId: string, text: string, position?: number): Promise<Checklist>
   editItem?(itemId: string, patch: ChecklistItemPatch): Promise<Checklist>
   removeItem?(itemId: string): Promise<Checklist>
-  /** The others' pointers on the board, and mine to them (capabilities.cursors). */
-  readonly cursors?: TrackerCursors
 }
 
 /** A tracker as the renderer sees it. */
@@ -382,12 +367,6 @@ export interface BoardApi {
   remove(tracker: string): Promise<TrackerList>
   /** Whether sessions may use the board through LARP's ticket tools. */
   setSessions(tracker: string, on: boolean): Promise<TrackerList>
-  /** This window shows the tracker's board (live cursors), or stopped showing it. */
-  cursorShow(tracker: string, on: boolean): void
-  /** This window's pointer on the board. */
-  cursorSend(tracker: string, frame: CursorFrame): void
-  /** The others' pointers; `m` null when the connection dropped and they all went. */
-  onCursor(cb: (tracker: string, m: CursorMessage | null) => void): () => void
 }
 
 export interface QuestProbe {

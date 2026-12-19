@@ -27,13 +27,9 @@ import {
 import { useStable } from './lib/stable'
 import { isRemoteSession, setInitialNodes } from './lib/nodes'
 import { useWorkspace } from './lib/useWorkspace'
-import { ReviewScope } from './lib/reviewqueue'
-import { getPref, setPref, reducedMotion, toggleZen, usePref } from '@/lib/prefs'
+import { getPref, setPref, reducedMotion, usePref } from '@/lib/prefs'
 import { Fade, Swap } from '@/components/Reveal'
-import { isZenKey, layoutTransition } from '@/lib/zen.mts'
-import { adoptPanels, isAppNav, navItems, navTabs, useNavOn } from '@/lib/nav.mts'
-import { useAppBadges, useWarmApps, useWebApps } from '@/lib/webapps'
-import { appNav } from '@/lib/webapp-nav.mts'
+import { navItems, navTabs, useNavOn } from '@/lib/nav.mts'
 import { animate, AnimatePresence, motion, useMotionValue } from 'motion/react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -42,7 +38,6 @@ import { ImageViewer } from './components/ImageViewer'
 import { BoardOverlays } from './board/Panes'
 import { BoardsProvider, useBoards } from './board/store'
 import { boardBadge } from './board/unread.mts'
-import { enabledPanels, ExtensionOverlays, ExtensionsProvider, extTab, keepTab, useExtensions } from './extensions'
 import type { ThemeMode } from '../../../shared/app'
 import type { Session, StartRequest } from '../../../shared/protocol'
 import { finished, sessionTree } from '../../../shared/subsessions.mts'
@@ -52,12 +47,10 @@ import { NewSession } from './components/NewSession'
 import { Palette } from './components/Palette'
 import { RenameDialog } from './components/RenameDialog'
 import { EndSessionDialog } from './components/EndSessionDialog'
-import { type ArchiveAsk, ArchiveReviewDialog } from './components/ArchiveReviewDialog'
-import { openCount } from '../../../shared/review.mts'
 import { Settings as SettingsDialog } from './settings/Settings'
 import { openSettings } from './settings/store'
 import * as SidePanel from './lib/sidepanel'
-import { ZenToggle } from './components/ZenToggle'
+import { BrandIcon, Wordmark } from './components/Brand'
 import { DragLayer } from './components/DragLayer'
 import { TicketGhost } from './components/TicketGhost'
 import { SystemMeter } from './components/SystemMeter'
@@ -104,8 +97,6 @@ import { ProposalCards, SessionToolEffects, useProposalDraft } from './component
 import { BlockedMark } from './components/Blocked'
 import { endedBlocked } from '../../../shared/blocked.mts'
 import { TicketChangeToasts } from './components/TicketToasts'
-import { followReviewQueue, useReviewCount } from '@/lib/reviewqueue'
-import { ReviewPinRow } from './components/ReviewQueue'
 import { inboxOf } from '../../../shared/inbox.mts'
 import { publishSessions } from '@/lib/helpers'
 import { playChime } from '@/lib/chime'
@@ -197,7 +188,6 @@ const SessionRow = memo(
     fns: RowFns
   }) {
   const g = groupOf(s)
-  const zen = usePref('zen')
   const state = cap(labelOf(s))
   const full = [s.key ?? s.name, name].filter(Boolean).join(' ')
   // Folded: the most urgent helper's state stands in for the group, so one that needs me does not disappear.
@@ -209,15 +199,13 @@ const SessionRow = memo(
       <Hint label={rail ? `${full} · ${state}` : full} cut={!rail} side="right">
       <ContextMenuTrigger asChild>
         <motion.button
-          // Zen: a row slides only when I moved it; one that another session's news moves jumps there.
           layout="position"
-          transition={layoutTransition(zen)}
           data-rail-indent=""
           aria-current={active ? 'true' : undefined}
           aria-label={rail ? `${full} · ${state}` : undefined}
-          initial={zen ? false : { opacity: 0 }}
+          initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={zen ? undefined : { opacity: 0 }}
+          exit={{ opacity: 0 }}
           onPointerDown={(e) =>
             pressToDrag(e, { id: s.id, from: fns.paneOf(s.id), label: s.key ?? s.name, color: COLOR[g], row: true })
           }
@@ -257,12 +245,10 @@ const SessionRow = memo(
                   <AnimatePresence initial={false}>
                     {(s.agents ?? 0) > 0 && (
                       <motion.span
-                        // A session's agents start on their own: in zen the count is just there (as board/Card.tsx).
-                        initial={zen ? false : { scale: 0 }}
+                        initial={{ scale: 0 }}
                         animate={{ scale: 1 }}
-                        exit={zen ? undefined : { scale: 0 }}
+                        exit={{ scale: 0 }}
                         transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
-                        data-zen-hide
                         className="flex items-center gap-0.5 text-[10.5px] font-medium text-[var(--warn-text)]"
                       >
                         <Bot size={11} />
@@ -351,8 +337,6 @@ export function App() {
   const [renaming, setRenaming] = useState<Session | null>(null)
   const [collapsed, setCollapsed] = useState(loadCollapsed)
   const [tickets, setTickets] = useState<TicketInfo>({ links: {}, tickets: {} })
-  /** Extensions main started (src/main/extensions.ts). */
-  const [extIds, setExtIds] = useState<string[]>([])
   const [, tick] = useState(0)
   const layoutRef = useRef(layout)
   layoutRef.current = layout
@@ -449,15 +433,6 @@ export function App() {
     addEventListener('larp:show-tab', h)
     return () => removeEventListener('larp:show-tab', h)
   }, [show])
-  // A removed web app takes its tab along; a link of one app that belongs to another shows that app's tab.
-  const webApps = useWebApps()
-  useWarmApps()
-  useEffect(() => {
-    if (!webApps) return
-    const ids = new Set(webApps.map((a) => L.appTab(a.id)))
-    setLayout((l) => L.prune(l, (id) => !L.isAppTab(id) || ids.has(id)))
-  }, [webApps])
-  useEffect(() => window.webapps.onShow((id) => show(L.appTab(id))), [show])
   // After the setup: the board, when it has one now.
   useEffect(() => {
     const onDone = (): void => void window.board.trackers().then((l) => l.trackers.length && show(L.BOARD))
@@ -467,13 +442,9 @@ export function App() {
 
   useEffect(() => {
     followProjects()
-    followReviewQueue()
-    void Promise.all([window.larp.boot(), window.ext.list().catch(() => []), window.board.trackers().catch(() => null)]).then(([b, ext, boards]) => {
+    void Promise.all([window.larp.boot(), window.board.trackers().catch(() => null)]).then(([b, boards]) => {
       setProjects(b.projects ?? [])
       setInitialNodes(b.nodes)
-      // Before the panels show: a profile from before the sidebar switches keeps their entries.
-      adoptPanels(ext)
-      setExtIds(ext)
       setTheme(b.theme)
       document.documentElement.classList.toggle('dark', resolveDark(b.theme))
       retheme()
@@ -482,13 +453,12 @@ export function App() {
       setSessions(map)
       setBooted(b.up)
       setOnline((o) => o ?? b.up)
-      // Board, ticket and extension panels join the layout once; after that the layout is mine. Tabs of
-      // extensions that are off now leave it.
+      // Board and ticket join the layout once; after that the layout is mine.
       setLayout((l) => {
-        let next = L.prune(l, (id) => (L.isOwnedTab(id) ? L.ownerOf(id) in map : (L.isTool(id) && keepTab(id, ext)) || id in map))
+        let next = L.prune(l, (id) => (L.isOwnedTab(id) ? L.ownerOf(id) in map : L.isTool(id) || id in map))
         try {
           if (!getPref('projects.focus') && !localStorage.getItem('board-added')) {
-            if (boards?.trackers.length) next = L.withBoard(next, enabledPanels(ext).map((p) => extTab(p.id)))
+            if (boards?.trackers.length) next = L.withBoard(next)
             localStorage.setItem('board-added', '1')
           }
         } catch {
@@ -829,11 +799,6 @@ export function App() {
         if (document.querySelector('[data-arrival]')) return
         e.preventDefault()
         openSettings()
-      } else if (isZenKey(e)) {
-        if (document.querySelector('[data-arrival]')) return
-        e.preventDefault()
-        e.stopPropagation()
-        toggleZen()
       } else if (e.ctrlKey && !e.shiftKey && k === 'n') {
         e.preventDefault()
         setCreating(true)
@@ -955,16 +920,6 @@ export function App() {
   // button is the one for a turn.
   const [ending, setEnding] = useState<Session | null>(null)
   const endSession = (s: Session): void => (s.status === 'working' ? setEnding(s) : actions.stop(s.id))
-  // Archiving a session whose review still has open comments asks once first.
-  const [archiveAsk, setArchiveAsk] = useState<ArchiveAsk | null>(null)
-  const archiveChecked = (s: Session, ids: string[], go: () => void): void => {
-    if (s.archived) return go()
-    void Promise.all(ids.map((id) => window.reviews.list(id).catch(() => []))).then((lists) => {
-      const open = openCount(lists.flat())
-      if (open) setArchiveAsk({ session: s, open, archive: go })
-      else go()
-    })
-  }
   const sessionMenu = (s: Session): React.ReactNode => (
     <>
           <ContextMenuItem onSelect={() => show(s.id)}>
@@ -1005,16 +960,7 @@ export function App() {
           {!(s.parent && sessions[s.parent]) && groupMenu(s)}
           {s.running && isTicket(s.key) && (
             <ContextMenuItem
-              onSelect={() =>
-                void act('Could not send', async () => {
-                  // Open review comments come first: the wrap-up asks the session to answer them.
-                  const open = openCount(await window.reviews.list(s.id).catch(() => []))
-                  const first = open
-                    ? `. First check the code review: ${open === 1 ? '1 open comment' : `${open} open comments`} (review_get); answer the ones for you with review_reply`
-                    : ''
-                  await window.larp.say(s.id, wrapUp(s.key!) + first)
-                })
-              }
+              onSelect={() => void act('Could not send', () => window.larp.say(s.id, wrapUp(s.key!)))}
             >
               <GitPullRequestArrow /> Wrap up ticket
             </ContextMenuItem>
@@ -1037,12 +983,10 @@ export function App() {
           <ContextMenuSeparator />
           <ContextMenuItem
             onSelect={() =>
-              archiveChecked(s, [s.id], () =>
-                void act(s.archived ? 'Could not unarchive' : 'Could not archive', async () => {
-                  await window.larp.archive(s.id, !s.archived)
-                  if (!s.archived) setLayout((l) => L.prune(l, (x) => L.ownerOf(x) !== s.id))
-                })
-              )
+              void act(s.archived ? 'Could not unarchive' : 'Could not archive', async () => {
+                await window.larp.archive(s.id, !s.archived)
+                if (!s.archived) setLayout((l) => L.prune(l, (x) => L.ownerOf(x) !== s.id))
+              })
             }
           >
             {s.archived ? <ArchiveRestore /> : <Archive />} {s.archived ? 'Unarchive' : 'Archive'}
@@ -1149,13 +1093,11 @@ export function App() {
         )}
         <ContextMenuItem
           onSelect={() =>
-            archiveChecked(s, [s.id, ...hs.filter((x) => !x.archived).map((x) => x.id)], () =>
-              void act(s.archived ? 'Could not unarchive' : 'Could not archive', async () => {
-                await window.larp.archive(s.id, !s.archived, true)
-                const ids = new Set([s.id, ...hs.map((x) => x.id)])
-                if (!s.archived) setLayout((l) => L.prune(l, (x) => !ids.has(L.ownerOf(x))))
-              })
-            )
+            void act(s.archived ? 'Could not unarchive' : 'Could not archive', async () => {
+              await window.larp.archive(s.id, !s.archived, true)
+              const ids = new Set([s.id, ...hs.map((x) => x.id)])
+              if (!s.archived) setLayout((l) => L.prune(l, (x) => !ids.has(L.ownerOf(x))))
+            })
           }
         >
           {s.archived ? <ArchiveRestore /> : <Archive />} {s.archived ? 'Unarchive with helpers' : 'Archive with helpers'}
@@ -1241,7 +1183,6 @@ export function App() {
     }
 
   const focusedTab = focused ? (L.findPane(layout, focused)?.session ?? null) : null
-  const shownTabs = new Set(L.panes(layout).flatMap((p) => (p.session ? [p.session] : [])))
   // Remote Control for the focused session: the palette is the one place that opens it.
   const focusedSession = list.find((x) => x.id === focusedTab) ?? null
   const remote = focusedSession && FEATURES[agentOf(focusedSession)].remoteControl ? remoteOf(focusedSession.id) : null
@@ -1260,9 +1201,7 @@ export function App() {
       : null
 
   return (
-    <ReviewScope.Provider value={focus ? sessions : null}>
     <TicketContext.Provider value={tickets}>
-    <ExtensionsProvider ids={extIds}>
     <BoardsProvider
       key={focus}
       trackerId={focus ? board : null}
@@ -1341,7 +1280,10 @@ export function App() {
           >
             <PanelLeft size={14} />
           </button>
-        <ZenToggle />
+        <div className="flex items-center gap-1.5 text-fg">
+          <BrandIcon size={20} data-logo="titlebar" />
+          <Wordmark caps={12} />
+        </div>
         {projects.length > 0 && <ProjectFilter projects={projects} focus={focus} needs={waitingIn} />}
         <Fade inline show={online === false} className="text-[11.5px] font-medium text-[var(--bad-text)]">
           · daemon offline
@@ -1498,7 +1440,6 @@ export function App() {
       />
 
       <EndSessionDialog session={ending} onClose={() => setEnding(null)} onEnd={(id) => actions.stop(id)} />
-      <ArchiveReviewDialog ask={archiveAsk} onClose={() => setArchiveAsk(null)} />
 
       <RenameDialog
         session={renaming}
@@ -1559,7 +1500,6 @@ export function App() {
       <DragLayer />
       <TicketGhost />
       <BoardOverlays />
-      <ExtensionOverlays shown={shownTabs} />
       <Toaster
         theme={document.documentElement.classList.contains('dark') ? 'dark' : 'light'}
         position="top-center"
@@ -1586,9 +1526,7 @@ export function App() {
       onSidebarReset={() => setSide(SIDE.default)}
       onRail={setRail}
     />
-    </ExtensionsProvider>
     </TicketContext.Provider>
-    </ReviewScope.Provider>
   )
 }
 
@@ -1604,20 +1542,18 @@ function OpenInTracker({ ticket }: { ticket: string }) {
 }
 
 /**
- * A count or dot on a sidebar entry. It scales in when news arrives and out when it is read; in zen it is just
- * there or gone, since the news is someone else's doing (as board/Card.tsx). `rail`: the dot that shows only in the
- * rail (styles.css, [data-rail-part]).
+ * A count or dot on a sidebar entry. It scales in when news arrives and out when it is read. `rail`: the dot that
+ * shows only in the rail (styles.css, [data-rail-part]).
  */
-function Badge({ show, zen, rail, className, children }: { show: boolean; zen: boolean; rail?: 'rail'; className: string; children?: React.ReactNode }) {
+function Badge({ show, rail, className, children }: { show: boolean; rail?: 'rail'; className: string; children?: React.ReactNode }) {
   return (
     <AnimatePresence initial={false}>
       {show && (
         <motion.span
-          initial={zen ? false : { scale: 0 }}
+          initial={{ scale: 0 }}
           animate={{ scale: 1 }}
-          exit={zen ? undefined : { scale: 0 }}
+          exit={{ scale: 0 }}
           transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
-          data-zen-hide
           data-rail-part={rail}
           className={className}
         >
@@ -1631,25 +1567,18 @@ function Badge({ show, zen, rail, className, children }: { show: boolean; zen: b
 function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<string>; onShow: (id: string) => void; onNew: () => void }) {
   const all = useBoards()
   const project = usePref('projects.focus')
-  const x = useExtensions()
   const isOn = useNavOn()
-  const review = useReviewCount()
   const boardBadges = usePref('sidebar.boardBadges')
-  const zen = usePref('zen')
-  const apps = useWebApps()
-  const appBadge = useAppBadges()
   const facts = { boards: all.trackers.length }
-  // A board's entry counts its own unread tickets; an extension's, what its panel reports; a web app's, the
-  // count in its page's title.
+  // A board's entry counts its own unread tickets.
   const badgeOf = (id: string, tab: string): number => {
-    if (isAppNav(id)) return appBadge(id.slice('app:'.length))
-    if (id !== 'board') return x.unread[id] ?? 0
+    if (id !== 'board') return 0
     const t = L.trackerOfBoardTab(tab)
     return boardBadge((t ? all.boards[t] : all.primary)?.unreadCount ?? 0, boardBadges)
   }
   const items = [
     { id: NEW, label: 'New session', icon: <Plus size={14} />, badge: 0 },
-    ...navItems(x.panels, appNav(apps ?? []))
+    ...navItems()
       .filter((n) => !project || facts.boards || (n.id !== 'board' && n.id !== 'ticket'))
       .filter((n) => isOn(n, facts))
       // One board: "Board", as always. Several: each by its tracker's name.
@@ -1673,18 +1602,17 @@ function BoardNav({ rail, shown, onShow, onNew }: { rail: boolean; shown: Set<st
         >
           <span className="relative shrink-0 text-fg-3">
             {it.icon}
-            <Badge show={it.badge > 0} zen={zen} rail="rail" className="absolute -top-1 -right-1 size-2 rounded-full bg-brand" />
+            <Badge show={it.badge > 0} rail="rail" className="absolute -top-1 -right-1 size-2 rounded-full bg-brand" />
           </span>
           <span data-rail-part="wide" aria-hidden={rail || undefined} inert={rail} className="flex min-w-0 flex-1 items-center gap-2.5">
             <span className="text-[13px] font-medium">{it.label}</span>
-            <Badge show={it.badge > 0} zen={zen} className="ml-auto grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand">
+            <Badge show={it.badge > 0} className="ml-auto grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand">
               {it.badge}
             </Badge>
           </span>
         </button>
         </Hint>
       ))}
-      <ReviewPinRow n={review} rail={rail} onShow={onShow} />
     </div>
   )
 }

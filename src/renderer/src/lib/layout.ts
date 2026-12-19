@@ -16,7 +16,6 @@ const uid = (): string => Math.random().toString(36).slice(2, 10)
 /** Tabs that are not sessions: the board's panes. */
 export const BOARD = '@board'
 export const TICKET = '@ticket'
-export const REVIEW = '@review'
 export const isTool = (id: string | null | undefined): boolean => !!id && id.startsWith('@')
 /** A tab that is not a session or a session to be: a board, a page, a panel. Sessions do not open in their panes. */
 const isPanelTab = (id: string): boolean => isTool(id) && !isDraftTab(id) && !isAgentTab(id)
@@ -32,17 +31,6 @@ export const isPage = (id: string | null | undefined): boolean => !!id && id.sta
 /** One ticket in a tab of its own (middle click): `@t:PROJ-123`. The plain ticket tab follows the selection. */
 export const TICKET_TAB = '@t:'
 export const isTicketTab = (id: string | null | undefined): boolean => !!id && id.startsWith(TICKET_TAB)
-/**
- * A tab an optional extension owns: `@<id>`. Every other tool tab is the app's own, and a saved layout keeps it
- * whether or not an extension runs.
- */
-export const isExtTab = (id: string): boolean =>
-  isTool(id) && id !== BOARD && id !== TICKET && id !== REVIEW && !isBoardTab(id) && !isPage(id) && !isTicketTab(id) && !isSideTab(id) && !isAppTab(id) &&
-  !isDraftTab(id) && !isAgentTab(id)
-/** A pinned web app (Settings → Web apps): `@app:<id>`. */
-export const APP = '@app:'
-export const appTab = (id: string): string => `${APP}${id}`
-export const isAppTab = (id: string | null | undefined): boolean => !!id && id.startsWith(APP)
 /** A session's side panel popped out into a pane of its own: `@side:<session id>`. */
 export const SIDE = '@side:'
 export const sideTab = (session: string): string => `${SIDE}${session}`
@@ -62,16 +50,13 @@ export const isOwnedTab = (id: string | null | undefined): boolean => isSideTab(
 export const ownerOf = (id: string): string => (isSideTab(id) ? id.slice(SIDE.length) : isAgentTab(id) ? (parseAgentTab(id)?.session ?? id) : id)
 
 /**
- * Board and ticket join an existing layout once: board over ticket on the left, the sessions in the middle,
- * extension panels (`extras`, as tabs of one pane) on the right.
+ * Board and ticket join an existing layout once: board over ticket on the left, the sessions in the middle.
  */
-export function withBoard(root: Node, extras: string[] = []): Node {
+export function withBoard(root: Node): Node {
   if (panes(root).some((p) => p.tabs.some(isPanelTab))) return root
   const left: Split = { t: 'split', id: uid(), dir: 'col', kids: [newPane(BOARD), newPane(TICKET)], sizes: [0.55, 0.45] }
   const sessions = panes(root).some((p) => p.tabs.length) ? root : newPane()
-  if (!extras.length) return normalize({ t: 'split', id: uid(), dir: 'row', kids: [left, sessions], sizes: [0.55, 0.45] })
-  const right: Pane = { t: 'pane', id: uid(), session: extras[0], tabs: [...extras] }
-  return normalize({ t: 'split', id: uid(), dir: 'row', kids: [left, sessions, right], sizes: [0.5, 0.32, 0.18] })
+  return normalize({ t: 'split', id: uid(), dir: 'row', kids: [left, sessions], sizes: [0.55, 0.45] })
 }
 export const newPane = (session: string | null = null): Pane => ({
   t: 'pane',
@@ -325,10 +310,10 @@ export function open(root: Node, session: string, focused: string | null, from: 
   return { root: r.root, pane: r.pane.id }
 }
 
-// Keep the review queue from Daily. Only exact built-in ids belong to the retired tools.
-const migrate = (id: string): string => id === '@daily' ? REVIEW : id
-const gone = (id: string): boolean =>
-  id === '@office' || id === '@forge' || id === '@evening' || id === '@vault' || id.startsWith('@vault:')
+// Any built-in or retired tool tab that is not a current built-in tool drops out of saved layouts.
+const isKnownTool = (id: string): boolean =>
+  id === BOARD || id === TICKET || isBoardTab(id) || isPage(id) || isTicketTab(id) || isSideTab(id) || isDraftTab(id) || isAgentTab(id)
+const gone = (id: string): boolean => isTool(id) && !isKnownTool(id)
 
 /**
  * A saved layout as stored, or null when it is none. Layouts from before tabs get their one session as their
@@ -340,7 +325,7 @@ export function parseLayout(raw: string | null): Node | null {
     const fix = (x: Node): Node => {
       if (x.t === 'split') return { ...x, kids: x.kids.map(fix) }
       const tabs = x.tabs ?? (x.session ? [x.session] : [])
-      return { ...x, session: x.session ? migrate(x.session) : null, tabs: [...new Set(tabs.map(migrate))] }
+      return { ...x, session: x.session ?? null, tabs: [...new Set(tabs)] }
     }
     if (n && (n.t === 'pane' || n.t === 'split')) return prune(fix(n), (id) => !gone(id))
   } catch {

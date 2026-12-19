@@ -2,7 +2,6 @@
 // ("Blocked by auto mode · /permissions to review"); without these the chat said "1 failed" and the session sat
 // at "your turn" with no reason. See shared/blocked.mts for the record shapes.
 import { Hint } from '@/components/ui/tooltip'
-import { usePref } from '@/lib/prefs'
 import { ShieldAlert, SquareTerminal, CornerDownLeft } from 'lucide-react'
 import { useState } from 'react'
 import { blockedLabel, type Blocked } from '../../../../shared/blocked.mts'
@@ -23,11 +22,10 @@ export function BlockedCall({ c, fresh }: { c: CallData; fresh: boolean }) {
   return (
     <div
       data-blocked-call
-      data-zen-card
       className={['rounded-lg border border-[var(--warn)]/40 bg-[var(--warn)]/[0.06] px-3 py-1.5', fresh ? 'chat-in' : ''].join(' ')}
     >
       <div className="flex min-w-0 items-center gap-2 text-[12px]">
-        <ShieldAlert size={13} className="shrink-0 text-[var(--warn-text)]" data-zen-grey />
+        <ShieldAlert size={13} className="shrink-0 text-[var(--warn-text)]" />
         <span className="shrink-0 font-medium text-[var(--warn-text)]">Blocked by auto mode</span>
         <span className="min-w-0 truncate text-fg-2">· {c.result?.blocked}</span>
       </div>
@@ -66,9 +64,9 @@ export function BlocksNotice({ calls, actions, fresh }: { calls: CallData[]; act
     setFailed(r === 'open' ? null : r)
   }
   return (
-    <div data-blocks-notice data-zen-card className={['rounded-xl border border-line bg-surface px-3.5 py-2.5', fresh ? 'chat-in' : ''].join(' ')}>
+    <div data-blocks-notice className={['rounded-xl border border-line bg-surface px-3.5 py-2.5', fresh ? 'chat-in' : ''].join(' ')}>
       <div className="flex min-w-0 items-center gap-2 text-[12.5px]">
-        <ShieldAlert size={14} className="shrink-0 text-[var(--warn-text)]" data-zen-grey />
+        <ShieldAlert size={14} className="shrink-0 text-[var(--warn-text)]" />
         <span className="font-medium text-fg">
           Auto mode blocked {n === 1 ? 'a call' : `${n} calls`}: {cats.join(', ')}
         </span>
@@ -109,11 +107,10 @@ export function BlocksNotice({ calls, actions, fresh }: { calls: CallData[]; act
 
 /** The session list's mark for a turn that ended with a block. */
 export function BlockedMark({ blocked }: { blocked: Blocked }) {
-  const zen = usePref('zen')
   const label = `Auto mode ${blockedLabel(blocked)}: ${blocked.command}`
   return (
     <Hint label={label}>
-      <span data-blocked-mark role="img" aria-label={label} className={['flex items-center', zen ? 'text-fg-3' : 'text-[var(--warn-text)]'].join(' ')}>
+      <span data-blocked-mark role="img" aria-label={label} className="flex items-center text-[var(--warn-text)]">
         <ShieldAlert size={11} />
       </span>
     </Hint>

@@ -8,12 +8,10 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import type { Activity, Boot, Issue, JiraAddRequest, QuestAddRequest, Tracker, TrackerList } from '../../../shared/board'
 import { isTicketKey, issueUrl, keyInHref } from '../../../shared/keys.mts'
-import type { CheckResult, HeldStart, Session, StartRequest } from '../../../shared/protocol'
-import { isHeld, ticketWords } from '../../../shared/clarify.mts'
+import type { Session, StartRequest } from '../../../shared/protocol'
 import { api, socket } from '../daemon-client'
 import { otherFolders, pickerStart } from '../repos.mts'
 import { DEMO } from '../jira/demo'
-import { startExtensions, stopExtensions } from '../extensions'
 import { addJira, addQuest, jiraProbe, loadSetup, removeTracker, questLogin, sessionsOff, setSessions, type Setup } from './config'
 import { TicketTools } from './tickets.mts'
 import type { TicketAnswerMsg, TicketCallMsg } from '../../../shared/tickets.mts'
@@ -21,12 +19,10 @@ import { openBrowser } from '../browser'
 import { probe } from '../quest/tracker.mts'
 import { TrackerRegistry } from './registry.mts'
 import { setupAttachments } from './attachments'
-import { readFrame } from '../../../shared/cursors.mts'
 import { rememberDir, suggestDir } from '../../../shared/ticket-dir.mts'
 import { APP_NAME } from '../../../shared/brand.mts'
 import { appEnv } from '../../../shared/env.mts'
 import { expandHome } from '../../../shared/paths.mts'
-import { columnFor, type TicketMove } from '../../../shared/review-queue.mts'
 
 const POLL_MS = 90_000
 const STALE_ON_FOCUS_MS = 30_000
@@ -41,7 +37,7 @@ const checkKey = (key: string): void => {
 
 let getWin: () => BrowserWindow | null = () => null
 let icon = ''
-let setup: Setup = { trackers: [], extensions: {}, projectsDir: '~/work/projects', dataDir: '', extDir: '', error: null }
+let setup: Setup = { trackers: [], projectsDir: '~/work/projects', dataDir: '', error: null }
 let registry: TrackerRegistry | null = null
 let onTickets: () => void = () => {}
 let state: {
@@ -86,42 +82,6 @@ function reportActivity(tracker: string, events: Activity[]): void {
     const more = list.length > 1 ? ` (+${list.length - 1})` : ''
     const what = e.kind === 'comment' ? `Comment: ${e.text}` : e.kind === 'status' ? `Status ${e.text}` : e.text
     notify(`${key} · ${e.who}${more}`, `${what}\n${e.summary}`, key)
-  }
-}
-
-/**
- * Accept in the review queue (shared/review-queue.mts): move the session's ticket into the column the user set for
- * its board. Only a key one of LARP's boards knows counts as a ticket; anything else is left alone. The board in the
- * window updates from a fresh snapshot.
- */
-export async function moveTicket(key: string, columns: Record<string, string>): Promise<{ ticket?: TicketMove; ticketNote?: string }> {
-  if (!registry || !isTicketKey(key)) return {}
-  const found = registry.find(key)
-  const want = found ? columns[found.tracker] : undefined
-  if (!found || !want) return {}
-  const c = columnFor(registry.last(found.tracker)?.columns ?? [], want)
-  if (!c) return { ticketNote: `its board has no column "${want}"` }
-  if (c.column.statusIds.includes(found.issue.statusId)) return { ticketNote: `${key} is in ${c.column.name} already` }
-  if (READONLY) return { ticketNote: `${key} stays: the board is read-only in this run` }
-  try {
-    const issue = registry.update(found.tracker, await registry.get(found.tracker).transition(key, c.column.statusIds[0]))
-    void registry.refresh(found.tracker).catch(() => {})
-    return { ticket: { tracker: found.tracker, key, from: { statusId: found.issue.statusId, name: found.issue.statusName }, to: { statusId: issue.statusId, name: c.column.name } } }
-  } catch (e) {
-    return { ticketNote: `${key} stays in ${found.issue.statusName}: ${(e as Error).message}` }
-  }
-}
-
-/** Undo of an Accept: the ticket back where it was. A note when it could not be moved. */
-export async function moveTicketBack(t: TicketMove): Promise<string | null> {
-  if (!registry || !isTicketKey(t.key)) return null
-  if (READONLY) return `${t.key} stays: the board is read-only in this run`
-  try {
-    registry.update(t.tracker, await registry.get(t.tracker).transition(t.key, t.from.statusId))
-    void registry.refresh(t.tracker).catch(() => {})
-    return null
-  } catch (e) {
-    return `${t.key} stays in ${t.to.name}: ${(e as Error).message}`
   }
 }
 
@@ -189,9 +149,7 @@ export async function startTicketSession(
 ): Promise<Session> {
   const t = trackerFor(req.key)
   const prompt = await ticketBrief(req, t)
-  const r = await callApi<Session | HeldStart>('POST', '/sessions', { ...req, prompt })
-  if (isHeld(r)) throw new Error(`not started: ${r.questions.length} open question${r.questions.length === 1 ? '' : 's'}`)
-  const s = r
+  const s = await callApi<Session>('POST', '/sessions', { ...req, prompt })
   if (t?.linkSession && req.key && !READONLY) {
     const where = basename(s.worktree?.repo ?? s.dir)
     void t
@@ -201,9 +159,17 @@ export async function startTicketSession(
   return s
 }
 
+/** What follows `/ticket KEY` in a prompt (empty when nothing does), or null when the prompt does not start so. */
+function ticketWords(prompt: string | undefined, key: string | undefined): string | null {
+  const head = key ? `/ticket ${key}` : null
+  const p = prompt?.trim() ?? ''
+  if (!head || !p.startsWith(head)) return null
+  const rest = p.slice(head.length)
+  return rest && !/^\s/.test(rest) ? null : rest.trim()
+}
+
 /**
- * `/ticket KEY` becomes the ticket's text when its tracker writes one (QUEST has no /ticket skill). Words after the
- * key, such as a Clarified block, stay under that text so the session still gets them.
+ * `/ticket KEY` becomes the ticket's text when its tracker writes one (QUEST has no /ticket skill).
  */
 async function ticketBrief(req: StartRequest, t = trackerFor(req.key)): Promise<string | undefined> {
   const words = ticketWords(req.prompt, req.key)
@@ -211,14 +177,6 @@ async function ticketBrief(req: StartRequest, t = trackerFor(req.key)): Promise<
   const text = await t.sessionPrompt(req.key!).catch(() => null)
   if (!text) return req.prompt
   return words ? `${text}\n\n${words}` : text
-}
-
-/** The check before a start reads the same brief the start will send (ticketBrief). */
-export async function checkTicketBrief(
-  req: StartRequest,
-  callApi: <T>(method: string, path: string, body?: unknown) => Promise<T> = api
-): Promise<CheckResult> {
-  return callApi<CheckResult>('POST', '/sessions/check', { ...req, prompt: await ticketBrief(req) })
 }
 
 /**
@@ -262,7 +220,6 @@ function serveTickets(r: TrackerRegistry): void {
 }
 
 export function stopBoard(): void {
-  stopExtensions()
   registry?.stop()
 }
 
@@ -296,21 +253,8 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
       activity: reportActivity
     }
   })
-  /** The others' pointers on a board go to the window as they come. */
-  const relayCursors = (t: Tracker): void => {
-    t.cursors?.listen((m) => send('board:cursor', t.id, m))
-  }
-  for (const t of setup.trackers) {
-    await registry.add(t)
-    relayCursors(t)
-  }
+  for (const t of setup.trackers) await registry.add(t)
   const r = registry
-  const cursorsOf = (id: unknown) => (typeof id === 'string' && r.ids().includes(id) ? r.get(id).cursors : undefined)
-  ipcMain.on('board:cursor-show', (_e, id: unknown, on: unknown) => cursorsOf(id)?.show(on === true))
-  ipcMain.on('board:cursor-send', (_e, id: unknown, raw: unknown) => {
-    const f = readFrame(raw)
-    if (f) cursorsOf(id)?.send(f)
-  })
 
   /** The trackers for the window, each with its "Sessions may use this board" switch. */
   const list = async (): Promise<TrackerList> => {
@@ -454,7 +398,6 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
   /** A tracker the setup added: run it, tell the window, fetch its board. */
   const added = async (t: Tracker): Promise<TrackerList> => {
     await r.add(t)
-    relayCursors(t)
     setup.error = null
     const l = await list()
     send('board:trackers', l)
@@ -479,7 +422,6 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
   /** A tracker the settings removed: out of trackers.json, stopped, and gone from the window. */
   ipcMain.handle('board:remove', async (_e, id: string): Promise<TrackerList> => {
     await removeTracker(String(id))
-    if (r.ids().includes(String(id))) r.get(String(id)).cursors?.show(false)
     r.remove(String(id))
     const l = await list()
     send('board:trackers', l)
@@ -491,14 +433,6 @@ export async function setupBoard(win: () => BrowserWindow | null, iconPath: stri
     const t = r.get(id)
     if (!t.capabilities.confluence || !t.confluence) throw new Error(`${t.name} has no Confluence`)
     return t.confluence(String(url))
-  })
-  startExtensions({
-    getWin,
-    sections: setup.extensions,
-    demo: DEMO,
-    readonly: READONLY,
-    stateDir: setup.extDir,
-    notify: (title, body) => notify(title, body)
   })
   void r.refreshAll()
   setInterval(() => {

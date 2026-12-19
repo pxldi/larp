@@ -26,7 +26,7 @@ import { COLOR_NAME, PROJECT_COLOR } from '@/lib/projectcolors.mts'
 import { addGroup, addProject, moveProject, patchGroup, patchProject, removeGroup, removeProject } from '@/lib/projects'
 import { type Group, groupOf } from '@/lib/session'
 import { Later } from './Panes'
-import { FOLD, Reveal, still } from './Reveal'
+import { FOLD, Reveal } from './Reveal'
 import { StatusIcon } from './StatusIcon'
 
 const RANK: Record<Group, number> = { attention: 0, waiting: 1, held: 2, working: 3, stopped: 4 }
@@ -57,13 +57,11 @@ export type SectionFns = {
   editFolders: (p: Project) => void
 }
 
-/** A project's mark: a small square, so it does not read as a session's round status dot. Grey in zen (styles.css). */
-export function ProjectMark({ color, size = 8, keep }: { color: ProjectColor; size?: number; keep?: boolean }) {
+/** A project's mark: a small square, so it does not read as a session's round status dot. */
+export function ProjectMark({ color, size = 8 }: { color: ProjectColor; size?: number; keep?: boolean }) {
   return (
     <span
       aria-hidden
-      // keep: a colour picker shows the colours in zen too.
-      data-pc-keep={keep ? '' : undefined}
       className="pc-mark inline-block shrink-0 rounded-[2.5px]"
       style={{ width: size, height: size, background: PROJECT_COLOR[color] }}
     />
@@ -276,13 +274,12 @@ const ProjectSection = memo(
   }
 )
 
-/** A group that comes or goes grows or shrinks to its height (zen: only right after my own press). */
+/** A group that comes or goes grows or shrinks to its height. */
 function Shell({ children }: { children: ReactNode }) {
   const flat = !!useReducedMotionConfig()
   const shut = flat ? { opacity: 0 } : { opacity: 0, height: 0 }
-  const quiet = still()
   return (
-    <motion.div initial={quiet ? false : shut} animate={{ opacity: 1, height: 'auto' }} exit={quiet ? undefined : shut} transition={FOLD} className="overflow-hidden">
+    <motion.div initial={shut} animate={{ opacity: 1, height: 'auto' }} exit={shut} transition={FOLD} className="overflow-hidden">
       {children}
     </motion.div>
   )

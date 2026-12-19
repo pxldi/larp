@@ -4,7 +4,7 @@
 // its header icons and a popped-out copy all follow.
 import { useEffect, useRef, useState } from 'react'
 import type { Session } from '../../../../shared/protocol'
-import type { ReviewRange } from '../../../../shared/review.mts'
+import type { DiffRange, RangePick } from '../../../../shared/files.mts'
 import { getPref, onPrefs, usePref } from './prefs'
 import { storedTabs, storedWidth } from './sidedock.mts'
 import { useShownStore } from './shown'
@@ -57,13 +57,9 @@ export interface SideState {
   /** The repository Changes shows (RepoChoice.dir); null is the session's own folder. */
   root: string | null
   /** The range Changes shows; null is the working copy against the base branch (the view it always had). */
-  range: ReviewRange | null
+  range: DiffRange | null
   /** One step of the range: a commit's index, or the commits' count for the uncommitted changes. Null: all. */
   step: number | null
-  /** Changes is in review mode: comments in the gutter, viewed ticks, the comment list. */
-  reviewing: boolean
-  /** A comment to scroll to, from an R chip in the chat. */
-  jump: { review: string; n: number; at: number } | null
   /** The task Tasks marks, from a show_in_panel card: a background task's, subagent's or helper's id. */
   task?: { id: string; at: number } | null
   /** The subagent the agent tab shows, by its agent id. */
@@ -102,8 +98,9 @@ function normal(s: SideState): SideState {
   const b = s.browser
   const pages = b && Array.isArray(b.pages) ? b.pages.filter((p) => p && typeof p.id === 'string' && typeof p.url === 'string') : []
   const active = b && pages.some((p) => p.id === b.active) ? b.active : (pages[0]?.id ?? null)
-  const { note: _note, ...rest } = s as SideState & { note?: unknown }
-  return { ...rest, tab, tabs, width: storedWidth(s.width), browser: { pages, active } }
+  const { note: _note, reviewing: _reviewing, jump: _jump, ...rest } = s as SideState & { note?: unknown; reviewing?: unknown; jump?: unknown }
+  const range = rest.range && (rest.range.kind as string) === 'fixes' ? null : rest.range
+  return { ...rest, range, tab, tabs, width: storedWidth(s.width), browser: { pages, active } }
 }
 
 export function getSide(id: string): SideState {
@@ -119,9 +116,7 @@ export function getSide(id: string): SideState {
     browser: { pages: [], active: null },
     root: null,
     range: null,
-    step: null,
-    reviewing: false,
-    jump: null
+    step: null
   }
   try {
     const raw = localStorage.getItem(KEY(id)) ?? localStorage.getItem(`side:${id}`)
@@ -218,6 +213,27 @@ export function closeTab(session: string, tab: SideTab): void {
 export function openDiff(session: string, path: string): void {
   setSide(session, () => ({ open: true, tab: 'changes', diff: { path, at: Date.now() } }))
   dispatchEvent(new CustomEvent('larp:side-show', { detail: session }))
+}
+
+/**
+ * Open a session's Changes tab on a repository and a range. `root`: a repository folder (absolute; null or
+ * left out: the session's own folder). `range`: a range Changes handed out, or a pick to resolve first
+ * (`{ kind: 'text', text: 'A..B' }`); left out, the working copy view. Resolves to an error message when the
+ * pick names nothing, else null.
+ */
+export async function openChanges(session: string, opts: { root?: string | null; range?: DiffRange | RangePick | null } = {}): Promise<string | null> {
+  const root = opts.root ?? null
+  let range: DiffRange | null = null
+  const want = opts.range ?? null
+  if (want && 'label' in want) range = want.kind === 'worktree' ? null : want
+  else if (want && want.kind !== 'worktree') {
+    const got = await window.files.resolve(session, want, root).catch((e: Error) => ({ error: e.message }))
+    if ('error' in got) return got.error
+    range = got.range
+  }
+  setSide(session, () => ({ open: true, tab: 'changes', root, range, step: null }))
+  dispatchEvent(new CustomEvent('larp:side-show', { detail: session }))
+  return null
 }
 
 /** How often a side panel view refreshes while its session works. */

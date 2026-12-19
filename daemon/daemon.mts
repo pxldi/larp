@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
-import type { ClientFrame, CodexChildAction, CodexDefaults, DaemonConfig, DaemonEvent, HeldStart, Session, StartRequest, UndoStep } from '../shared/protocol.ts'
+import type { ClientFrame, CodexChildAction, CodexDefaults, DaemonConfig, DaemonEvent, Session, StartRequest, UndoStep } from '../shared/protocol.ts'
 import {
   formatPairUri,
   parseRemoteConfig,
@@ -32,8 +32,7 @@ import { Sessions, STATE } from './sessions.mts'
 import { SOCKET } from './state.mts'
 import { HELPER_MODES, isApproval, isHelperMode, isSharedGates, parseApprovals, parseHelperConfig, SHARED_GATES } from '../shared/helpers.mts'
 import { parseAccounts, pickAccount } from '../shared/accounts.mts'
-import { listening, migrateFromAgentdash, migrateFromWusel, oldAppRunning, oldSocket, renamePairs } from '../shared/migrate.mts'
-import { baseDirs, configDir, defaultClaude, expandHome, isPipe } from '../shared/paths.mts'
+import { configDir, defaultClaude, expandHome, isPipe } from '../shared/paths.mts'
 import { agentInfo, agyUsage, codexModels, ompInfo } from './agent-info.mts'
 import { fetchCodexSkills, withCodexAppServer } from './codex-app-server.mts'
 import { codexAccountStatus, codexUsage } from './codex-account.mts'
@@ -53,11 +52,7 @@ import { reportText, usageReport } from '../shared/usage-report.mts'
 import { checkFiles, TicketRelay } from './tickets.mts'
 import { ticketTools } from './mcp-ticket-tools.mts'
 import { isTicketTool } from '../shared/tickets.mts'
-import { ReviewQueue, reviewSettingsOf } from './review-queue.mts'
-import { CODEX_EFFORT_RE, type Available, parseModelChoice, patchModelChoice } from '../shared/model-choice.mts'
-import { ModelChoice } from './model-choice.mts'
-import { sessionConfigDir, startDir } from './sessions.mts'
-import { signedInDir } from './auto-title.mts'
+import { CODEX_EFFORT_RE } from '../shared/agent-kind.mts'
 import { existsSync } from 'node:fs'
 import { agyPath } from './agy-cli.mts'
 
@@ -107,12 +102,8 @@ interface Config {
   voice?: boolean
   /** Session tools turned off for every session (shared/session-tools.mts SESSION_TOOL_NAMES). */
   toolsOff?: string[]
-  /** The review queue's settings (shared/review-queue.mts ReviewSettings). */
-  review?: unknown
-  /** Auto model choice (shared/model-choice.mts ModelChoiceConfig): tier table, Auto for helpers, escalation cards. */
   codex?: Partial<CodexDefaults>
   codexProfiles?: unknown
-  modelChoice?: unknown
   /** Tailscale remote access settings (shared/remote.mts RemoteConfig). */
   remote?: unknown
 }
@@ -187,8 +178,7 @@ const configView = async (c: Config): Promise<DaemonConfig> => ({
   ...parseHelperConfig(c as Record<string, unknown>),
   autoTitles: c.autoTitles !== false,
   voice: c.voice === true,
-  toolsOff: toolsOffOf(c),
-  modelChoice: parseModelChoice(c.modelChoice)
+  toolsOff: toolsOffOf(c)
 })
 
 const toolsOffOf = (c: Config): string[] => (Array.isArray(c.toolsOff) ? c.toolsOff.filter(isSessionTool) : [])
@@ -217,37 +207,16 @@ async function mcpArgs(): Promise<string[]> {
   return ['--mcp-config', file]
 }
 
-/**
- * The move from LARP's folders (shared/migrate.mts). The old daemon must be gone first: it would go on writing
- * its session list while this one resumes the same sessions. A config folder the old app still has open stays
- * until the app has quit; the new app moves it then.
- */
-export function renameOnStart(env: NodeJS.ProcessEnv = process.env, home = homedir()): void {
-  const old = oldSocket(env, home)
-  if (old !== SOCKET && listening(old))
-    throw new Error(`the wusel daemon still runs on ${old}; stop it first: systemctl --user disable --now wusel.service`)
-  const holdConfig = oldAppRunning(renamePairs(baseDirs(env, home)).config[0])
-  if (holdConfig) console.warn('larp: the wusel app still runs, so its config folder stays until the new app starts')
-  migrateFromWusel({ env, home, holdConfig })
-  migrateFromAgentdash(env, home)
-}
-
 export async function runDaemon(): Promise<void> {
-  renameOnStart()
   const cfg = await config()
   const omp = typeof cfg.omp === 'string' && cfg.omp.trim() ? expandHome(cfg.omp.trim()) : undefined
   const events = new Set<WebSocket>()
-  let review: ReviewQueue | null = null
   let tools: SessionTools
-  let models: ModelChoice | null = null
   let workspace: SessionWorkspace | null = null
   const emit = (e: DaemonEvent): void => {
     const msg = JSON.stringify(e)
     for (const ws of events) ws.send(msg)
-    review?.observe(e)
-    models?.observe(e)
-    if (e.type === 'session') workspace?.onSessionUpdated(e.session)
-    else if (e.type === 'removed') workspace?.forget(e.id)
+    if (e.type === 'removed') workspace?.forget(e.id)
   }
   const tickets = new TicketRelay(join(configDir(), 'trackers.json'))
   /**
@@ -299,51 +268,12 @@ export async function runDaemon(): Promise<void> {
       helpers: async () => parseHelperConfig((await config()) as Record<string, unknown>),
       autoTitles: async () => (await config()).autoTitles !== false,
       voice: async () => (await config()).voice === true,
-      onItems: (s, items) => {
-        review?.itemsOf(s, items)
-        models?.items(s, items)
-        workspace?.noteMentions(s, items)
-      },
-      models: {
-        pick: (req, parent) => models!.pick(req, parent),
-        helpers: async () => parseModelChoice((await config()).modelChoice).helpers,
-        checked: (req) => models!.checkedFor(req)
-      }
+      onItems: (s, items) => workspace?.noteMentions(s, items)
     },
     emit
   )
   const projects = new Projects(join(configDir(), 'projects.json'), (list) => emit({ type: 'projects', projects: list }))
   await projects.load()
-  review = new ReviewQueue(sessions, emit, {
-    settings: async () => reviewSettingsOf(await config()),
-    saveSettings: async (r) => {
-      const c = await config()
-      c.review = r
-      await mkdir(dirname(CONFIG), { recursive: true })
-      await writeFile(CONFIG, JSON.stringify(c, null, 2))
-    }
-  })
-  // The catalogs can take a moment to load. Reuse them when answering Auto without blocking on a probe.
-  const available = async (): Promise<Available> => {
-    const installed = existsSync(agyPath({ agy: cfg.agy }))
-    const [agy, codex, current] = await Promise.all([
-      installed ? Promise.race([agentInfo(cfg.agy, false), new Promise<null>((ok) => setTimeout(() => ok(null), 2000).unref())]) : null,
-      Promise.race([codexModels(), new Promise<Awaited<ReturnType<typeof codexModels>>>((ok) => setTimeout(() => ok([]), 2000).unref())]),
-      config()
-    ])
-    return { agy: installed, agyModels: agy?.find((a) => a.kind === 'agy')?.models.map((m) => m.id) ?? [],
-      codex: true, codexModels: codex, codexDefaults: codexDefaultsOf(current), codexHelpers: true }
-  }
-  models = new ModelChoice({
-    sessions,
-    config: async () => parseModelChoice((await config()).modelChoice),
-    available,
-    accounts,
-    configDirOf: (a) => sessionConfigDir(a),
-    signedIn: (list) => signedInDir(list),
-    claude: cfg.claude ?? defaultClaude(),
-    dir: join(STATE, 'models')
-  })
   const usage = new UsageBoard()
   const usageCacheFile = join(cacheDir(), 'usage.json')
   const usagePoller = new UsagePoller(
@@ -470,9 +400,6 @@ export async function runDaemon(): Promise<void> {
     project: (ref) => findProject(projects.all(), ref).id
   })
   await sessions.load()
-  await review.load()
-  await models.load()
-  await tools.load()
   await workspace.start()
   const cachedUsage = await readFile(usageCacheFile, 'utf8')
     .then((t) => JSON.parse(t) as AccountUsage[])
@@ -681,13 +608,6 @@ export async function runDaemon(): Promise<void> {
           if ('voice' in b) {
             if (typeof b.voice !== 'boolean') return send(res, 400, { error: 'voice: true or false' })
             next.voice = b.voice
-          }
-          if ('modelChoice' in b) {
-            try {
-              next.modelChoice = patchModelChoice(parseModelChoice(next.modelChoice), b.modelChoice)
-            } catch (e) {
-              return send(res, 400, { error: (e as Error).message })
-            }
           }
           if ('toolsOff' in b) {
             if (!Array.isArray(b.toolsOff) || !b.toolsOff.every(isSessionTool)) return send(res, 400, { error: 'toolsOff: names of session tools' })
@@ -928,14 +848,6 @@ export async function runDaemon(): Promise<void> {
         }
         return send(res, 404, { error: 'not found' })
       }
-      if (parts[0] === 'review') {
-        try {
-          const r = await review!.http(parts.slice(1), req.method ?? '', () => body(req), { app: typeof req.headers['x-larp-caller'] !== 'string' })
-          return send(res, r.code, r.data)
-        } catch (e) {
-          return send(res, 400, { error: (e as Error).message })
-        }
-      }
       if (parts[0] !== 'sessions') return send(res, 404, { error: 'not found' })
       // The LARP MCP server says which session asks: a lead that reads its helpers has seen their news.
       const viewer = req.headers['x-larp-session']
@@ -946,29 +858,12 @@ export async function runDaemon(): Promise<void> {
         if (lead) sessions.seen(lead, only ? only.split(',').map((x) => sessions.find(x)?.id ?? x) : undefined)
         return send(res, 200, sessions.list())
       }
-      if (parts.length === 2 && parts[1] === 'check' && req.method === 'POST') {
-        try {
-          const start = (await body(req)) as unknown as StartRequest
-          const parent = start.parent ? sessions.find(start.parent) : undefined
-          return send(res, 200, await models!.check({ ...start, dir: startDir(start.dir) }, parent))
-        } catch (e) {
-          return send(res, 400, { error: (e as Error).message })
-        }
-      }
       if (parts.length === 1 && req.method === 'POST') {
         try {
           const start = (await body(req)) as unknown as StartRequest & { rule?: unknown }
           if (start.rule) return send(res, 400, { error: 'automatic board starts have been removed' })
-          // Asked to read the brief first (a lead's start_helper, or Settings for helpers): held when it leaves
-          // questions open, so the lead answers them or asks its user; never a helper waiting on the user.
           const parent = start.parent ? sessions.find(start.parent) : undefined
           if (parent && (start.agent === 'omp' || parent.agent === 'omp')) throw new Error('Oh My Pi is available for regular sessions only')
-          const ask = start.agent !== 'omp' && (start.ask ?? (!!parent && parseModelChoice((await config()).modelChoice).ask.helpers))
-          if (ask && !start.checked && start.prompt?.trim()) {
-            const c = await models!.check({ ...start, dir: startDir(start.dir) }, parent)
-            if (c.questions.length) return send(res, 202, { held: 'clarify', check: c.id, questions: c.questions } satisfies HeldStart)
-            start.checked = c.id
-          }
           return send(res, 201, await sessions.start(start))
         } catch (e) {
           return send(res, 400, { error: (e as Error).message })
@@ -1162,17 +1057,6 @@ export async function runDaemon(): Promise<void> {
         }
       }
       if (parts[2] === 'archive-helpers' && req.method === 'POST') return send(res, 200, sessions.archiveFinished(s))
-      // The escalation card's buttons: only the user (the app) switches, dismisses or takes it back.
-      if (parts[2] === 'escalate' && req.method === 'POST') {
-        if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'only the user answers an escalation card' })
-        const a = (await body(req)).action
-        if (a !== 'apply' && a !== 'dismiss' && a !== 'undo') return send(res, 400, { error: 'action: apply, dismiss or undo' })
-        try {
-          return send(res, 200, await models!.act(s, a))
-        } catch (e) {
-          return send(res, 409, { error: (e as Error).message })
-        }
-      }
       // Helper tools. The MCP server names its session in x-larp-caller; a call without it comes from
       // the app, which acts for the user.
       const callerHeader = req.headers['x-larp-caller']
@@ -1397,8 +1281,6 @@ export async function runDaemon(): Promise<void> {
     } catch (e) {
       console.error(`larp: could not save projects.json: ${(e as Error).message}`)
     }
-    review?.stop()
-    models?.stop()
     workspace?.stop()
     stopUsagePoller?.()
     sessions.stopAll()

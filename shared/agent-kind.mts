@@ -5,6 +5,9 @@ export type AgentKind = 'claude' | 'agy' | 'codex' | 'omp'
 
 export const AGENT_KINDS: AgentKind[] = ['claude', 'agy', 'codex', 'omp']
 
+export const OMP_EFFORT_RE = /^(off|minimal|low|medium|high|xhigh|max|persistent|auto)$/
+export const CODEX_EFFORT_RE = /^(none|minimal|low|medium|high|xhigh|max|ultra|persistent)$/
+
 /**
  * Sessions from before agents were a choice have no `agent`: they all ran Claude Code. Tabs without a
  * session (board, ticket) pass nothing and count as Claude, which shows no agent tag.

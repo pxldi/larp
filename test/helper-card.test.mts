@@ -34,7 +34,6 @@ test('a start_helper call is its own row; two in a row share one, like subagents
     ['aaaa1111-0000', 'bbbb2222-0000']
   )
   assert.ok(rows.some((r) => r.k === 'tools'), 'other calls stay a tool run')
-  assert.ok(isStartHelperCall({ tool: 'mcp__wusel__start_helper', args: {} }), 'transcripts from before the rename')
   assert.ok(isStartHelperCall({ tool: 'call_mcp_tool', args: { ServerName: 'larp', ToolName: 'start_helper', Arguments: '{}' } }), 'agy')
   assert.equal(startedHelper({ ok: false, text: 'a helper cannot start helpers of its own' }), null)
   assert.equal(startedHelper(undefined), null)

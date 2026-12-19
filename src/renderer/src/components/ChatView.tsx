@@ -26,10 +26,6 @@ import remarkGfm from 'remark-gfm'
 import { onReveal, revealTarget } from '@/lib/reveal'
 import { linkTickets, TicketContext } from '@/lib/tickets'
 import { FileSession, linkFiles, urlTransform } from '@/lib/filelinks'
-import { useReviews } from '@/lib/reviews'
-import { linkReviews, parseReviewHref } from '../../../../shared/review.mts'
-import { ReviewCardText, ReviewShowCard, useReviewCard } from './ReviewCard'
-import { ReviewChip } from './ReviewChip'
 import { openDiff, openFile } from '@/lib/sidepanel'
 import { openLink } from '@/lib/browser'
 import { splitLocal } from '../../../../shared/browser.mts'
@@ -173,8 +169,6 @@ function Link({ href, title, children }: { href?: string; title?: string; childr
   const { links } = useContext(TicketContext)
   const session = useContext(FileSession)
   const video = useRef<HTMLVideoElement>(null)
-  const rv = session ? parseReviewHref(href) : null
-  if (rv) return <ReviewChip session={session!} review={rv.review} n={rv.n}>{children}</ReviewChip>
   const ticket = keyInHref(href, Object.values(links))
   const file = session ? hrefRef(href) : null
   if (session && file) {
@@ -231,8 +225,7 @@ const link = { a: Link, pre: CodeBlock, img: ChatImage }
 
 const Text = memo(function Text({ text }: { text: string }) {
   const tickets = useContext(TicketContext)
-  const reviews = useReviews(useContext(FileSession))
-  const plugins = useMemo(() => [remarkGfm, linkTickets(tickets), linkReviews(reviews), linkFiles], [tickets, reviews])
+  const plugins = useMemo(() => [remarkGfm, linkTickets(tickets), linkFiles], [tickets])
   return (
     <div className="chat-md">
       <Markdown remarkPlugins={plugins} rehypePlugins={md.rehypePlugins} urlTransform={urlTransform} components={link}>
@@ -451,7 +444,7 @@ function ToolRun({ calls, live }: { calls: CallData[]; live: boolean }) {
   const thumbs = sum.images.slice(0, 4)
   return (
     <div>
-      <div data-zen-meta data-tool-keep={sum.failed > 0 || sum.images.length > 0 ? '' : undefined} className="group flex min-w-0 items-center gap-2 py-[3px] text-[12.5px] text-fg-3">
+      <div className="group flex min-w-0 items-center gap-2 py-[3px] text-[12.5px] text-fg-3">
         <button onClick={toggle} aria-expanded={open} className="min-w-0 truncate text-left transition-colors group-hover:text-fg-2">
           {sum.phrases.map((p, i) => (
             <span key={i}>
@@ -536,7 +529,7 @@ function PlanCard({ tasks }: { tasks: Task[] }) {
   }
   const closed = done + skipped
   return (
-    <section aria-label="Tasks" data-zen-card className="overflow-hidden rounded-xl border border-line bg-surface">
+    <section aria-label="Tasks" className="overflow-hidden rounded-xl border border-line bg-surface">
       <div className="flex items-center gap-2 px-3.5 py-2.5 text-[12px]">
         <ListTodo size={14} className="shrink-0 text-fg-3" aria-hidden />
         <span className="font-medium text-fg">Tasks</span>
@@ -627,7 +620,7 @@ function Compacted({ text, at, fresh }: { text: string; at: string; fresh: boole
         <span className="h-px flex-1 bg-[var(--border)]" />
       </div>
       <Reveal show={open}>
-        <div data-zen-card className="chat-compact mt-2 max-h-[420px] overflow-y-auto rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5">
+        <div className="chat-compact mt-2 max-h-[420px] overflow-y-auto rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5">
           <Text text={text} />
         </div>
       </Reveal>
@@ -653,10 +646,7 @@ export const BUBBLE = 'ml-auto w-fit max-w-[85%] rounded-2xl bg-surface-2 px-4 p
 
 function UserText({ text, images, all, fresh, settle, sending = false }: { text: string; images?: string[]; all: string[]; fresh: boolean; settle: boolean; sending?: boolean }) {
   const shown = text.replace(/^(\[Image #\d+\]\s*)+/, '')
-  // A review I sent shows as a card; only the text around it counts towards folding.
-  const card = useReviewCard(shown)
-  const rest = card ? `${card.before}\n${card.after}`.trim() : text
-  const long = rest.length > 900 || rest.split('\n').length > 12
+  const long = text.length > 900 || text.split('\n').length > 12
   const [open, setOpen] = useState(!long)
   const hold = useContext(Hold)
   const [box, mark] = useHeightTween<HTMLDivElement>()
@@ -670,12 +660,7 @@ function UserText({ text, images, all, fresh, settle, sending = false }: { text:
           ))}
         </div>
       )}
-      {text &&
-        (card ? (
-          <ReviewCardText card={card} className={['select-text', open ? '' : 'line-clamp-6'].join(' ')} />
-        ) : (
-          <QuotedText text={shown} className={['select-text', open ? '' : 'line-clamp-6'].join(' ')} />
-        ))}
+      {text && <QuotedText text={shown} className={['select-text', open ? '' : 'line-clamp-6'].join(' ')} />}
       {long && (
         <button
           onClick={() => {
@@ -685,7 +670,7 @@ function UserText({ text, images, all, fresh, settle, sending = false }: { text:
           }}
           className="mt-1 text-[11.5px] text-fg-3 transition-colors hover:text-fg"
         >
-          {open ? 'Show less' : `Show more (${rest.split('\n').length} lines)`}
+          {open ? 'Show less' : `Show more (${text.split('\n').length} lines)`}
         </button>
       )}
     </div>
@@ -733,7 +718,7 @@ function Brief({ text, lead, onLead }: { text: string; lead: string | null; onLe
   const hold = useContext(Hold)
   const [box, mark] = useHeightTween<HTMLDivElement>()
   return (
-    <div ref={box} data-zen-card className="rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5 text-[12.5px]">
+    <div ref={box} className="rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5 text-[12.5px]">
       <div className="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-medium text-fg-3">
         <CornerDownRight size={12} />
         Brief
@@ -770,11 +755,11 @@ function Brief({ text, lead, onLead }: { text: string; lead: string | null; onLe
 /** A note Atlas ADE typed into a lead when one of its helpers ended a turn: shown as what it is, not as my prompt. */
 function HelperNote({ text, fresh }: { text: string; fresh: boolean }) {
   return (
-    <div data-zen-card data-zen-meta className={['mt-5 flex gap-2.5 rounded-xl border border-dashed border-line-strong px-3.5 py-2.5 text-[12.5px] first:mt-0', fresh ? 'chat-in' : ''].join(' ')}>
+    <div className={['mt-5 flex gap-2.5 rounded-xl border border-dashed border-line-strong px-3.5 py-2.5 text-[12.5px] first:mt-0', fresh ? 'chat-in' : ''].join(' ')}>
       <Network size={13} className="mt-[3px] shrink-0 text-fg-3" />
       <div className="min-w-0 space-y-2 whitespace-pre-wrap text-fg-2">
-        {text.split(/\n\n(?=\[(?:larp|wusel)\] )/).map((n, i) => {
-          const [head, ...quote] = n.replace(/^\[(?:larp|wusel)\] /, '').split('\n')
+        {text.split(/\n\n(?=\[larp\] )/).map((n, i) => {
+          const [head, ...quote] = n.replace(/^\[larp\] /, '').split('\n')
           return (
             <div key={i}>
               <div className="text-fg-3">{head.replace(/ \([0-9a-f-]{8,}\)/, '').replace(/ Its last answer, quoted below,.*$/, '')}</div>
@@ -1141,7 +1126,7 @@ export function ChatView({
             )}
           </div>
         ) : r.k === 'note' ? (
-          <div key={r.id} data-zen-hide={/failed/i.test(r.text) ? undefined : ''} data-zen-meta className={['flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3', fresh(r.id) ? 'chat-in' : ''].join(' ')}>
+          <div key={r.id} className={['flex items-center gap-2 py-0.5 text-[11.5px] text-fg-3', fresh(r.id) ? 'chat-in' : ''].join(' ')}>
             <span className="h-px flex-1 bg-[var(--border)]" />
             {r.text}
             <span className="h-px flex-1 bg-[var(--border)]" />
@@ -1164,7 +1149,7 @@ export function ChatView({
             <Compacted text={r.text} at={r.at} fresh={fresh(r.id)} />
           </div>
         ) : r.k === 'recap' ? (
-          <div key={r.id} data-row={r.id} data-zen-hide>
+          <div key={r.id} data-row={r.id}>
             <Recap text={r.text} at={r.at} fresh={fresh(r.id)} />
           </div>
         ) : r.k === 'assistant' ? (
@@ -1182,16 +1167,12 @@ export function ChatView({
             <PlanCard tasks={r.tasks} />
           </div>
         ) : r.k === 'advisor' ? (
-          <div key={r.id} data-zen-tools={nested || r.calls.at(-1)?.result?.ok === false ? undefined : ''} className={fresh(r.id) ? 'chat-in' : ''}>
+          <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
             <AdvisorRow calls={r.calls} over={r.over} live={live} />
           </div>
         ) : r.k === 'ask' ? (
           <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
             <Call c={r.call} live={live} />
-          </div>
-        ) : r.k === 'review' ? (
-          <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
-            <ReviewShowCard session={id.split('/')[0]} call={r.call} fallback={<ToolRun calls={[r.call]} live={live} />} />
           </div>
         ) : r.k === 'panel' ? (
           <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
@@ -1229,9 +1210,7 @@ export function ChatView({
             <ToAgent row={r} session={agentSession ?? id.split('/')[0]} known={findAgent(agents, r.agentId)} fresh={fresh(r.id)} />
           </div>
         ) : (
-          // Zen hides a run of tool calls in the main chat unless one failed or it has images; an agent's own transcript
-          // keeps them.
-          <div key={r.id} data-zen-tools={nested ? undefined : ''} className={fresh(r.id) ? 'chat-in' : ''}>
+          <div key={r.id} className={fresh(r.id) ? 'chat-in' : ''}>
             <ToolRun calls={r.calls} live={live} />
           </div>
         )

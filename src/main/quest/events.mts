@@ -1,7 +1,6 @@
 // QUEST's event stream on LARP's side: the events seen so far, the catch-up over GET /events?since=, and the
 // WebSocket /api/v1/live that reconnects by itself. The socket comes from outside, so the tests use a fake one.
 import type * as S from './api.mts'
-import { readCursorMessage, type CursorMessage } from '../../../shared/cursors.mts'
 
 /** The events seen so far (catch-up and live), oldest first, and the id to continue after. */
 export class EventLog {
@@ -84,10 +83,6 @@ export interface LiveOptions {
   cursor(): number | null
   onHello(me: S.Me, lastEventId: number): void
   onEvent(e: S.QuestEvent): void
-  /** Someone else's pointer on the board this feed joined. */
-  onCursor?(m: CursorMessage): void
-  /** The socket that said hello closed: the others' pointers went with it, and they send theirs again after the reconnect. */
-  onDown?(): void
   /** Waits before the 1st, 2nd … reconnect; the last one repeats. */
   backoff?: number[]
   /** The server pings every 30 s; a socket silent for this long is dead. */
@@ -103,10 +98,6 @@ export class LiveFeed {
   #quiet: ReturnType<typeof setTimeout> | null = null
   #attempt = 0
   #stopped = true
-  /** The socket said hello and has not closed since: frames can go out. */
-  #ready = false
-  /** The board joined for live cursors. The server forgets it when the socket closes, so every hello sends it again. */
-  #board: number | null = null
 
   constructor(o: LiveOptions) {
     this.#o = o
@@ -125,25 +116,7 @@ export class LiveFeed {
     this.#retry = this.#quiet = null
     const s = this.#sock
     this.#sock = null
-    this.#ready = false
     s?.terminate()
-  }
-
-  /** Sends a frame when the socket is up; one sent while it is down is dropped (a pointer is only worth its moment). */
-  send(m: S.LiveClientMessage): void {
-    if (!this.#ready || !this.#sock) return
-    try {
-      this.#sock.send(JSON.stringify(m))
-    } catch {
-      /* closing; the close handler reconnects */
-    }
-  }
-
-  /** Which board's pointers this feed takes part in, or none. */
-  join(boardId: number | null): void {
-    if (this.#board === boardId) return
-    this.#board = boardId
-    this.send({ t: 'join', boardId })
   }
 
   #open(): void {
@@ -172,22 +145,13 @@ export class LiveFeed {
       }
       if (m.t === 'hello') {
         this.#attempt = 0
-        this.#ready = true
-        if (this.#board !== null) this.send({ t: 'join', boardId: this.#board })
         this.#o.onHello(m.me, m.lastEventId)
       } else if (m.t === 'event') this.#o.onEvent(m.event)
-      else if (m.t === 'cursor') {
-        const c = readCursorMessage(m)
-        if (c) this.#o.onCursor?.(c)
-      }
     })
     sock.on('error', (err) => this.#o.log?.(`live: ${err.message}`))
     sock.on('close', () => {
       if (this.#sock !== sock) return
       this.#sock = null
-      const was = this.#ready
-      this.#ready = false
-      if (was) this.#o.onDown?.()
       if (this.#quiet) clearTimeout(this.#quiet)
       this.#again()
     })

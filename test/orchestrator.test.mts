@@ -28,7 +28,6 @@ import { isHelperNote, withoutBrief } from '../shared/subsessions.mts'
 import { summarizeChecks } from '../daemon/git.mts'
 import { roleArgs } from '../daemon/claude-cli.mts'
 import { capItems, toolsFor } from '../daemon/mcp.mts'
-import { REVIEW_TOOL_NAMES } from '../daemon/review-mcp.mts'
 import { SESSION_TOOL_NAMES } from '../shared/session-tools.mts'
 import { fakeCli } from './fake-cli.mts'
 import { rmTmp } from './rm-tmp.mts'
@@ -129,8 +128,7 @@ test('prompts and launch flags: placeholders filled; the role prompt and notes f
   assert.deepEqual(roleArgs(null), [])
 })
 
-// Every kind gets the code review tools (test/review-mcp-server.test.mts); here the rest.
-const names = (k: Parameters<typeof toolsFor>[0]) => toolsFor(k).map((t) => t.name).filter((n) => !REVIEW_TOOL_NAMES.includes(n))
+const names = (k: Parameters<typeof toolsFor>[0]) => toolsFor(k).map((t) => t.name)
 
 test('mcp: each kind gets its tools; read_session stops at its cap and says what it left out', () => {
   assert.deepEqual(names('plain'), [

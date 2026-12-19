@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { parseLines } from '../daemon/transcript.mts'
 import { advisorLook } from '../shared/advisor.mts'
 import { chatRows } from '../shared/chat.mts'
-import { modelName } from '../shared/model-choice.mts'
+import { modelName } from '../shared/advisor.mts'
 
 let n = 0
 const rec = (sec: number, block: object): string =>
