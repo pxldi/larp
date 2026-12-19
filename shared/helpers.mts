@@ -267,14 +267,6 @@ export function parseHelperConfig(c: Record<string, unknown>): HelperConfig {
   }
 }
 
-/** agy's closest flags for a helper mode: --mode for three of them, the skip flag for bypass, nothing for the rest. */
-export function agyModeArgs(mode: HelperMode | null | undefined): string[] {
-  if (mode === 'auto' || mode === 'plan') return ['--mode', mode]
-  if (mode === 'acceptEdits') return ['--mode', 'accept-edits']
-  if (mode === 'bypassPermissions') return ['--dangerously-skip-permissions']
-  return []
-}
-
 // ---- Notes typed into the lead -----------------------------------------------------------------------------
 
 const label = (s: Pick<Session, 'id' | 'name' | 'key'>): string => {

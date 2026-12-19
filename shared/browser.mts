@@ -65,7 +65,7 @@ function tidy(raw: string): string | null {
   return u.href
 }
 
-/** A link of the chat or the terminal that opens in the browser: any http(s) page, 0.0.0.0 made localhost. */
+/** A link of the chat that opens in the browser: any http(s) page, 0.0.0.0 made localhost. */
 export const pageUrl = (href: string | undefined | null): string | null => (href ? tidy(href) : null)
 
 /** What the bar shows for a page: the address without a trailing slash on a bare host. */

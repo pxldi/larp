@@ -128,7 +128,6 @@ function connect(s: Session, env: Record<string, string>, notify: Notify, comman
   let thread: string | null = null
   let turnStart: number | null = null
   let stopped = false
-  let input = ''
   let streamed = false
 
   const show = (text: string): void => {
@@ -397,7 +396,6 @@ function connect(s: Session, env: Record<string, string>, notify: Notify, comman
   const submit = (text: string, images: string[] = []): void => { void sendMessage(text, images).catch(report) }
   const interrupt = (): void => {
     if (stopped) return
-    input = ''
     void rpc.ask({ type: 'abort' }).catch(report)
   }
 
@@ -425,23 +423,6 @@ function connect(s: Session, env: Record<string, string>, notify: Notify, comman
       void rpc.ask({ type: 'compact' }, 180_000).then(refresh, report)
       return true
     },
-    write(data) {
-      if (stopped) return
-      if (data === '\x1b' || data === '\x03') { interrupt(); return }
-      // Terminal input cannot answer an approval. It stays empty while a native dialog is open.
-      if (dialogs.size) return
-      const paste = /^\x1b\[200~([\s\S]*)\x1b\[201~$/.exec(data)
-      if (paste) { input += paste[1]; return }
-      if (data.startsWith('\x1b')) return
-      for (const [i, line] of data.split(/\r\n|\r|\n/).entries()) {
-        if (i > 0) { submit(input); input = '' }
-        for (const ch of line) {
-          if (ch === '\x7f' || ch === '\b') input = Array.from(input).slice(0, -1).join('')
-          else if (ch >= ' ') input += ch
-        }
-      }
-    },
-    resize() {},
     kill() {
       if (stopped) return
       stopped = true
@@ -481,8 +462,6 @@ export function ompCli(options: Options = {}): AgentCli {
     runningAgents: async () => null,
     followAgents: () => () => {},
     agentFile: ompAgentFile,
-    readScreen: () => ({ working: null, mode: null, effort: null, prompt: null }),
-    readLine: () => ({ live: null, cwd: null }),
     hookFile: (s) => join(STATE, `${s.id}.hooks.jsonl`),
     readHook: () => ({}),
     status: (signal) => signal.pending ? 'attention' : signal.state === 'working' ? 'working' : signal.state === 'idle' ? 'waiting' : null,

@@ -26,7 +26,6 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      # node-pty has no Linux prebuild and compiles with node-gyp (python3, make and g++ ship with ubuntu-latest).
       - run: npm ci
       # The review's range tests run on a Mercurial repository too.
       - run: hg --version || (sudo apt-get update -q && sudo apt-get install -yq mercurial)

@@ -60,7 +60,7 @@ export function SchemeRow() {
     <div className="px-3.5 py-3">
       <div className="text-[13px] font-medium text-fg">Color scheme</div>
       <div className="mt-0.5 text-[11.5px] leading-relaxed text-fg-3">
-        Picks the dark or light variant to match the theme. The terminal and code take its colours too.
+        Picks the dark or light variant to match the theme. Code takes its colours too.
       </div>
       <div role="radiogroup" aria-label="Color scheme" className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-2">
         {SCHEMES.map((s) => (

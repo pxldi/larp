@@ -1,5 +1,5 @@
 // Hook commands of leads and helpers, run by Claude Code on every matching event. Kept apart from
-// cli.mts, which loads the daemon and node-pty: a gate check runs before every Bash call of a helper.
+// cli.mts, which loads the whole daemon: a gate check runs before every Bash call of a helper.
 //
 //   hook.mts gate <session-id>           PreToolUse (Bash): exit 2 with a message while the command's gate is shut
 //   hook.mts compact-brief <session-id>  PreCompact: what the compaction must keep (nothing without helpers)

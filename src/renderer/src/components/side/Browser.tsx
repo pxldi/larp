@@ -336,7 +336,7 @@ export function PageHost({ session, page }: { session: string; page: SidePage })
     ] as const
     for (const ev of events) window.addEventListener(ev, wake, { capture: true, passive: true })
     // Dialogs, menus, tooltips and toasts come as new nodes in a portal, and a class on one of the host's own
-    // parents can hide it. Every other change (a chat or a terminal drawing) is left to the slow check.
+    // parents can hide it. Every other change (a chat drawing) is left to the slow check.
     const poke = (): void => {
       over = null
       wake()

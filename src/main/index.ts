@@ -59,7 +59,6 @@ const BG = { light: '#f6f6f7', dark: '#0c0d0f' }
 let win: BrowserWindow | null = null
 let state: { theme: ThemeMode; bounds?: Electron.Rectangle; zoom?: number; notify?: NotifyPrefs } = { theme: 'system' }
 let daemonError: string | null = null
-const attached = new Map<string, WebSocket>()
 const tokenCipher: TokenCipher = {
   encrypt: (plain) => {
     if (!safeStorage.isEncryptionAvailable()) throw new Error('OS keyring unavailable')
@@ -336,8 +335,8 @@ ipcMain.handle('start', async (_e, req: StartRequest) => {
   const node = nodes.getNode(targetNode)
   return { ...s, nodeId: targetNode, nodeName: node?.name }
 })
-ipcMain.handle('resume', (_e, id: string, cols: number, rows: number) =>
-  onSession(id, () => apiFor<Session>(id, 'POST', `/sessions/${encodeURIComponent(id)}/resume`, { cols, rows }), goneError)
+ipcMain.handle('resume', (_e, id: string) =>
+  onSession(id, () => apiFor<Session>(id, 'POST', `/sessions/${encodeURIComponent(id)}/resume`), goneError)
 )
 // Stopping a session the daemon does not have: it is stopped, and its entry goes.
 ipcMain.handle('kill', (_e, id: string) => onSession(id, () => apiFor(id, 'POST', `/sessions/${encodeURIComponent(id)}/kill`), () => null))
@@ -434,43 +433,6 @@ ipcMain.handle('set-project', (_e, id: string, project: string | null) =>
 ipcMain.handle('rename', (_e, id: string, name: string, key: string | null) =>
   onSession(id, () => apiFor<Session>(id, 'PATCH', `/sessions/${encodeURIComponent(id)}`, { name, key }), goneError)
 )
-/** Sizes asked for while the attach socket was still connecting; sent once it is open. */
-const pendingSize = new Map<string, { cols: number; rows: number }>()
-const sendIfOpen = (id: string, frame: unknown): boolean => {
-  const ws = attached.get(id)
-  if (!ws || ws.readyState !== ws.OPEN) return false
-  ws.send(JSON.stringify(frame))
-  return true
-}
-ipcMain.handle('attach', (_e, id: string, cols: number, rows: number) => {
-  attached.get(id)?.close()
-  return new Promise<void>((ok, fail) => {
-    const ws = wsFor(id, `/sessions/${encodeURIComponent(id)}/attach?cols=${cols}&rows=${rows}`)
-    attached.set(id, ws)
-    ws.on('open', () => {
-      const size = pendingSize.get(id)
-      pendingSize.delete(id)
-      if (size) ws.send(JSON.stringify({ t: 'resize', ...size }))
-      ok()
-    })
-    ws.on('message', (d) => send('data', id, String(d)))
-    ws.on('close', (_code, reason) => {
-      if (attached.get(id) === ws) attached.delete(id)
-      // The daemon has no such session (daemon.mts closes with 4004): a stale entry, gone from the list now.
-      if (String(reason) === 'no such session') drop(id)
-      send('detached', id, String(reason))
-    })
-    ws.on('error', (e) => fail(e))
-  })
-})
-ipcMain.handle('detach', (_e, id: string) => {
-  attached.get(id)?.close()
-  attached.delete(id)
-})
-ipcMain.on('input', (_e, id: string, data: string) => sendIfOpen(id, { t: 'in', d: data }))
-ipcMain.on('resize', (_e, id: string, cols: number, rows: number) => {
-  if (!sendIfOpen(id, { t: 'resize', cols, rows })) pendingSize.set(id, { cols, rows })
-})
 const following = new Map<string, WebSocket>()
 ipcMain.handle('follow', (_e, id: string) => {
   following.get(id)?.close()

@@ -67,8 +67,6 @@ test('OMP waits for explicit tool approval and retains transcript, media and res
   })
   assert.equal(run.proc.respondDialog('other', 'Allow'), false)
   assert.equal(run.proc.respondDialog('review', 'yes'), false)
-  run.proc.write('Allow\r')
-  assert.equal((await readLog()).some((frame) => frame.type === 'extension_ui_response'), false)
   assert.equal(run.proc.respondDialog('review', 'Allow'), true)
   assert.equal(run.proc.respondDialog('review', 'Allow'), false)
   await until(() => run.states.at(-1) === 'idle')
@@ -100,7 +98,7 @@ test('OMP persists edit diffs and todo details for the chat and session task ind
   const session = { id: 'edit-and-plan', dir, prompt: 'edit-and-plan' } as Session
   const run = open(await cli.start(session, { model: null, effort: null }))
   t.after(() => run.proc.kill())
-  await until(() => run.states.at(-1) === 'idle')
+  await until(() => run.states.includes('working') && run.states.at(-1) === 'idle')
   const transcript = (await readFile(cli.transcriptPath(session)!, 'utf8')).trim().split('\n').flatMap(cli.parser())
   const { rows } = chatRows(transcript)
   const plan = rows.find((row) => row.k === 'plan')

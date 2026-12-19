@@ -3,12 +3,10 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { agentChildren, agentMessageHead, agentStopRequest, agentTab, type AgentInfo } from '../../../../shared/agent-view.mts'
 import { agentWaits, withWait } from '../../../../shared/agent-waits.mts'
-import { modalUp, readScreen } from '../../../../shared/screen.mts'
-import { agentOf, FEATURES } from '../../../../shared/agent-kind.mts'
 import type { Session } from '../../../../shared/protocol'
+import { toast } from 'sonner'
 import { addQuote } from './quotes'
 import { setSide } from './sidepanel'
-import { screen, submit } from './terms'
 import { useTranscript } from './transcripts'
 
 /** The session's subagents by agent id, from the `agent` items its transcript carries. */
@@ -60,26 +58,16 @@ export function messageAgent(session: string, info: Pick<AgentInfo, 'agentId' | 
   })
 }
 
-/** Whether the session's terminal shows a prompt that typed text would land in. Without a terminal text is a message. */
-export function promptUp(s: Session): boolean {
-  if (!FEATURES[agentOf(s)].terminal) return false
-  const lines = screen(s.id)
-  return !lines.length || modalUp(readScreen(lines))
-}
-
 // Stops asked for, by session and agent: the button waits for the transcript instead of asking twice.
 const asked = new Map<string, number>()
 const askedSubs = new Set<() => void>()
 const STOP_WAIT = 60_000
 
-/** Send the stop request for an agent, after I confirmed it. False when a prompt in the session is up. */
-export function stopAgent(s: Session, agentId: string): boolean {
-  if (promptUp(s)) return false
-  const session = s.id
-  asked.set(`${session}:${agentId}`, Date.now())
+/** Send the stop request for an agent, after I confirmed it. */
+export function stopAgent(s: Session, agentId: string): void {
+  asked.set(`${s.id}:${agentId}`, Date.now())
   for (const f of askedSubs) f()
-  void submit(session, agentStopRequest(agentId), [])
-  return true
+  void window.larp.say(s.id, agentStopRequest(agentId), []).catch((error: Error) => toast.error('Could not stop the agent', { description: error.message }))
 }
 
 /** Whether a stop for this agent went out in the last minute. */

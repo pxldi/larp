@@ -61,7 +61,7 @@ export function helperCard(h: Session): HelperCardState {
     case 'attention':
       return { state, mark, label: 'needs you', line: [h.ask?.title, h.ask?.question].filter(Boolean).join(' · ') || 'Waits for you in its pane', needsYou, gate }
     case 'failed':
-      return { state, mark, label: h.exit?.code == null ? 'ended by a signal' : `exited with code ${h.exit.code}`, line: (failedExit(h.exit) && errorLine(h.exit.lines)) || 'Its terminal showed nothing', needsYou, gate }
+      return { state, mark, label: h.exit?.code == null ? 'ended by a signal' : `exited with code ${h.exit.code}`, line: (failedExit(h.exit) && errorLine(h.exit.lines)) || 'It printed nothing', needsYou, gate }
     case 'verified':
       return { state, mark, label: 'verified', line: h.verified!.evidence, needsYou, gate }
     case 'archived':

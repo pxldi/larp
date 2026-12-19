@@ -39,11 +39,10 @@ export interface Features {
   usageMeter: boolean
   /** Reports turn boundaries in the transcript. */
   turnStats: boolean
-  /** "Run in background" on a running command or subagent (Ctrl+B in Claude Code). agy has the key for shell
-   * commands, but how its transcript records the move is not known, so it stays off there. */
+  /** "Run in background" on a running command or subagent. */
   runInBackground: boolean
-  /** Runs in a real terminal the app can show; the others talk to the daemon over an API and have no screen. */
-  terminal: boolean
+  /** Permission modes and model switched in the running session, and prompts answered on `Session.claudePrompt`. */
+  modes: boolean
 }
 
 export const FEATURES: Record<AgentKind, Features> = {
@@ -58,7 +57,7 @@ export const FEATURES: Record<AgentKind, Features> = {
     usageMeter: true,
     turnStats: true,
     runInBackground: true,
-    terminal: false
+    modes: true
   },
   agy: {
     accounts: false,
@@ -71,7 +70,7 @@ export const FEATURES: Record<AgentKind, Features> = {
     usageMeter: true,
     turnStats: false,
     runInBackground: false,
-    terminal: true
+    modes: true
   },
   codex: {
     accounts: false,
@@ -84,7 +83,7 @@ export const FEATURES: Record<AgentKind, Features> = {
     usageMeter: true,
     turnStats: true,
     runInBackground: false,
-    terminal: false
+    modes: false
   },
   omp: {
     accounts: false,
@@ -97,7 +96,7 @@ export const FEATURES: Record<AgentKind, Features> = {
     usageMeter: false,
     turnStats: true,
     runInBackground: false,
-    terminal: false
+    modes: false
   }
 }
 
@@ -107,10 +106,8 @@ export const UNSUPPORTED: Record<AgentKind, string[]> = {
   omp: ['Available for regular sessions. Approvals use the session’s prompt card.'],
   codex: ['Uses workspace-write permissions and shows approvals in the chat'],
   agy: [
-    'A model or effort switch also becomes Antigravity’s default for new sessions (Antigravity saves /model)',
     'No Remote Control',
     'No auto-compact window (/compact works)',
-    'Accounts: runs on Antigravity’s own login',
-    'The LARP tools (MCP) work from the second message on; Antigravity loads them after the first turn'
+    'Accounts: runs on Antigravity’s own login'
   ]
 }

@@ -164,9 +164,10 @@ test('agy models: one entry per model with its efforts in order; variants withou
     ]
   )
   assert.deepEqual(g[0].slugs, ['gemini-4-neon-low', 'gemini-4-neon-medium', 'gemini-4-neon-high', 'gemini-4-neon-xhigh'])
-  assert.deepEqual(currentAgyModel(g, 'Gemini 4 Neon (XHigh)'), { model: g[0], effort: 'xhigh' })
-  assert.deepEqual(currentAgyModel(g, 'Orchestrator (Neon)'), { model: g[2], effort: null })
-  assert.equal(currentAgyModel(g, 'Gemini 9 (Low)'), null)
+  assert.deepEqual(currentAgyModel(g, 'gemini-4-neon-xhigh'), { model: g[0], effort: 'xhigh' })
+  assert.deepEqual(currentAgyModel(g, 'gemini-pro-orchestrator-neon'), { model: g[2], effort: null })
+  assert.deepEqual(currentAgyModel(g, 'gemini-4-carbon-max'), { model: g[1], effort: null }, 'at an effort the list does not have')
+  assert.equal(currentAgyModel(g, 'gemini-9-low'), null)
   // Switching keeps the effort when the model has it, else high, else its highest.
   assert.equal(slugFor(g[1], 'medium'), 'gemini-4-carbon-medium')
   assert.equal(slugFor(g[1], 'xhigh'), 'gemini-4-carbon-high')

@@ -815,7 +815,7 @@ const ROWS_AT_ONCE = 150
 /**
  * Where a session's chat was scrolled when its view went away: at the end, or a row and how far below the top of
  * the box that row started, with the rows mounted then. A view made again for the session (a tab its pane let
- * go, a maximized pane, chat after terminal) starts there. A row is steadier than a scrollTop: rows that came
+ * go, a maximized pane) starts there. A row is steadier than a scrollTop: rows that came
  * meanwhile or a new width change the heights.
  */
 type Place = { atEnd: boolean; shown: number; row: string | null; offset: number }
@@ -871,7 +871,7 @@ export function ChatView({
   agent?: AgentKind
   /** What Claude is doing right now: the last line of the chat. */
   tail?: React.ReactNode
-  /** The CLI exited on its own with a failure: its code and last terminal lines end the chat. */
+  /** The CLI exited on its own with a failure: its code and last output lines end the chat. */
   exit?: ExitInfo | null
   /** A system line that ends the chat (a session that archived itself). */
   endNote?: string | null
@@ -1062,7 +1062,7 @@ export function ChatView({
   }, [seek, id, list, from, tabShown])
 
   // The rows as elements, made again only when what they show changes: the pane around the chat re-renders
-  // on every terminal draw and every key typed in the composer, and must not take hundreds of rows with it.
+  // on every status change and every key typed in the composer, and must not take hundreds of rows with it.
   // The brief's lead link is a new function each render; the rows read it through a ref.
   const leadRef = useRef(brief)
   leadRef.current = brief

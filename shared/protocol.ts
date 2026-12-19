@@ -2,7 +2,7 @@
 //
 // HTTP   GET    /sessions                 -> Session[]
 //        POST   /sessions                 StartRequest -> Session
-//        POST   /sessions/:id/resume      {cols?, rows?} -> Session
+//        POST   /sessions/:id/resume      -> Session
 //        POST   /sessions/:id/kill        -> {}
 //        POST   /sessions/:id/restart     -> Session   (the CLI again, resumed: settings apply, conversation stays)
 //        GET    /agents                   -> AgentInfo[]   (the CLIs a session can run, and whether they are installed)
@@ -45,8 +45,6 @@
 //                                         propose_session, notify; see daemon/session-tools.mts)
 //        GET    /sessions/:id/results     -> (Result & {gone})[]   DELETE /sessions/:id/results/:rid   (the app)
 //        DELETE /sessions/:id/proposals/:pid   (the app: dismiss)
-// WS     /sessions/:id/attach?cols&rows   server: terminal output as text frames (first the scrollback)
-//                                         client: JSON ClientFrame
 // WS     /events                          server: JSON DaemonEvent
 // WS     /sessions/:id/transcript         server: JSON TranscriptItem[] batches (first everything so far)
 // WS     /sessions/:id/agents/:agentId/transcript   the same for one subagent
@@ -153,11 +151,13 @@ export interface Session {
   } | null
   /** A pending approval from the connected Codex App Server. */
   codexApproval?: CodexApproval | null
-  /** A pending interactive prompt (permission, question, or plan approval) from the Claude Agent SDK. */
+  /** A pending prompt (permission, question, or plan approval) of Claude Code or Antigravity. */
   claudePrompt?: ClaudePrompt | null
   /** Messages Claude Code has not taken into a turn yet. Saved, so a daemon restart sends them again. */
   unsent?: UnsentMessage[]
-  /** Current Claude Code permission mode label (e.g. "manual", "accept edits", "plan", "auto"). */
+  /** Something the agent said that its transcript does not have (Antigravity's used-up quota). In memory only. */
+  notice?: string | null
+  /** Current permission mode label of Claude Code or Antigravity (e.g. "manual", "accept edits", "plan", "auto"). */
   claudeMode?: string | null
   /** A native OMP dialog. The user responds through the app and LARP keeps it in memory. */
   ompDialog?: OmpDialog | null
@@ -286,7 +286,7 @@ export interface ExitInfo {
   at: string
   /** How long it ran. */
   afterMs: number
-  /** The last lines of its terminal (at most 40). */
+  /** The last lines it printed (at most 40). */
   lines: string[]
 }
 
@@ -353,8 +353,6 @@ export interface StartRequest {
   /** `name` is the app's fallback (the prompt's first words when pictures hold the prompt back): an automatic title may replace it. */
   autoName?: boolean
   prompt?: string
-  cols?: number
-  rows?: number
 }
 
 /** One readable piece of a session's transcript (<config dir>/projects/<dir>/<id>.jsonl), already simplified. */
@@ -496,8 +494,6 @@ export interface AgentInfo {
   /** Models to pick at start: id as the CLI takes it, name to show. Empty: the CLI's own choice only. */
   models: { id: string; name: string; efforts?: string[]; defaultEffort?: string; isDefault?: boolean }[]
 }
-
-export type ClientFrame = { t: 'in'; d: string } | { t: 'resize'; cols: number; rows: number }
 
 export type DaemonEvent =
   | { type: 'session'; session: Session }

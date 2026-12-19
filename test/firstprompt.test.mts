@@ -1,7 +1,7 @@
 // The first prompt of a new session with pictures, the paste guard after a middle click, and tool names.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { firstPrompt, isMiddle, isReady, pasteTooSoon, shortTitle } from '../src/renderer/src/lib/firstprompt.mts'
+import { firstPrompt, isMiddle, pasteTooSoon, shortTitle } from '../src/renderer/src/lib/firstprompt.mts'
 import { toolName } from '../shared/tracker-name.mts'
 
 test('without pictures the prompt starts claude as before', () => {
@@ -32,12 +32,6 @@ test('session names cut at a word near 48 characters', () => {
     shortTitle('make the header of the board look like the picture I pasted here'),
     'make the header of the board look like the…'
   )
-})
-
-test('a session is ready for typing once its status line reported', () => {
-  assert.equal(isReady({ running: true, live: null }), false)
-  assert.equal(isReady({ running: false, live: { model: 'x' } }), false)
-  assert.equal(isReady({ running: true, live: { model: 'x' } }), true)
 })
 
 test('a paste right after a text field appeared is the middle click that made it appear', () => {

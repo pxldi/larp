@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Account } from '../shared/accounts.mts'
 import { crewState } from '../shared/helpers.mts'
-import { archiveDue, type PendingArchive, sends, stepArchive } from '../shared/self-archive.mts'
+import { archiveDue, type PendingArchive, stepArchive } from '../shared/self-archive.mts'
 import { fakeCli } from './fake-cli.mts'
 import { rmTmp } from './rm-tmp.mts'
 
@@ -84,14 +84,6 @@ test('mark: a turn end makes it due, work without the user waits for the next en
   assert.equal(stepArchive(ended, { k: 'gone' }), null)
   assert.equal(stepArchive(null, { k: 'status', status: 'waiting', at: 't5' }), null, 'nothing pending, nothing starts')
   assert.equal(archiveDue(null, 'waiting', 't1'), false)
-
-  assert.equal(sends('fix the test\r'), true)
-  assert.equal(sends('\r'), true)
-  assert.equal(sends('\x1b'), true, 'Esc interrupts')
-  assert.equal(sends('\x03'), true)
-  assert.equal(sends('fix the'), false, 'typing without sending')
-  assert.equal(sends('\x1b[I'), false, 'a focus report')
-  assert.equal(sends('\x1b[200~two\nlines\x1b[201~'), false, 'a paste before its Enter')
 })
 
 test('daemon: archive_self waits for the end of the turn, then archives and stops the session', async () => {
@@ -141,9 +133,7 @@ test('daemon: a message from the user before the turn ends calls the archive off
   const a = await daemon()
   const s = await a.start({ dir: repo, prompt: 'one' })
   await turn(a, s.id)
-  a.input(s, 'wait, one more thing')
-  assert.ok(s.archiveAfterTurn, 'typing alone sends nothing')
-  a.input(s, '\r')
+  a.cancelSelfArchive(s)
   assert.equal(s.archiveAfterTurn, null)
   status(s.id, 'waiting')
   await until('waiting', () => s.status === 'waiting')
@@ -154,7 +144,7 @@ test('daemon: a message from the user before the turn ends calls the archive off
   await turn(a, s.id)
   status(s.id, 'waiting')
   await until('waiting', () => s.status === 'waiting')
-  a.input(s, '\r')
+  a.cancelSelfArchive(s)
   await sleep(GRACE * 3)
   assert.ok(!s.archived && s.running)
 

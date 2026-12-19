@@ -8,7 +8,7 @@ import { toast } from 'sonner'
 import type { Session } from '../../../../shared/protocol'
 import { agentMeta, agentStatus, agentStopRequest, agentTranscriptKey, ancestry, callOf, type AgentInfo } from '../../../../shared/agent-view.mts'
 import { agentOf } from '../../../../shared/agent-kind.mts'
-import { messageAgent, openAgent, openAgentTab, promptUp, showTab, stopAgent, useAgents, useStopAsked } from '@/lib/agents'
+import { messageAgent, openAgent, openAgentTab, showTab, stopAgent, useAgents, useStopAsked } from '@/lib/agents'
 import { useTranscript } from '@/lib/transcripts'
 import { AgentClock, AgentMark } from './AgentCard'
 import { ChatView } from './ChatView'
@@ -18,13 +18,12 @@ const label = (m: string): string => (m.startsWith('claude-') ? modelLabel(m) : 
 
 function StopAgent({ s, info, codex, turnId }: { s: Session; info: AgentInfo; codex: boolean; turnId?: string }) {
   const [open, setOpen] = useState(false)
-  const [blocked, setBlocked] = useState(false)
   const [stopping, setStopping] = useState(false)
   const asked = useStopAsked(s.id, info.agentId)
   const stop = (): void => {
     if (!codex) {
-      if (stopAgent(s, info.agentId)) setOpen(false)
-      else setBlocked(true)
+      stopAgent(s, info.agentId)
+      setOpen(false)
     } else if (turnId && !stopping) {
       setStopping(true)
       void window.larp.controlCodexChild(s.id, info.agentId, turnId, { type: 'stop' }).then(() => setOpen(false)).catch((error: Error) => {
@@ -36,10 +35,7 @@ function StopAgent({ s, info, codex, turnId }: { s: Session; info: AgentInfo; co
   return (
     <Popover.Root
       open={open}
-      onOpenChange={(o) => {
-        setOpen(o)
-        if (o && !codex) setBlocked(promptUp(s))
-      }}
+      onOpenChange={setOpen}
     >
       <Popover.Trigger
         data-agent-stop
@@ -68,12 +64,11 @@ function StopAgent({ s, info, codex, turnId }: { s: Session; info: AgentInfo; co
               <p className="mt-2 text-[11.5px] text-fg-3">What it did so far stays. A later message to it carries on.</p>
             </>
           )}
-          {blocked && <p className="mt-2 text-[11.5px] text-[var(--warn-text)]">{s.name} waits on a question or permission. Answer it first.</p>}
           <div className="mt-3 flex justify-end gap-1.5">
             <Popover.Close className="h-7 rounded-lg px-2.5 text-[12px] font-medium text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg">Cancel</Popover.Close>
             <button
               data-agent-stop-send
-              disabled={codex ? !turnId || stopping : blocked}
+              disabled={codex ? !turnId || stopping : false}
               onClick={stop}
               className="h-7 rounded-lg bg-[var(--bad)] px-2.5 text-[12px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
             >

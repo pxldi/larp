@@ -146,7 +146,7 @@ export function closePage(session: string, id: string): void {
 }
 
 /**
- * A link clicked in a session's chat or terminal. Web pages open in the session's browser, or in the person's
+ * A link clicked in a session's chat. Web pages open in the session's browser, or in the person's
  * own browser when Settings says so; Ctrl, Shift, Cmd or the middle button swap the two. Tickets and Confluence
  * pages of the person's trackers keep opening in the app. Returns false when it did not handle the link.
  */

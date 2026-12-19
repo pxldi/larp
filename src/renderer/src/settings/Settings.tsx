@@ -38,7 +38,7 @@ type Section = { id: SectionId; label: string; Icon: ComponentType<{ size?: numb
 const LOOK: Section[] = [
   { id: 'general', label: 'General', Icon: SlidersHorizontal, title: 'General', text: 'How Atlas ADE looks.' },
   { id: 'sidebar', label: 'Sidebar', Icon: PanelLeft, title: 'Sidebar', text: 'The entries and the list of sessions on the left.' },
-  { id: 'chat', label: 'Sessions', Icon: MessageSquareText, title: 'Sessions', text: 'How a session shows: its chat, the composer and the terminal.' },
+  { id: 'chat', label: 'Sessions', Icon: MessageSquareText, title: 'Sessions', text: 'How a session shows: its chat and the composer.' },
   { id: 'board', label: 'Board', Icon: SquareKanban, title: 'Board', text: 'What the cards and columns show, and how a ticket opens.' },
   { id: 'notifications', label: 'Notifications', Icon: Bell, title: 'Notifications', text: 'What Atlas ADE tells the desktop while you are in another window.' },
   { id: 'keys', label: 'Keyboard shortcuts', Icon: Keyboard, title: 'Keyboard shortcuts', text: 'Every key Atlas ADE answers to.' }

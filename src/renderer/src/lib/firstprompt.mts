@@ -30,9 +30,6 @@ export function shortTitle(prompt: string): string {
   return `${cut.slice(0, cut.lastIndexOf(' ') > 24 ? cut.lastIndexOf(' ') : 48)}…`
 }
 
-/** Claude Code's screen is up once its status line has reported (the daemon sets `live` from it). */
-export const isReady = (s: { running: boolean; live?: unknown }): boolean => s.running && !!s.live
-
 /** How long after a text field appears a paste counts as the middle click that put the field there. */
 export const EARLY_PASTE_MS = 300
 export const pasteTooSoon = (mountedAt: number, now: number): boolean => now - mountedAt < EARLY_PASTE_MS

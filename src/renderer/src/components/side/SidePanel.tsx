@@ -5,15 +5,12 @@ import {
   FileText,
   Globe,
   Plus,
-  SquareTerminal,
   X
 } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotionConfig } from 'motion/react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Hint } from '@/components/ui/tooltip'
-import { agentOf, FEATURES } from '../../../../../shared/agent-kind.mts'
 import type { Session } from '../../../../../shared/protocol'
-import { setDragging } from '@/lib/terms'
 import { KEYS } from '@/lib/shortcuts'
 import { closeTab, setSide, showLauncher, type SideState, type SideTab, useSide } from '@/lib/sidepanel'
 import { dockWidth, HANDLE, keptSide, SIDE_MIN, SLIDE } from '@/lib/sidedock.mts'
@@ -26,17 +23,12 @@ import { Changes } from './Changes'
 import { FilesTab } from './Files'
 import { ReaderButton } from './Reader'
 import { TasksBadge, TasksTab } from './Tasks'
-import { TerminalTab } from './Terminal'
 import { AgentSideTab, AgentTabLabel } from '../AgentView'
 
 /** What a panel tab may need beyond its session: the other sessions and a way to the pane around it. */
 export interface SideCtx {
   sessions: Record<string, Session>
   show: (id: string) => void
-  /** Docked only: put the terminal in place of the chat. */
-  toPaneTerminal?: () => void
-  /** The pane already shows this session's terminal in place of the chat. */
-  paneTerminal: boolean
 }
 
 export interface SideEntry {
@@ -70,18 +62,14 @@ export const SIDE_TABS: SideEntry[] = [
     keys: KEYS.sideFiles,
     Body: FilesTab
   },
-  { id: 'terminal', label: 'Terminal', Icon: SquareTerminal, keys: KEYS.sideTerminal, Body: TerminalTab },
   { id: 'tasks', label: 'Background tasks', Icon: Activity, Body: TasksTab, Badge: TasksBadge },
   { id: 'agent', label: 'Agent', Icon: Bot, Body: AgentSideTab, Label: AgentTabLabel, hidden: true }
 ]
 
 export const sideEntry = (id: SideTab): SideEntry => SIDE_TABS.find((t) => t.id === id) ?? SIDE_TABS[0]
 
-/** Whether a session has this view: only one whose agent runs in a terminal has that. */
-export const hasSideTab = (s: Session, id: SideTab): boolean => id !== 'terminal' || FEATURES[agentOf(s)].terminal
-
-/** The views the launcher and the palette offer for a session. */
-export const sideTabsOf = (s: Session): SideEntry[] => SIDE_TABS.filter((t) => !t.hidden && hasSideTab(s, t.id))
+/** The views the launcher and the palette offer. */
+export const OFFERED_TABS: SideEntry[] = SIDE_TABS.filter((t) => !t.hidden)
 
 /** A side tab coming and going. */
 const TAB_IN = {
@@ -94,9 +82,8 @@ const TAB_IN = {
  * popping it out are the pane header's buttons, docked or popped out.
  */
 export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx: SideCtx }) {
-  // A panel saved while every session had a terminal may still list it.
-  const tabs = state.tabs.filter((t) => hasSideTab(s, t))
-  const shown = state.tab && hasSideTab(s, state.tab) ? state.tab : null
+  const tabs = state.tabs
+  const shown = state.tab
   const kept = useRef<SideTab[]>([])
   kept.current = keptSide(kept.current, shown, tabs)
   // A pane that keeps this panel's tab hidden (the session's tab, or the popped-out panel's) hides every view.
@@ -176,7 +163,7 @@ export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx
       </div>
       <div className="relative min-h-0 flex-1">
         {/* Every view that has shown stays mounted until its tab closes, in the launcher's order, so none moves in
-            the document (a move would lose its scroll and take a terminal out of the page). */}
+            the document (a move would lose its scroll). */}
         {SIDE_TABS.filter((t) => kept.current.includes(t.id)).map((t) => (
           <SideView key={t.id} entry={t} s={s} state={state} ctx={ctx} active={t.id === shown} shown={tabShown && t.id === shown} first={first} />
         ))}
@@ -194,7 +181,7 @@ export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx
  * One view of the panel, kept mounted while its tab is open and hidden while another shows, as the pane keeps its
  * tabs (Panes.tsx SessionBody): it keeps its box and layout, so its scroll and everything in it, and paints
  * nothing. While hidden it does not render, and what runs in it holds still through `Shown` (polls, clocks, the
- * browser page's native view, the terminal). A switch fades the shown view in. Only in: a browser page is a native
+ * browser page's native view). A switch fades the shown view in. Only in: a browser page is a native
  * view, and one on its way out would stay drawn over the next view.
  */
 const SideView = memo(
@@ -275,7 +262,7 @@ const sameState = (a: SideState, b: SideState): boolean => a === b || JSON.strin
 
 /** The panel with nothing chosen: every view it can show, with its shortcut. */
 function Launcher({ s }: { s: Session }) {
-  const views = sideTabsOf(s)
+  const views = OFFERED_TABS
   return (
     <div data-side-launcher className="grid h-full place-items-center overflow-y-auto p-4">
       <div className="w-full max-w-[300px]">
@@ -357,7 +344,6 @@ export function DockedPanel({
     const from = el.getBoundingClientRect().width - HANDLE
     const max = parent.getBoundingClientRect().width - 260
     let w = from
-    setDragging(true)
     const move = (ev: PointerEvent): void => {
       const d = (ev.clientX - start) * (side === 'right' ? -1 : 1)
       w = Math.round(Math.max(SIDE_MIN, Math.min(max, from + d)))
@@ -367,7 +353,6 @@ export function DockedPanel({
       removeEventListener('pointermove', move)
       removeEventListener('pointerup', up)
       document.body.style.cursor = ''
-      setDragging(false)
       setSide(s.id, () => ({ width: w }))
     }
     document.body.style.cursor = 'col-resize'

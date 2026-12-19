@@ -66,7 +66,7 @@ export interface WindowState {
 export interface AgentApi {
   boot(): Promise<Boot>
   start(req: StartRequest): Promise<Session>
-  resume(id: string, cols: number, rows: number): Promise<Session>
+  resume(id: string): Promise<Session>
   kill(id: string): Promise<void>
   /** Restart claude for a session (new settings apply, the conversation stays). */
   restart(id: string): Promise<Session>
@@ -130,11 +130,6 @@ export interface AgentApi {
   messageHelper(id: string, text: string): Promise<{ delivered: 'tool' | 'typed' }>
   /** Archive a helper; one that is not verified needs `force` and a reason. */
   archiveHelper(id: string, force?: boolean, reason?: string): Promise<Session>
-  /** Follow a session's terminal; output arrives through onData. */
-  attach(id: string, cols: number, rows: number): Promise<void>
-  detach(id: string): Promise<void>
-  input(id: string, data: string): void
-  resize(id: string, cols: number, rows: number): void
   /** Follow a session's transcript; items arrive through onTranscript (first everything so far). */
   follow(id: string): Promise<void>
   unfollow(id: string): Promise<void>
@@ -195,8 +190,6 @@ export interface AgentApi {
   setWindowPrefs(p: { zoom?: number; notify?: Partial<NotifyPrefs> }): Promise<WindowPrefs>
   /** Open LARP's config folder in the file manager. */
   openConfigDir(): void
-  onData(cb: (id: string, data: string) => void): () => void
-  onDetached(cb: (id: string, reason: string) => void): () => void
   onSession(cb: (s: Session) => void): () => void
   /** What a session's tool did that is not kept on the session (open_view, notify; shared/session-tools.mts). */
   onSessionTool(cb: (e: SessionToolEventOf) => void): () => void

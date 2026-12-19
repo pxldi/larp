@@ -5,9 +5,8 @@ import { isAgentTab, parseAgentTab } from '../../../../shared/agent-view.mts'
 export type Dir = 'row' | 'col'
 export type Side = 'left' | 'right' | 'top' | 'bottom'
 /** A pane saved before 2026-12-11 may say 'crew' (an orchestrator's helpers); it shows the chat. */
-export type View = 'chat' | 'terminal'
 /** A pane holds sessions as tabs; `session` is the one shown. */
-export type Pane = { t: 'pane'; id: string; session: string | null; tabs: string[]; view?: View; strip?: number }
+export type Pane = { t: 'pane'; id: string; session: string | null; tabs: string[]; strip?: number }
 export type Split = { t: 'split'; id: string; dir: Dir; kids: Node[]; sizes: number[] }
 export type Node = Pane | Split
 
@@ -113,10 +112,6 @@ function replace(n: Node, id: string, f: (n: Node) => Node | null): Node | null 
   })
   if (!kids.length) return null
   return { ...n, kids, sizes }
-}
-
-export function setView(root: Node, paneId: string, view: View): Node {
-  return replace(root, paneId, (p) => ({ ...(p as Pane), view }))!
 }
 
 export function setStrip(root: Node, paneId: string, strip: number): Node {
