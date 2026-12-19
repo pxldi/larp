@@ -51,19 +51,14 @@ import { checkAgents, claudeDirs, env as setupEnv, roots as setupRoots, setNoFol
 import { defaultTextApp, editorCommand, locate, Mentions, type Where } from './files.mts'
 import { unknownSession } from '../../shared/session-mirror.mts'
 import type { RangePick } from '../../shared/files.mts'
-import { localDictationSetup, transcribeDictation } from './local-dictation.mts'
 
 const DATA = stateDir()
 const STATE = join(DATA, 'app.json')
 const BG = { light: '#f6f6f7', dark: '#0c0d0f' }
 
 let win: BrowserWindow | null = null
-let state: { theme: ThemeMode; bounds?: Electron.Rectangle; zoom?: number; notify?: NotifyPrefs; localVoiceModel?: string } = { theme: 'system' }
+let state: { theme: ThemeMode; bounds?: Electron.Rectangle; zoom?: number; notify?: NotifyPrefs } = { theme: 'system' }
 let daemonError: string | null = null
-let transcribing: { id: string; abort: AbortController } | null = null
-let microphone: { id: string; until: number } | null = null
-const microphoneArmed = (): boolean => microphone !== null && microphone.until > Date.now()
-const recordingId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id)
 const attached = new Map<string, WebSocket>()
 const tokenCipher: TokenCipher = {
   encrypt: (plain) => {
@@ -252,18 +247,10 @@ function createWindow(): void {
     }
   })
   const desktop = win.webContents
-  desktop.session.setPermissionRequestHandler((wc, permission, respond, details) => {
-    if (permission === 'fullscreen') return respond(wc === desktop && details.isMainFrame)
-    respond(permission === 'media' && wc === desktop && details.isMainFrame && 'mediaTypes' in details
-      && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio' && microphoneArmed())
-  })
+  desktop.session.setPermissionRequestHandler((wc, permission, respond, details) =>
+    respond(permission === 'fullscreen' && wc === desktop && details.isMainFrame))
   desktop.session.setPermissionCheckHandler((wc, permission, _origin, details) =>
-    permission === 'fullscreen' ? wc === desktop && details.isMainFrame :
-    permission === 'media' && wc === desktop && details.isMainFrame && details.mediaType === 'audio' && microphoneArmed())
-  desktop.on('destroyed', () => {
-    microphone = null
-    transcribing?.abort.abort()
-  })
+    permission === 'fullscreen' && wc === desktop && details.isMainFrame)
   win.once('ready-to-show', () => win?.show())
   win.on('focus', onWindowFocus)
   win.on('focus', () => ringGap.reset())
@@ -420,62 +407,6 @@ ipcMain.handle('codex-child', (_e, session: string, id: string, turnId: string, 
   apiFor(session, 'POST', `/sessions/${encodeURIComponent(session)}/codex-child`, { id, turnId, action }))
 ipcMain.handle('codex-model', (_e, id: string, model: string, effort: string | null) =>
   apiFor(id, 'PATCH', `/sessions/${encodeURIComponent(id)}/codex-model`, { model, effort }))
-ipcMain.handle('local-voice-check', async () => {
-  const { voice } = await api<DaemonConfig>('GET', '/config')
-  return { show: voice === true, reason: voice ? (await localDictationSetup(state.localVoiceModel)).reason : null }
-})
-ipcMain.handle('local-voice-setup', async (e, action: unknown) => {
-  if (!win || e.senderFrame !== win.webContents.mainFrame) throw new Error('Dictation settings need the Atlas ADE window.')
-  if (action === 'choose') {
-    const picked = await dialog.showOpenDialog(win, {
-      title: 'Choose a Whisper model',
-      properties: ['openFile'],
-      filters: [{ name: 'Whisper model', extensions: ['bin'] }],
-      defaultPath: state.localVoiceModel ?? homedir()
-    })
-    if (!picked.canceled && picked.filePaths[0]) {
-      state.localVoiceModel = picked.filePaths[0]
-      await saveState()
-    }
-  } else if (action === 'remove') {
-    delete state.localVoiceModel
-    await saveState()
-  }
-  return { model: state.localVoiceModel ?? null, reason: (await localDictationSetup(state.localVoiceModel)).reason }
-})
-ipcMain.handle('local-voice-capture', async (e, id: unknown) => {
-  if (!win || e.senderFrame !== win.webContents.mainFrame || !recordingId(id)) throw new Error('Dictation needs the Atlas ADE window.')
-  const { voice } = await api<DaemonConfig>('GET', '/config')
-  if (!voice) throw new Error('Enable Voice dictation in Settings → Agents.')
-  const { reason } = await localDictationSetup(state.localVoiceModel)
-  if (reason) throw new Error(reason)
-  microphone = { id, until: Date.now() + 30_000 }
-})
-ipcMain.on('local-voice-capture-ended', (e, id: unknown) => {
-  if (win && e.senderFrame === win.webContents.mainFrame && microphone?.id === id) microphone = null
-})
-ipcMain.handle('local-voice-transcribe', async (e, id: unknown, bytes: unknown) => {
-  if (!win || e.senderFrame !== win.webContents.mainFrame || !recordingId(id)) {
-    throw new Error('Dictation needs the Atlas ADE window.')
-  }
-  if (transcribing) throw new Error('Atlas ADE is already transcribing a recording.')
-  const current = { id, abort: new AbortController() }
-  transcribing = current
-  try {
-    const { voice } = await api<DaemonConfig>('GET', '/config')
-    if (!voice) throw new Error('Enable Voice dictation in Settings → Agents.')
-    const setup = await localDictationSetup(state.localVoiceModel)
-    if (setup.reason !== null) throw new Error(setup.reason)
-    return await transcribeDictation(setup, bytes, current.abort.signal)
-  } finally {
-    if (transcribing === current) transcribing = null
-  }
-})
-ipcMain.on('local-voice-cancel', (e, id: unknown) => {
-  if (!win || e.senderFrame !== win.webContents.mainFrame) return
-  if (microphone?.id === id) microphone = null
-  if (transcribing?.id === id) transcribing?.abort.abort()
-})
 // Projects (shared/projects.mts): the daemon keeps the list; changes come back to every window as a `projects` event.
 ipcMain.handle('projects', () => nodes.allProjects())
 ipcMain.handle('add-project', (_e, p: Record<string, unknown>) => api<Project>('POST', '/projects', p))

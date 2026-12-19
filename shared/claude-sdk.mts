@@ -254,6 +254,7 @@ export function claudePromptToScreen(p: ClaudePrompt | null | undefined): Prompt
     choices,
     cursor: 0,
     multi: p.multi,
+    kind: p.kind,
     reason: p.reason ?? null,
     from: p.from ?? null
   }

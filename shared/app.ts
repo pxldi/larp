@@ -2,7 +2,7 @@
 import type { AccountUsage } from './accounts.mts'
 import type { OmpDialogAnswer } from './omp.mts'
 import type { CodexAccountStatus, NoFolder } from './setup.ts'
-import type { AccountChoice, AgentInfo, ClaudePromptAnswer, CodexChildAction, CodexDecision, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
+import type { AccountChoice, AgentInfo, ClaudePromptAnswer, CodexChildAction, CodexDecision, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep } from './protocol.ts'
 import type { Project, ProjectColor, ProjectPatch } from './projects.mts'
 import type { Result } from './session-tools.mts'
 import type { NodeState } from './nodes.mts'
@@ -97,12 +97,6 @@ export interface AgentApi {
   startCodexBackground(session: string, command: string): Promise<void>
   stopCodexBackground(session: string, itemId: string, processId: string): Promise<void>
   controlCodexChild(session: string, id: string, turnId: string, action: CodexChildAction): Promise<void>
-  localVoiceCheck(): Promise<VoiceCheck>
-  localVoiceSetup(action?: 'choose' | 'remove'): Promise<{ model: string | null; reason: string | null }>
-  beginLocalVoiceCapture(id: string): Promise<void>
-  endLocalVoiceCapture(id: string): void
-  transcribeLocalVoice(id: string, audio: Uint8Array): Promise<string>
-  cancelLocalVoice(id: string): void
   rename(id: string, name: string, key: string | null): Promise<Session>
   /** The projects (shared/projects.mts), in sidebar order. */
   projects(): Promise<Project[]>

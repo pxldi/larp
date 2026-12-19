@@ -231,41 +231,6 @@ function NavItem({ s, on, pick }: { s: Section; on: boolean; pick: (id: SectionI
 /** A model menu's stand-in while the config or agy's models load: as tall and about as wide as the menu. */
 const MenuBone = () => <span aria-hidden className="skel block h-9 w-[150px] rounded-lg" />
 
-function LocalVoiceSettings() {
-  const [setup, setSetup] = useState<Awaited<ReturnType<typeof window.larp.localVoiceSetup>> | null>(null)
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  useEffect(() => {
-    void window.larp.localVoiceSetup().then(setSetup, (e) => setError(errText(e)))
-  }, [])
-  const change = async (action: 'choose' | 'remove'): Promise<void> => {
-    setPending(true)
-    setError(null)
-    try {
-      setSetup(await window.larp.localVoiceSetup(action))
-      window.dispatchEvent(new Event('voice-settings-changed'))
-    } catch (e) {
-      setError(errText(e))
-    } finally {
-      setPending(false)
-    }
-  }
-  return (
-    <Item label="Speech model" text={<>
-      {setup?.model
-        ? <span className="block truncate" title={setup.model}>{setup.model.split(/[\\/]/).at(-1)}</span>
-        : 'Requires ffmpeg, whisper-cli and a local Whisper model.'}
-      {setup?.model && setup.reason && <span className="block">{setup.reason}</span>}
-      {error && <ErrorText>{error}</ErrorText>}
-    </>}>
-      <div className="flex items-center gap-1">
-        {setup?.model && <Btn kind="ghost" disabled={pending} onClick={() => void change('remove')}>Remove</Btn>}
-        <Btn disabled={pending || !setup} onClick={() => void change('choose')}>{setup?.model ? 'Change model' : 'Choose model'}</Btn>
-      </div>
-    </Item>
-  )
-}
-
 function Agents() {
   const [cfg, setCfgState] = useState<DaemonConfig | null>(() => remembered<DaemonConfig>('config'))
   const [error, setError] = useState<string | null>(null)
@@ -284,7 +249,6 @@ function Agents() {
     setError(null)
     void window.larp.setConfig(c as Partial<DaemonConfig>).then((next) => {
       setCfg(next)
-      if ('voice' in c) window.dispatchEvent(new Event('voice-settings-changed'))
     }, (e) => setError(errText(e)))
   }
   /** An account's own model and effort, or none (it follows the default again). */
@@ -366,15 +330,6 @@ function Agents() {
           </Item>
         </Group>
       )}
-      <Group title="Dictation">
-        <Item
-          label="Voice dictation"
-          text="Puts spoken words into the chat draft. It runs on this computer with ffmpeg and whisper.cpp."
-        >
-          <Switch label="Voice dictation" on={cfg?.voice === true} disabled={!cfg} onChange={(voice) => change({ voice })} />
-        </Item>
-        <LocalVoiceSettings />
-      </Group>
       <SessionToolSettings cfg={cfg} change={change} />
       <HelperSettings cfg={cfg} change={change} />
       {agyFound && (

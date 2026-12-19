@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { agentChildren, agentMessageHead, agentStopRequest, agentTab, type AgentInfo } from '../../../../shared/agent-view.mts'
 import { agentWaits, withWait } from '../../../../shared/agent-waits.mts'
 import { modalUp, readScreen } from '../../../../shared/screen.mts'
+import { agentOf, FEATURES } from '../../../../shared/agent-kind.mts'
+import type { Session } from '../../../../shared/protocol'
 import { addQuote } from './quotes'
 import { setSide } from './sidepanel'
 import { screen, submit } from './terms'
@@ -58,9 +60,10 @@ export function messageAgent(session: string, info: Pick<AgentInfo, 'agentId' | 
   })
 }
 
-/** Whether the session's terminal shows a question or permission prompt: typed text would land in it. */
-export function promptUp(session: string): boolean {
-  const lines = screen(session)
+/** Whether the session's terminal shows a prompt that typed text would land in. Without a terminal text is a message. */
+export function promptUp(s: Session): boolean {
+  if (!FEATURES[agentOf(s)].terminal) return false
+  const lines = screen(s.id)
   return !lines.length || modalUp(readScreen(lines))
 }
 
@@ -70,8 +73,9 @@ const askedSubs = new Set<() => void>()
 const STOP_WAIT = 60_000
 
 /** Send the stop request for an agent, after I confirmed it. False when a prompt in the session is up. */
-export function stopAgent(session: string, agentId: string): boolean {
-  if (promptUp(session)) return false
+export function stopAgent(s: Session, agentId: string): boolean {
+  if (promptUp(s)) return false
+  const session = s.id
   asked.set(`${session}:${agentId}`, Date.now())
   for (const f of askedSubs) f()
   void submit(session, agentStopRequest(agentId), [])

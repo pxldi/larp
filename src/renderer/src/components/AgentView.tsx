@@ -23,7 +23,7 @@ function StopAgent({ s, info, codex, turnId }: { s: Session; info: AgentInfo; co
   const asked = useStopAsked(s.id, info.agentId)
   const stop = (): void => {
     if (!codex) {
-      if (stopAgent(s.id, info.agentId)) setOpen(false)
+      if (stopAgent(s, info.agentId)) setOpen(false)
       else setBlocked(true)
     } else if (turnId && !stopping) {
       setStopping(true)
@@ -38,7 +38,7 @@ function StopAgent({ s, info, codex, turnId }: { s: Session; info: AgentInfo; co
       open={open}
       onOpenChange={(o) => {
         setOpen(o)
-        if (o && !codex) setBlocked(promptUp(s.id))
+        if (o && !codex) setBlocked(promptUp(s))
       }}
     >
       <Popover.Trigger

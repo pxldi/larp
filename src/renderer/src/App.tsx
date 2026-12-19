@@ -50,6 +50,7 @@ import { EndSessionDialog } from './components/EndSessionDialog'
 import { Settings as SettingsDialog } from './settings/Settings'
 import { openSettings } from './settings/store'
 import * as SidePanel from './lib/sidepanel'
+import { hasSideTab } from './components/side/SidePanel'
 import { BrandIcon, Wordmark } from './components/Brand'
 import { DragLayer } from './components/DragLayer'
 import { TicketGhost } from './components/TicketGhost'
@@ -346,6 +347,8 @@ export function App() {
   const activeRef = useRef<string | null>(null)
   const focusedRef = useRef(focused)
   focusedRef.current = focused
+  const sessionsRef = useRef(sessions)
+  sessionsRef.current = sessions
   const area = useRef<HTMLDivElement>(null)
 
   useEffect(dropStrayCarets, [])
@@ -786,6 +789,9 @@ export function App() {
         const p = focusedRef.current ? L.findPane(layoutRef.current, focusedRef.current) : null
         const owner = p?.session && (L.isSideTab(p.session) ? L.ownerOf(p.session) : p.session)
         if (!owner || L.isTool(owner)) return
+        const of = sessionsRef.current[owner]
+        // The key stays with whatever has the focus when the session has no such view.
+        if (of && !hasSideTab(of, view)) return
         e.preventDefault()
         e.stopPropagation()
         SidePanel.toggleTab(owner, view)
@@ -1422,7 +1428,7 @@ export function App() {
         sidePanel={sidePanel}
         onToggleView={() => {
           const p = focused && L.findPane(layoutRef.current, focused)
-          if (p) setLayout((l) => L.setView(l, p.id, (p.view ?? getPref('pane.view')) === 'chat' ? 'terminal' : 'chat'))
+          if (p) setLayout((l) => L.setView(l, p.id, p.view === 'terminal' ? 'chat' : 'terminal'))
         }}
         onTheme={(m) => changeTheme(m)}
         onRemote={remote ? () => window.larp.openUrl(remote) : null}

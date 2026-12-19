@@ -180,18 +180,6 @@ export function Sidebar({ sidebar, onSidebarReset, onRail }: SettingsProps) {
 export function Sessions() {
   return (
     <>
-      <Group title="Panes">
-        <PrefSeg
-          k="pane.view"
-          label="A session opens as"
-          text="Panes you switched by hand keep their view."
-          options={[
-            { v: 'chat', label: 'Chat' },
-            { v: 'terminal', label: 'Terminal' }
-          ]}
-          width={180}
-        />
-      </Group>
       <Group title="Side panel">
         <PrefSeg
           k="panel.side"

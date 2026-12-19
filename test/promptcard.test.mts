@@ -7,8 +7,9 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { keysFor, readScreen, type Prompt } from '../shared/screen.mts'
 import { readAgyScreen } from '../shared/agy-screen.mts'
+import { buildPermissionPrompt, buildQuestionPrompt, claudePromptToScreen } from '../shared/claude-sdk.mts'
 
-const { bodyLines, cardKey, composerKey, headOf, hintOf, lookOf, moveHi, promptKey, promptKind, rowsOf, splitRecommended } = await import(
+const { bodyLines, cardKey, composerKey, digitsType, headOf, hintOf, lookOf, moveHi, promptKey, promptKind, rowsOf, splitRecommended } = await import(
   '../src/renderer/src/lib/promptcard.mts'
 )
 
@@ -183,4 +184,14 @@ test('the body without rules, extra blank rows and shared indent', () => {
     '  1. Add it'
   ])
   assert.deepEqual(bodyLines([]), [])
+})
+
+test('a permission with a free answer stays a permission, and its digits pick; a question types them', () => {
+  const ask = claudePromptToScreen(buildPermissionPrompt('p', 'Bash', { command: 'ls' }, { hasSuggestions: true }))!
+  assert.equal(promptKind(ask), 'permission')
+  assert.equal(digitsType(ask), false)
+  assert.match(hintOf(ask), /enter or 1–3 to pick · type below to answer/)
+  const question = claudePromptToScreen(buildQuestionPrompt('q', [{ question: 'Tea?', options: [{ label: 'Yes' }] }], 0, new Set()))!
+  assert.equal(promptKind(question), 'question')
+  assert.equal(digitsType(question), true)
 })

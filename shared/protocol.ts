@@ -21,7 +21,7 @@
 //        GET    /remote/clients           -> PairedClient[]
 //        DELETE /remote/clients/:id       -> {revoked}   (revokes token and drops active remote WebSockets)
 //        GET    /config                   -> DaemonConfig
-//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, sharedGates?, approve?, autoTitles?, voice?} -> DaemonConfig
+//        PATCH  /config                   {autoCompactWindow?, model?, effort?, agyModel?, accounts?, helperMode?, sharedGates?, approve?, autoTitles?} -> DaemonConfig
 //        POST   /sessions/:id/omp-dialog {id, answer} -> {} (the app: resolve a native OMP dialog)
 //        GET    /accounts?dir=&key=&parent=&model=  -> AccountChoice   (the accounts, the one a start there would get,
 //                                         and the one with the most headroom on its plan limits)
@@ -456,16 +456,8 @@ export interface DaemonConfig {
   approve: Record<string, Approval>
   /** A session named after its first message gets a short title from a small model (default on). */
   autoTitles: boolean
-  /** Dictation into the composer with the local whisper.cpp (default off). */
-  voice: boolean
   /** Session tools turned off for every session (shared/session-tools.mts): not offered at all. */
   toolsOff: string[]
-}
-
-/** The composer's mic for a session: shown with Settings > Voice dictation on; `reason` says why it cannot be used. */
-export interface VoiceCheck {
-  show: boolean
-  reason: string | null
 }
 
 /** A message on its way to Claude Code: `id` is the uuid it was sent with, `images` are paths. */

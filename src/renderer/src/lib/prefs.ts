@@ -48,7 +48,6 @@ export const DEFAULTS = {
   /** How long an archived session stays in its topic group, marked done, before it goes to Archived (shared/groups.mts). */
   'groups.doneKeep': 'nextday' as 'off' | 'day' | 'nextday' | 'week',
   // Sessions
-  'pane.view': 'chat' as 'chat' | 'terminal',
   'chat.toolsOpen': false,
   /** Enter sends (Shift+Enter: new line), or Ctrl+Enter sends (Enter: new line). */
   'composer.send': 'enter' as 'enter' | 'ctrl-enter',

@@ -2,6 +2,7 @@
 // the spinner line, the permission mode, and a prompt that waits for me (permission, question, plan,
 // folder trust) with its choices. The app uses it for the chat, the daemon to tell what a session waits for.
 // Pure functions, tested against recorded screens in test/fixtures.
+import type { PromptKind } from './prompt-kind.mts'
 
 export interface Choice {
   /** Position in the list, 0-based (the cursor moves over these). */
@@ -38,6 +39,8 @@ export interface Prompt {
    * was left when the screen was read; `about` when the screen rounds it ("about 2 minutes").
    */
   autoBlock?: { ms: number; about: boolean } | null
+  /** What it asks for, when the agent says so; unset, promptKind reads it off the title and choices. */
+  kind?: PromptKind
   /** Who asks, as Claude Code names it after "from": "the general-purpose agent", "a subagent", "a workflow" … */
   from?: string | null
   /** The head of the prompt is off screen: `title` is a guess and `body` starts part way into the command. */
