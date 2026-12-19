@@ -42,6 +42,7 @@ import { DEFAULT_CODEX_PROFILE, type CodexProfile } from '../shared/codex-profil
 import { followCodexSubagent } from './codex-subagent-transcript.mts'
 import { search } from './search.mts'
 import { follow } from './transcript.mts'
+import { followPaged, olderRequest, pageSize } from './transcript-pages.mts'
 import { QuestMcp } from './quest-mcp.mts'
 import { APP_ID } from '../shared/brand.mts'
 import { SessionTools } from './session-tools.mts'
@@ -1200,7 +1201,10 @@ export async function runDaemon(): Promise<void> {
           workspace.noteMentions(t, items as { k: string; text?: unknown; args?: unknown }[])
           ws.send(JSON.stringify(items))
         }
-        const stop = sessions.followTranscript(t, out)
+        const size = pageSize(url)
+        const paged = size ? sessions.followTranscriptPaged(t, size, (msg) => ws.send(JSON.stringify(msg)), (items) => workspace.pageItems(t, items)) : null
+        if (paged) ws.on('message', (raw) => paged.older(olderRequest(String(raw))))
+        const stop = paged ? paged.stop : sessions.followTranscript(t, out)
         const stopAgents = sessions.cli(t).followAgents(t, out)
         ws.on('close', () => {
           stop()
@@ -1218,6 +1222,16 @@ export async function runDaemon(): Promise<void> {
         const cli = sessions.cli(t)
         const file = cli.agentFile(t, child)
         const onItems = (items: unknown[]): void => ws.send(JSON.stringify(items))
+        const size = pageSize(url)
+        if (size && file && t.agent !== 'codex') {
+          const paged = followPaged(file, size, (msg) => ws.send(JSON.stringify(msg)), () => cli.parser({ sidechain: true }), (items) => workspace.pageItems(t, items))
+          ws.on('message', (raw) => {
+            const before = olderRequest(String(raw))
+            if (before) paged.older(before)
+          })
+          ws.on('close', paged.stop)
+          return
+        }
         const stop = t.agent === 'codex' ? followCodexSubagent(t, child, onItems, async (task) => {
             await assertCodexSessionHome(t.codexProfile)
             return withCodexAppServer(task, codexProfileEnv(process.env, t.codexProfile?.home))

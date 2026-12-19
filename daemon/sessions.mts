@@ -14,7 +14,7 @@ import { type Account, EFFORT, expandHome, MODEL, pickAccount, startDefaults } f
 import { type AgentKind, agentOf, CODEX_EFFORT_RE, isAgentKind, OMP_EFFORT_RE } from '../shared/agent-kind.mts'
 import type { OmpDialogAnswer } from '../shared/omp.mts'
 import { claudePromptToAsk } from '../shared/claude-sdk.mts'
-import type { ClaudePromptAnswer, CodexChildAction, CodexDecision, CodexDefaults, DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem, WaitsOn } from '../shared/protocol.ts'
+import type { ClaudePromptAnswer, CodexChildAction, CodexDecision, CodexDefaults, DaemonEvent, PullRequest, Session, StartRequest, Status, TranscriptItem, TranscriptPage, WaitsOn } from '../shared/protocol.ts'
 import { canDeliver, finished, helperNote, REPORT_READ } from '../shared/subsessions.mts'
 import { mayTitle, type NameFrom, nameFrom, wantsTitle } from '../shared/auto-title.mts'
 import { Background } from '../shared/background.mts'
@@ -71,6 +71,7 @@ import { appServerRuntime } from './codex-app-server.mts'
 import { CONFIG_DIR, SOCKET, STATE } from './state.mts'
 import { expandHome as expandHomeDir } from '../shared/paths.mts'
 import { follow, parseLines, readLines } from './transcript.mts'
+import { followPaged, type View } from './transcript-pages.mts'
 import { remove as removeWorktree, ticketCheckout } from './worktree.mts'
 import { APP_ID } from '../shared/brand.mts'
 
@@ -1212,6 +1213,29 @@ export class Sessions {
     return () => {
       stopped = true
       stop()
+    }
+  }
+
+  /** The newest page of a session's transcript, what is appended to it, and older pages on request. */
+  followTranscriptPaged(
+    s: Session,
+    size: number,
+    send: (msg: TranscriptPage | TranscriptItem[]) => void,
+    view: View
+  ): { older: (before: number | null) => void; stop: () => void } {
+    let paged: ReturnType<typeof followPaged> | null = null
+    let stopped = false
+    void this.transcriptOf(s, () => stopped).then((path) => {
+      if (path && !stopped) paged = followPaged(path, size, send, () => this.cli(s).parser(), view)
+    })
+    return {
+      older: (before) => {
+        if (before) paged?.older(before)
+      },
+      stop: () => {
+        stopped = true
+        paged?.stop()
+      }
     }
   }
 

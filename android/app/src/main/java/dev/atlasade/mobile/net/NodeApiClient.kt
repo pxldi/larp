@@ -187,13 +187,14 @@ class NodeApiClient(
         return http.newWebSocket(req, listener)
     }
 
-    fun openTranscriptWebSocket(sessionId: String, agentId: String? = null, listener: WebSocketListener): WebSocket {
+    /** Opens a transcript. With [page] the node sends that many of the newest items first, and older ones when asked. */
+    fun openTranscriptWebSocket(sessionId: String, agentId: String? = null, page: Int, listener: WebSocketListener): WebSocket {
         val path = if (agentId.isNullOrBlank()) {
             "/sessions/${enc(sessionId)}/transcript"
         } else {
             "/sessions/${enc(sessionId)}/agents/${enc(agentId)}/transcript"
         }
-        val wsUrl = normalizedBase.replaceFirst("https://", "wss://") + path
+        val wsUrl = normalizedBase.replaceFirst("https://", "wss://") + path + "?page=$page"
         val req = Request.Builder()
             .url(wsUrl)
             .header("Authorization", "Bearer $token")
@@ -201,15 +202,8 @@ class NodeApiClient(
         return http.newWebSocket(req, listener)
     }
 
-    /** Create an OkHttpClient authenticated for this specific node (used by Coil to load session images). */
-    fun authenticatedHttpClient(): OkHttpClient = http.newBuilder()
-        .addInterceptor { chain ->
-            val req = chain.request().newBuilder()
-                .header("Authorization", "Bearer $token")
-                .build()
-            chain.proceed(req)
-        }
-        .build()
+    /** What a request for [mediaUrl] has to send along. */
+    val authorization: String get() = "Bearer $token"
 
     companion object {
         val json: Json = Json {

@@ -1,27 +1,56 @@
 package dev.atlasade.mobile.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.atlasade.mobile.data.NodeMeshRepository
-import dev.atlasade.mobile.model.*
+import dev.atlasade.mobile.model.AgentInfo
+import dev.atlasade.mobile.model.BrowseListing
+import dev.atlasade.mobile.model.NodeStatus
+import dev.atlasade.mobile.model.StartRequest
+import dev.atlasade.mobile.ui.components.AtlasButton
+import dev.atlasade.mobile.ui.components.AtlasChip
+import dev.atlasade.mobile.ui.components.AtlasField
+import dev.atlasade.mobile.ui.components.AtlasIcons
+import dev.atlasade.mobile.ui.components.ButtonKind
+import dev.atlasade.mobile.ui.components.FieldLabel
+import dev.atlasade.mobile.ui.components.GlassSheet
+import dev.atlasade.mobile.ui.components.Hairline
+import dev.atlasade.mobile.ui.components.Notice
+import dev.atlasade.mobile.ui.components.PlainIconButton
+import dev.atlasade.mobile.ui.glass.panel
+import dev.atlasade.mobile.ui.theme.Atlas
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewSessionSheet(
     mesh: NodeMeshRepository,
@@ -29,198 +58,102 @@ fun NewSessionSheet(
     onStarted: (String) -> Unit
 ) {
     val nodes by mesh.nodes.collectAsState()
-    val onlineNodes = remember(nodes) { nodes.filter { it.status == NodeStatus.ONLINE } }
-    var selectedNodeId by remember(onlineNodes) { mutableStateOf(onlineNodes.firstOrNull()?.id) }
+    val online = nodes.filter { it.status == NodeStatus.ONLINE }
+    var picked by remember { mutableStateOf<String?>(null) }
+    // Node states refresh every few seconds; only a lost node may change the choice.
+    val nodeId = online.firstOrNull { it.id == picked }?.id ?: online.firstOrNull()?.id
 
     var agents by remember { mutableStateOf<List<AgentInfo>>(emptyList()) }
-    var selectedAgent by remember { mutableStateOf("claude") }
-    var selectedDir by remember { mutableStateOf("") }
+    var agent by remember { mutableStateOf("claude") }
+    var dir by remember { mutableStateOf("") }
     var prompt by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
-    var browseListing by remember { mutableStateOf<BrowseListing?>(null) }
-    var showBrowser by remember { mutableStateOf(false) }
+    var listing by remember { mutableStateOf<BrowseListing?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(selectedNodeId) {
-        val nid = selectedNodeId ?: return@LaunchedEffect
-        val client = mesh.clientForNode(nid) ?: return@LaunchedEffect
+    LaunchedEffect(nodeId) {
+        val client = nodeId?.let { mesh.clientForNode(it) } ?: return@LaunchedEffect
         error = null
-        showBrowser = false
-        browseListing = null
-        runCatching { client.agents() }.onSuccess { list ->
-            agents = list.filter { it.installed }
-            if (agents.none { it.kind == selectedAgent }) {
-                selectedAgent = agents.firstOrNull()?.kind ?: "claude"
-            }
+        listing = null
+        runCatching { client.agents() }.onSuccess { all ->
+            agents = all.filter { it.installed }
+            if (agents.none { it.kind == agent }) agent = agents.firstOrNull()?.kind ?: "claude"
         }
-        runCatching { client.noFolder() }.onSuccess { nf ->
-            selectedDir = nf.path
+        runCatching { client.noFolder() }.onSuccess { dir = it.path }
+    }
+
+    fun browse(target: String?) {
+        val client = nodeId?.let { mesh.clientForNode(it) } ?: return
+        scope.launch {
+            runCatching { client.browseFolder(target) }
+                .onSuccess { listing = it }
+                .onFailure { error = it.message ?: "Could not read that folder" }
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    GlassSheet("New session", onDismiss) { dismiss ->
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(17.dp)
         ) {
-            Text("Start session", style = MaterialTheme.typography.titleLarge)
-
-            if (error != null) {
-                Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-
-            // Target Node picker
-            Text("Node", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                for (node in onlineNodes) {
-                    FilterChip(
-                        selected = node.id == selectedNodeId,
-                        onClick = { selectedNodeId = node.id },
-                        label = { Text(node.name) }
-                    )
-                }
-            }
-
-            // Agent picker
-            if (agents.isNotEmpty()) {
-                Text("Agent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    for (a in agents) {
-                        FilterChip(
-                            selected = a.kind == selectedAgent,
-                            onClick = { selectedAgent = a.kind },
-                            label = { Text(a.name) }
-                        )
-                    }
-                }
-            }
-
-            // Remote folder picker
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = selectedDir,
-                    onValueChange = { selectedDir = it },
-                    label = { Text("Folder on node") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedButton(
-                    onClick = {
-                        val client = selectedNodeId?.let { mesh.clientForNode(it) } ?: return@OutlinedButton
-                        scope.launch {
-                            runCatching { client.browseFolder(selectedDir.ifBlank { null }) }
-                                .onSuccess {
-                                    browseListing = it
-                                    showBrowser = true
-                                }
-                                .onFailure { error = it.message }
-                        }
-                    }
-                ) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = "Browse")
-                }
-            }
-
-            if (showBrowser && browseListing != null) {
-                val listing = browseListing!!
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                            Text(listing.path, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { selectedDir = listing.path; showBrowser = false }) {
-                                Text("Use this")
-                            }
-                        }
-                        LazyColumn(modifier = Modifier.heightIn(max = 180.dp)) {
-                            if (listing.parent != null) {
-                                item {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().clickable {
-                                            val client = selectedNodeId?.let { mesh.clientForNode(it) } ?: return@clickable
-                                            scope.launch { runCatching { client.browseFolder(listing.parent) }.onSuccess { browseListing = it } }
-                                        }.padding(vertical = 6.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(Icons.Default.Folder, contentDescription = null)
-                                        Text("..")
-                                    }
-                                }
-                            }
-                            items(listing.entries) { entry ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().clickable {
-                                        val client = selectedNodeId?.let { mesh.clientForNode(it) } ?: return@clickable
-                                        scope.launch { runCatching { client.browseFolder(entry.path) }.onSuccess { browseListing = it } }
-                                    }.padding(vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(Icons.Default.Folder, contentDescription = null)
-                                    Text(entry.name + if (entry.isGit) " (git)" else "", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            OutlinedTextField(
+            AtlasField(
                 value = prompt,
                 onValueChange = { prompt = it },
-                label = { Text("Prompt") },
+                placeholder = "Describe a task or ask a question",
                 minLines = 3,
-                maxLines = 6,
-                modifier = Modifier.fillMaxWidth()
+                maxLines = 8,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
             )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Name (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = key,
-                    onValueChange = { key = it },
-                    label = { Text("Ticket (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.weight(0.7f)
-                )
+            if (online.size > 1) ChipRow("Node") {
+                for (n in online) AtlasChip(n.name, n.id == nodeId, { picked = n.id })
             }
-
-            Button(
-                enabled = !busy && selectedNodeId != null && selectedDir.isNotBlank(),
+            if (agents.isNotEmpty()) ChipRow("Agent") {
+                for (a in agents) AtlasChip(a.name, a.kind == agent, { agent = a.kind })
+            }
+            Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AtlasField(
+                    value = dir,
+                    onValueChange = { dir = it },
+                    placeholder = "/path/on/the/node",
+                    label = "Folder",
+                    style = Atlas.type.mono,
+                    trailing = {
+                        val open = listing != null
+                        PlainIconButton(if (open) AtlasIcons.Close else AtlasIcons.Folder, if (open) "Close folder list" else "Browse folders", {
+                            if (open) listing = null else browse(dir.ifBlank { null })
+                        })
+                    }
+                )
+                listing?.let { l -> FolderList(l, onOpen = ::browse, onUse = { dir = l.path; listing = null }) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AtlasField(name, { name = it }, "Optional", Modifier.weight(1.4f), label = "Name")
+                AtlasField(key, { key = it }, "ABC-123", Modifier.weight(1f), label = "Ticket")
+            }
+        }
+        Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            error?.let { Notice(it, AtlasIcons.Alert, Atlas.colors.badText) }
+            AtlasButton(
+                text = if (busy) "Starting" else "Start session",
+                busy = busy,
+                enabled = nodeId != null && dir.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = {
-                    val client = selectedNodeId?.let { mesh.clientForNode(it) } ?: return@Button
+                    val client = nodeId?.let { mesh.clientForNode(it) } ?: return@AtlasButton
                     scope.launch {
                         busy = true
                         error = null
                         runCatching {
                             client.startSession(
                                 StartRequest(
-                                    dir = selectedDir.trim(),
-                                    agent = selectedAgent,
+                                    dir = dir.trim(),
+                                    agent = agent,
                                     prompt = prompt.trim().ifBlank { null },
                                     name = name.trim().ifBlank { null },
                                     key = key.trim().ifBlank { null }
@@ -229,16 +162,52 @@ fun NewSessionSheet(
                         }.onSuccess { started ->
                             mesh.refreshAll()
                             onStarted(started.id)
-                        }.onFailure { e ->
-                            error = e.message ?: "Could not start session"
-                        }
+                            dismiss()
+                        }.onFailure { error = it.message ?: "Could not start the session" }
                         busy = false
                     }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(if (busy) "Starting…" else "Start session")
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChipRow(label: String, chips: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FieldLabel(label)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
+    }
+}
+
+@Composable
+private fun FolderList(listing: BrowseListing, onOpen: (String) -> Unit, onUse: () -> Unit) {
+    val c = Atlas.colors
+    Column(Modifier.fillMaxWidth().panel(18.dp)) {
+        Row(Modifier.padding(start = 15.dp, end = 7.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(listing.path, style = Atlas.type.mono, color = c.text2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            AtlasButton("Use this", onUse, kind = ButtonKind.QUIET)
+        }
+        Hairline()
+        LazyColumn(Modifier.heightIn(max = 220.dp)) {
+            listing.parent?.let { parent -> item { FolderRow("Parent folder", AtlasIcons.FolderUp) { onOpen(parent) } } }
+            items(listing.entries, key = { it.path }) { e ->
+                FolderRow(e.name, if (e.isGit) AtlasIcons.FolderGit else AtlasIcons.Folder, git = e.isGit) { onOpen(e.path) }
             }
         }
+    }
+}
+
+@Composable
+private fun FolderRow(name: String, icon: ImageVector, git: Boolean = false, onClick: () -> Unit) {
+    val c = Atlas.colors
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 46.dp).padding(horizontal = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(icon, if (git) "Git repository" else null, Modifier.size(18.dp), tint = if (git) c.accent else c.muted)
+        Text(name, style = Atlas.type.label, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Icon(AtlasIcons.ChevronRight, null, Modifier.size(15.dp), tint = c.muted)
     }
 }

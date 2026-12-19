@@ -17,9 +17,17 @@ Native Android client (Kotlin + Jetpack Compose + Material 3) connecting directl
 2. Connect Tailscale on your Android phone.
 3. Open **Atlas ADE** on Android → **Nodes** → **+** → paste the `atlas://pair?...` or `atlas://bundle?...` URI (or tap/scan the link directly — `MainActivity` handles `atlas://` deep links).
 
+## Look
+The app follows the desktop's design tokens (`src/renderer/src/styles.css`), with Geist and Lucide icons. Bars, sheets and the composer are glass: `ui/glass/Glass.kt` redraws the content under them with a blur and a lens shader on Android 13+, with the blur alone on Android 12, and as solid surfaces below that. Content that scrolls uses `Modifier.panel`, which has no blur.
+
+## Chat
+- A chat opens with the newest page (`/sessions/:id/transcript?page=120`) and asks for older pages while you scroll up. A node from before paging sends everything at once, and the app shows that too.
+- Pictures, GIFs and clips that a message names or carries load from the node over `GET /sessions/:id/media`. Clips stream in byte ranges. Pictures from the web stay links.
+
 ## Building
 Open `android/` in Android Studio (JDK 17, Android SDK 35), or build from the command line with Gradle:
 ```sh
 cd android
 ./gradlew assembleDebug testDebugUnitTest
 ```
+A debug build scrolls visibly worse than a release build. Judge smoothness with `assembleRelease`.

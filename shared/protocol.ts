@@ -50,6 +50,9 @@
 // WS     /events                          server: JSON DaemonEvent
 // WS     /sessions/:id/transcript         server: JSON TranscriptItem[] batches (first everything so far)
 // WS     /sessions/:id/agents/:agentId/transcript   the same for one subagent
+//        Both take ?page=<n>: then the first message is a TranscriptPage with the newest n items, and the client sends
+//        {"t":"older","before":<TranscriptPage.before>} for each page before it.
+//        Pasted pictures come as "inline:…" refs then; GET /sessions/:id/media?ref= serves them and the files a chat names.
 
 import type { Account, AccountUsage } from './accounts.mts'
 import type { CodexProfile } from './codex-profiles.mts'
@@ -418,6 +421,15 @@ export type TranscriptItem =
       startedAt: string | null
       lastAt: string | null
     }
+
+/** One page of a transcript. `before`: the cursor for the page before it, null at the start of the conversation. */
+export interface TranscriptPage {
+  t: 'page'
+  items: TranscriptItem[]
+  before: number | null
+  /** The answer to an `older` request; false for the newest page. */
+  older: boolean
+}
 
 export interface SearchHit {
   session: string
