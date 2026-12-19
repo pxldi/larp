@@ -116,7 +116,14 @@ exec ${quote(process.execPath)} ${quote(fixture)} "$@"
   assert.equal((await api('POST', `${path}/resume`)).code, 200)
   await until(async () => (await readFile(log, 'utf8')).includes(`"--resume","${thread}"`) || undefined)
   assert.equal((await session()).agentId, thread)
-  assert.match(await readFile(log, 'utf8'), /"--approval-mode","always-ask","--mode","rpc-ui","--model","mock\/test","--thinking","persistent"/)
+  const launches = (await readFile(log, 'utf8')).trim().split('\n').flatMap((line): string[][] => {
+    const { args } = JSON.parse(line)
+    return Array.isArray(args) ? [args] : []
+  })
+  assert.deepEqual(launches, [
+    ['--mode', 'rpc-ui', '--model', 'mock/test', '--thinking', 'persistent'],
+    ['--mode', 'rpc-ui', '--resume', thread]
+  ])
   await api('POST', `${path}/kill`)
   await until(async () => !(await session()).running || undefined)
 })

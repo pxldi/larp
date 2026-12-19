@@ -1,7 +1,17 @@
 // The advisor: a second model that reads the conversation during the turn. It runs on the server, so the
 // transcript has the call as `server_tool_use` and the result encrypted: only whether it answered can be shown.
+import type { AgentKind } from './agent-kind.mts'
 import type { CallData } from './chat.mts'
-import { modelName } from './model-choice.mts'
+
+const MODEL_NAMES: Record<string, string> = { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' }
+/** A model as a person says it: opus → Opus, claude-sonnet-5-5 → Sonnet 5.5; an agy slug as it is; null → the agent's default. */
+export function modelName(model: string | null | undefined, agent: AgentKind = 'claude'): string {
+  if (!model) return agent === 'agy' ? "Antigravity's default" : agent === 'codex' ? "Codex's default" : 'default model'
+  if (MODEL_NAMES[model]) return MODEL_NAMES[model]
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?=$|[-[@])/.exec(model)
+  if (m) return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
+  return model
+}
 
 const ERRORS: Record<string, string> = {
   too_many_requests: 'rate limit reached',

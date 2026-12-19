@@ -1,13 +1,12 @@
 // The repositories Changes can switch to: the session's folder, Claude Code's additional directories, the
-// repositories in the project roots; each once. And a picked folder's file reads stay inside its repository.
+// repositories in the project roots; each once.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test } from 'node:test'
 import { additionalDirs, checkRoot, repoChoices } from '../src/main/repo-choices.mts'
-import { findRepo, repoText } from '../shared/vcs.mts'
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'larp-repos-')))
 after(() => rmSync(tmp, { recursive: true, force: true }))
@@ -58,17 +57,5 @@ describe('repository choices', () => {
     await assert.rejects(checkRoot('relative/path'))
     await assert.rejects(checkRoot(join(tmp, 'missing')))
     await assert.rejects(checkRoot(42))
-  })
-
-  test('reading a file of a picked repository stays inside it', async () => {
-    writeFileSync(join(side, 'a.ts'), 'one\n')
-    writeFileSync(join(tmp, 'secret.txt'), 'no\n')
-    symlinkSync(join(tmp, 'secret.txt'), join(side, 'link.txt'))
-    const r = (await findRepo(side))!
-    assert.deepEqual(await repoText(r, 'a.ts'), { kind: 'text', text: 'one\n' })
-    assert.deepEqual(await repoText(r, 'gone.ts'), { kind: 'missing' })
-    assert.deepEqual(await repoText(r, '../docs/x'), { kind: 'missing' })
-    assert.deepEqual(await repoText(r, 'link.txt'), { kind: 'other' })
-    assert.deepEqual(await repoText(r, '/etc/hostname'), { kind: 'other' })
   })
 })

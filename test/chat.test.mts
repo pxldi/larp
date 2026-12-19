@@ -103,12 +103,25 @@ test('line counts: edits, multi-edits, writes; a trailing newline is not a line'
     { add: 3, del: 1 }
   )
   assert.deepEqual(lineStats(call('Write', { content: 'one\ntwo\n' })), { add: 2, del: 0 })
-  assert.deepEqual(lineStats(call('Write', { content: '' })), { add: 0, del: 0 })
+  assert.equal(lineStats(call('Write', { content: '' })), null)
   assert.equal(lineStats(call('Bash')), null)
   assert.equal(statsText({ add: 4, del: 0 }), '+4')
   assert.equal(statsText({ add: 0, del: 3 }), '−3')
-  assert.equal(statsText({ add: 0, del: 0 }), '+0')
+  assert.equal(statsText({ add: 0, del: 0 }), '')
   assert.equal(statsText({ add: 302, del: 12 }), '+302 −12')
+})
+
+test('OMP edit summaries show only real line deltas, including after loading an old transcript', () => {
+  const args = { input: '@@:open scene.ts\n@@:find\nold\n@@:rep\nnew' }
+  assert.equal(summaryText(summarize([call('Edit', args, { ok: true, text: 'Applied' })])), 'Edited a file')
+  assert.equal(summaryText(summarize([call('Edit', { old_string: 'same', new_string: 'same' })])), 'Edited a file')
+  assert.equal(summaryText(summarize([call('Edit', args, { ok: true, text: 'Moved', ompEdits: [{ path: 'new.ts', diff: '--- old.ts\n+++ new.ts' }] })])), 'Edited new.ts')
+  assert.equal(summaryText(summarize([call('Edit', args, {
+    ok: true, text: 'Applied', ompEdits: [
+      { path: 'scene.ts', diff: '-1|old\n+1|new' },
+      { path: 'other.ts', diff: '--- a/other.ts\n+++ b/other.ts\n@@ -1 +1,2 @@\n keep\n+new\n' }
+    ]
+  })])), 'Edited 2 files +2 −1')
 })
 
 const create = (subject: string): TranscriptItem[] => {
@@ -155,6 +168,23 @@ test('plan: the live list wins for the latest turn, also before the transcript h
   assert.deepEqual(plans(items, live), ['past: A=pending', 'live: A=completed B=in_progress'])
   // No text in the turn yet: right under the prompt.
   assert.deepEqual(kinds(items, live), ['user', 'assistant', 'plan', 'turn', 'user', 'plan', 'tools:1'])
+})
+
+test('old OMP todo results restore the phase tree, retain visible errors, and clear the current plan', () => {
+  const t = tool('todo', { op: 'done', task: 'A' })
+  const failed = tool('todo', { op: 'done', task: 'missing' })
+  const clear = tool('todo', { op: 'rm' })
+  const text = 'Remaining items (1):\n  - B [in_progress] (Build)\nOverall: 2/3 done, 1 open.\nActive phase 2/2 "Build" (1/2).\n  Draft:\n    - [X] A\n  Build:\n    - [ ] B (in progress)\n    - [ ] C (dropped)'
+  const items = [user('go'), t, ok(t.id, text), failed, fail(failed.id, 'Errors: task not found')]
+  const expected = [
+    { phase: 'Draft', content: 'A', status: 'completed' },
+    { phase: 'Build', content: 'B', status: 'in_progress' },
+    { phase: 'Build', content: 'C', status: 'abandoned' }
+  ] as const
+  const rows = chatRows(items).rows
+  assert.deepEqual(rows.flatMap((r) => r.k === 'plan' ? r.tasks : []), expected)
+  assert.deepEqual(rows.flatMap((r) => r.k === 'tools' ? r.calls.map((c) => c.result?.text) : []), ['Errors: task not found'])
+  assert.deepEqual(plans([...items, clear, ok(clear.id, 'Todo list cleared.')], [...expected]), [])
 })
 
 test('the transcript ends with a turn only when nothing shown came after it', () => {

@@ -1,11 +1,10 @@
 // The range picker in the Changes tab's head: the working copy against the base branch (the view Changes always
 // had), one commit, several commits, or a commit and everything after it. Recent commits to click, and a
 // field for a range as git or hg would take it.
-import { ChevronDown, GitBranch, GitCommitHorizontal, ListChecks } from 'lucide-react'
+import { ChevronDown, GitBranch, GitCommitHorizontal } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
-import type { Revisions } from '../../../../../shared/files.mts'
-import { isOpen, type RangePick, type Review, type ReviewRange, type Rev } from '../../../../../shared/review.mts'
+import type { DiffRange, RangePick, Rev, Revisions } from '../../../../../shared/files.mts'
 
 /** "3 h", "2 d": how long ago, short. */
 export function ago(ms: number, now = Date.now()): string {
@@ -23,7 +22,6 @@ export function RangePicker({
   range,
   commits,
   base,
-  fixes,
   onPick
 }: {
   session: string
@@ -31,14 +29,12 @@ export function RangePicker({
   root: string | null
   revs: Revisions | null
   /** The range shown; null: the working copy against the base. */
-  range: ReviewRange | null
+  range: DiffRange | null
   /** The commits of the range shown, oldest first. */
   commits: Rev[]
   /** What the trigger says in the working copy view: the branch against its base, as Changes always said. */
   base: { branch: string | null; ref: string; commit: string } | null
-  /** Reviews with fixes to look at: commits since their head, or comments sent. */
-  fixes: Review[]
-  onPick: (r: { range: ReviewRange; commits: Rev[] } | null) => void
+  onPick: (r: { range: DiffRange; commits: Rev[] } | null) => void
 }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
@@ -88,7 +84,7 @@ export function RangePicker({
           >
             {range ? (
               <>
-                {range.kind === 'fixes' ? <ListChecks size={12} className="shrink-0 text-brand" /> : <GitCommitHorizontal size={12} className="shrink-0" />}
+                <GitCommitHorizontal size={12} className="shrink-0" />
                 <span className="truncate">{range.label.replace(/^the /, '')}</span>
               </>
             ) : base ? (
@@ -147,26 +143,6 @@ export function RangePicker({
               </span>
               <span className="shrink-0 text-[11px] text-fg-3">uncommitted too</span>
             </button>
-            {fixes.slice(0, 3).map((r) => {
-              const on = range?.kind === 'fixes' && range.review === r.id
-              const open = r.comments.filter((c) => isOpen(c.status)).length
-              return (
-                <button
-                  key={r.id}
-                  data-range-fixes={r.id}
-                  onClick={() => void pick({ kind: 'fixes', a: r.head, review: r.id })}
-                  className={['flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] transition-colors hover:bg-surface-2', on ? 'bg-surface-2 text-fg' : 'text-fg-2'].join(' ')}
-                >
-                  <ListChecks size={12} className="shrink-0 text-brand" />
-                  <span className="min-w-0 flex-1 truncate">
-                    Review fixes for <span className="font-mono">{r.id}</span>
-                  </span>
-                  <span className="shrink-0 text-[11px] text-fg-3">
-                    since <span className="font-mono">{r.head.slice(0, 7)}</span> · {open} open
-                  </span>
-                </button>
-              )
-            })}
             {revs?.error && <div className="px-2 py-3 text-[12px] text-fg-3">{revs.error}</div>}
             {list.length > 0 && <div className="px-2 pt-2 pb-1 text-[10.5px] font-medium tracking-wide text-fg-3 uppercase">Recent commits</div>}
             {list.map((c) => {

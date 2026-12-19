@@ -1,13 +1,10 @@
 import { Hint } from "@/components/ui/tooltip";
 import { HelperGates } from "./HelperCard";
-import { EscalationBar, PickBadge } from "./ModelPick";
-import { getPref, reducedMotion, sendKey, sendKeys, usePref } from "@/lib/prefs";
-import { actedWithin, layoutTransition } from "@/lib/zen.mts";
+import { reducedMotion, sendKey, sendKeys, usePref } from "@/lib/prefs";
 import { dockInstant, SLIDE } from "@/lib/sidedock.mts";
 import {
   ArrowUp,
   Check,
-  ClipboardCheck,
   ClipboardList,
   Columns3,
   FastForward,
@@ -32,10 +29,10 @@ import {
 } from "lucide-react";
 import { memo, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
+  ClaudePromptAnswer,
   Session,
   StartRequest,
 } from "../../../../shared/protocol";
-import { ReviewSection } from "./ReviewQueue";
 import { ChatView } from "./ChatView";
 import { SessionBar } from "./SessionTools";
 import { DockedPanel, PoppedPanel, type SideCtx } from "./side/SidePanel";
@@ -43,13 +40,9 @@ import { closeTab as closeSideTab, togglePanel, useSide, useSideDefaults } from 
 import { LocalVoiceButton, VoiceButton } from "./VoiceButton";
 import { StatusIcon } from "./StatusIcon";
 import { BoardPane, PagePane, TicketPane } from "../board/Panes";
-import { ExtensionPane, useExtensions } from "../extensions";
 import { ConfluenceGlyph, usePageTitle } from "../board/Confluence";
 import { HoldBoards, useBoards, useTicketDrag } from "../board/store";
 import { boardBadge } from "../board/unread.mts";
-import { WebAppPane } from "./WebAppPane";
-import { useAppBadges, useWebApps } from "@/lib/webapps";
-import { APP_ICON } from "@/lib/webapp-nav.mts";
 import { KEY } from "../../../../shared/keys.mts";
 import {
   ContextMenu,
@@ -71,8 +64,6 @@ import {
   trackerOfBoardTab,
   isPage,
   isTicketTab,
-  APP,
-  isAppTab,
   isTool,
   isSideTab,
   isAgentTab,
@@ -85,7 +76,6 @@ import {
   PAGE,
   type Split,
   TICKET,
-  REVIEW,
   type View,
   TICKET_TAB,
 } from "@/lib/layout";
@@ -94,7 +84,6 @@ import { backgroundOf, base, COLOR, groupOf, labelOf, stepOf } from "@/lib/sessi
 import {
   type Choice,
   formKeys,
-  modalUp,
   type FormRow,
   keysFor,
   readScreen,
@@ -156,7 +145,7 @@ import {
 } from "./ui/dropdown-menu";
 import { toast } from "sonner";
 import { WorkingLine } from "./WorkingLine";
-import { Fade, Reveal, still } from "./Reveal";
+import { Fade, Reveal } from "./Reveal";
 import { AccountTag, accountName, useAccounts } from "@/lib/accounts";
 import { landIn, lastPlace, PlaceChips, rememberPlace, splitOrigin, usePlaces } from "./Place";
 import { firstPlace, NOWHERE, type Place, placeOfSession, placeOfTicket, settle } from "@/lib/place.mts";
@@ -227,15 +216,14 @@ function SplitView({ split, a, stamp }: { split: Split; a: PaneActions; stamp: o
   const row = split.dir === "row";
   const cells = useRef<(HTMLDivElement | null)[]>([]);
   // A kid that came grows from nothing while the others make room; a kid that went gives its room back the same
-  // way (CSS: .sm-cell, .sm-grow). Not on the first render, under reduced motion, or in zen when I did not just
-  // do it. Terminals fit once at the end.
+  // way (CSS: .sm-cell, .sm-grow). Not on the first render or under reduced motion. Terminals fit once at the end.
   const ids = split.kids.map((k) => k.id);
   const kidsBefore = useRef<string[] | null>(null);
   const growing = useRef<Set<string>>(new Set());
   const movingUntil = useRef(0);
   const before = kidsBefore.current;
   if (before && (ids.length !== before.length || ids.some((id, i) => id !== before[i]))) {
-    const on = !reducedMotion() && !still();
+    const on = !reducedMotion();
     growing.current = new Set(on ? ids.filter((id) => !before.includes(id)) : []);
     movingUntil.current = on ? performance.now() + RESIZE_MS + 40 : 0;
   }
@@ -333,7 +321,6 @@ function SplitView({ split, a, stamp }: { split: Split; a: PaneActions; stamp: o
 const TOOL: Record<string, { label: string; icon: React.ReactNode }> = {
   [BOARD]: { label: "Board", icon: <Columns3 size={12} /> },
   [TICKET]: { label: "Ticket", icon: <FileText size={12} /> },
-  [REVIEW]: { label: "To review", icon: <ClipboardCheck size={12} /> },
 };
 
 /** Tabs slide when one is moved, inserted or closed. */
@@ -344,7 +331,7 @@ const TAB_LOOK = {
   in: { opacity: 1, scale: 1, pointerEvents: "auto" as const },
   dragged: { opacity: 0.35, scale: 1, pointerEvents: "auto" as const },
   // A tab that goes takes no clicks while it fades.
-  out: (h: { none: boolean }) => (h.none ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.92, pointerEvents: "none" as const }),
+  out: { opacity: 0, scale: 0.92, pointerEvents: "none" as const },
 };
 
 /**
@@ -385,7 +372,7 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
   const [coverLate, setCoverLate] = useState(coverNow);
   useEffect(() => {
     if (!coverNow) return setCoverLate(false);
-    if (reducedMotion() || still()) return setCoverLate(true);
+    if (reducedMotion()) return setCoverLate(true);
     const t = setTimeout(() => setCoverLate(true), MAX_MS + 20);
     return () => clearTimeout(t);
   }, [coverNow]);
@@ -397,7 +384,7 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
   const maxedBefore = useRef(maxedNow);
   if (maxedBefore.current !== maxedNow) {
     maxedBefore.current = maxedNow;
-    if (!maxedNow && !reducedMotion() && !still()) setRestoring(true);
+    if (!maxedNow && !reducedMotion()) setRestoring(true);
   }
   const maxed = maxedNow || restoring;
   const maxAnim = useRef<Animation | null>(null);
@@ -406,7 +393,7 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
     if (!el || (!maxedNow && !restoring)) return;
     const full = el.getBoundingClientRect();
     const cell = el.parentElement?.getBoundingClientRect();
-    if (!cell || (maxedNow && (reducedMotion() || still()))) return;
+    if (!cell || (maxedNow && reducedMotion())) return;
     const place = { top: `${cell.top - full.top}px`, right: `${full.right - cell.right}px`, bottom: `${full.bottom - cell.bottom}px`, left: `${cell.left - full.left}px` };
     const whole = { top: "0px", right: "0px", bottom: "0px", left: "0px" };
     // A browser page in any pane is a native view on top of the window: a picture of it stands in while this moves.
@@ -500,7 +487,7 @@ function PaneView({ pane, a, stamp }: { pane: Pane; a: PaneActions; stamp: objec
         >
           {/* A tab that opens fades and grows in; one that closes leaves the row at once (popLayout) and fades
               while the others slide into its place. */}
-          <AnimatePresence mode="popLayout" initial={false} custom={{ none: still() }}>
+          <AnimatePresence mode="popLayout" initial={false}>
             {pane.tabs.map((id) => (
               <TabFor
                 key={id}
@@ -692,8 +679,7 @@ const SessionBody = memo(
     const defaults = useSideDefaults();
     const popped = a.isPopped(s.id);
     const docked = !!side?.open && !popped;
-    const zen = usePref("zen");
-    const instant = dockInstant({ was: s.id, now: s.id, popped, zen, acted: actedWithin(performance.now()) });
+    const instant = dockInstant({ was: s.id, now: s.id, popped });
     // The same object while nothing in it changed, so a side tab switch does not render the view it shows.
     const sessions = a.sessions;
     const ctx: SideCtx = useMemo(
@@ -778,7 +764,6 @@ const ToolBody = memo(
     stamp: object;
   }) {
     const box = useRef<HTMLDivElement>(null);
-    const ext = useExtensions().panelOf(tool);
     const sideOwner = isSideTab(tool) ? a.sessions[ownerOf(tool)] : undefined;
     const agentOwner = isAgentTab(tool) ? a.sessions[ownerOf(tool)] : undefined;
     useLayoutEffect(() => {
@@ -811,20 +796,10 @@ const ToolBody = memo(
             <BoardPane tracker={trackerOfBoardTab(tool)} />
           ) : tool === TICKET ? (
             <TicketPane />
-          ) : tool === REVIEW ? (
-            <div className="h-full overflow-y-auto">
-              <div className="mx-auto max-w-3xl px-6 py-8">
-                <ReviewSection onOpen={a.show} sessions={a.sessions} />
-              </div>
-            </div>
-          ) : ext ? (
-            <ExtensionPane ext={ext} />
           ) : isTicketTab(tool) ? (
             <TicketPane fixed={tool.slice(TICKET_TAB.length)} />
           ) : isPage(tool) ? (
             <PagePane url={tool.slice(PAGE.length)} />
-          ) : isAppTab(tool) ? (
-            <WebAppPane id={tool.slice(APP.length)} />
           ) : null}
           </HoldWhileHidden>
         </Shown.Provider>
@@ -1092,7 +1067,24 @@ function ChatPane({
       multi: false
     };
   }, [s.codexApproval]);
-  const ask = !running || agent === "omp" ? null : agent === "codex" ? codexAsk : live.prompt;
+  // Claude Code over the Agent SDK asks through canUseTool: the daemon holds the prompt on the session, and the
+  // card answers it by index instead of typing keys into a screen.
+  const claudeAsk = useMemo((): ScreenState["prompt"] => {
+    const p = s.claudePrompt;
+    if (!p) return null;
+    return {
+      title: p.title,
+      body: p.body,
+      question: p.question,
+      reason: p.reason ?? null,
+      choices: p.choices.map((c, i) => ({
+        i, label: c.label, n: c.n ?? String(i + 1), desc: c.desc ?? null, checked: c.checked ?? null, other: !!c.other, submit: !!c.submit
+      })),
+      cursor: 0,
+      multi: p.multi
+    };
+  }, [s.claudePrompt]);
+  const ask = !running || agent === "omp" ? null : agent === "codex" ? codexAsk : agent === "claude" && s.claudePrompt ? claudeAsk : live.prompt;
   // What the card shows: the prompt, and for a moment after it went, the last one. Claude Code's screen drops a
   // prompt for a draw or two while it redraws; the card stays through that instead of going and coming back. Keys
   // and clicks go by `ask` only, so nothing reaches a CLI that no longer asks. My own answer lets it go at once.
@@ -1166,34 +1158,16 @@ function ChatPane({
     const t = setTimeout(() => setCue(0), 900);
     return () => clearTimeout(t);
   }, [cue]);
-  // Picking a permission mode: Claude Code only cycles them (Shift+Tab), so press it until the footer shows
-  // the one picked. A mode this session does not offer comes round again without being reached.
-  const cycling = useRef(false);
-  const modeTo = async (target: string): Promise<void> => {
-    if (cycling.current) return;
-    cycling.current = true;
-    // A frame drawn without the footer says nothing about the mode: keep the last one read.
-    let last = live.mode ?? "manual";
-    const now = (): string => (last = readScreen(screen(s.id)).mode ?? last);
-    // Shift+Tab in a permission prompt answers it: stop as soon as one is up.
-    const step = async (): Promise<boolean> => {
-      if (modalUp(readScreen(screen(s.id)))) return false;
-      const before = now();
-      key(s.id, "\x1b[Z");
-      await drawn(s.id, () => now() !== before, 900);
-      return true;
-    };
-    try {
-      const start = now();
-      for (let i = 0; i < 6 && now() !== target; i++) if (!(await step())) return;
-      if (now() !== target) {
-        // Not offered: go round to where it started, so a miss changes nothing.
-        for (let i = 0; i < 6 && now() !== start; i++) if (!(await step())) return;
-        toast(`${MODE[target]?.label ?? target} is not available in this session`);
-      }
-    } finally {
-      cycling.current = false;
-    }
+  // Claude Code over the Agent SDK switches model, effort and permission mode in place.
+  const claudeModel = (model: string | null, effort: string | null): void => {
+    void window.larp.setClaudeModel(s.id, model, effort).catch((error: Error) => {
+      toast.error("Could not change the model", { description: error.message });
+    });
+  };
+  const claudeMode = (mode: string): void => {
+    void window.larp.setClaudeMode(s.id, mode).catch((error: Error) => {
+      toast.error(`${MODE[mode]?.label ?? mode} is not available in this session`, { description: error.message });
+    });
   };
 
   const decideCodex = (decision: "accept" | "decline"): void => {
@@ -1213,6 +1187,25 @@ function ChatPane({
     if (!(ask.multi && !c.submit && !c.other) && !(c.other && !text.trim())) setPicked(c.i);
     if (agent === "codex") {
       decideCodex(c.i === 0 ? "accept" : "decline");
+      return;
+    }
+    if (agent === "claude" && s.claudePrompt) {
+      const id = s.claudePrompt.id;
+      const t = text.trim();
+      if (c.other && !t) {
+        input.current?.focus();
+        setCue(Date.now());
+        return;
+      }
+      const reply: ClaudePromptAnswer = ask.multi && c.submit
+        ? { kind: "submit", ...(t ? { text: t } : {}) }
+        : ask.multi && !c.other
+          ? { kind: "toggle", index: c.i }
+          : { kind: "pick", index: c.i, ...(c.other ? { text: t } : {}) };
+      if (c.other) setText("");
+      void window.larp.answerClaudePrompt(s.id, id, reply).catch((error: Error) => {
+        toast.error("Could not answer the prompt", { description: error.message });
+      });
       return;
     }
     if (c.other) {
@@ -1245,7 +1238,7 @@ function ChatPane({
     busy && !ompDialog && !text.trim() && !atts.length && !quotes.length ? (
       <motion.button
         layoutId={`send-${s.id}`}
-        transition={getPref("zen") ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 40 }}
+        transition={{ type: "spring", stiffness: 520, damping: 40 }}
         onClick={stop}
         aria-label="Stop"
         className="ml-0.5 grid size-8 place-items-center rounded-xl border border-line-strong text-fg-2 transition-colors hover:bg-surface hover:text-fg"
@@ -1255,7 +1248,7 @@ function ChatPane({
     ) : (
       <motion.button
         layoutId={`send-${s.id}`}
-        transition={getPref("zen") ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 40 }}
+        transition={{ type: "spring", stiffness: 520, damping: 40 }}
         onClick={() => send()}
         disabled={!canSend}
         title={childUnavailable ? "This Codex agent turn has ended. Remove the recipient to send elsewhere." : sendLabel}
@@ -1442,7 +1435,6 @@ function ChatPane({
       <div className="shrink-0 px-4 pb-2.5">
         <div data-composer-wrap className="mx-auto max-w-[760px]">
           {agent !== "omp" && <HelperGates lead={s.id} sessions={a.sessions} />}
-          <EscalationBar s={s} />
           {ompDialog && (
             <OmpPromptCard
               key={`${s.id}:${ompDialog.id}`}
@@ -1466,6 +1458,8 @@ function ChatPane({
                   if (!ask) return;
                   answered.current = performance.now();
                   if (agent === "codex") decideCodex("decline");
+                  else if (agent === "claude" && s.claudePrompt)
+                    void window.larp.answerClaudePrompt(s.id, s.claudePrompt.id, { kind: "cancel" }).catch(() => {});
                   else key(s.id, "\x1b");
                 }}
                 typed={text}
@@ -1714,17 +1708,14 @@ function ChatPane({
                   model={s.live?.model || usage?.model || null}
                   modelName={s.live?.modelName || null}
                   effort={s.live?.effort ?? live.effort}
-                  onModel={(m) => void submit(s.id, `/model ${m}`, [])}
-                  onEffort={(e) =>
-                    void submit(s.id, `/effort ${e}`, [])
-                  }
+                  onModel={(m) => claudeModel(m, s.live?.effort ?? live.effort ?? null)}
+                  onEffort={(e) => claudeModel(s.live?.model || null, e)}
                 />
               )}
-              <PickBadge s={s} />
               {agent === "claude" && (
-                <ModeMenu mode={live.mode ?? "manual"} onPick={(m) => void modeTo(m)} />
+                <ModeMenu mode={s.claudeMode ?? "manual"} onPick={(m) => claudeMode(m)} />
               )}
-              <div data-zen-hide className="ml-auto flex items-center">
+              <div className="ml-auto flex items-center">
                 {usage && (can.compact || agent === "omp") && (
                   <ContextUsage
                     usage={usage}
@@ -2165,11 +2156,8 @@ const TabFor = memo(function TabFor({
   ref?: React.Ref<HTMLDivElement>;
 }) {
   const all = useBoards();
-  const x = useExtensions();
   const boardBadges = usePref("sidebar.boardBadges");
   const pageTitle = usePageTitle(isPage(id) ? id.slice(PAGE.length) : "");
-  const apps = useWebApps();
-  const appBadge = useAppBadges();
   if (isDraftTab(id))
     return (
       <Tab
@@ -2183,21 +2171,6 @@ const TabFor = memo(function TabFor({
         label="New session"
       />
     );
-  if (isAppTab(id)) {
-    const app = apps?.find((x) => x.id === id.slice(APP.length));
-    const Icon = app ? APP_ICON[app.icon] : APP_ICON.globe;
-    return (
-      <Tab
-        ref={ref}
-        id={id}
-        paneId={paneId} active={active} tabs={tabs}
-        a={a}
-        icon={<Icon size={12} />}
-        label={app?.name ?? "Web app"}
-        badge={app ? appBadge(app.id) : 0}
-      />
-    );
-  }
   if (isPage(id))
     return (
       <Tab
@@ -2276,19 +2249,6 @@ const TabFor = memo(function TabFor({
       />
     );
   }
-  const ext = x.panelOf(id);
-  if (ext)
-    return (
-      <Tab
-        ref={ref}
-        id={id}
-        paneId={paneId} active={active} tabs={tabs}
-        a={a}
-        icon={<ext.Icon size={12} />}
-        label={ext.label}
-        badge={x.unread[ext.id] ?? 0}
-      />
-    );
   const t = a.sessions[id];
   if (!t) return null;
   const g = groupOf(t);
@@ -2356,7 +2316,6 @@ function Tab({
   const drag = useDrag();
   const session = a.sessions[id];
   const accounts = useAccounts();
-  const zen = usePref("zen");
   return (
     <ContextMenu modal={false}>
       {/* A session keeps its folder in the tooltip. */}
@@ -2365,16 +2324,13 @@ function Tab({
         <motion.div
           ref={ref}
           data-tab={id}
-          data-zen-hover-host
-          // Zen: tabs slide only when I moved, opened or closed one.
           layout="position"
           // Measured only when the tabs change: a switch moves no tab, and each measure lays the page out.
           layoutDependency={tabs}
-          transition={layoutTransition(zen, TAB_IN)}
+          transition={TAB_IN}
           // Opening and closing: a fade and a small grow (TabFor's AnimatePresence); the dragged tab dims.
-          custom={{ none: false }}
           variants={TAB_LOOK}
-          initial={still() ? false : "out"}
+          initial="out"
           animate={drag?.item.id === id ? "dragged" : "in"}
           exit="out"
           onPointerDown={(e) =>
@@ -2406,8 +2362,6 @@ function Tab({
         >
           <Hint label={state && state.charAt(0).toUpperCase() + state.slice(1)}>
           <span
-            // A session's icon is its state; the other tabs' icons are decoration, which zen shows on hover only.
-            data-zen-hover={session ? undefined : ""}
             className={[
               "grid shrink-0 place-items-center transition-opacity",
               active ? "text-fg-2" : "",
@@ -2437,14 +2391,13 @@ function Tab({
             )}
           </span>
           {/* A narrow tab gives the room of its account and agent tags to the key. */}
-          <span data-zen-hide className="flex shrink-0 items-center gap-1.5 empty:hidden @max-[200px]/tab:hidden">
+          <span className="flex shrink-0 items-center gap-1.5 empty:hidden @max-[200px]/tab:hidden">
             <AccountTag name={accountName(session, accounts)} />
             <AgentTag agent={agentOf(session)} />
           </span>
           {agents > 0 && (
             <span
               key={agents}
-              data-zen-hide
               className="sm-pop flex shrink-0 items-center gap-0.5 text-[10.5px] font-medium text-[var(--warn-text)]"
             >
               <Bot size={11} />
@@ -2452,7 +2405,7 @@ function Tab({
             </span>
           )}
           {badge > 0 && (
-            <span key={badge} data-zen-hide className="sm-pop grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand">
+            <span key={badge} className="sm-pop grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand">
               {badge}
             </span>
           )}
@@ -2460,7 +2413,6 @@ function Tab({
             aria-label="Close tab"
             // Marked as a trigger of its own, so the tab's name tooltip does not open over the × (TooltipTrigger).
             data-tooltip-trigger=""
-            data-zen-hover
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => {

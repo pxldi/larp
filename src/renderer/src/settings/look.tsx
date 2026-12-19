@@ -12,7 +12,6 @@ import { Btn } from '../setup/parts'
 import { DONE_DEFAULT, DONE_DEFAULT_EVENT } from './store'
 import { NavSwitches } from './nav'
 import { SchemeRow } from './schemes'
-import { ZenRow } from './zen'
 import { Group, Item, PrefSeg, PrefSwitch, Switch } from './ui'
 
 /** What the App lends the settings: the theme and the sidebar live there. */
@@ -67,14 +66,13 @@ export function General({ theme, onTheme }: SettingsProps) {
         <PrefSeg
           k="motion"
           label="Motion"
-          text="Animations, confetti and the moving dots. System follows the desktop's reduce-motion setting."
+          text="Animations and the moving dots. System follows the desktop's reduce-motion setting."
           options={[
             { v: 'system', label: 'System' },
             { v: 'reduce', label: 'Reduced' },
             { v: 'full', label: 'Full' }
           ]}
         />
-        <ZenRow />
       </Group>
       <Group title="Start over">
         <Item label="Reset the look" text="Every setting on Sidebar, Sessions and Board goes back to how Atlas ADE came. Theme, zoom, notifications and your boards stay.">
@@ -391,9 +389,6 @@ export function Board() {
         <PrefSwitch k="board.header.counts" label="Counts and story points" />
         <PrefSwitch k="board.header.fetched" label="When it was fetched" />
       </Group>
-      <Group title="Moving cards">
-        <PrefSwitch k="board.confetti" label="Confetti" text="When a card lands in a done column." />
-      </Group>
     </>
   )
 }
@@ -416,7 +411,7 @@ export function Notifications() {
         {row('wakeups', 'Also for background wake-ups', 'A turn that a Monitor event, a finished background command or a scheduled wake-up started. Off: only turns you started ring.')}
         {row('board', 'Others changed your tickets', 'A comment, a move or a new card. More than three at once come as one.')}
       </Group>
-      <Group title="Sound">{row('sound', 'Play a sound', "The desktop's notification sound.")}</Group>
+      <Group title="Sound">{row('sound', 'Play a sound', 'A short chime for the two above, also while the window is in front. Not for the session you are looking at.')}</Group>
     </>
   )
 }

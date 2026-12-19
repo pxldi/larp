@@ -1,7 +1,5 @@
 // A session's subagents in the renderer: their latest items from the session's transcript, opening one's own
 // transcript in the side panel or a tab, and the two things LARP can ask of one through the session's Claude.
-import { usePref } from './prefs'
-import { actedWithin } from './zen.mts'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { agentChildren, agentMessageHead, agentStopRequest, agentTab, type AgentInfo } from '../../../../shared/agent-view.mts'
 import { agentWaits, withWait } from '../../../../shared/agent-waits.mts'
@@ -111,11 +109,3 @@ export function useNow(on: boolean): number {
   }, [on])
   return now
 }
-
-// ---- Calm: in zen nothing moves on its own; motion that follows my own click may still run (lib/zen.mts).
-
-/** Whether zen mode is on. */
-export const useZen = (): boolean => usePref('zen')
-
-/** Whether I pressed something just now: a change that follows my own click may animate in zen. */
-export const actedJustNow = (): boolean => actedWithin(performance.now())

@@ -3,9 +3,49 @@
 // renderer use the same functions, so what the chat links is what main lets the reader open. No node: imports,
 // the renderer loads it too.
 
-import type { RangePick, ReviewRange, Rev, Vcs } from './review.mts'
 import type { FindResult, TreeData } from './tree.mts'
 import { panelCallArgs } from './panel.mts'
+
+export type Vcs = 'git' | 'hg'
+
+/** A commit as the range picker lists it. */
+export interface Rev {
+  node: string
+  /** The short form the VCS prints: 7 characters for git, 12 for hg. */
+  short: string
+  subject: string
+  author: string
+  /** Commit time, ms. */
+  date: number
+  parents: string[]
+}
+
+/**
+ * What Changes diffs. `from` is a commit; `to` is a commit, or null for the working copy (uncommitted edits
+ * and untracked files included). `worktree` is the working copy against the point the branch left its base,
+ * with `from` the base when it was resolved.
+ */
+export interface DiffRange {
+  kind: 'worktree' | 'commit' | 'range' | 'since'
+  from: string
+  to: string | null
+  /** How the picker names it: "commit 1a2b3c4", "3 commits, 1a2b3c4 to 5d6e7f8". */
+  label: string
+}
+
+/**
+ * What the range picker asks for: the worktree view, one commit, the commits from `a` to `b` (both included),
+ * `a` and everything after it, or a range as typed.
+ */
+export type RangePick =
+  | { kind: 'worktree' }
+  | { kind: 'commit'; a: string }
+  | { kind: 'range'; a: string; b: string }
+  | { kind: 'since'; a: string }
+  | { kind: 'text'; text: string }
+
+/** What a root commit's diff starts from: git's empty tree (sha1 repositories), hg's null revision. */
+export const rootParent = (vcs: Vcs): string => (vcs === 'hg' ? '0'.repeat(40) : '4b825dc642cb6eb9a060e54bf8d69288fbee4904')
 
 /** A file reference as the chat writes it: `src/a.ts`, `src/a.ts:42`, `src/a.ts:42:7`, `a.md#L12`, `file:///x`. */
 export interface FileRef {
@@ -370,9 +410,6 @@ export interface RepoChoice {
   from: 'session' | 'added' | 'project'
 }
 
-/** A file of a repository's working copy as text, for finding review comments again. */
-export type RepoText = { kind: 'text'; text: string } | { kind: 'missing' } | { kind: 'other' }
-
 export interface FilesApi {
   /** A file of a session: inside its folder, or outside when the session's chat mentions it. */
   read(session: string, ref: string): Promise<FileView>
@@ -390,13 +427,9 @@ export interface FilesApi {
   /** Recent commits of the session's repository, git or hg. */
   revisions(session: string, root?: string | null): Promise<Revisions>
   /** A picked or typed range as commits; `error` says why the text names nothing. */
-  resolve(session: string, pick: RangePick, root?: string | null): Promise<{ range: ReviewRange; commits: Rev[] } | { error: string }>
+  resolve(session: string, pick: RangePick, root?: string | null): Promise<{ range: DiffRange; commits: Rev[] } | { error: string }>
   /** The commits of a range, oldest first, for stepping through it. */
   commits(session: string, from: string, to: string | null, root?: string | null): Promise<Rev[]>
-  /** A file at a commit (full hash), `path` relative to the root; null when it was not there. */
-  show(session: string, node: string, path: string, root?: string | null): Promise<string | null>
-  /** A file of the repository's working copy, `path` relative to the root, as text. */
-  text(session: string, path: string, root?: string | null): Promise<RepoText>
   /** The repositories Changes can switch to for the session. */
   repos(session: string): Promise<RepoChoice[]>
   /** A folder dialog for a repository; null when cancelled. */

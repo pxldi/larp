@@ -35,7 +35,7 @@ import {
   type ClaudePrompt,
   type ClaudePromptAnswer
 } from '../shared/claude-sdk.mts'
-import { modelName } from '../shared/model-choice.mts'
+import { modelName } from '../shared/advisor.mts'
 import type { Session, TranscriptItem } from '../shared/protocol.ts'
 import { hookItems } from '../shared/tasks.mts'
 import type { AgentCli, Launch, Role, SessionProcess } from './agent-cli.mts'
@@ -86,19 +86,10 @@ function asEffort(value: string | null | undefined): EffortLevel | undefined {
   return value && VALID_EFFORTS.has(value as EffortLevel) ? (value as EffortLevel) : undefined
 }
 
-/**
- * A session Auto model choice started: resume passes the model and effort it last ran on (from `live` or the
- * escalation), else the initial pick.
- */
-export function pickClaudeModel(s: Pick<Session, 'pick' | 'live' | 'escalation'>): { model?: string; effort?: EffortLevel } {
-  if (!s.pick || s.pick.agent !== 'claude') {
-    const model = s.live?.model || undefined
-    const effort = asEffort(s.live?.effort)
-    return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) }
-  }
-  const done = s.escalation?.state === 'done' && s.escalation.how === 'switch' ? s.escalation : null
-  const model = s.live?.model || done?.model || s.pick.model || undefined
-  const effort = asEffort(s.live?.effort ?? done?.effort ?? s.pick.effort)
+/** Resume passes the model and effort the session last ran on. */
+export function pickClaudeModel(s: Pick<Session, 'live'>): { model?: string; effort?: EffortLevel } {
+  const model = s.live?.model || undefined
+  const effort = asEffort(s.live?.effort)
   return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) }
 }
 

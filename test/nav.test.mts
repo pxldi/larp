@@ -24,44 +24,29 @@ Object.assign(globalThis, {
   removeEventListener: events.removeEventListener.bind(events),
   dispatchEvent: events.dispatchEvent.bind(events)
 })
-const { adoptPanels, chosen, migrateNav, NAV_MARK, navItems, navOn, navTabs, resetNav, setNav } = await import('../src/renderer/src/lib/nav.mts')
+const { chosen, migrateNav, NAV_MARK, navItems, navOn, navTabs, resetNav, setNav } = await import('../src/renderer/src/lib/nav.mts')
 
-const Icon = () => null
-const funk = { id: 'funk', label: 'Funk', Icon }
-const quiet = { id: 'quiet', label: 'Quiet', Icon, text: 'Off unless asked for.', nav: false }
-const byId = (panels: Parameters<typeof navItems>[0] = []) => Object.fromEntries(navItems(panels).map((n) => [n.id, n]))
-const shown = (s: ReturnType<typeof fakeStore>, boards: number, panels: Parameters<typeof navItems>[0] = []) =>
-  navItems(panels)
+const byId = () => Object.fromEntries(navItems().map((n) => [n.id, n]))
+const shown = (s: ReturnType<typeof fakeStore>, boards: number) =>
+  navItems()
     .filter((n) => navOn(n, { boards }, s))
     .map((n) => n.id)
 
-test('a fresh profile: board only with a board set up, ticket off, extensions as they declare', () => {
+test('a fresh profile: board only with a board set up, ticket off', () => {
   const s = fakeStore()
   migrateNav(s)
   assert.equal(s.getItem(NAV_MARK), 'done')
   assert.deepEqual(shown(s, 0), [])
   assert.deepEqual(shown(s, 1), ['board'])
-  assert.deepEqual(shown(s, 2, [funk, quiet]), ['board', 'funk'])
   // Nothing stored: the board follows the boards until the person chooses.
   assert.equal(s.m.size, 1)
-  // Adopting panels does nothing on a fresh profile.
-  adoptPanels(['quiet'], s)
-  assert.equal(chosen('quiet', s), undefined)
 })
 
-test('an older profile keeps every entry it showed, extension panels included', () => {
+test('an older profile keeps every built-in entry it showed', () => {
   const s = fakeStore({ 'board-added': '1' })
   migrateNav(s)
-  assert.equal(s.getItem(NAV_MARK), 'legacy')
-  assert.deepEqual(shown(s, 0), ['board', 'ticket'])
-  // Main lists the running extensions at boot; a panel that declares itself off for fresh installs still stays.
-  adoptPanels(['funk', 'quiet'], s)
   assert.equal(s.getItem(NAV_MARK), 'done')
-  assert.deepEqual(shown(s, 0, [funk, quiet]), ['board', 'ticket', 'funk', 'quiet'])
-  // A panel that arrives later gets its declared default.
-  const later = { id: 'later', label: 'Later', Icon, nav: false }
-  adoptPanels(['later'], s)
-  assert.equal(navOn(byId([later]).later, { boards: 0 }, s), false)
+  assert.deepEqual(shown(s, 0), ['board', 'ticket'])
 })
 
 test('the migration runs once: a fresh profile stays fresh after its first boot writes board-added', () => {
@@ -84,23 +69,22 @@ test('a choice is stored, announced, and wins over the default; reset clears eve
   const h = () => heard++
   addEventListener('larp:nav', h)
   setNav('board', false)
-  setNav('funk', false)
-  assert.equal(heard, 2)
+  assert.equal(heard, 1)
   assert.equal(s.getItem('pref:nav.board'), 'false')
-  assert.deepEqual(shown(s, 3, [funk]), [])
+  assert.deepEqual(shown(s, 3), [])
   setNav('ticket', true)
-  assert.deepEqual(shown(s, 0, [funk]), ['ticket'])
+  assert.deepEqual(shown(s, 0), ['ticket'])
   s.setItem('pref:card.cover', 'false')
   resetNav()
-  assert.equal(heard, 4)
-  assert.deepEqual(shown(s, 1, [funk]), ['board', 'funk'])
+  assert.equal(heard, 3)
+  assert.deepEqual(shown(s, 1), ['board'])
   // Only the sidebar's entries are reset.
   assert.equal(s.getItem('pref:card.cover'), 'false')
   removeEventListener('larp:nav', h)
 })
 
 test('an entry brings its tabs: one per board when there are several', () => {
-  const n = byId([funk])
+  const n = byId()
   assert.deepEqual(navTabs(n.board, []), [{ tab: '@board', label: 'Board' }])
   assert.deepEqual(navTabs(n.board, [{ id: 'a', name: 'Team' }]), [{ tab: '@board', label: 'Board' }])
   assert.deepEqual(navTabs(n.board, [{ id: 'a', name: 'Team' }, { id: 'b', name: 'Ops' }]), [
@@ -108,41 +92,6 @@ test('an entry brings its tabs: one per board when there are several', () => {
     { tab: '@board:b', label: 'Ops' }
   ])
   assert.deepEqual(navTabs(n.ticket, []), [{ tab: '@ticket', label: 'Ticket' }])
-  assert.deepEqual(navTabs(n.funk, []), [{ tab: '@funk', label: 'Funk' }])
-  // An extension without its own line gets a plain one.
-  assert.equal(n.funk.text, 'The Funk panel.')
-})
-
-test('web apps: an entry each after the panels, off until switched on, also on an older profile', async () => {
-  const { PRESETS } = await import('../shared/webapps.mts')
-  const { appNav, appNavId } = await import('../src/renderer/src/lib/webapp-nav.mts')
-  const { appTab, isAppTab, isExtTab } = await import('../src/renderer/src/lib/layout.ts')
-  const apps = appNav([...PRESETS, { ...PRESETS[0], id: 'cal', name: 'Calendar', url: 'https://calendar.example.com/', preset: false, group: null }])
-  assert.deepEqual(
-    navItems([funk], apps).map((n) => n.id),
-    ['board', 'ticket', 'funk', 'app:outlook-mail', 'app:outlook-calendar', 'app:teams', 'app:cal']
-  )
-  const n = Object.fromEntries(navItems([], apps).map((x) => [x.id, x]))
-  assert.equal(n['app:teams'].label, 'Teams')
-  assert.equal(n['app:outlook-mail'].text, 'outlook.office.com/mail')
-  assert.equal(n['app:cal'].text, 'calendar.example.com')
-  // Fresh profile and an older one alike: no web app shows until chosen.
-  const fresh = fakeStore()
-  migrateNav(fresh)
-  assert.deepEqual(shown(fresh, 1), ['board'])
-  assert.ok(navItems([], apps).every((x) => !x.id.startsWith('app:') || !navOn(x, { boards: 1 }, fresh)))
-  const old = fakeStore({ 'board-added': '1' })
-  migrateNav(old)
-  adoptPanels(['funk'], old)
-  assert.ok(navItems([], apps).every((x) => !x.id.startsWith('app:') || !navOn(x, { boards: 0 }, old)))
-  setNav(appNavId('teams'), true, old)
-  assert.equal(navOn(n['app:teams'], { boards: 0 }, old), true)
-  // Its tab is `@app:<id>`, which a boot never takes for a stopped extension's tab.
-  assert.deepEqual(navTabs(n['app:teams'], []), [{ tab: '@app:teams', label: 'Teams' }])
-  assert.equal(appTab('teams'), '@app:teams')
-  assert.ok(isAppTab('@app:teams'))
-  assert.ok(!isExtTab('@app:teams'))
-  assert.ok(isExtTab('@funk'))
 })
 
 test('stored switches for removed entries leave the current sidebar unchanged', () => {
@@ -155,8 +104,7 @@ test('stored switches for removed entries leave the current sidebar unchanged', 
     'pref:nav.vault': 'true'
   })
   migrateNav(s)
-  assert.deepEqual(navItems([funk]).map((n) => n.id), ['board', 'ticket', 'funk'])
-  assert.deepEqual(shown(s, 1, [funk]), ['board', 'funk'])
+  assert.deepEqual(navItems().map((n) => n.id), ['board', 'ticket'])
+  assert.deepEqual(shown(s, 1), ['board'])
   assert.equal(s.getItem('pref:nav.office'), 'true')
-  assert.equal(s.getItem('pref:nav.forge'), 'true')
 })

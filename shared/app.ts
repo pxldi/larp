@@ -2,9 +2,12 @@
 import type { AccountUsage } from './accounts.mts'
 import type { OmpDialogAnswer } from './omp.mts'
 import type { CodexAccountStatus, NoFolder } from './setup.ts'
-import type { AccountChoice, AgentInfo, CheckResult, ClaudePromptAnswer, CodexChildAction, CodexDecision, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
+import type { AccountChoice, AgentInfo, ClaudePromptAnswer, CodexChildAction, CodexDecision, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep, VoiceCheck } from './protocol.ts'
 import type { Project, ProjectColor, ProjectPatch } from './projects.mts'
 import type { Result } from './session-tools.mts'
+import type { NodeState } from './nodes.mts'
+import type { PairOffer, PairedClient, RemotePeer, RemoteStatus } from './remote.mts'
+import type { Resources } from './resources.mts'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 
@@ -19,6 +22,8 @@ export interface Boot {
   sessions: Session[]
   /** The projects, in sidebar order (none from a daemon that has no projects yet). */
   projects: Project[]
+  /** Connected nodes (local + paired Tailscale remote nodes). */
+  nodes: NodeState[]
   /** The daemon could not be reached or started. */
   error: string | null
   /** The daemon answered. The window shows it offline from the first frame when it did not. */
@@ -61,14 +66,12 @@ export interface WindowState {
 export interface AgentApi {
   boot(): Promise<Boot>
   start(req: StartRequest): Promise<Session>
-  /** Read a brief before its session starts (shared/clarify.mts): its open questions, and the check id to start with. */
-  check(req: StartRequest): Promise<CheckResult>
   resume(id: string, cols: number, rows: number): Promise<Session>
   kill(id: string): Promise<void>
   /** Restart claude for a session (new settings apply, the conversation stays). */
   restart(id: string): Promise<Session>
-  config(): Promise<DaemonConfig>
-  setConfig(c: Partial<DaemonConfig>): Promise<DaemonConfig>
+  config(nodeId?: string): Promise<DaemonConfig>
+  setConfig(c: Partial<DaemonConfig>, nodeId?: string): Promise<DaemonConfig>
   /**
    * With `worktree`, the session's own worktree goes too (refused while it has uncommitted changes). False: the
    * daemon did not know the session, and only its stale entry went.
@@ -78,6 +81,8 @@ export interface AgentApi {
   say(id: string, text: string, images?: string[], queue?: boolean): Promise<void>
   /** Interrupt the current SDK turn and keep the session open. */
   interrupt(id: string): Promise<void>
+  /** Answer a waiting Claude Code / agy prompt card cleanly via the daemon. */
+  respond(id: string, req: { choice?: number; text?: string; cancel?: boolean }): Promise<void>
   approveCodex(id: string, approval: string, decision: CodexDecision): Promise<void>
   answerClaudePrompt(session: string, id: string, answer: ClaudePromptAnswer): Promise<void>
   setClaudeModel(id: string, model: string | null, effort: string | null): Promise<Session>
@@ -152,7 +157,7 @@ export interface AgentApi {
   onTranscript(cb: (id: string, items: TranscriptItem[]) => void): () => void
   /** Prompts and answers in all sessions that contain `q`. */
   search(q: string): Promise<SearchHit[]>
-  commands(dir: string, agent?: 'claude' | 'agy' | 'codex', session?: string): Promise<{ name: string; description: string; source: 'skill' | 'command' | 'built-in' }[]>
+  commands(dir: string, agent?: 'claude' | 'agy' | 'codex', session?: string, nodeId?: string): Promise<{ name: string; description: string; source: 'skill' | 'command' | 'built-in' }[]>
   /** Ticket titles of all boards by key, and each key prefix's ticket URL (with `{key}`). */
   tickets(): Promise<{ links: Record<string, string>; tickets: Record<string, { summary: string; status: string }> }>
   onTickets(cb: () => void): () => void
@@ -164,8 +169,8 @@ export interface AgentApi {
   openCodexSession(id: string): Promise<void>
   copy(text: string): void
   copyImage(src: string): Promise<void>
-  /** Store a pasted picture as a file; returns its path. */
-  saveImage(bytes: Uint8Array, mime: string): Promise<string>
+  /** Store a pasted picture as a file on the target node; returns its daemon-local path. */
+  saveImage(bytes: Uint8Array, mime: string, nodeId?: string): Promise<string>
   /** Path of a file dropped from the file manager. */
   pathFor(file: File): string
   /**
@@ -173,17 +178,32 @@ export interface AgentApi {
    * recent sessions (`seen`, `at` in ms), newest first. Gone folders, linked worktrees and temp or state folders left out.
    * `missing`: the paths of `check` (the projects' folders) that are not folders any more.
    */
-  otherFolders(seen: { dir: string; at: number }[], check: string[]): Promise<{ other: { dir: string; at: number }[]; missing: string[] }>
+  otherFolders(seen: { dir: string; at: number }[], check: string[], nodeId?: string): Promise<{ other: { dir: string; at: number }[]; missing: string[] }>
   /** Where a session with "No folder" runs. */
-  noFolder(): Promise<NoFolder>
+  noFolder(nodeId?: string): Promise<NoFolder>
+  /** Browse directories on any node (used for remote folder picking). */
+  browseFolder(path?: string | null, nodeId?: string): Promise<{ path: string; parent: string | null; home: string; entries: { name: string; path: string; isGit: boolean }[] }>
   /** Plan usage per account, the last known numbers (fetched in the background every few minutes). */
-  usage(): Promise<AccountUsage[]>
-  resources(): Promise<import('./resources.mts').Resources>
+  usage(nodeId?: string): Promise<AccountUsage[]>
+  resources(nodeId?: string): Promise<Resources>
   onUsage(cb: (u: AccountUsage[]) => void): () => void
   /** The accounts, and the one a session started in `dir` (for `key`) would get. */
-  accounts(dir?: string | null, key?: string | null): Promise<AccountChoice>
+  accounts(dir?: string | null, key?: string | null, nodeId?: string): Promise<AccountChoice>
   /** The CLIs a session can run (Claude Code, Antigravity CLI) and agy's models. */
-  agents(): Promise<AgentInfo[]>
+  agents(nodeId?: string): Promise<AgentInfo[]>
+  /** Connected Tailscale nodes (local + paired remotes). */
+  nodes(): Promise<NodeState[]>
+  onNodes(cb: (nodes: NodeState[]) => void): () => void
+  remoteStatus(nodeId?: string): Promise<RemoteStatus>
+  remoteConfig(patch: Record<string, unknown>): Promise<RemoteStatus & { serveError?: string | null }>
+  remotePair(nodeId?: string, name?: string): Promise<PairOffer>
+  remoteClients(nodeId?: string): Promise<PairedClient[]>
+  remoteRevoke(clientId: string, nodeId?: string): Promise<void>
+  remotePeers(nodeId?: string): Promise<{ peers: RemotePeer[] }>
+  addRemoteNode(uri: string, deviceName?: string): Promise<NodeState>
+  removeRemoteNode(nodeId: string): Promise<boolean>
+  renameRemoteNode(nodeId: string, name: string): Promise<NodeState | null>
+  exportRemoteBundle(label?: string): Promise<{ uri: string; count: number; skipped: string[] }>
   pickDir(): Promise<string | null>
   setTheme(mode: ThemeMode): Promise<void>
   appInfo(): Promise<AppInfo>
@@ -200,13 +220,13 @@ export interface AgentApi {
   toolResults(id: string): Promise<(Result & { gone: boolean })[]>
   /** The user dismisses a result or proposal. */
   toolDrop(id: string, what: 'results' | 'proposals', item: string): Promise<Session>
-  /** A session's escalation card (shared/model-choice.mts): switch, not now, or take it back. */
-  escalate(id: string, action: 'apply' | 'dismiss' | 'undo'): Promise<Session>
   /** A session changed a ticket through LARP's ticket tools. */
   onTicketChange(cb: (e: TicketChange) => void): () => void
   onRemoved(cb: (id: string) => void): () => void
   onDaemon(cb: (online: boolean) => void): () => void
   onFocus(cb: (id: string) => void): () => void
+  /** A session needs me or finished its turn and the sound is on: play the chime. */
+  onRing(cb: (id: string) => void): () => void
   /** The title bar's window controls: the window has no frame of its own. */
   minimize(): void
   toggleMaximize(): void

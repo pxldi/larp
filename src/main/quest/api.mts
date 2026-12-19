@@ -8,8 +8,6 @@
 //   null when the person acted in the web UI).
 // - Errors are `ApiError` with a matching HTTP status.
 
-import type { CursorFrame, CursorMessage } from '../../../shared/cursors.mts'
-
 export const API_BASE = '/api/v1'
 
 /** The three status categories every column falls into (Jira's new / indeterminate / done). */
@@ -488,14 +486,6 @@ export type LiveMessage =
   | { t: 'hello'; me: Me; lastEventId: number }
   | { t: 'event'; event: QuestEvent }
   | { t: 'notification'; notification: Notification }
-  | CursorMessage
-
-/**
- * Messages a client sends on /live (QUEST 0.3.2): `join` names the board it shows (null: none), then its
- * pointer about 20 times a second. The server relays each one to the other people on that board and stores
- * nothing. The cursor types live in shared/cursors.mts, which the renderer uses too.
- */
-export type LiveClientMessage = { t: 'join'; boardId: number | null } | ({ t: 'cursor' } & CursorFrame)
 
 // ---------------------------------------------------------------------------------------------
 // Search

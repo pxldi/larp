@@ -5,7 +5,7 @@ import { useCallback, useSyncExternalStore } from 'react'
 export interface Quote {
   id: string
   text: string
-  /** Sent as it is, not as a blockquote: a review message from the Changes tab. */
+  /** Sent as it is, not as a blockquote. */
   raw?: boolean
   /** What its chip says instead of the text's first line. */
   label?: string
@@ -53,7 +53,7 @@ const listeners = (m: Map<string, Set<() => void>>, session: string, f: () => vo
 export function addQuote(session: string, text: string, opts: Pick<Quote, 'raw' | 'label' | 'codexChild'> & { replace?: (q: Quote) => boolean } = {}): void {
   const t = text.trim()
   if (!t) return
-  // `replace`: a newer review message takes the place of the one still waiting for the same review.
+  // `replace`: a newer chip replaces an existing one matching the predicate.
   const list = opts.replace ? quotesOf(session).filter((q) => !opts.replace!(q)) : quotesOf(session)
   if (!list.some((q) => q.text === t)) {
     const { replace: _replace, ...fields } = opts

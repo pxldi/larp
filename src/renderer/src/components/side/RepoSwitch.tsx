@@ -1,6 +1,5 @@
 // The repository switch in the Changes tab's head: the session's own folder, the folders Claude Code may use
-// besides it, the repositories in the project roots, or any folder. The pick is kept per session (SideState.root);
-// a review keeps the folder it was made in, so its R chips open there whatever is picked.
+// besides it, the repositories in the project roots, or any folder. The pick is kept per session (SideState.root).
 import { Check, FolderGit2, FolderOpen } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { useEffect, useState } from 'react'

@@ -9,12 +9,10 @@ import { toast } from 'sonner'
 import type { Session } from '../../../../shared/protocol'
 import type { OpenView, Proposal, Result } from '../../../../shared/session-tools.mts'
 import type { SessionToolEventOf } from '../../../../shared/app'
-import { usePref } from '@/lib/prefs'
 import { closePage, openLink, ownPage } from '@/lib/browser'
 import { getSide, openFile, setSide, type SideState } from '@/lib/sidepanel'
-import { layoutTransition } from '@/lib/zen.mts'
 import { Grow } from './Grow'
-import { FOLD, Reveal, still } from './Reveal'
+import { FOLD, Reveal } from './Reveal'
 import { useTranscript } from '@/lib/transcripts'
 import { gallery, resolveGallery, type Picture } from '@/lib/gallery.mts'
 import { openImage } from './ImageViewer'
@@ -166,25 +164,23 @@ function ResultRow({ s, r, all, close }: { s: Session; r: Shown; all: Shown[]; c
 
 /** The proposals of a session, under its sidebar row. Start opens New session with the brief; nothing starts by itself. */
 export function ProposalCards({ s }: { s: Session }) {
-  const zen = usePref('zen')
-  // As Reveal: grow and fade; under reduced motion only the fade; in zen nothing moves unless I just acted.
+  // As Reveal: grow and fade; under reduced motion only the fade.
   const flat = !!useReducedMotionConfig()
   const shut = flat ? { opacity: 0 } : { opacity: 0, height: 0 }
-  const quiet = still()
   const list = s.proposals ?? []
   return (
     <motion.div
       layout="position"
-      transition={layoutTransition(zen, { ...FOLD })}
-      initial={quiet ? false : shut}
+      transition={{ ...FOLD }}
+      initial={shut}
       animate={{ opacity: 1, height: 'auto' }}
-      exit={quiet ? undefined : shut}
+      exit={shut}
       data-proposals={s.id}
       className="overflow-hidden"
     >
       <AnimatePresence initial={false}>
         {list.map((p) => (
-          <motion.div key={p.id} initial={quiet ? false : shut} animate={{ opacity: 1, height: 'auto' }} exit={quiet ? undefined : shut} transition={FOLD} className="overflow-hidden">
+          <motion.div key={p.id} initial={shut} animate={{ opacity: 1, height: 'auto' }} exit={shut} transition={FOLD} className="overflow-hidden">
             <div data-proposal className="my-1 mr-1 ml-[25px] rounded-lg border border-line bg-surface-2/60 px-2.5 py-2">
               <div className="flex min-w-0 items-center gap-1.5 text-[10.5px] whitespace-nowrap text-fg-3">
                 <Sparkles size={11} className="shrink-0" />

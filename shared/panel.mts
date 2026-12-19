@@ -4,12 +4,11 @@
 // opens. Pure, no node: imports: the renderer loads it too.
 import { backgroundId } from './background.mts'
 import type { Session, TranscriptItem } from './protocol.ts'
-import { APP_ID, OLD_ID } from './brand.mts'
+import { APP_ID } from './brand.mts'
 
 export const PANEL_TOOL = 'show_in_panel'
-/** The MCP server's name in the config the daemon hands the CLIs (daemon/daemon.mts, daemon/agy-cli.mts), and its
- * name before the rename, which transcripts from then still carry. */
-const SERVERS: unknown[] = [APP_ID, OLD_ID]
+/** The MCP server's name in the config the daemon hands the CLIs (daemon/daemon.mts, daemon/agy-cli.mts). */
+const SERVERS: unknown[] = [APP_ID]
 
 export type PanelKind = 'file' | 'changes' | 'url' | 'task'
 export const PANEL_KINDS: PanelKind[] = ['file', 'changes', 'url', 'task']

@@ -16,12 +16,10 @@ import { setDragging } from '@/lib/terms'
 import { KEYS } from '@/lib/shortcuts'
 import { closeTab, setSide, showLauncher, type SideState, type SideTab, useSide } from '@/lib/sidepanel'
 import { dockWidth, HANDLE, keptSide, SIDE_MIN, SLIDE } from '@/lib/sidedock.mts'
-import { getPref, usePref } from '@/lib/prefs'
 import { HIDDEN, Shown, ShownSignal, shownStore, useLetGo, useShown } from '@/lib/shown'
 import { wakeIn } from '../dots/engine'
 import { isMiddle } from '@/lib/firstprompt.mts'
-import { layoutTransition } from '@/lib/zen.mts'
-import { FADE, MOVE, quiet } from '@/lib/viewmotion.mts'
+import { FADE, MOVE } from '@/lib/viewmotion.mts'
 import { BrowserTab } from './Browser'
 import { Changes } from './Changes'
 import { FilesTab } from './Files'
@@ -83,10 +81,10 @@ export function useSideTabs(): SideEntry[] {
   return SIDE_TABS.filter((t) => !t.hidden)
 }
 
-/** A side tab coming and going; `custom` is whether it does so at once (zen, without the user's hand in it). */
+/** A side tab coming and going. */
 const TAB_IN = {
   in: { opacity: 1, scale: 1 },
-  out: (now: boolean) => (now ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.9, transition: FADE })
+  out: { opacity: 0, scale: 0.9, transition: FADE }
 }
 
 /**
@@ -100,8 +98,6 @@ export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx
   kept.current = keptSide(kept.current, shown, tabs)
   // A pane that keeps this panel's tab hidden (the session's tab, or the popped-out panel's) hides every view.
   const tabShown = useShown()
-  const zen = usePref('zen')
-  const still = quiet(zen)
   // The panel's first view is just there: it comes with the panel, which slides in on its own.
   const first = useRef(true)
   useEffect(() => void (first.current = false), [])
@@ -110,7 +106,7 @@ export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx
       <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-line px-1.5">
         <div className="relative flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
           {/* Tabs open and close like the pane's own tabs: they fade and scale, the others slide aside. */}
-          <AnimatePresence initial={false} mode="popLayout" custom={still}>
+          <AnimatePresence initial={false} mode="popLayout">
           {tabs.map((id) => {
             const t = sideEntry(id)
             const on = state.tab === id
@@ -119,11 +115,9 @@ export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx
                 key={id}
                 layout="position"
                 layoutDependency={tabs.join()}
-                transition={layoutTransition(zen, MOVE)}
-                // Zen: a tab the session opened or closed (not the user) is there or gone at once.
-                custom={still}
+                transition={MOVE}
                 variants={TAB_IN}
-                initial={still ? false : 'out'}
+                initial="out"
                 animate="in"
                 exit="out"
                 data-side-tab={id}
@@ -169,7 +163,7 @@ export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx
               </motion.div>
             )
           })}
-          <motion.span key="+" layout="position" layoutDependency={tabs.join()} transition={layoutTransition(zen, MOVE)} className="flex">
+          <motion.span key="+" layout="position" layoutDependency={tabs.join()} transition={MOVE} className="flex">
             <ReaderButton label="Open a view" onClick={() => showLauncher(s.id)} on={!state.tab}>
               <Plus size={13} />
             </ReaderButton>
@@ -184,7 +178,7 @@ export function SidePanel({ s, state, ctx }: { s: Session; state: SideState; ctx
           <SideView key={t.id} entry={t} s={s} state={state} ctx={ctx} active={t.id === shown} shown={tabShown && t.id === shown} first={first} />
         ))}
         {!shown && (
-          <motion.div className="absolute inset-0" initial={first.current || still ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={FADE}>
+          <motion.div className="absolute inset-0" initial={first.current ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={FADE}>
             <Launcher s={s} />
           </motion.div>
         )}
@@ -231,8 +225,7 @@ const SideView = memo(
       if (!active || !el) return
       // Loaders in it left the frame loop while it was hidden.
       wakeIn(el)
-      // Zen keeps it still unless I just picked the tab. Reduced motion keeps the fade, as motion does.
-      if (first.current || quiet(getPref('zen'))) return
+      if (first.current) return
       el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE.duration * 1000, easing: 'ease-out' })
     }, [active, first])
     return (

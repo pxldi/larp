@@ -3,7 +3,6 @@
 // connection, so one refresh token has one owner however many sessions run. The connection is its own login
 // ("LARP sessions" in QUEST's Connected apps), apart from the boards' login in the app, or a personal token.
 // Kept in ~/.config/larp/quest-mcp.json, readable by the owner only.
-import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { type Grant, revoke, TokenSource, type TokenSet } from '../shared/quest-oauth.mts'
@@ -26,24 +25,20 @@ type Fetch = typeof fetch
 
 export class QuestMcp {
   #file: string
-  /** schnipsel-mcp.json, where the connection was kept before QUEST's rename; moved to #file once. */
-  #old: string | null
   #fetch: Fetch
   #stored: Stored | null | undefined
   #source: TokenSource | null = null
   #tools: { at: number; list: unknown[] } | null = null
   #id = 1
 
-  constructor(o: { file?: string; old?: string; fetch?: Fetch } = {}) {
+  constructor(o: { file?: string; fetch?: Fetch } = {}) {
     const dir = configDir()
     this.#file = o.file ?? join(dir, 'quest-mcp.json')
-    this.#old = o.old ?? (o.file ? null : join(dir, 'schnipsel-mcp.json'))
     this.#fetch = o.fetch ?? fetch
   }
 
   async #load(): Promise<Stored | null> {
     if (this.#stored !== undefined) return this.#stored
-    if (this.#old && existsSync(this.#old) && !existsSync(this.#file)) await rename(this.#old, this.#file).catch(() => {})
     try {
       const s = JSON.parse(await readFile(this.#file, 'utf8')) as Stored
       this.#stored = s?.url && (s.grant || s.token) ? s : null

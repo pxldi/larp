@@ -1,12 +1,10 @@
 // The New session dialog: the prompt first, then one row of chips (folder, agent, account, model) that
 // keep their places, then the session's name and an optional ticket. Every part has a fixed size, so the dialog
 // does not move while choices change or data arrives; a choice that does not apply is disabled with a reason.
-// With "Clarify first" on, Start reads the brief first (shared/clarify.mts): a brief that leaves questions open gets
-// them as one card in the same frame, a clear one starts at once.
 import { Hint } from '@/components/ui/tooltip'
 import { chosen } from '@/lib/nav.mts'
 import { sendKey, usePref } from '@/lib/prefs'
-import { Check, ChevronDown, CircleHelp, Folder, FolderGit2, FolderOpen, Gauge, ImagePlus, Layers, Play, Ticket, UserRound, X } from 'lucide-react'
+import { Check, ChevronDown, Folder, FolderGit2, FolderOpen, Gauge, ImagePlus, Layers, Play, Server, Ticket, UserRound, X } from 'lucide-react'
 import { Popover, Select } from 'radix-ui'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -21,12 +19,11 @@ import { AgentMark, AgyModelMenu, CodexModelMenu, Unsupported, useAgents } from 
 import { AGENT_KINDS, AGENT_NAMES, type AgentKind } from '../../../../shared/agent-kind.mts'
 import { useBoards } from '../board/store'
 import { KEY } from '../../../../shared/keys.mts'
-import { AUTO_MODEL } from '../../../../shared/model-choice.mts'
-import { LAST_KEY, agentFrom, agyModelFrom, autoName, autoPrompt, lastOf, modelFrom, parseLast, promptFor, startRequest, type Form } from '@/lib/newsession.mts'
-import { clarifiedLines, type Question, withClarified } from '../../../../shared/clarify.mts'
-import { ClarifyCard } from './ClarifyCard'
+import { LAST_KEY, agentFrom, agyModelFrom, autoName, autoPrompt, lastOf, modelFrom, parseLast, startRequest, type Form } from '@/lib/newsession.mts'
 import { firstPlace, mainFolder, NOWHERE, type Place, placeOfTicket, settle } from '@/lib/place.mts'
 import { lastPlace, rememberPlace, usePlaces } from './Place'
+import { LOCAL_NODE_ID } from '../../../../shared/nodes.mts'
+import { useNodes } from '@/lib/nodes'
 import { ProjectMark } from './ProjectSections'
 
 const panel = 'ad-pop z-50 origin-(--radix-popover-content-transform-origin) outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95'
@@ -67,7 +64,15 @@ export function NewSession({
   draft?: { prompt: string; name: string } | null
 }) {
   const boards = useBoards()
-  const agents = useAgents(open)
+  const nodes = useNodes()
+  const [nodeId, setNodeId] = useState<string>(LOCAL_NODE_ID)
+  const isRemoteNode = nodeId !== LOCAL_NODE_ID
+  const localAgents = useAgents(open)
+  const [remoteAgents, setRemoteAgents] = useState<AgentInfo[] | null>(null)
+  const [remoteNoFolder, setRemoteNoFolder] = useState<string | null>(null)
+  const [remoteBrowse, setRemoteBrowse] = useState<{ path: string; parent: string | null; entries: { name: string; path: string; isGit: boolean }[] } | null>(null)
+  const [browseOpen, setBrowseOpen] = useState(false)
+  const agents = isRemoteNode ? (remoteAgents ?? localAgents) : localAgents
   const send = usePref('composer.send')
   const text = useRef<HTMLTextAreaElement>(null)
   const refocus = (): void => text.current?.focus()
@@ -116,18 +121,8 @@ export function NewSession({
   const [suggested, setSuggested] = useState<string | null>(null)
   /** The account with the most headroom on its plan limits, for the "Best account" choice (picked === BEST). */
   const [best, setBest] = useState<AccountChoice['best']>(null)
-  /** Read the brief before the start (Settings → Agents → Ask before starting, and this switch per start). */
-  const [askFirst, setAskFirst] = useState(true)
-  /** form; reading: the check runs (a second Start starts at once); questions: the card is up. */
-  const [phase, setPhase] = useState<'form' | 'reading' | 'questions'>('form')
-  const [check, setCheck] = useState<{ id: string; questions: Question[] } | null>(null)
-  const [answers, setAnswers] = useState<string[]>([])
-  /** Bumped when a check's answer no longer matters: the user started anyway, went back or closed the dialog. */
-  const reading = useRef(0)
 
   useEffect(() => {
-    // Closed or opened again: a check still running belongs to the last time.
-    reading.current++
     if (!open) return
     const last = readLast()
     setPrompt(draft?.prompt ?? '')
@@ -149,18 +144,29 @@ export function NewSession({
     setModelByHand(false)
     setAgyByHand(false)
     setPlaceByHand(false)
-    setCheck(null)
-    setAnswers([])
-    setPhase('form')
+    setBrowseOpen(false)
+    setRemoteBrowse(null)
     let alive = true
-    void window.larp.config().then((c) => {
+    void window.larp.config(nodeId).then((c) => {
       if (!alive) return
       setCfg(c)
       setProfileId((id) => c.codexProfiles?.some((p) => p.id === id) ? id : DEFAULT_CODEX_PROFILE.id)
-      setAskFirst(c.modelChoice?.ask?.newSession ?? true)
     }).catch(() => {})
     return () => { alive = false }
-  }, [open])
+  }, [open, nodeId])
+
+  // Load remote node's agents and default "No folder" path when targeting a remote node.
+  useEffect(() => {
+    if (!open || !isRemoteNode) {
+      setRemoteAgents(null)
+      setRemoteNoFolder(null)
+      return
+    }
+    let alive = true
+    void window.larp.agents(nodeId).then((list) => alive && setRemoteAgents(list), () => {})
+    void window.larp.noFolder(nodeId).then((nf) => alive && setRemoteNoFolder(nf.path), () => {})
+    return () => { alive = false }
+  }, [open, nodeId, isRemoteNode])
   // The place it opened with (a project's or group's "+", a proposal), else the last start's; a ticket's comes below.
   // Again once the folder checks are back, so a remembered folder that is gone is not kept.
   useEffect(() => {
@@ -199,12 +205,13 @@ export function NewSession({
     }
   }, [open, key, places.checked])
   // The account a start here gets by default: the one last used in this repo (or for this project's tickets).
-  const where = dir ?? places.noFolder
+  const activeNoFolder = isRemoteNode ? (remoteNoFolder ?? places.noFolder) : places.noFolder
+  const where = dir ?? activeNoFolder
   useEffect(() => {
     if (!open) return
     let alive = true
     void window.larp
-      .accounts(where, key || null)
+      .accounts(where, key || null, nodeId)
       .then((c) => {
         if (!alive) return
         setAccounts(c.accounts)
@@ -215,7 +222,7 @@ export function NewSession({
     return () => {
       alive = false
     }
-  }, [open, where, key])
+  }, [open, where, key, nodeId])
 
   const claude = agent === 'claude'
   const profiles = cfg?.codexProfiles ?? [DEFAULT_CODEX_PROFILE]
@@ -292,9 +299,9 @@ export function NewSession({
     codexEffort,
     account
   })
-  const begin = async (f: Form, checked: string | null): Promise<void> => {
+  const begin = async (f: Form): Promise<void> => {
     const { req, send } = startRequest(f)
-    if (checked) req.checked = checked
+    if (isRemoteNode) req.nodeId = nodeId
     const s = await onStart(req, place)
     if (s) {
       rememberPlace(place)
@@ -310,55 +317,11 @@ export function NewSession({
     }
   }
   const submit = async (): Promise<void> => {
-    if (!where || (agent === 'codex' && namedProfile && !profile)) return
-    if (phase === 'questions') return answer(true)
-    // Start while the brief is read: the answer no longer matters, the session starts as it is.
-    if (phase === 'reading') {
-      reading.current++
-      setPhase('form')
-      await begin(form(places.noFolder ?? where), null)
-      setBusy(false)
-      return
-    }
-    if (busy) return
+    if (!where || busy || (agent === 'codex' && namedProfile && !profile)) return
     setBusy(true)
-    const f = form(places.noFolder ?? where)
-    const brief = promptFor(f.agent, f.key, f.prompt)
-    if (f.agent !== 'omp' && askFirst && brief) {
-      const token = ++reading.current
-      setPhase('reading')
-      // The text the session will get, also when pictures hold the prompt back; any failure starts without a card.
-      const r = await window.larp.check({ ...startRequest(f).req, prompt: brief }).catch(() => null)
-      if (token !== reading.current) return
-      if (r?.questions.length) {
-        setCheck({ id: r.id, questions: r.questions })
-        setAnswers(r.questions.map(() => ''))
-        setPhase('questions')
-        setBusy(false)
-        return
-      }
-      setPhase('form')
-      await begin(f, r?.id ?? null)
-    } else await begin(f, null)
+    await begin(form(activeNoFolder ?? where))
     setBusy(false)
   }
-  /** The card's Start (answers into the brief) and Start anyway (the brief as it is). */
-  const answer = async (withAnswers: boolean): Promise<void> => {
-    if (!where || busy || !check) return
-    setBusy(true)
-    const f = form(places.noFolder ?? where)
-    const lines = withAnswers ? clarifiedLines(check.questions, answers) : ''
-    await begin(lines ? { ...f, prompt: withClarified(f.prompt, lines) } : f, check.id)
-    setBusy(false)
-  }
-  const back = (): void => {
-    reading.current++
-    setPhase('form')
-    setCheck(null)
-    setBusy(false)
-    refocus()
-  }
-  const asking = phase === 'questions' && !!check
 
   const installed = (k: AgentKind): boolean => agents.find((a) => a.kind === k)?.installed ?? k === 'claude'
   const nameOf = (id: string | null | undefined): string | undefined => accounts.find((a) => a.id === id)?.name
@@ -370,33 +333,39 @@ export function NewSession({
         data-new-session
         onOpenAutoFocus={(e) => {
           e.preventDefault()
-          if (phase === 'form') refocus()
+          refocus()
         }}
-        onEscapeKeyDown={(e) => {
-          // Esc leaves the questions (or the reading) for the form; a second Esc closes the dialog.
-          if (phase === 'form') return
-          e.preventDefault()
-          back()
-        }}
-        // Three or four questions get room to show without scrolling; the form keeps its fixed height.
-        style={asking ? { height: `min(${Math.max(408, 164 + check!.questions.length * 97)}px, calc(100vh - 4rem))` } : undefined}
         className="flex h-[408px] w-[760px] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-2xl border-line-strong bg-surface p-0 shadow-[var(--shadow-lift)] sm:max-w-[min(760px,calc(100%-2rem))]"
       >
-        <div className="shrink-0 px-5 pt-4 pb-3">
-          <DialogTitle className="text-[15px] font-semibold tracking-[-0.01em]">{asking ? 'Before it starts' : 'New session'}</DialogTitle>
-          <DialogDescription className={asking ? "mt-0.5 truncate text-[12.5px] text-fg-3" : "sr-only"}>
-            {asking
-              ? `The brief leaves ${check!.questions.length === 1 ? 'this' : 'these'} open. Answers go into it as a short Clarified block.`
-              : 'Keeps running in the daemon, even with this window closed.'}
-          </DialogDescription>
+        <div className="flex shrink-0 items-center justify-between gap-3 px-5 pt-4 pb-3">
+          <div className="min-w-0">
+            <DialogTitle className="text-[15px] font-semibold tracking-[-0.01em]">New session</DialogTitle>
+            <DialogDescription className="sr-only">Keeps running in the daemon, even with this window closed.</DialogDescription>
+          </div>
+          {nodes.length > 1 && (
+            <div className="flex items-center gap-1.5">
+              <Server size={12} className="text-fg-3" />
+              <select
+                aria-label="Target node"
+                value={nodeId}
+                onChange={(e) => {
+                  setNodeId(e.target.value)
+                  setPlace({ ...NOWHERE })
+                  setPlaceByHand(true)
+                }}
+                className="h-7 rounded-lg border border-line bg-surface-2 px-2 text-[12px] font-medium text-fg outline-none focus:border-[var(--ring)]"
+              >
+                {nodes.map((n) => (
+                  <option key={n.id} value={n.id} disabled={n.status !== 'online'}>
+                    {n.name}{n.local ? ' (this machine)' : ''}{n.status !== 'online' ? ` · ${n.status}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
-        {asking && (
-          <div className="flex min-h-0 flex-1 flex-col px-5 pb-3">
-            <ClarifyCard questions={check!.questions} answers={answers} setAnswers={setAnswers} onStart={() => void answer(true)} />
-          </div>
-        )}
-        <div className={['min-h-0 flex-1 flex-col gap-2.5 px-5', asking ? 'hidden' : 'flex'].join(' ')}>
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 px-5">
           <div
             className="flex h-[188px] shrink-0 flex-col rounded-xl border border-line bg-surface-2/40 transition-colors focus-within:border-[var(--ring)]"
             onDragOver={(e) => {
@@ -504,13 +473,53 @@ export function NewSession({
                   <div className="mx-1 my-1 border-t border-line" />
                   <Item
                     onClick={() => {
+                      if (isRemoteNode) {
+                        setBrowseOpen(true)
+                        void window.larp.browseFolder(dir, nodeId).then(setRemoteBrowse, () => {})
+                        return
+                      }
                       close()
                       void window.larp.pickDir().then((d) => d && pick(settle({ dir: d }, places.projects) ?? { project: null, group: null, dir: d }))
                     }}
                   >
                     <FolderOpen size={14} className="text-fg-3" />
-                    <span className="text-fg-2">Choose folder …</span>
+                    <span className="text-fg-2">{isRemoteNode ? 'Browse remote folders …' : 'Choose folder …'}</span>
                   </Item>
+                  {isRemoteNode && browseOpen && remoteBrowse && (
+                    <div className="mt-1.5 rounded-lg border border-line bg-surface-2/60 p-1.5">
+                      <div className="flex items-center justify-between gap-2 px-1.5 pb-1 text-[11px] font-mono text-fg-3">
+                        <span className="truncate">{remoteBrowse.path}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            pick({ project: null, group: null, dir: remoteBrowse.path })
+                            setBrowseOpen(false)
+                            close()
+                          }}
+                          className="shrink-0 rounded bg-brand px-1.5 py-0.5 text-[10.5px] font-sans font-medium text-on-brand"
+                        >
+                          Use this
+                        </button>
+                      </div>
+                      <div className="max-h-36 overflow-y-auto">
+                        {remoteBrowse.parent && (
+                          <Item onClick={() => void window.larp.browseFolder(remoteBrowse.parent, nodeId).then(setRemoteBrowse, () => {})}>
+                            <Folder size={13} className="text-fg-3" />
+                            <span>..</span>
+                          </Item>
+                        )}
+                        {remoteBrowse.entries.map((entry) => (
+                          <Item
+                            key={entry.path}
+                            onClick={() => void window.larp.browseFolder(entry.path, nodeId).then(setRemoteBrowse, () => {})}
+                          >
+                            {entry.isGit ? <FolderGit2 size={13} className="text-brand" /> : <Folder size={13} className="text-fg-3" />}
+                            <span className="truncate">{entry.name}</span>
+                          </Item>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </Menu>
@@ -529,11 +538,6 @@ export function NewSession({
                       on={k === agent}
                       disabled={!installed(k)}
                       onClick={() => {
-                        if (k === 'omp' && phase === 'reading') {
-                          reading.current++
-                          setPhase('form')
-                          setBusy(false)
-                        }
                         setAgent(k)
                         close()
                       }}
@@ -605,10 +609,8 @@ export function NewSession({
               <div className={agent === 'omp' ? 'col-span-2 min-w-0' : 'min-w-0'}>
                 {claude ? (
                   <ModelMenu
-                    model={model === AUTO_MODEL ? null : model}
+                    model={model}
                     effort={effort}
-                    auto={model === AUTO_MODEL}
-                    onAuto={() => (setModel(AUTO_MODEL), setModelByHand(true))}
                     onModel={(m) => (setModel(m), setModelByHand(true))}
                     onEffort={(e) => (setEffort(e), setModelByHand(true))}
                     chip
@@ -731,13 +733,7 @@ export function NewSession({
 
         <div className="flex h-[52px] shrink-0 items-center gap-2 border-t border-line px-5">
           <span className="min-w-0 flex-1 truncate text-[11.5px] text-fg-3">
-            {asking ? (
-              <>
-                <Key>Enter</Key> starts · <Key>Esc</Key> back to the brief · empty fields are left out
-              </>
-            ) : phase === 'reading' ? (
-              <span data-clarify-reading>Reading the brief … Start now skips the questions.</span>
-            ) : send === 'enter' ? (
+            {send === 'enter' ? (
               <>
                 <Key>Enter</Key> to start
               </>
@@ -747,52 +743,19 @@ export function NewSession({
               </>
             )}
           </span>
-          {asking ? (
-            <>
-              <button onClick={back} className="h-8 rounded-lg px-3 text-[12.5px] text-fg-2 transition-colors hover:bg-surface-2">
-                Back
-              </button>
-              <button
-                data-clarify-skip
-                onClick={() => void answer(false)}
-                disabled={busy}
-                className="h-8 rounded-lg border border-line px-3 text-[12.5px] text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg disabled:opacity-50"
-              >
-                Start anyway
-              </button>
-            </>
-          ) : (
-            <>
-              {agent !== 'omp' && (
-                <button
-                  type="button"
-                  data-ask-first={askFirst ? 'on' : 'off'}
-                  aria-pressed={askFirst}
-                  disabled={phase === 'reading'}
-                  onClick={() => (setAskFirst((a) => !a), refocus())}
-                  className={[
-                    'flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] transition-colors disabled:opacity-50',
-                    askFirst ? 'border-line-strong text-fg' : 'border-line text-fg-3 hover:text-fg-2'
-                  ].join(' ')}
-                >
-                  <CircleHelp size={13} className={askFirst ? 'text-brand' : ''} /> Clarify first
-                </button>
-              )}
-              <button
-                onClick={() => onOpenChange(false)}
-                className="h-8 rounded-lg px-3 text-[12.5px] text-fg-2 transition-colors hover:bg-surface-2"
-              >
-                Cancel
-              </button>
-            </>
-          )}
+          <button
+            onClick={() => onOpenChange(false)}
+            className="h-8 rounded-lg px-3 text-[12.5px] text-fg-2 transition-colors hover:bg-surface-2"
+          >
+            Cancel
+          </button>
           <button
             data-start
-            onClick={() => void (asking ? answer(true) : submit())}
-            disabled={!where || (busy && phase !== 'reading') || (agent === 'codex' && namedProfile && !profile)}
+            onClick={() => void submit()}
+            disabled={!where || busy || (agent === 'codex' && namedProfile && !profile)}
             className="flex h-8 w-[104px] items-center justify-center gap-1.5 rounded-lg bg-fg text-[12.5px] font-medium text-[var(--bg)] transition-opacity hover:opacity-90 disabled:opacity-50"
           >
-            <Play size={13} /> {phase === 'reading' ? 'Start now' : busy ? (claude && model === AUTO_MODEL ? 'Picking …' : 'Starting …') : 'Start'}
+            <Play size={13} /> {busy ? 'Starting …' : 'Start'}
           </button>
         </div>
       </DialogContent>

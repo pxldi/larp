@@ -116,7 +116,6 @@ export function SprintBar(p: Props) {
   const showProgress = usePref('board.header.progress')
   const showCounts = usePref('board.header.counts')
   const showFetched = usePref('board.header.fetched')
-  const zen = usePref('zen')
   const [now, setNow] = useState(Date.now())
   // A tab kept hidden does not tick; shown again, it reads the time at once.
   const shown = useShown()
@@ -152,7 +151,6 @@ export function SprintBar(p: Props) {
         )}
         {left != null && (
           <span
-            data-zen-grey
             className={[
               'rounded-full border px-2 text-[11px] leading-[19px] font-medium whitespace-nowrap',
               left <= 1 ? 'border-[#e0962f]/40 bg-[#e0962f]/10 text-[#e0962f]' : 'border-line bg-surface-2 text-fg-2'
@@ -177,9 +175,9 @@ export function SprintBar(p: Props) {
                   key={i}
                   className="h-full basis-0 rounded-full"
                   style={{ background: seg.c }}
-                  initial={zen ? false : { flexGrow: 0 }}
+                  initial={{ flexGrow: 0 }}
                   animate={{ flexGrow: seg.w }}
-                  transition={zen ? { duration: 0 } : { type: 'spring', stiffness: 110, damping: 22, delay: 0.15 + i * 0.05 }}
+                  transition={{ type: 'spring', stiffness: 110, damping: 22, delay: 0.15 + i * 0.05 }}
                 />
               ))}
               {elapsed != null && (
@@ -200,13 +198,13 @@ export function SprintBar(p: Props) {
             ].map((x) => (
               <span key={x.l} className="flex items-center gap-1.5 whitespace-nowrap">
                 <span className="size-1.5 rounded-full" style={{ background: x.c }} />
-                <NumberFlow animated={!zen} value={x.v} className="font-medium text-fg-2 tabular-nums" />
+                <NumberFlow value={x.v} className="font-medium text-fg-2 tabular-nums" />
                 {x.l}
               </span>
             ))}
             {points > 0 && (
               <span className="whitespace-nowrap">
-                <NumberFlow animated={!zen} value={points} className="font-medium text-fg-2 tabular-nums" /> SP
+                <NumberFlow value={points} className="font-medium text-fg-2 tabular-nums" /> SP
               </span>
             )}
           </div>
@@ -228,7 +226,7 @@ export function SprintBar(p: Props) {
             >
               <Archive size={13} strokeWidth={2} />
               Backlog
-              <NumberFlow animated={!zen} value={p.backlog.count} className="tabular-nums text-fg-3" />
+              <NumberFlow value={p.backlog.count} className="tabular-nums text-fg-3" />
             </button>
         )}
         {p.done && <DoneSwitch mode={p.done.mode} set={p.done.set} />}
@@ -244,8 +242,8 @@ export function SprintBar(p: Props) {
             className="grid size-7 place-items-center rounded-lg text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg active:scale-95"
           >
             <motion.span
-              animate={p.refreshing && shown && !zen ? { rotate: 360 } : { rotate: 0 }}
-              transition={p.refreshing && shown && !zen ? { repeat: Infinity, duration: 0.9, ease: 'linear' } : { duration: zen ? 0 : 0.3 }}
+              animate={p.refreshing && shown ? { rotate: 360 } : { rotate: 0 }}
+              transition={p.refreshing && shown ? { repeat: Infinity, duration: 0.9, ease: 'linear' } : { duration: 0.3 }}
               className="inline-flex"
             >
               <RotateCw size={14} strokeWidth={2} />

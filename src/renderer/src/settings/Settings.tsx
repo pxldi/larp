@@ -2,7 +2,7 @@
 // sections are in look.tsx; the setup ones reuse the setup steps' bodies, without the blobs and the step
 // buttons. Everything saves as soon as it changes (accounts have a Save, as names are typed). A dialog keeps the sessions in view and closes with Escape, as the
 // palette and New session do.
-import { AppWindow, Bell, Bot, ClipboardCheck, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, X } from 'lucide-react'
+import { Bell, Bot, FolderGit2, Info, KanbanSquare, Keyboard, MessageSquareText, Network, PanelLeft, Plug, SlidersHorizontal, SquareKanban, Users, X } from 'lucide-react'
 import { type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AppInfo } from '../../../../shared/app'
 import type { DaemonConfig } from '../../../../shared/protocol'
@@ -24,12 +24,10 @@ import { closeSettings, openSettings, type SectionId, useSettingsOpen } from './
 import { Board, General, Notifications, Sessions, type SettingsProps, Sidebar } from './look'
 import { Group, Item, PrefSeg, Switch } from './ui'
 import { SessionToolSettings } from './session-tools'
-import { ReviewSettings } from './review'
-import { ModelChoiceSettings } from './model-choice'
 import { Shortcuts } from './keys'
-import { WebApps } from './webapps'
 import { ProjectList } from './projects'
 import { CodexProfiles } from './codex-profiles'
+import { RemoteSettings } from './remote'
 import { BrandIcon, Wordmark } from '@/components/Brand'
 import { TAGLINE } from '../../../../shared/brand.mts'
 
@@ -43,7 +41,6 @@ const LOOK: Section[] = [
   { id: 'chat', label: 'Sessions', Icon: MessageSquareText, title: 'Sessions', text: 'How a session shows: its chat, the composer and the terminal.' },
   { id: 'board', label: 'Board', Icon: SquareKanban, title: 'Board', text: 'What the cards and columns show, and how a ticket opens.' },
   { id: 'notifications', label: 'Notifications', Icon: Bell, title: 'Notifications', text: 'What Atlas ADE tells the desktop while you are in another window.' },
-  { id: 'webapps', label: 'Web apps', Icon: AppWindow, title: 'Web apps', text: 'Web pages pinned as tabs of their own, like Outlook and Teams, with their own login.' },
   { id: 'keys', label: 'Keyboard shortcuts', Icon: Keyboard, title: 'Keyboard shortcuts', text: 'Every key Atlas ADE answers to.' }
 ]
 const SETUP: Section[] = [
@@ -53,13 +50,6 @@ const SETUP: Section[] = [
     Icon: Bot,
     title: 'Agents',
     text: 'The programs sessions run and whether they are signed in, what new sessions start with, and how the helpers a session starts run.'
-  },
-  {
-    id: 'review',
-    label: 'Review',
-    Icon: ClipboardCheck,
-    title: 'Review',
-    text: 'Choose what happens when you accept finished work in To review.'
   },
   {
     id: 'accounts',
@@ -82,6 +72,13 @@ const SETUP: Section[] = [
     Icon: Plug,
     title: 'QUEST in every session',
     text: "Sessions get QUEST's tools (cards, comments, moves) through Atlas ADE, signed in as you. This is a login of its own, named “Atlas ADE sessions” in QUEST's Connected apps."
+  },
+  {
+    id: 'remote',
+    label: 'Remote & Nodes',
+    Icon: Network,
+    title: 'Remote & Nodes',
+    text: 'Connect multiple machines and the Android app over Tailscale Serve, and start sessions on any node.'
   }
 ]
 const ABOUT: Section = { id: 'about', label: 'About', Icon: Info, title: 'About Atlas ADE', text: 'This app, the daemon that runs the sessions, and where their files are.' }
@@ -174,10 +171,8 @@ export function Settings(p: SettingsProps) {
             {section === 'chat' && <Sessions />}
             {section === 'board' && <Board />}
             {section === 'notifications' && <Notifications />}
-            {section === 'webapps' && <WebApps />}
             {section === 'keys' && <Shortcuts />}
             {section === 'agents' && <Agents />}
-            {section === 'review' && <ReviewSettings />}
             {section === 'accounts' && <Accounts />}
             {section === 'projects' && (
               <>
@@ -203,6 +198,7 @@ export function Settings(p: SettingsProps) {
             )}
             {section === 'boards' && <Boards />}
             {section === 'sessions' && <SessionsBody />}
+            {section === 'remote' && <RemoteSettings />}
             {section === 'about' && <About />}
           </div>
         </div>
@@ -284,7 +280,7 @@ function Agents() {
   useEffect(() => {
     void window.larp.config().then(setCfg, (e) => setError(errText(e)))
   }, [])
-  const change = (c: Partial<DaemonConfig> | { accounts: AccountPatch[] } | { modelChoice: unknown }): void => {
+  const change = (c: Partial<DaemonConfig> | { accounts: AccountPatch[] }): void => {
     setError(null)
     void window.larp.setConfig(c as Partial<DaemonConfig>).then((next) => {
       setCfg(next)
@@ -379,7 +375,6 @@ function Agents() {
         </Item>
         {codex?.installed && <LocalVoiceSettings />}
       </Group>
-      <ModelChoiceSettings cfg={cfg} change={change} agy={agy} codex={codex} />
       <SessionToolSettings cfg={cfg} change={change} />
       <HelperSettings cfg={cfg} change={change} />
       {agyFound && (

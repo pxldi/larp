@@ -2,7 +2,7 @@
 // daemon (whether a ticket gets a git worktree). It reads the file system, so the renderer must not import it.
 import { stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { Vcs } from './review.mts'
+import type { Vcs } from './files.mts'
 
 export interface VcsRoot {
   vcs: Vcs

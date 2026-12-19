@@ -2,7 +2,7 @@
 // chroma of the colour scheme's blue (--blue), so the marks sit in each scheme like its own colours do. Hues and not
 // the scheme's own green and red: some schemes use one colour for two of those (Rosé Pine's blue and green).
 // test/projects-colors.test.mts checks that the six stay apart and show on the sidebar in every scheme variant.
-// Zen greys them (styles.css, .pc-mark). Project marks are squares; status dots are round.
+// Project marks are squares; status dots are round.
 import type { ProjectColor } from '../../../../shared/projects.mts'
 
 /** OKLCH hue per colour. */

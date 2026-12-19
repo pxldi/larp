@@ -9,10 +9,3 @@ try {
   /* storage unavailable: React applies the theme from boot() */
 }
 syncScheme()
-
-// Zen mode too, so a window that starts in zen never shows a frame in colour.
-try {
-  if (localStorage.getItem('pref:zen') === 'true') document.documentElement.dataset.zen = ''
-} catch {
-  /* storage unavailable: the Zen component in main.tsx sets it */
-}

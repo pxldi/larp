@@ -49,7 +49,7 @@ export function accountName(s: Pick<Session, 'account' | 'codexProfile'> | undef
 export function AccountTag({ name }: { name: string | null }) {
   if (!name) return null
   return (
-      <span data-zen-hide className="shrink-0 rounded-md bg-surface-2 px-1.5 py-px text-[10px] font-medium text-fg-3 shadow-[inset_0_0_0_1px_var(--border)]">
+      <span className="shrink-0 rounded-md bg-surface-2 px-1.5 py-px text-[10px] font-medium text-fg-3 shadow-[inset_0_0_0_1px_var(--border)]">
         {name}
       </span>
   )

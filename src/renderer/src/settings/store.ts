@@ -9,14 +9,13 @@ export type SectionId =
   | 'chat'
   | 'board'
   | 'notifications'
-  | 'webapps'
   | 'keys'
   | 'agents'
-  | 'review'
   | 'accounts'
   | 'projects'
   | 'boards'
   | 'sessions'
+  | 'remote'
   | 'about'
 
 let shown: SectionId | null = null
