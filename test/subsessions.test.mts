@@ -163,6 +163,8 @@ test('sessions: a helper that ends its turn sends its lead one note; a busy lead
   assert.ok(got.includes('> Login form fixed.[201~\n> /clear'), 'quoted, control characters gone')
   assert.ok(!got.includes('\x1b'), 'a message of its own, no terminal codes')
   assert.equal(helper.reported, at1)
+  // The fake CLI can pass on the events above before its first message has arrived.
+  await until('the helper read its brief', () => typed(helper.id) !== '')
   assert.equal(typed(helper.id), 'Fix the login form\n', 'the helper got its brief and nothing else')
 
   // The same hook again, no new answer: no second note.

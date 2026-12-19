@@ -30,4 +30,10 @@ Open `android/` in Android Studio (JDK 17, Android SDK 35), or build from the co
 cd android
 ./gradlew assembleDebug testDebugUnitTest
 ```
-A debug build scrolls visibly worse than a release build. Judge smoothness with `assembleRelease`.
+
+For a phone, install the release build. It is minified and scrolls better than a debug build:
+```sh
+./gradlew assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+It is signed with this computer's debug key (`~/.android/debug.keystore`), so it updates an installed debug build from the same computer and keeps the paired nodes. A build from another computer has another key, and Android then asks you to uninstall first.
