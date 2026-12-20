@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Copy, Download, Maximize, Minus, Play, Plus, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Copy, Download, ImageOff, Maximize, Minus, Play, Plus, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
@@ -40,9 +40,18 @@ export function Thumb({ src, all, className, maxH = 224, alt = '' }: { src: stri
   // Its place is kept before it loads when its size is known (lib/imagesize); otherwise it fades in once loaded.
   const size = imageSize(src)
   const [loaded, setLoaded] = useState(!!size)
+  const [failed, setFailed] = useState(false)
   const box: React.CSSProperties | undefined = size
     ? { width: Math.min(size.w, (maxH * size.w) / size.h), aspectRatio: `${size.w} / ${size.h}`, height: 'auto' }
     : undefined
+  // An image that cannot load (expired signed link, offline) shows its name, not an empty frame.
+  if (failed)
+    return (
+      <span className={['inline-flex items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-fg-3', className ?? ''].join(' ')}>
+        <ImageOff size={12} />
+        {alt || 'Image could not be loaded'}
+      </span>
+    )
   return (
     <button
       onClick={() => openImage(all, Math.max(0, all.indexOf(src)))}
@@ -60,6 +69,7 @@ export function Thumb({ src, all, className, maxH = 224, alt = '' }: { src: stri
           rememberSize(src, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
           if (!loaded) setLoaded(true)
         }}
+        onError={() => setFailed(true)}
         className={['block max-w-full object-contain', size ? '' : loaded ? 'sm-loaded' : 'sm-loading'].join(' ')}
       />
       <span className="absolute right-1.5 bottom-1.5 grid size-6 place-items-center rounded-md bg-black/55 text-white opacity-0 transition-opacity group-hover/thumb:opacity-100">
