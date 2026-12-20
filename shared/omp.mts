@@ -34,11 +34,20 @@ export function ompTodos(phases: unknown): Task[] | undefined {
   return tasks
 }
 
-export type OmpDialogAnswer = string | boolean | null
+export type OmpFormData = Record<string, string | number | string[]>
+export type OmpDialogAnswer = string | boolean | OmpFormData | null
+
+export function isOmpFormData(value: unknown): value is OmpFormData {
+  return !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every((entry) =>
+    typeof entry === 'string' || (typeof entry === 'number' && Number.isFinite(entry)) ||
+    (Array.isArray(entry) && entry.every((part) => typeof part === 'string'))
+  )
+}
 
 export interface OmpDialog {
   id: string
-  method: 'select' | 'confirm' | 'input' | 'editor'
+  method: 'select' | 'confirm' | 'input' | 'editor' | 'form'
+  html?: string
   title: string
   message?: string
   options?: string[]

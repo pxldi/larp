@@ -58,7 +58,7 @@ lines.on('line', (input) => {
       return
     }
     if (cmd.message === 'unsupported') {
-      send({ type: 'extension_ui_request', id: 'form', method: 'form', html: '<form></form>' })
+      send({ type: 'extension_ui_request', id: 'form', method: 'form', html: '<form><p>Choose the default map.</p><fieldset><legend>Map</legend><label><input type="radio" name="map" value="hain" required>Hain</label><label><input type="radio" name="map" value="hafen">Hafen</label></fieldset><input type="number" name="count" value="2"></form>' })
       return
     }
     if (cmd.message === 'bad-chunk') {

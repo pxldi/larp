@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
+import { mountOmpForm, readOmpForm } from '@/lib/omp-form'
 import type { OmpDialog, OmpDialogAnswer } from '../../../../shared/omp.mts'
 
 const field = 'w-full rounded-lg border border-line-strong bg-surface-2 px-2.5 py-2 text-[13px] text-fg outline-none focus-visible:border-brand'
@@ -13,9 +14,11 @@ export function OmpPromptCard({ session, dialog, focused, onDone }: {
   const title = useId()
   const details = useId()
   const form = useRef<HTMLFormElement>(null)
+  const content = useRef<HTMLDivElement>(null)
   const pending = useRef(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const html = dialog.method === 'form' ? dialog.html : undefined
   const confirm = dialog.method === 'confirm'
   const text = dialog.method === 'input' || dialog.method === 'editor'
   const allow = (answer: OmpDialogAnswer): void => {
@@ -30,11 +33,18 @@ export function OmpPromptCard({ session, dialog, focused, onDone }: {
     })
   }
   useEffect(() => {
+    if (html && content.current) mountOmpForm(content.current, html)
+  }, [html])
+  useEffect(() => {
     if (focused) form.current?.querySelector<HTMLElement>('[data-omp-focus]')?.focus()
-  }, [focused])
+  }, [focused, html])
 
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
+    if (html && content.current) {
+      const data = readOmpForm(content.current, event.currentTarget)
+      if (data) allow(data)
+    }
     if (text) allow(String(new FormData(event.currentTarget).get('answer') ?? ''))
   }
   return (
@@ -65,6 +75,11 @@ export function OmpPromptCard({ session, dialog, focused, onDone }: {
           ))}
         </div>
       )}
+      {html && (
+        <fieldset disabled={busy} className="mt-2 max-h-80 overflow-auto text-[13px] text-fg">
+          <div ref={content} className="space-y-2 [&_fieldset]:rounded-lg [&_fieldset]:border [&_fieldset]:border-line [&_fieldset]:p-2 [&_label]:p-1 [&_input]:accent-brand [&_select]:rounded [&_select]:bg-surface-2 [&_textarea]:w-full [&_textarea]:rounded [&_textarea]:bg-surface-2 [&_input:not([type=checkbox]):not([type=radio])]:rounded [&_input:not([type=checkbox]):not([type=radio])]:bg-surface-2" />
+        </fieldset>
+      )}
       {text && (
         <div className="mt-2">
           {dialog.method === 'editor' && !dialog.secret ? (
@@ -75,11 +90,11 @@ export function OmpPromptCard({ session, dialog, focused, onDone }: {
         </div>
       )}
       <div className="mt-2 flex justify-end gap-1.5">
-        <button type="button" data-omp-focus={text ? undefined : ''} disabled={busy} onClick={() => allow(confirm ? false : null)} className={button}>
+        <button type="button" data-omp-focus={text || html ? undefined : ''} disabled={busy} onClick={() => allow(confirm ? false : null)} className={button}>
           {confirm && dialog.approval ? 'Decline' : 'Cancel'}
         </button>
         {confirm && <button type="button" disabled={busy} onClick={() => allow(true)} className={button}>{dialog.approval ? 'Allow' : 'Confirm'}</button>}
-        {text && <button type="submit" disabled={busy} className={button}>Submit</button>}
+        {(text || html) && <button type="submit" disabled={busy} className={button}>Submit</button>}
       </div>
       {failed && <p role="alert" className="mt-2 text-[12px] text-[var(--bad-text)]">Could not send this answer. Try again if Oh My Pi still shows the prompt.</p>}
     </form>
