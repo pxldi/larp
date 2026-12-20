@@ -433,6 +433,11 @@ ipcMain.handle('set-project', (_e, id: string, project: string | null) =>
 ipcMain.handle('rename', (_e, id: string, name: string, key: string | null) =>
   onSession(id, () => apiFor<Session>(id, 'PATCH', `/sessions/${encodeURIComponent(id)}`, { name, key }), goneError)
 )
+function daemonMediaUrl(id: string, ref: string): string {
+  const nodeId = nodes.nodeIdOfSession(id)
+  return `adfile://node/${encodeURIComponent(nodeId)}/sessions/${encodeURIComponent(id)}/media?ref=${encodeURIComponent(ref)}`
+}
+
 const following = new Map<string, WebSocket>()
 ipcMain.handle('follow', (_e, id: string) => {
   following.get(id)?.close()
@@ -448,7 +453,14 @@ ipcMain.handle('follow', (_e, id: string) => {
   ws.on('message', (d) => {
     if (following.get(id) !== ws) return
     const batch = JSON.parse(String(d)) as TranscriptItem[] | TranscriptPage
-    noteMentions(sid, Array.isArray(batch) ? batch : batch.items)
+    const items = Array.isArray(batch) ? batch : batch.items
+    // Older daemons serve paged transcript pictures through the media route.
+    for (const item of items) {
+      if ((item.k === 'user' || item.k === 'result' || item.k === 'queue') && item.images) {
+        item.images = item.images.map((image) => image.startsWith('inline:') ? daemonMediaUrl(sid, image) : image)
+      }
+    }
+    noteMentions(sid, items)
     send('transcript', id, batch)
   })
   ws.on('close', (_code, reason) => {
@@ -485,10 +497,7 @@ ipcMain.handle('files:read', (_e, id: string, ref: string) =>
   apiFor(id, 'GET', `${sid(id)}/files/read?ref=${encodeURIComponent(String(ref))}`)
 )
 ipcMain.handle('files:media', async (_e, id: string, ref: string) => {
-  if (!nodes.isLocalSession(id)) {
-    const nodeId = nodes.nodeIdOfSession(id)
-    return `adfile://node/${encodeURIComponent(nodeId)}/sessions/${encodeURIComponent(id)}/media?ref=${encodeURIComponent(String(ref))}`
-  }
+  if (!nodes.isLocalSession(id)) return daemonMediaUrl(id, String(ref))
   const at = await locate(whereOf(id), String(ref))
   if (!at.real) return null
   // The daemon also checks attached captures outside the repo. Reject a file replaced by a symlink.
@@ -770,7 +779,7 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = state.theme
   setNotifyPrefs(state.notify)
   protocol.handle('adfile', async (req) => {
-    // Remote daemon media proxy: adfile://node/<nodeId>/sessions/<sessionId>/media?ref=...
+    // Daemon media proxy: adfile://node/<nodeId>/sessions/<sessionId>/media?ref=...
     if (req.url.startsWith('adfile://node/')) {
       try {
         const u = new URL(req.url)
