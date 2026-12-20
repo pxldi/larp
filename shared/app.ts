@@ -148,7 +148,8 @@ export interface AgentApi {
   openExternal(url: string): void
   openCodexSession(id: string): Promise<void>
   copy(text: string): void
-  copyImage(src: string): Promise<void>
+  imageForCopy(src: string): Promise<{ bytes: Uint8Array; mime: string }>
+  copyImage(png: Uint8Array): Promise<void>
   /** Store a pasted picture as a file on the target node; returns its daemon-local path. */
   saveImage(bytes: Uint8Array, mime: string, nodeId?: string): Promise<string>
   /** Path of a file dropped from the file manager. */
