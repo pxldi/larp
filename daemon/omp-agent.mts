@@ -4,7 +4,7 @@ import { appendFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, isAbsolute, join } from 'node:path'
 import { VIEWABLE } from '../shared/media.mts'
-import { ompEdits, ompTodos, type OmpDialog, type OmpDialogAnswer } from '../shared/omp.mts'
+import { isOmpFormData, ompEdits, ompTodos, type OmpDialog, type OmpDialogAnswer } from '../shared/omp.mts'
 import type { Session, TranscriptItem } from '../shared/protocol.ts'
 import { mediaOf } from '../shared/session-tools.mts'
 import type { AgentCli, Launch, SessionProcess } from './agent-cli.mts'
@@ -101,6 +101,9 @@ function contentOf(content: unknown): { text: string; images?: string[] } {
 function dialogOf(frame: RpcFrame): OmpDialog | null {
   const id = string(frame.id)
   const { method } = frame
+  if (id && method === 'form' && typeof frame.html === 'string' && frame.html.trim()) {
+    return { id, method, title: string(frame.title) || 'Oh My Pi', html: frame.html }
+  }
   if (!id || (method !== 'select' && method !== 'confirm' && method !== 'input' && method !== 'editor')) return null
   const options = strings(frame.options)
   if (method === 'select' && (!options.length || frame.selectionMarker === 'checkbox')) return null
@@ -410,6 +413,7 @@ function connect(s: Session, env: Record<string, string>, notify: Notify, comman
       if (id !== dialogs.keys().next().value) return false
       const dialog = dialogs.get(id)!
       const response = value === null ? { cancelled: true }
+        : dialog.method === 'form' ? (isOmpFormData(value) ? { data: value } : null)
         : dialog.method === 'confirm' && typeof value === 'boolean' ? { confirmed: value }
         : dialog.method !== 'confirm' && typeof value === 'string' && (dialog.method !== 'select' || dialog.options?.includes(value)) ? { value }
         : null

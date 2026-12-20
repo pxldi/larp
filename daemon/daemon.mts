@@ -1,3 +1,4 @@
+import { isOmpFormData } from '../shared/omp.mts'
 // LARP daemon: HTTP + WebSocket on a unix socket (owner-only), see protocol.ts.
 import { chmod, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -957,7 +958,7 @@ export async function runDaemon(): Promise<void> {
       if (parts[2] === 'omp-dialog' && req.method === 'POST') {
         if (typeof req.headers['x-larp-caller'] === 'string') return send(res, 403, { error: 'a dialog response requires the user' })
         const b = await body(req)
-        if (typeof b.id !== 'string' || (b.answer !== null && typeof b.answer !== 'boolean' && typeof b.answer !== 'string'))
+        if (typeof b.id !== 'string' || (b.answer !== null && typeof b.answer !== 'boolean' && typeof b.answer !== 'string' && !isOmpFormData(b.answer)))
           return send(res, 400, { error: 'dialog id and answer are required' })
         return sessions.answerOmpDialog(s, b.id, b.answer) ? send(res, 200, {}) : send(res, 409, { error: 'that response does not match the waiting dialog' })
       }

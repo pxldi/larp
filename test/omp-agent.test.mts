@@ -154,13 +154,20 @@ test('OMP keeps a large chunked image and interrupts a turn with the native comm
   await run.exited
 })
 
-test('OMP cancels unsupported forms and fails to start if the executable is missing', async (t) => {
+test('OMP publishes forms, sends form data, and reports a missing executable', async (t) => {
   const session = { id: 'form', dir, prompt: 'unsupported' } as Session
   const run = open(await cli.start(session, { model: null, effort: null }))
   t.after(() => run.proc.kill())
-  await until(() => run.output.includes('cancelled an unsupported form dialog'))
-  assert.ok((await readLog()).some((frame) => frame.type === 'extension_ui_response' && frame.id === 'form' && frame.cancelled === true))
-  assert.deepEqual(run.dialogs, [])
+  await until(() => run.dialogs.at(-1)?.method === 'form')
+  assert.match(run.dialogs.at(-1)?.html ?? '', /Choose the default map/)
+  assert.equal(run.proc.respondDialog('form', 'hain'), false)
+  assert.equal(run.proc.respondDialog('other', { map: 'hain' }), false)
+  assert.equal(run.proc.respondDialog('form', { map: 'hain', count: 2 }), true)
+  await until(() => run.states.at(-1) === 'idle')
+  assert.deepEqual((await readLog()).find((frame) => frame.type === 'extension_ui_response' && frame.id === 'form'), {
+    type: 'extension_ui_response', id: 'form', data: { map: 'hain', count: 2 }
+  })
+  assert.equal(run.dialogs.at(-1), null)
   run.proc.kill()
   await run.exited
 
