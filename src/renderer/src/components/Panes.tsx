@@ -1132,7 +1132,24 @@ function ChatPane({
         ? window.larp.controlCodexChild(s.id, childTarget.id, childTarget.turnId, { type: "message", text: t, images: atts })
         : agent === "codex" && t.trim() === "/compact" && !atts.length
           ? window.larp.compactCodex(s.id) : window.larp.say(s.id, t, atts, queue || !!ask);
+      const at = Date.now();
       void sent.then(() => {
+        // Older daemons omit OMP's queue events from paged chats. Keep the acknowledged message visible
+        // until its enqueue or user message reaches the transcript.
+        if (agent === "omp" && busy && !t.startsWith("/")) {
+          setSent((current) => [
+            ...current,
+            {
+              id: `sent-${at}-${current.length}`,
+              text: t,
+              shown: ctx.length ? `${ctx.join(", ")} · ${said}` : t,
+              images: atts.map(fileUrl),
+              from: items.length,
+              queued: true,
+              at,
+            },
+          ]);
+        }
         if (input.current?.value === text) setText("");
         atts.forEach(pictures.remove);
         setCtx((current) => current.filter((k) => !ctx.includes(k)));

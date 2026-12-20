@@ -137,3 +137,15 @@ test('desktop OMP pages keep usage and inline pictures and stream new messages',
   appendFileSync(ompPath, ompReply(COUNT))
   assert.deepEqual(((await next()) as TranscriptItem[]).map((x) => x.id), [`omp-${COUNT}`])
 })
+
+test('paged OMP clients receive queue events in history and as live updates', async () => {
+  const enqueue = { k: 'queue', id: 'queued', at, op: 'enqueue', text: 'next prompt' } as const
+  appendFileSync(ompPath, ompLine(enqueue))
+  const { next } = open('/sessions/s2/transcript?page=120')
+  const latest = (await next()) as TranscriptPage
+  assert.deepEqual(latest.items.at(-1), enqueue)
+
+  const clear = { k: 'queue', id: 'clear', at, op: 'popAll' } as const
+  appendFileSync(ompPath, ompLine(clear))
+  assert.deepEqual(await next(), [clear])
+})
