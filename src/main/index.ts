@@ -27,7 +27,7 @@ import type { AppInfo, Boot, NotifyPrefs, ThemeMode, WindowPrefs, WindowState } 
 import { RingGap, ringFor } from '../../shared/held.mts'
 import { blockedBody, endedBlocked } from '../../shared/blocked.mts'
 import { notifyPrefs, setNotifyPrefs } from './notify-prefs'
-import type { AccountChoice, AgentInfo, DaemonConfig, DaemonEvent, SearchHit, Session, StartRequest } from '../../shared/protocol'
+import type { AccountChoice, AgentInfo, DaemonConfig, DaemonEvent, SearchHit, Session, StartRequest, TranscriptItem, TranscriptPage } from '../../shared/protocol'
 import type { Project } from '../../shared/projects.mts'
 import type { UndoStep } from '../../shared/protocol'
 import { type AccountUsage, DEFAULT_ACCOUNTS } from '../../shared/accounts.mts'
@@ -442,19 +442,26 @@ ipcMain.handle('follow', (_e, id: string) => {
     sid,
     agent
       ? `/sessions/${encodeURIComponent(sid)}/agents/${encodeURIComponent(agent)}/transcript`
-      : `/sessions/${encodeURIComponent(id)}/transcript`
+      : `/sessions/${encodeURIComponent(id)}/transcript${nodes.session(id)?.agent === 'omp' ? '?page=120&view=desktop' : ''}`
   )
   following.set(id, ws)
   ws.on('message', (d) => {
-    const items = JSON.parse(String(d)) as { k: string; text?: unknown; args?: unknown }[]
-    noteMentions(sid, items)
-    send('transcript', id, items)
+    if (following.get(id) !== ws) return
+    const batch = JSON.parse(String(d)) as TranscriptItem[] | TranscriptPage
+    noteMentions(sid, Array.isArray(batch) ? batch : batch.items)
+    send('transcript', id, batch)
   })
   ws.on('close', (_code, reason) => {
     if (following.get(id) === ws) following.delete(id)
     if (!agent && String(reason) === 'no such session') drop(sid)
   })
   ws.on('error', () => ws.close())
+})
+ipcMain.handle('older-transcript', (_e, id: string, before: number) => {
+  const ws = following.get(id)
+  if (!ws || ws.readyState !== ws.OPEN) return false
+  ws.send(JSON.stringify({ t: 'older', before }))
+  return true
 })
 ipcMain.handle('unfollow', (_e, id: string) => {
   following.get(id)?.close()

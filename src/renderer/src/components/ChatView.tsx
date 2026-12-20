@@ -38,7 +38,7 @@ import { chatRows, endOutOfView, lineStats, statsText, summarize, type CallData,
 import { isHelperNote, withoutBrief } from '../../../../shared/subsessions.mts'
 import { advisorLook } from '../../../../shared/advisor.mts'
 import { toolPhrase } from '../../../../shared/tool-phrases.mts'
-import { useTranscript, useTranscriptLoaded } from '@/lib/transcripts'
+import { loadOlderTranscript, useChatTranscript, useTranscriptBefore, useTranscriptLoaded } from '@/lib/transcripts'
 import { useShown } from '@/lib/shown'
 import { FreshRows } from '@/lib/fresh.mts'
 import type { ExitInfo } from '../../../../shared/protocol'
@@ -880,7 +880,8 @@ export function ChatView({
   /** The buttons of the newest auto mode notice, while the session waits for me; null shows the notice without them. */
   blockActions?: BlockActions | null
 }) {
-  const all = useTranscript(id)
+  const all = useChatTranscript(id)
+  const before = useTranscriptBefore(id)
   const loaded = useTranscriptLoaded(id)
   const briefText = brief?.text
   const items = useMemo(() => withoutBrief(all, briefText), [all, briefText])
@@ -1045,6 +1046,7 @@ export function ChatView({
     if (!el) {
       // The hit is older than the rows mounted: mount down to it, then this runs again.
       const at = list.findIndex((r) => r.id === seek.item)
+      if (at < 0 && before !== null) loadOlderTranscript(id, before)
       if (at < 0 || at >= from) return
       // Not following the end any more, or the layout effect would let the older rows go again.
       atBottom.current = false
@@ -1059,7 +1061,7 @@ export function ChatView({
     void (el as HTMLElement).offsetWidth
     el.classList.add('chat-flash')
     setSeek(null)
-  }, [seek, id, list, from, tabShown])
+  }, [seek, id, list, from, tabShown, before])
 
   // The rows as elements, made again only when what they show changes: the pane around the chat re-renders
   // on every status change and every key typed in the composer, and must not take hundreds of rows with it.
@@ -1246,7 +1248,15 @@ export function ChatView({
             const el = e.currentTarget
             atBottom.current = !sync(el)
             // Near the top: mount the next older rows. Scroll anchoring keeps the rows in view where they are.
-            if (from > 0 && el.scrollTop < el.clientHeight) setShown((n) => Math.max(n, list.length - from + ROWS_AT_ONCE))
+            if (el.scrollTop >= el.clientHeight || atBottom.current) return
+            if (from > 0) setShown((n) => Math.max(n, list.length - from + ROWS_AT_ONCE))
+            else if (before !== null) loadOlderTranscript(id, before)
+          }}
+          onWheel={(e) => {
+            // A short newest page may leave too little content to scroll.
+            if (e.deltaY < 0 && e.currentTarget.scrollTop === 0 && from === 0 && before !== null) {
+              loadOlderTranscript(id, before)
+            }
           }}
           className={['chat-scroll overflow-y-auto outline-none', nested ? 'max-h-[380px] px-3.5 pt-2.5 pb-5 text-[0.96em]' : 'h-full px-5 pt-3 pb-8'].join(' ')}
         >

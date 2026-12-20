@@ -8,6 +8,9 @@ const subs = new Map<string, Set<() => void>>()
 const refs = new Map<string, number>()
 /** Sessions whose history has come in since they were followed. */
 const loaded = new Set<string>()
+// Older pages are kept apart so the composer's pending-message offsets stay valid.
+const history = new Map<string, { before: number | null; older: TranscriptItem[]; all: TranscriptItem[] }>()
+const requesting = new Set<string>()
 const EMPTY: TranscriptItem[] = []
 let listening = false
 /**
@@ -22,15 +25,26 @@ function drop(id: string): void {
   void window.larp.unfollow(id)
   items.delete(id)
   loaded.delete(id)
+  history.delete(id)
+  requesting.delete(id)
 }
 
 function listen(): void {
   if (listening) return
   listening = true
-  window.larp.onTranscript((id, batch) => {
+  window.larp.onTranscript((id, message) => {
     // A batch still on its way when the last pane let go would start the next load with half a transcript.
     if (!refs.get(id) && !warm.has(id)) return
-    // The first batch without subagents is the whole history: the daemon reads the file to its end in one go.
+    if (!Array.isArray(message)) {
+      requesting.delete(id)
+      const older = message.older ? [...message.items, ...(history.get(id)?.older ?? [])] : []
+      if (!message.older) items.set(id, message.items)
+      history.set(id, { before: message.before, older, all: [...older, ...(items.get(id) ?? [])] })
+      loaded.add(id)
+      for (const f of subs.get(id) ?? []) f()
+      return
+    }
+    const batch = message
     if (batch.some((b) => b.k !== 'agent')) loaded.add(id)
     // A subagent's item comes again on every change: replace it instead of piling up.
     const prev = items.get(id) ?? []
@@ -41,7 +55,10 @@ function listen(): void {
         const i = next.findIndex((x) => x.k === 'agent' && x.id === b.id)
         next = i >= 0 ? [...next.slice(0, i), b, ...next.slice(i + 1)] : [...next, b]
       }
-    items.set(id, [...next, ...fresh])
+    const latest = [...next, ...fresh]
+    items.set(id, latest)
+    const page = history.get(id)
+    if (page) history.set(id, { ...page, all: [...page.older, ...latest] })
     for (const f of subs.get(id) ?? []) f()
   })
 }
@@ -97,6 +114,22 @@ function useHeld<T>(id: string, read: () => T): T {
 
 export function useTranscript(id: string): TranscriptItem[] {
   return useHeld(id, () => items.get(id) ?? EMPTY)
+}
+
+export function useChatTranscript(id: string): TranscriptItem[] {
+  return useHeld(id, () => history.get(id)?.all ?? items.get(id) ?? EMPTY)
+}
+
+export function useTranscriptBefore(id: string): number | null {
+  return useHeld(id, () => history.get(id)?.before ?? null)
+}
+
+export function loadOlderTranscript(id: string, before: number): void {
+  if (requesting.has(id) || history.get(id)?.before !== before) return
+  requesting.add(id)
+  void window.larp.olderTranscript(id, before).then((requested) => {
+    if (!requested) requesting.delete(id)
+  }, () => requesting.delete(id))
 }
 
 /** Whether the session's history has come in. Until then its chat shows only what comes from elsewhere (the task list). */
