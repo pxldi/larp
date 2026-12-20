@@ -10,7 +10,7 @@ const CHUNK = 256 * 1024
 const MAX_SCAN = 24 * 1024 * 1024
 const MAX_ARG = 4000
 
-const SHOWN = new Set<TranscriptItem['k']>(['user', 'assistant', 'tool', 'result', 'turn', 'recap', 'compact', 'agent'])
+const SHOWN = new Set<TranscriptItem['k']>(['user', 'assistant', 'tool', 'result', 'turn', 'recap', 'compact', 'agent', 'queue'])
 
 /** Prepares parsed items for the client; see `light`. */
 export type View = (items: TranscriptItem[]) => TranscriptItem[]
@@ -18,14 +18,14 @@ export type View = (items: TranscriptItem[]) => TranscriptItem[]
 const cut = (v: unknown): unknown => (typeof v === 'string' && v.length > MAX_ARG ? `${v.slice(0, MAX_ARG)}\n…` : v)
 
 /**
- * What a page client draws: no token counts or queue steps, long arguments cut. `picture` turns a data URL into a
+ * What a page client draws: no token counts, long arguments cut. `picture` turns a data URL into a
  * reference the client can fetch; without it only the number of pictures is left.
  */
 export function light(items: TranscriptItem[], picture: (dataUrl: string) => string = () => ''): TranscriptItem[] {
   return items
     .filter((it) => SHOWN.has(it.k))
     .map((it) => {
-      if ((it.k === 'user' || it.k === 'result') && it.images) return { ...it, images: it.images.map((u) => (u.startsWith('data:') ? picture(u) : u)) }
+      if ((it.k === 'user' || it.k === 'result' || it.k === 'queue') && it.images) return { ...it, images: it.images.map((u) => (u.startsWith('data:') ? picture(u) : u)) }
       if (it.k === 'tool') return { ...it, args: Object.fromEntries(Object.entries(it.args).map(([k, v]) => [k, cut(v)])) }
       return it
     })
