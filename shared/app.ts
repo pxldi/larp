@@ -2,7 +2,7 @@
 import type { AccountUsage } from './accounts.mts'
 import type { OmpDialogAnswer } from './omp.mts'
 import type { CodexAccountStatus, NoFolder } from './setup.ts'
-import type { AccountChoice, AgentInfo, ClaudePromptAnswer, CodexChildAction, CodexDecision, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, UndoStep } from './protocol.ts'
+import type { AccountChoice, AgentInfo, ClaudePromptAnswer, CodexChildAction, CodexDecision, DaemonConfig, DaemonEvent, HelperFacts, SearchHit, Session, StartRequest, TranscriptItem, TranscriptPage, UndoStep } from './protocol.ts'
 import type { Project, ProjectColor, ProjectPatch } from './projects.mts'
 import type { Result } from './session-tools.mts'
 import type { NodeState } from './nodes.mts'
@@ -130,10 +130,11 @@ export interface AgentApi {
   messageHelper(id: string, text: string): Promise<{ delivered: 'tool' | 'typed' }>
   /** Archive a helper; one that is not verified needs `force` and a reason. */
   archiveHelper(id: string, force?: boolean, reason?: string): Promise<Session>
-  /** Follow a session's transcript; items arrive through onTranscript (first everything so far). */
+  /** Follow a session's transcript, starting with the newest page for OMP. */
   follow(id: string): Promise<void>
   unfollow(id: string): Promise<void>
-  onTranscript(cb: (id: string, items: TranscriptItem[]) => void): () => void
+  olderTranscript(id: string, before: number): Promise<boolean>
+  onTranscript(cb: (id: string, batch: TranscriptItem[] | TranscriptPage) => void): () => void
   /** Prompts and answers in all sessions that contain `q`. */
   search(q: string): Promise<SearchHit[]>
   commands(dir: string, agent?: 'claude' | 'agy' | 'codex', session?: string, nodeId?: string): Promise<{ name: string; description: string; source: 'skill' | 'command' | 'built-in' }[]>

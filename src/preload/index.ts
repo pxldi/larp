@@ -5,7 +5,7 @@ import type { JiraApi } from '../../shared/jira'
 import type { SetupApi } from '../../shared/setup'
 import type { FilesApi } from '../../shared/files.mts'
 import type { PagesApi } from '../../shared/browser.mts'
-import type { Session, TranscriptItem } from '../../shared/protocol'
+import type { Session, TranscriptItem, TranscriptPage } from '../../shared/protocol'
 import type { Project } from '../../shared/projects.mts'
 import type { ProjectChange } from '../../shared/app'
 import type { NodeState } from '../../shared/nodes.mts'
@@ -64,7 +64,8 @@ const api: AgentApi = {
   archiveHelper: (id, force, reason) => ipcRenderer.invoke('archive-helper', id, !!force, reason ?? ''),
   follow: (id) => ipcRenderer.invoke('follow', id),
   unfollow: (id) => ipcRenderer.invoke('unfollow', id),
-  onTranscript: on<[string, TranscriptItem[]]>('transcript'),
+  olderTranscript: (id, before) => ipcRenderer.invoke('older-transcript', id, before),
+  onTranscript: on<[string, TranscriptItem[] | TranscriptPage]>('transcript'),
   search: (q) => ipcRenderer.invoke('search', q),
   otherFolders: (seen, check, nodeId) => ipcRenderer.invoke('folders:other', seen, check, nodeId),
   noFolder: (nodeId) => ipcRenderer.invoke('no-folder', nodeId),

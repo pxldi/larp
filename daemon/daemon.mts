@@ -1199,7 +1199,12 @@ export async function runDaemon(): Promise<void> {
           ws.send(JSON.stringify(items))
         }
         const size = pageSize(url)
-        const paged = size ? sessions.followTranscriptPaged(t, size, (msg) => ws.send(JSON.stringify(msg)), (items) => workspace.pageItems(t, items)) : null
+        const desktop = url.searchParams.get('view') === 'desktop'
+        const paged = size ? sessions.followTranscriptPaged(t, size, (msg) => ws.send(JSON.stringify(msg)), (items) => {
+          if (!desktop) return workspace.pageItems(t, items)
+          workspace.noteMentions(t, items)
+          return items
+        }) : null
         if (paged) ws.on('message', (raw) => paged.older(olderRequest(String(raw))))
         const stop = paged ? paged.stop : sessions.followTranscript(t, out)
         const stopAgents = sessions.cli(t).followAgents(t, out)

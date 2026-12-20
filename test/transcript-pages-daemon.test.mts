@@ -1,5 +1,5 @@
-// The paged transcript on a running daemon, as the Android app reads it: the newest page first, older ones on
-// request, live lines after that, and the pictures of a page over HTTP. The desktop's socket stays as it was.
+// The newest transcript page, older pages on request, and new messages as they arrive. Android fetches pictures
+// separately. The desktop OMP view keeps the full item data.
 import { tmp } from './isolate.mts'
 import assert from 'node:assert/strict'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -32,7 +32,18 @@ const COUNT = 1000
 const path = transcriptPath(dir, 's1', configDir)
 for (const d of [dir, dirname(path), STATE, join(tmp, 'config', 'larp')]) mkdirSync(d, { recursive: true })
 writeFileSync(join(tmp, 'config', 'larp', 'config.json'), JSON.stringify({ claude: fake.command, args: fake.args, remoteControl: false, accounts: [{ id: 'test', name: 'Test', provider: 'claude', configDir }] }))
-writeFileSync(join(STATE, 'sessions.json'), JSON.stringify([{ id: 's1', name: 'One', dir, configDir, createdAt: at, activeAt: at, status: 'waiting', running: false, key: null, remote: null }]))
+const session = { dir, configDir, createdAt: at, activeAt: at, status: 'waiting', running: false, key: null, remote: null }
+writeFileSync(join(STATE, 'sessions.json'), JSON.stringify([
+  { ...session, id: 's1', name: 'One' },
+  { ...session, id: 's2', name: 'OMP', agent: 'omp' }
+]))
+const ompPath = join(STATE, 's2.omp.jsonl')
+const ompLine = (item: TranscriptItem): string => JSON.stringify(item) + '\n'
+const ompReply = (i: number): string => ompLine({ k: 'assistant', id: `omp-${i}`, at, text: 'x'.repeat(900) })
+writeFileSync(ompPath, Array.from({ length: COUNT }, (_, i) => ompReply(i)).join('') +
+  ompLine({ k: 'usage', id: 'usage', at, context: 100, model: 'omp-test' }) +
+  ompLine({ k: 'user', id: 'pic', at, text: 'look', images: [`data:image/png;base64,${PIXEL}`] }))
+
 writeFileSync(join(dir, 'shot.png'), Buffer.from(PIXEL, 'base64'))
 writeFileSync(join(tmp, 'secret.png'), Buffer.from(PIXEL, 'base64'))
 writeFileSync(
@@ -106,4 +117,23 @@ test('without ?page= the whole transcript comes as one list', async () => {
   assert.ok(Array.isArray(items) && items.length > COUNT)
   const pic = items.find((x) => x.k === 'user')
   assert.ok(pic?.k === 'user' && pic.images?.[0].startsWith('data:image/png'))
+})
+
+test('desktop OMP pages keep usage and inline pictures and stream new messages', async () => {
+  const { ws, next } = open('/sessions/s2/transcript?page=120&view=desktop')
+  const latest = (await next()) as TranscriptPage
+  assert.equal(latest.older, false)
+  assert.ok(latest.before && latest.items.length < COUNT)
+  assert.ok(latest.items.some((x) => x.k === 'usage' && x.context === 100))
+  const pic = latest.items.at(-1)
+  assert.ok(pic?.k === 'user' && pic.images?.[0] === `data:image/png;base64,${PIXEL}`)
+
+  ws.send(JSON.stringify({ t: 'older', before: latest.before }))
+  const older = (await next()) as TranscriptPage
+  assert.equal(older.older, true)
+  const first = Number(latest.items[0].id.slice('omp-'.length))
+  assert.equal(older.items.at(-1)?.id, `omp-${first - 1}`)
+
+  appendFileSync(ompPath, ompReply(COUNT))
+  assert.deepEqual(((await next()) as TranscriptItem[]).map((x) => x.id), [`omp-${COUNT}`])
 })
