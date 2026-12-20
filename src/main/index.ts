@@ -698,12 +698,19 @@ setupPages(
   (channel, f) => ipcMain.handle(channel, (_e, ...args) => (f as (...a: unknown[]) => unknown)(...args)),
   (channel, f) => ipcMain.on(channel, (_e, ...args) => (f as (...a: unknown[]) => void)(...args))
 )
-ipcMain.handle('copy-image', async (_e, src: string) => {
-  const img = src.startsWith('data:')
-    ? nativeImage.createFromDataURL(src)
-    : nativeImage.createFromPath(decodeURIComponent(new URL(src).pathname))
-  if (!img.isEmpty())
-    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })])
+ipcMain.handle('image-for-copy', async (_e, src: string) => {
+  const url = new URL(src)
+  if (url.protocol !== 'adfile:' || (url.hostname && (url.hostname !== 'node' || !/^\/[^/]+\/sessions\/[^/]+\/media$/.test(url.pathname))))
+    throw new Error('Unsupported picture URL.')
+  const response = await net.fetch(url.href)
+  const mime = response.headers.get('content-type')?.split(';')[0] ?? ''
+  if (!response.ok || !mime.startsWith('image/')) throw new Error('Could not read the picture.')
+  return { bytes: new Uint8Array(await response.arrayBuffer()), mime }
+})
+ipcMain.handle('copy-image', async (_e, png: Uint8Array) => {
+  const img = nativeImage.createFromBuffer(Buffer.from(png))
+  if (img.isEmpty()) throw new Error('Could not decode the picture.')
+  await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })])
 })
 /** A pasted picture uploads to the target node's daemon; returns its daemon-local path. */
 ipcMain.handle('save-image', async (_e, bytes: Uint8Array, mime: string, nodeId?: string) => {

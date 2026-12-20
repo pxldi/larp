@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Copy, Download, Maximize, Minus, Play, Plus, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { toast } from 'sonner'
 import { imageSize, rememberSize } from '@/lib/imagesize.mts'
 import { fitScale, pinch, stepScale, toggleScale, zoomAround, type Pan } from './zoom.mts'
 
@@ -206,6 +207,37 @@ export function ImageViewer() {
     return () => el.removeEventListener('wheel', on)
   }, [v != null])
 
+  const copy = async (): Promise<void> => {
+    if (!src || failed) return
+    let image = pic.current
+    let objectURL: string | undefined
+    try {
+      if (src.startsWith('adfile:')) {
+        // The displayed adfile image is cross-origin. Decode a local blob before drawing it to a canvas.
+        const { bytes, mime } = await window.larp.imageForCopy(src)
+        objectURL = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mime }))
+        image = new Image()
+        image.src = objectURL
+      }
+      if (!image) throw new Error('No picture is loaded.')
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('Could not prepare the picture.')
+      context.drawImage(image, 0, 0)
+      const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+      if (!png) throw new Error('Could not encode the picture.')
+      await window.larp.copyImage(new Uint8Array(await png.arrayBuffer()))
+      toast.success('Image copied')
+    } catch (error) {
+      toast.error('Could not copy image', { description: error instanceof Error ? error.message : undefined })
+    } finally {
+      if (objectURL) URL.revokeObjectURL(objectURL)
+    }
+  }
+
   const save = async (): Promise<void> => {
     if (!src) return
     const ext = src.match(/^data:image\/(\w+)/)?.[1] ?? src.match(/\.(\w+)$/)?.[1] ?? 'png'
@@ -297,7 +329,7 @@ export function ImageViewer() {
                   1:1
                 </Btn>
                 <span className="mx-1 h-4 w-px bg-white/15" />
-                <Btn label="Copy image" onClick={() => src && void window.larp.copyImage(src)}>
+                <Btn label="Copy image" onClick={() => void copy()}>
                   <Copy size={14} />
                 </Btn>
               </>
